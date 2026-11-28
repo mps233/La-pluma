@@ -1186,3 +1186,20 @@ deleted, verification, and follow-ups.
 - Verified: `go test ./...` (747 tests), `go vet`, gofmt; client type-check,
   full suite (540 tests / 84 files), and production build. Lint retains the
   pre-existing CombatTasks `exhaustive-deps` warning. No push (worktree round).
+
+### Round 74 — PF6: prune entry CSS into the lazy automation route (2026-11-29, `5dec3e9`)
+
+- Moved 75 automation-only selectors (10,865 B source) from `index.css` /
+  `ios-theme.css` to `styles/pages/automation.css`. The entry copy of every
+  selector that `AutomationTasksSkeleton` renders stays in the entry, so the
+  loading state keeps its paint before the lazy route CSS arrives.
+- Removed the unused `.brand-action-subtle` rule.
+- Entry CSS: 260,490 B raw / 40,992 B gzip → 246,403 B / 39,195 B gzip. The
+  lazy automation CSS grows from 20,673 to 30,034 B; the PWA precache falls
+  from 752.28 to 737.59 KiB.
+- Verified old/new computed styles on the automation page in dark/light,
+  desktop and mobile: no content style differences. Five header nodes only
+  differ by the dynamic FloatingStatusIndicator text width, unrelated to the
+  move. Client type-check, full suite (540 tests / 84 files), and production
+  build pass; lint retains the pre-existing CombatTasks warning. No Go files
+  changed. No push.

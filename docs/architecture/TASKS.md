@@ -14,7 +14,6 @@ without re-investigation.
 
 | ID | P | Area | Task | Evidence |
 | --- | --- | --- | --- | --- |
-| PF6 | P3 | Client CSS | Prune the remaining global handwritten CSS after the route split. | Entry CSS is 259 KB raw / 40.8 KB gzip. |
 
 ## Larger refactors
 
@@ -94,3 +93,4 @@ without re-investigation.
 - PF1a: the preview auto-start glass switch mounts only after preview is enabled; the default dashboard no longer requests the three.js `runtime` chunk (Round 65).
 - PF2: the Dynamic Island provider, surface, four activity adapters, islandcn visuals, and hugeicons now live behind one lazy `IslandLayer` chunk mounted after the first frame. The entry fell by ~196 KB raw / ~70 KB gzip; the PWA precache fell from 1,240 KiB to 1,048 KiB (Round 67).
 - PF5: `/status` and `/runs/current` no longer return `recentLogs`; `/runs/current` drops its `lines` query, the client reads logs only from the log endpoints, and the Node oracle fixtures plus absence tests were updated (Round 73, `c7a27ce`).
+- PF6: 75 automation-only selectors moved from entry CSS to the lazy automation route; skeleton-critical entry rules stay, and the unused `.brand-action-subtle` rule is gone. Entry CSS fell from 260,490 B raw / 40,992 B gzip to 246,403 B / 39,195 B gzip (Round 74, `5dec3e9`).
