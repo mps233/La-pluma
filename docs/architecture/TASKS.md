@@ -14,7 +14,6 @@ without re-investigation.
 
 | ID | P | Area | Task | Evidence |
 | --- | --- | --- | --- | --- |
-| PF5 | P3 | Agent API | Drop the unused `recentLogs` field from `/runs/current` and `/status`, or make it opt-in. | The client requests `?lines=1` and never reads the field; other callers can receive up to 80 lines of up to 4000 chars. |
 | PF6 | P3 | Client CSS | Prune the remaining global handwritten CSS after the route split. | Entry CSS is 259 KB raw / 40.8 KB gzip. |
 
 ## Larger refactors
@@ -94,3 +93,4 @@ without re-investigation.
 - Strict upstream parity (Round 71): the registry is vendored verbatim from `f697b08` (Search 2.1.1), local glass behavior patches and lazy wrappers are removed, and the sidebar uses official `GlassSearch`. PF1b/PF4/PF4b/PF4c are reverted; initial payload is larger by design.
 - PF1a: the preview auto-start glass switch mounts only after preview is enabled; the default dashboard no longer requests the three.js `runtime` chunk (Round 65).
 - PF2: the Dynamic Island provider, surface, four activity adapters, islandcn visuals, and hugeicons now live behind one lazy `IslandLayer` chunk mounted after the first frame. The entry fell by ~196 KB raw / ~70 KB gzip; the PWA precache fell from 1,240 KiB to 1,048 KiB (Round 67).
+- PF5: `/status` and `/runs/current` no longer return `recentLogs`; `/runs/current` drops its `lines` query, the client reads logs only from the log endpoints, and the Node oracle fixtures plus absence tests were updated (Round 73, `c7a27ce`).

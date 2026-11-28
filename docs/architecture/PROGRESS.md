@@ -1175,3 +1175,14 @@ deleted, verification, and follow-ups.
 - Verified: client lint, type-check, full suite (540 tests / 84 files), and
   production build (16 precache entries / 752.28 KiB). No kit files changed;
   no push.
+
+### Round 73 — PF5: drop unused recentLogs from status polling (2026-11-29, `c7a27ce`)
+
+- `/status` and `/runs/current` no longer return `recentLogs`; `/runs/current`
+  also drops the `lines` query. Logs remain available through `/logs/recent`.
+- The client run monitor stopped sending `?lines=1`; no client code reads the
+  field. `get_current_run` contract documentation and the Node oracle fixtures
+  now match, and handler tests assert the field is absent.
+- Verified: `go test ./...` (747 tests), `go vet`, gofmt; client type-check,
+  full suite (540 tests / 84 files), and production build. Lint retains the
+  pre-existing CombatTasks `exhaustive-deps` warning. No push (worktree round).
