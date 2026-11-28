@@ -1754,8 +1754,8 @@
         "tags": [
           "Status"
         ],
-        "summary": "Return a compact current MAA task status, schedule execution state, and a short recent log tail for polling.",
-        "description": "Return a compact current MAA task status, schedule execution state, and a short recent log tail for polling.",
+        "summary": "Return a compact current MAA task status, schedule execution state, and current/last run for polling.",
+        "description": "Return a compact current MAA task status, schedule execution state, and current/last run for polling.",
         "security": [
           {
             "bearerAuth": []
@@ -1819,22 +1819,7 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
-        },
-        "parameters": [
-          {
-            "name": "lines",
-            "in": "query",
-            "required": false,
-            "description": "Maximum number of recent log lines to include in recentLogs.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 500,
-              "default": 80,
-              "description": "Maximum number of recent log lines to include in recentLogs."
-            }
-          }
-        ]
+        }
       }
     },
     "/api/agent/runs/{runId}": {

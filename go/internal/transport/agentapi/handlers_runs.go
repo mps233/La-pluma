@@ -107,13 +107,11 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 		"device":          map[string]any{"connected": connected, "adbPath": connection.ADBPath, "address": connection.Address, "devices": deviceList},
 		"screen":          screen,
 		"schedule":        schedule,
-		"recentLogs":      h.app.Logs.Recent(parseBoundedInt(r.URL.Query().Get("lines"), 25, 1, 500)),
 		"recommendations": recommendations,
 	}, "", nil)
 }
 
 func (h *Handler) currentRun(w http.ResponseWriter, r *http.Request) {
-	lines := parseBoundedInt(r.URL.Query().Get("lines"), 80, 1, 500)
 	task := h.app.TaskStatus()
 	schedule := h.app.Scheduler.ExecutionStatus()
 	current, ok := h.app.CurrentRun()
@@ -127,14 +125,13 @@ func (h *Handler) currentRun(w http.ResponseWriter, r *http.Request) {
 		lastRun = last
 	}
 	data := map[string]any{
-		"isRunning":  task.IsRunning || schedule.IsRunning,
-		"taskName":   runStatusTaskName(task, schedule, current, ok),
-		"task":       taskStatusPayload(h.app, task, schedule, current, ok),
-		"schedule":   schedule,
-		"recentLogs": h.app.Logs.Recent(lines),
-		"run":        run,
-		"lastRun":    lastRun,
-		"lease":      h.app.LeaseSnapshot(),
+		"isRunning": task.IsRunning || schedule.IsRunning,
+		"taskName":  runStatusTaskName(task, schedule, current, ok),
+		"task":      taskStatusPayload(h.app, task, schedule, current, ok),
+		"schedule":  schedule,
+		"run":       run,
+		"lastRun":   lastRun,
+		"lease":     h.app.LeaseSnapshot(),
 	}
 	httpx.Success(w, http.StatusOK, data, "", nil)
 }

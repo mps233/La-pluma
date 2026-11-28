@@ -126,11 +126,10 @@ export const systemApi = {
   },
 
   /**
-   * 获取当前 Agent Run 快照。
-   * lines=1 只取一条日志，避免全局状态轮询把整段日志反复拉回。
+   * 获取当前 Agent Run 快照。日志由专门的日志接口读取。
    */
   async getCurrentRun(signal?: AbortSignal): Promise<ApiResponse<CurrentRunSnapshot>> {
-    const response = await fetchWithAuth(`${API_BASE_URL}/agent/runs/current?lines=1`, { signal })
+    const response = await fetchWithAuth(`${API_BASE_URL}/agent/runs/current`, { signal })
     return parseJsonResponse<ApiResponse<CurrentRunSnapshot>>(response)
   },
 

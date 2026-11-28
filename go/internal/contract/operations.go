@@ -260,17 +260,8 @@ func buildRegistry() []Operation {
 			"get_current_run",
 			"GET",
 			"/api/agent/runs/current",
-			"Return a compact current MAA task status, schedule execution state, and a short recent log tail for polling.",
-		).withTags("Status").
-			withQuerySchema(objectSchema(map[string]any{
-				"lines": map[string]any{
-					"type":        "integer",
-					"minimum":     1,
-					"maximum":     500,
-					"default":     80,
-					"description": "Maximum number of recent log lines to include in recentLogs.",
-				},
-			})),
+			"Return a compact current MAA task status, schedule execution state, and current/last run for polling.",
+		).withTags("Status"),
 
 		operation(
 			"get_run",

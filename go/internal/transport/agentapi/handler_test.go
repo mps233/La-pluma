@@ -62,6 +62,9 @@ func TestStatusAndCurrentRun(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", status.Code, status.Body.String())
 	}
 	data := envelopeData(t, status)
+	if _, ok := data["recentLogs"]; ok {
+		t.Fatalf("status recentLogs = %#v", data["recentLogs"])
+	}
 	api, _ := data["api"].(map[string]any)
 	if api["version"] != apiVersion || api["name"] != "la-pluma-agent-api" {
 		t.Fatalf("unexpected api: %#v", api)
@@ -72,6 +75,9 @@ func TestStatusAndCurrentRun(t *testing.T) {
 		t.Fatalf("current status = %d", current.Code)
 	}
 	currentData := envelopeData(t, current)
+	if _, ok := currentData["recentLogs"]; ok {
+		t.Fatalf("current recentLogs = %#v", currentData["recentLogs"])
+	}
 	if currentData["run"] != nil {
 		t.Fatalf("expected no current run: %#v", currentData)
 	}
@@ -357,7 +363,7 @@ func TestTaskStatusAndCurrentRunShape(t *testing.T) {
 		t.Fatalf("task status logs = %#v", statusData["logs"])
 	}
 
-	current := doRequest(t, handler, http.MethodGet, "/runs/current?lines=1")
+	current := doRequest(t, handler, http.MethodGet, "/runs/current")
 	if current.Code != http.StatusOK {
 		t.Fatalf("current status = %d, body = %s", current.Code, current.Body.String())
 	}
@@ -365,8 +371,7 @@ func TestTaskStatusAndCurrentRunShape(t *testing.T) {
 	if _, ok := currentData["schedule"].(map[string]any); !ok {
 		t.Fatalf("current schedule = %#v", currentData["schedule"])
 	}
-	recent, _ := currentData["recentLogs"].([]any)
-	if len(recent) != 1 {
+	if _, ok := currentData["recentLogs"]; ok {
 		t.Fatalf("current recentLogs = %#v", currentData["recentLogs"])
 	}
 }

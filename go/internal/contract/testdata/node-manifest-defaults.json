@@ -874,19 +874,7 @@
       "id": "get_current_run",
       "method": "GET",
       "path": "/api/agent/runs/current",
-      "description": "Return a compact current MAA task status, schedule execution state, and a short recent log tail for polling.",
-      "query_schema": {
-        "type": "object",
-        "properties": {
-          "lines": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500,
-            "default": 80,
-            "description": "Maximum number of recent log lines to include in recentLogs."
-          }
-        }
-      },
+      "description": "Return a compact current MAA task status, schedule execution state, and current/last run for polling.",
       "safety": {
         "level": "read-only",
         "riskLevel": "read-only",
