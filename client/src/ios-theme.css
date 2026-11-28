@@ -2858,51 +2858,9 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
 
 /* Add-task control: the kit Select sizes itself to content; the footer slot is
    full width and the trigger matches the other 44px action buttons. */
-.automation-task-select-shell {
-  width: 100%;
-  min-width: 0;
-}
-
-.automation-task-select-shell > * {
-  width: 100%;
-}
-
-.automation-task-select {
-  width: 100%;
-}
-
-.automation-task-select [data-glass-host] {
-  height: 2.75rem;
-}
-
-.automation-task-select-option {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.automation-task-select-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.automation-task-select-count {
-  margin-left: auto;
-  padding-left: 0.5rem;
-  color: var(--app-text-muted);
-  font-size: 0.6875rem;
-  white-space: nowrap;
-}
 
 /* The kit Select matches its trigger width; the footer trigger is narrow, so
    give the task list enough room for names and counts. */
-.automation-task-select-shell [data-glass-popup] {
-  min-width: 16rem;
-}
 
 /* SelectField: the kit Select fills the caller's slot and takes the app's
    control surface instead of the kit's neutral fallback. */

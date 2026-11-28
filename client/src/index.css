@@ -650,9 +650,6 @@
   font-size: var(--app-font-caption);
   line-height: 1.5;
 }
-.automation-flow-progress.is-stopping {
-  color: var(--app-warning-text);
-}
 @media (max-width: 639px) {
   .automation-flow-header {
     min-height: 0;
@@ -692,184 +689,15 @@
   align-content: start;
   gap: var(--app-space-section);
 }
-.automation-monitor-surface {
-  padding: 0;
-}
-.automation-monitor-surface > .task-monitor-panel.is-compact {
-  --scrcpy-compact-inset: 0.75rem;
-  background: transparent;
-  box-shadow: none;
-  padding: 0;
-}
 .automation-monitor-surface .scrcpy-device-layout.is-compact > .space-y-3 > :not(:last-child) {
   margin-block-end: 0;
-}
-.automation-monitor-surface .scrcpy-view-header.is-compact {
-  min-height: 3.25rem;
-  padding: 0.75rem 1rem;
-  padding-right: 1rem;
 }
 .automation-monitor-surface .scrcpy-view-header.is-compact > .min-w-0,
 .automation-monitor-surface .scrcpy-view-title-row {
   width: 100%;
   min-width: 0;
 }
-.automation-monitor-surface .scrcpy-view-title-row {
-  gap: 0.5rem;
-}
-.automation-monitor-surface .scrcpy-view-status-dot {
-  width: 0.375rem;
-  height: 0.375rem;
-  flex: 0 0 0.375rem;
-}
-.automation-monitor-surface .scrcpy-view-title {
-  overflow: hidden;
-  color: var(--app-text);
-  font-size: 0.9375rem;
-  line-height: 1.25rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.automation-monitor-surface .scrcpy-view-status {
-  margin-left: auto;
-  flex: none;
-  color: var(--app-text-soft);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  line-height: 1rem;
-}
-.automation-monitor-surface .scrcpy-view-header.is-compact:has(.scrcpy-compact-disconnect) {
-  padding-right: 3.75rem;
-}
-.automation-monitor-surface .scrcpy-view-header.is-compact .scrcpy-compact-disconnect {
-  right: 0.75rem;
-}
-.automation-monitor-surface .task-monitor-panel.is-compact .scrcpy-video-frame {
-  width: calc(100% - 1.5rem);
-  margin-right: 0.75rem;
-  margin-left: 0.75rem;
-  border-radius: var(--app-continuous-radius-compact);
-  box-shadow: none;
-}
-.automation-monitor-surface .task-monitor-panel.is-compact .scrcpy-video-frame.is-empty {
-  max-height: 17rem;
-  background: var(--app-preview-frame-bg);
-}
-.automation-monitor-surface .scrcpy-empty-state {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 1rem;
-  justify-content: safe center;
-  scrollbar-width: none;
-}
-.automation-monitor-surface .scrcpy-empty-state::-webkit-scrollbar {
-  display: none;
-}
-.automation-monitor-surface .scrcpy-empty-content {
-  max-width: 18rem;
-}
-.automation-monitor-surface .device-preview-empty-icon {
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-bottom: 0.625rem;
-  border-radius: 0.875rem;
-  background: color-mix(in srgb, var(--app-surface-solid) 90%, var(--app-accent-soft));
-  box-shadow:
-    inset 0 0 0 0.5px color-mix(in srgb, var(--app-border) 65%, transparent),
-    0 2px 7px color-mix(in srgb, var(--la-base-slate-800) 8%, transparent);
-}
-.automation-monitor-surface .scrcpy-empty-description {
-  color: var(--app-text-soft);
-}
-.automation-monitor-surface .scrcpy-empty-actions {
-  margin-top: 0.75rem;
-}
-.automation-monitor-surface .task-monitor-panel.is-compact .scrcpy-preview-toolbar {
-  width: 100%;
-  min-height: 4rem;
-  gap: clamp(0.25rem, 2cqw, 0.75rem);
-  padding: 0.625rem 1rem 0.75rem;
-}
-.automation-monitor-surface .scrcpy-preview-toolbar svg {
-  width: 1rem;
-  height: 1rem;
-}
-.automation-monitor-skeleton-surface {
-  padding: 0;
-}
-.automation-monitor-skeleton {
-  container-type: inline-size;
-}
-.automation-monitor-skeleton-header {
-  display: flex;
-  min-height: 3.25rem;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-}
-.automation-monitor-skeleton-frame {
-  width: calc(100% - 1.5rem);
-  max-height: 17rem;
-  margin: 0 0.75rem;
-  overflow: hidden;
-  border-radius: var(--app-continuous-radius-compact);
-}
-.automation-monitor-skeleton-toolbar {
-  display: flex;
-  min-height: 4rem;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(0.25rem, 2cqw, 0.75rem);
-  padding: 0.625rem 1rem 0.75rem;
-}
-.automation-monitor-skeleton-toolbar .app-skeleton {
-  flex: 0 0 2.75rem;
-}
 @container (min-width: 34rem) {
-  .automation-monitor-surface .task-monitor-panel.is-compact .scrcpy-video-frame.is-empty {
-    height: 13.5rem;
-    max-height: none;
-    aspect-ratio: auto;
-  }
-
-  .automation-monitor-skeleton-frame {
-    height: 13.5rem;
-    max-height: none;
-    aspect-ratio: auto;
-  }
-
-  .automation-monitor-surface .scrcpy-empty-content {
-    display: grid;
-    max-width: 34rem;
-    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
-    grid-template-areas:
-      "icon title action"
-      "icon description action";
-    align-items: center;
-    column-gap: 1rem;
-    text-align: left;
-  }
-
-  .automation-monitor-surface .device-preview-empty-icon {
-    grid-area: icon;
-    margin: 0;
-  }
-
-  .automation-monitor-surface .scrcpy-empty-title {
-    grid-area: title;
-    align-self: end;
-  }
-
-  .automation-monitor-surface .scrcpy-empty-description {
-    grid-area: description;
-    align-self: start;
-    margin: 0;
-  }
-
-  .automation-monitor-surface .scrcpy-empty-actions {
-    grid-area: action;
-    margin: 0;
-  }
 }
 .scrcpy-preview-control.lg-button {
   flex: none;
@@ -1012,15 +840,6 @@
   background: color-mix(in srgb, var(--app-surface-solid) 36%, transparent);
   box-shadow: none;
 }
-body.automation-sorting {
-  cursor: grabbing;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.automation-sequence-drag.is-placeholder {
-  visibility: hidden;
-  cursor: default;
-}
 .automation-sequence-item:not(:last-child) .automation-sequence-node::after {
   position: absolute;
   z-index: -1;
@@ -1058,27 +877,6 @@ body.automation-sorting {
   gap: var(--app-space-2);
   padding: var(--app-space-3);
   border-top: 1px solid var(--app-border);
-}
-[data-automation-tasks] .automation-run-button.is-running:disabled {
-  cursor: progress;
-  opacity: 1 !important;
-  background: color-mix(in srgb, var(--app-accent) 11%, var(--app-surface-solid)) !important;
-  color: var(--app-accent-strong) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 24%, var(--app-border)) !important;
-}
-[data-automation-tasks] .automation-stop-button.is-stopping:disabled {
-  cursor: progress;
-  opacity: 1 !important;
-  background: var(--app-accent-soft) !important;
-  color: var(--app-accent-strong) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 28%, var(--app-border)) !important;
-}
-[data-automation-tasks] .automation-test-connection.is-testing:disabled {
-  cursor: progress;
-  opacity: 1 !important;
-  background: var(--app-accent-soft) !important;
-  color: var(--app-accent-strong) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 28%, var(--app-border)) !important;
 }
 .automation-editor-panel {
   position: sticky;
@@ -1199,26 +997,8 @@ body.automation-sorting {
   opacity: 0.42;
   cursor: not-allowed;
 }
-.dark .automation-schedule-list-heading small,
-html.dark .automation-schedule-list-heading small {
-  background: color-mix(in srgb, var(--la-base-gray-500) 28%, transparent);
-  color: color-mix(in srgb, var(--la-base-gray-150) 66%, transparent);
-}
-.automation-schedule-time-row.is-disabled {
-  opacity: 0.55;
-}
 /* Beat the global input[type="text"] solid surface so only the stepper shell shows fill. */
-.dark button.automation-schedule-add,
-html.dark button.automation-schedule-add {
-  color: color-mix(in srgb, var(--la-base-gray-150) 78%, transparent);
-  background: color-mix(in srgb, var(--la-base-gray-500) 28%, transparent);
-}
 @media (hover: hover) {
-  .dark button.automation-schedule-add:hover:not(:disabled),
-  html.dark button.automation-schedule-add:hover:not(:disabled) {
-    color: color-mix(in srgb, var(--la-base-gray-150) 92%, transparent);
-    background: color-mix(in srgb, var(--la-base-gray-500) 38%, transparent);
-  }
 }
 .automation-schedule-empty {
   display: grid;
@@ -1272,16 +1052,6 @@ html.dark button.automation-schedule-add {
   width: 1rem;
   height: 1rem;
   border-width: 1px;
-}
-.automation-notification-notice.is-success {
-  background: color-mix(in srgb, var(--la-base-emerald-600) 10%, transparent);
-  color: var(--app-success-text);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--la-base-emerald-600) 20%, transparent);
-}
-.automation-notification-notice.is-error {
-  background: color-mix(in srgb, var(--la-base-rose-600) 10%, transparent);
-  color: var(--app-danger-text);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--la-base-rose-600) 20%, transparent);
 }
 .automation-notification-channel {
   display: grid;
@@ -1371,56 +1141,6 @@ html.dark button.automation-schedule-add {
 ) {
   opacity: 1;
 }
-.automation-param-field:is(.is-checkbox, .is-star-select, .is-facility-select) .automation-field-helper {
-  padding-left: 0;
-}
-.automation-param-fields.is-grouped {
-  gap: 0;
-  overflow: hidden;
-  border-radius: var(--app-radius-lg);
-  background: var(--app-surface-muted);
-  box-shadow: inset 0 0 0 0.5px var(--automation-hairline);
-}
-.automation-param-fields.is-grouped .automation-param-field {
-  position: relative;
-  padding: 0 0.875rem;
-}
-.automation-param-fields.is-grouped .automation-param-field + .automation-param-field::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0.875rem;
-  height: 0.5px;
-  background: var(--automation-hairline);
-}
-.automation-param-fields.is-grouped .automation-field-row {
-  min-height: 3.25rem;
-}
-.automation-param-fields.is-grouped :is(
-  .automation-text-control,
-  .number-input-wrapper
-) {
-  height: 3.25rem;
-  min-height: 3.25rem;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.automation-param-fields.is-grouped .automation-field-helper {
-  margin-top: -0.25rem;
-  padding-bottom: 0.75rem;
-}
-.automation-param-fields.is-grouped .automation-param-field:focus-within {
-  background: color-mix(in srgb, var(--app-accent-soft) 22%, transparent);
-}
-.automation-param-fields.is-grouped :is(
-  .automation-text-control:focus-visible,
-  .number-input-wrapper:has(input:focus-visible)
-) {
-  background: transparent;
-  box-shadow: none;
-}
 .automation-task-editor .number-input-wrapper {
   height: 2.75rem;
   overflow: hidden;
@@ -1466,48 +1186,7 @@ html.dark button.automation-schedule-add {
 .automation-task-editor .number-input-controls button:last-child {
   border-radius: 0 var(--app-radius-md) var(--app-radius-md) 0;
 }
-.automation-composite-control > .w-px,
-.automation-composite-control > .border-l {
-  border-color: var(--app-border);
-}
-.automation-composite-control > .w-px {
-  background: var(--app-border);
-}
-.automation-composite-control > .border-l {
-  background: transparent;
-}
-.automation-composite-control > .border-l button {
-  border-radius: 0;
-  background: transparent;
-}
 @media (hover: hover) {
-  .automation-composite-control > .border-l button:hover {
-    background: var(--app-accent-soft);
-  }
-}
-.automation-stage-item.is-smart .automation-stage-row {
-  background: color-mix(in srgb, var(--app-accent-soft) 42%, transparent);
-}
-.automation-stage-pin.is-active {
-  background: var(--app-accent-soft);
-  color: var(--app-accent-strong);
-}
-.dark input.automation-stage-name-input,
-.dark .automation-stage-times input {
-  background: transparent;
-  background-color: transparent;
-}
-.automation-stage-item.is-smart :is(
-  input.automation-stage-name-input:disabled,
-  .automation-stage-times input:disabled
-) {
-  color: var(--app-text);
-  opacity: 1;
-  -webkit-text-fill-color: var(--app-text);
-}
-.automation-smart-stage-entry.is-active {
-  background: color-mix(in srgb, var(--app-accent-soft) 52%, var(--app-surface-muted));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 22%, var(--app-border));
 }
 @media (max-width: 899px) {
   .automation-sequence-panel,
@@ -1569,12 +1248,6 @@ html.dark button.automation-schedule-add {
 /* Apple Liquid Glass: automation content stays on unified solid surfaces.
    Accent is reserved for active rows and commands; only the picker and
    preview controls behave as overlapping glass. */
-[data-automation-tasks] {
-  --automation-hairline: color-mix(in srgb, var(--la-base-slate-800) 10%, transparent);
-}
-.dark [data-automation-tasks] {
-  --automation-hairline: color-mix(in srgb, var(--la-base-gray-150) 12%, transparent);
-}
 [data-automation-tasks] :is(
   .automation-flow-header,
   .automation-editor-heading,
@@ -1874,12 +1547,6 @@ svg.w-5.h-5 {
         inset 0 0 0 1px color-mix(in srgb, white 14%, transparent),
         0 7px 18px color-mix(in srgb, var(--la-base-black) 20%, transparent);
     }
-  }
-
-  .brand-action-subtle {
-    background: var(--app-accent-soft);
-    color: var(--app-accent-strong);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 18%, transparent);
   }
 
   .brand-chip {
@@ -5203,15 +4870,6 @@ html.is-standalone-pwa body {
 .drop-records-period-button:active,
 .data-statistics-filter-trigger:active {
   background: var(--app-surface-muted);
-  color: var(--app-text);
-}
-
-.automation-stage-row:active {
-  background: color-mix(in srgb, var(--app-surface-solid) 24%, transparent);
-}
-
-.automation-stage-pin:not(.is-active):active:not(:disabled) {
-  background: color-mix(in srgb, var(--app-surface-solid) 28%, transparent);
   color: var(--app-text);
 }
 
