@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bell, FolderOpen, HardDrive, PlayCircle, ShieldCheck } from 'lucide-react'
+import { Bell, FolderOpen, HardDrive, PlayCircle, ShieldCheck } from '@/icons'
 import { Button, Card, CardContent, CardHeader, Switch } from './common'
 import { desktopBridge, isDesktopRuntime, type DesktopAppInfo } from '@/desktop/bridge'
 

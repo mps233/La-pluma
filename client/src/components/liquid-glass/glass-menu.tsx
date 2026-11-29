@@ -60,6 +60,7 @@ import {
 } from '@ui-sdk/react/menu'
 import { Children, useContext, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 
+import { Check, ChevronRight } from '@/icons'
 import { GlassCard } from './glass-card'
 import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, useGlassPopup } from './glass-popup'
 
@@ -88,7 +89,6 @@ const ROW =
 /** The surface's own words: the menu's, and a submenu's. */
 const SURFACE = 'min-w-44 rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
 
-const icon = { 'aria-hidden': true, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 export function GlassMenu({ children, ...options }: GlassMenuProps) {
   const popup = useGlassPopup({ opening: 'grow' })
@@ -146,9 +146,7 @@ export function GlassMenuCheckboxItem({ children, className = '', ...rest }: Gla
     <MenuCheckboxItem data-glass-item="" className={`${ROW} ${className}`} {...rest}>
       {children}
       <MenuItemIndicator className="ml-auto pl-4">
-        <svg {...icon} strokeWidth={2.4}>
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
+        <Check className="size-4" aria-hidden />
       </MenuItemIndicator>
     </MenuCheckboxItem>
   )
@@ -201,9 +199,7 @@ export function GlassMenuSubTrigger({ children, className = '', ...rest }: Glass
   return (
     <MenuSubTrigger data-glass-item="" className={`${ROW} data-[open]:bg-current/10 ${className}`} {...rest}>
       {children}
-      <svg {...icon} className="ml-auto opacity-50 rtl:-scale-x-100">
-        <path d="M9 6l6 6-6 6" />
-      </svg>
+      <ChevronRight className="ml-auto size-4 opacity-50 rtl:-scale-x-100" aria-hidden />
     </MenuSubTrigger>
   )
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessageOr } from '../utils/errorMessage'
-import { Bell, Save, Send } from 'lucide-react'
+import { Bell, Save, Send } from '@/icons'
 import {
   cloneNotificationConfig,
   maaApi,

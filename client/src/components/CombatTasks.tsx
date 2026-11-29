@@ -3,7 +3,7 @@ import '../styles/pages/combat.css'
 import { maaApi, searchCopilot, searchParadoxCopilot, type ManualCopilotSetResult, type ScheduleExecutionResultData } from '../services/api'
 import { motion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { ChevronRight, FileText, Info, Play, Puzzle, Search, ShieldCheck, Square } from 'lucide-react'
+import { Check, ChevronRight, Eye, FileText, Info, List, Play, Puzzle, Search, Settings2, ShieldCheck, Square, StarFilled } from '@/icons'
 import Icons from './Icons'
 import { PageHeader, Button, Card, EmptyState, SmoothPanel, TruncatedText, SwipeModePager, Select } from './common'
 import { ConfirmDialog } from './common/Modal'
@@ -1876,10 +1876,7 @@ export default function CombatTasks() {
                   <div className="space-y-3 xl:sticky xl:top-24">
                     <div className="combat-workspace-section">
                       <h5 className="mb-3 flex items-center space-x-2 text-sm font-semibold text-primary">
-                        <svg className="w-4 h-4 brand-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
+                        <Settings2 className="w-4 h-4 brand-text" aria-hidden="true" />
                         <span>执行设置</span>
                       </h5>
 
@@ -2005,10 +2002,7 @@ export default function CombatTasks() {
                           icon={
                             !isLoadingSet && !isSearchingCopilot && (
                               isCopilotLinkInput(taskInputs[task.id] || '') ? (
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                </svg>
+                                <Eye className="w-4 h-4" aria-hidden="true" />
                               ) : (
                                 <Search className="h-4 w-4" strokeWidth={2} />
                               )
@@ -2076,9 +2070,7 @@ export default function CombatTasks() {
                     <div className="combat-workspace-section combat-job-list-section flex flex-1 flex-col">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-4">
                         <h5 className="flex items-center space-x-2 text-sm font-semibold text-primary">
-                          <svg className="w-4 h-4 brand-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                          </svg>
+                          <List className="w-4 h-4 brand-text" aria-hidden="true" />
                           <span>作业列表</span>
                         </h5>
                         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -2332,9 +2324,7 @@ export default function CombatTasks() {
                                             : 'border-[var(--app-border-strong)] bg-[var(--app-surface-solid)]'
                                         }`}>
                                         {isSelected && (
-                                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                          </svg>
+                                          <Check className="w-3 h-3" aria-hidden="true" />
                                         )}
                                       </span>
                                     </button>
@@ -2463,9 +2453,7 @@ export default function CombatTasks() {
                       <div className="combat-workspace-section">
                         <div className="mb-3 flex items-center justify-between gap-4">
                           <h5 className="flex items-center gap-2 text-sm font-semibold text-primary">
-                            <svg className="h-4 w-4 brand-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
+                            <FileText className="h-4 w-4 brand-text" aria-hidden="true" />
                             <span>作业输入</span>
                           </h5>
                           <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] ${isSss && taskUris.length > 1 ? 'status-danger' : 'brand-chip'}`}>
@@ -2511,9 +2499,7 @@ export default function CombatTasks() {
                       {isParadox ? (
                         <div className="combat-workspace-section">
                           <h5 className="mb-3 flex items-center space-x-2 text-sm font-semibold text-primary">
-                            <svg className="h-4 w-4 brand-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                            </svg>
+                            <Search className="h-4 w-4 brand-text" aria-hidden="true" />
                             <span>干员搜索</span>
                           </h5>
                           <div className="flex space-x-2">
@@ -2577,9 +2563,7 @@ export default function CombatTasks() {
                                         <span>/</span>
                                         <div className="flex items-center">
                                           {[...Array(stars)].map((_, i) => (
-                                            <svg key={i} className="h-3 w-3 brand-text" fill="currentColor" viewBox="0 0 20 20">
-                                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                                            </svg>
+                                            <StarFilled key={i} className="h-3 w-3 brand-text" aria-hidden="true" />
                                           ))}
                                         </div>
                                       </div>

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { Package as PackageIcon, RefreshCw, Target, TrendingUp } from 'lucide-react'
+import { Package as PackageIcon, RefreshCw, Target, TrendingUp } from '@/icons'
 import { getItemIconUrl } from '../services/api'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import type { DropRecordsProps } from '@/types/components'

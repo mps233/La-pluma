@@ -90,7 +90,7 @@ iOS / macOS 27 的 Liquid Glass 是 iOS 26 材质的精修，不是换一套语�
 
 - 桌面侧栏搜索使用官方 `GlassSearch` 适配器（工作区单层）；结果列表由组件自己维护，选择结果直接导航，侧栏导航不再做原地过滤。不要在页面里另写搜索结果列表。
 - 桌面侧栏框架使用 `GlassCard`（`la-pluma-sidebar-surface`），材质由 registry 绘制，应用 CSS 只负责框架尺寸和减少透明度 / 增强对比度降级；侧栏导航项使用 `GlassButton`：选中态 `variant="filled"` + `--app-accent-action`（实色 accent、白字），未选中态 `variant="clear"`（轻量玻璃，hover/focus 由组件处理）。
-- 顶栏主题胶囊使用 `GlassCard` 作为材质容器，内部保留三按钮和蓝色选中指示；GitHub、品牌、移动端主题触发器使用 `GlassButton`（GitHub 使用 `href`，品牌桌面保持裸链、移动端为 44px 圆钮）。
+- 顶栏主题胶囊使用 `GlassCard` 作为材质容器，内部保留三按钮和蓝色选中指示；GitHub 和移动端主题触发器使用 `GlassButton`（GitHub 使用 `href`）。品牌在桌面落在侧栏底部，作为侧栏玻璃上的裸按钮，不再叠一层玻璃；收纳布局仍保留顶栏里的 44px 品牌圆钮。
 - 移动端顶栏的品牌、主题、GitHub 圆形入口使用同一套 `GlassButton` 材质。
 - `prefers-reduced-transparency: reduce` 下由 `ios-theme.css` 把应用 chrome 退化为实色并关闭 backdrop-filter；`prefers-contrast: more` 通过应用类加强边框和文字，不依赖 registry 的内部 token。
 - `GlassLiveCardButton` 的 `live` 是逐帧重绘开关，默认关闭；只有背后确实有持续运动内容时才显式开启。静态 chrome 按钮使用默认的快照刷新，避免玻璃引擎在空闲时持续出帧。
@@ -125,6 +125,15 @@ iOS / macOS 27 的 Liquid Glass 是 iOS 26 材质的精修，不是换一套语�
 macOS 27（Golden Gate）的方向是 edge-to-edge 侧栏、滚动折射和更统一的 toolbar；La Pluma **不采用** 这套桌面壳层方向。浮动圆角侧栏是产品的有意选择，不是待修的差距。
 
 - 保留 0.75rem 内缩的浮动圆角 frame、连续圆角材质边界和现有 toolbar 结构；不要为了对齐 macOS 27 把侧栏贴边、改折射或重做 toolbar。
+- 桌面品牌位在侧栏底部（记号 + wordmark，点击回到控制台）；品牌不在桌面顶栏重复出现，收纳布局的顶栏 44px 圆钮不受影响。
+- 宽桌面侧栏 frame 的顶部与第一行卡片顶边对齐；侧栏上方留出顶栏高度的窗口条，放红绿灯和侧栏收起按钮。桌面壳内真实红绿灯接管该区域，网页版才显示装饰红绿灯；收起按钮始终保留。
+- 侧栏收起按钮带 `aria-expanded` / `aria-controls`；收起后侧栏与 frame 隐藏、工作区占满宽度，标题与活动岛让出窗口控件区域，按钮切换为展开状态。
+- 宽桌面（≥1280px）的顶栏左列显示当前工作区标题，右侧在明暗切换器旁承载全局状态胶囊；所有页面的 PageHeader 在这一宽度隐藏，标题和状态只由 chrome 承担。1024–1279px 仍由 PageHeader 承担标题与状态胶囊，避免和居中的活动岛及右侧控件重叠。
+- 新手引导入口位于「配置」页的使用引导卡片；Dashboard 不再显示入口，首次使用的自动弹窗仍保留。状态胶囊在宽桌面使用 `FloatingStatusIndicator floating={false}`，不做滚动悬浮副本。
+- 宽桌面所有工作区共享一个间距标准 `--app-workspace-gap: 0.75rem`：在该断点把 `--app-space-card`、`--app-space-section`、`--app-space-page` 统一映射到它，因此页面栈、页面级网格、卡片间距和四周留白都走同一个 token。左侧 0.75rem 由浮动侧栏 frame 提供，内容从列边缘开始；顶栏标题、右侧操作和活动岛也用同一组内缩。不要在单页里再写第二套 gap 或边距。
+- 宽桌面顶栏固定 4.25rem 高（44px 控件 + 上下各 0.75rem），页面内容从顶栏底边开始，不再额外叠加页面顶部间距；首行卡片与明暗切换器等顶栏控件之间正好是 0.75rem。
+- 宽桌面顶栏标题前显示当前工作区的图标（与侧栏导航同一图标，20px），放在 44px 圆角底板（圆角 12px）里，图标四周各 12px；底板距顶栏上下各 12px、距侧栏 frame 左边界 12px，并与标题间距 12px，与参考的 icon-before-title 结构一致。图标是装饰元素（`aria-hidden`），工作区标题仍由 h1 承担。
+- 宽桌面 Dashboard 的卡片圆角统一为 16px（流程卡、汇总卡和预览卡使用 `smoothRadius={16}` / `cornerSize="compact"`，设备小卡本来就是 16px）；连续圆角引擎保持不变，不要再混用 20px 主卡圆角。
 - 侧栏选中态保留现有的 accent 填充 + 白字/白图标；不要改成 subtle fill + 彩色图标，也不要新增左侧指示条。
 - macOS 27 的 uniform toolbar、窗口圆角收敛只作为未来可选探索，不是当前规范要求；改壳层前先出视觉对比并确认。
 - 移动端保留悬浮胶囊 tabbar 和「更多」菜单，不要按桌面侧栏规则改移动端。
@@ -219,7 +228,7 @@ macOS 27（Golden Gate）的方向是 edge-to-edge 侧栏、滚动折射和更�
 - `ios-borderless-cards` 只去掉显式 continuous-corner 卡片/面板的边框、`surface-soft` 阴影、非状态 `app-info-card` 边框、日志/设备列表阴影和 `.app-native-control` 描边；普通 `.app-card` 和 `status-*` 信息卡仍保留边框。配置/设置类页面按 ConfigManager 使用它；工具、单卡、阅读型页面按 CustomTools 不使用。
 - `app-stack-section` 放在页面内容的内层，用于区块之间的纵向间距。不要把它和 `app-page` 叠成同一个元素，除非该页只有一层内容（ConfigManager 是这种情况）。
 - Dashboard 使用 `app-page dashboard-page`，不套 `ios-workspace-page`；它是独立的高密度工作台。
-- `PageHeader` 的一级工作区标题使用 `mobileLayout="inline"`；长状态交给 `FloatingStatusIndicator` 在右侧截断。
+- `PageHeader` 的一级工作区标题使用 `mobileLayout="inline"`；长状态交给 `FloatingStatusIndicator` 在右侧截断。宽桌面由顶栏标题和状态胶囊承接，PageHeader 隐藏。
 - 其他原型按「页面原型」表的结构写，不要用这套骨架硬套日志、设备视口或三栏编排。
 
 ---
@@ -301,7 +310,7 @@ macOS 27（Golden Gate）的方向是 edge-to-edge 侧栏、滚动折射和更�
 | KPI 主数值 | `.data-readout-value.is-primary` | 30px | 600 / `tabular-nums` | 统计主指标 |
 | 代码 / 技术标识 | `font-mono` + 等宽字体族 | 12–13px | 500 | 日志、URI、命令 |
 
-- 页面主标题只使用 `PageHeader` 的 `.app-page-title`，不要在页面里重写字号和字重。
+- 页面主标题在 <1280px 只使用 `PageHeader` 的 `.app-page-title`；宽桌面由顶栏 `.la-pluma-navbar-title` 承担，不要为宽桌面另写页面内标题。
 - 标题使用 `text-wrap: balance`，正文使用 `text-wrap: pretty`；中文正文行宽 32–40em，英文 60–75ch。页面标题的尺寸由 `.app-page-title` 的响应式 token 控制，页面里不要写 clamp 或第二套字号；控件和正文保持固定值。
 - 中文标题统一用 `CjkText` 包裹标题文字：它用 BudouX 在词间插入 `<wbr>`，再由 `.app-cjk-breaks` 应用 `word-break: keep-all` 与 `overflow-wrap: anywhere`。不要手写 `<wbr>`，不要对正文使用 `keep-all`，也不要用 `Intl.Segmenter` 代替 BudouX。
 - 中文界面由全局 `:lang(zh)` 规则获得 `text-autospace: normal` 与 `text-spacing-trim: trim-start`；代码、输入框和等宽技术文本自动退出 autospace。长文正文使用 `.app-prose-zh`（`text-align: justify`，32 个汉字的行宽）；带两字缩进的长文再加 `.is-indented`（改用 `space-first`）。
@@ -568,7 +577,7 @@ iOS 风格三档 `Button` 高度由 `Button` 的 `size` 统一管理，经 `app-
 
 ### 图标
 
-- 普通功能图标优先使用已引入的 `lucide-react`；业务身份和概览图标优先复用 `Icons.tsx`。一级工作区标题与控制台一致，不添加装饰图标；不要在普通页面重复手写 SVG。
+- 图标统一取自 SF Symbols：功能图标从 `@/components/icons` 具名导入（导出名沿用产品语义，内部绑定 SF Symbols 名称），业务身份和概览图标复用 `Icons.tsx`。轮廓数据由 `client/scripts/generate-sf-symbols.mjs` 从 Apple 官方导出器生成并提交，所有符号共用一个 em 框，因此窄箭头与宽图标保持原生光学比例；不要引入第二套图标包，也不要在页面里重复手写 SVG。一级工作区标题与控制台一致，不添加装饰图标。
 - 行内或文字旁图标使用 16px，常规操作和字段图标使用 20px，页面标题或大操作使用 24px。线宽使用 1.8–2.0；11–14px 的小箭头可用 2.1–2.4 补偿。
 - `icon-well` 只用于页面、概览和卡片的内容身份图标，不能包裹普通按钮图标；它是阴影规则的命名例外。
 - 无文字操作使用 `IconButton`，调用时必须提供 `aria-label`，并提供 `title` 或 `tooltip` 作为提示；只传 `tooltip` 时不能省略 `aria-label`。有文字的操作使用 `Button icon`。

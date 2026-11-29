@@ -13,6 +13,7 @@
 import { Select, SelectContent, SelectItem, SelectLabel, SelectList, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import type { CSSProperties, ReactNode } from 'react'
 
+import { ChevronDown } from '@/icons'
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup'
 
 export type GlassSelectOption = { value: string; label: ReactNode; disabled?: boolean }
@@ -51,9 +52,7 @@ export function GlassSelect({ label, options, value, defaultValue, onValueChange
         >
           <GlassPopupAnchor popup={popup} />
           <SelectValue />
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <ChevronDown className="size-4 shrink-0 opacity-60" aria-hidden />
         </SelectTrigger>
       </div>
       <SelectContent

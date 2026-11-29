@@ -14,7 +14,7 @@ import {
   Search,
   Trash2,
   X,
-} from 'lucide-react'
+} from '@/icons'
 import { maaApi } from '../services/api'
 import { useRunStore } from '@/state'
 import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'

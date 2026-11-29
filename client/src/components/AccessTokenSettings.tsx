@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Copy, KeyRound } from 'lucide-react'
+import { Copy, KeyRound } from '@/icons'
 import { Button, Card, CardContent, CardHeader, Input } from './common'
 import { desktopBridge, isDesktopRuntime } from '@/desktop/bridge'
 import {

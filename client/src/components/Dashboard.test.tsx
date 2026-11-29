@@ -662,18 +662,4 @@ describe('Dashboard onboarding', () => {
 
     expect(getOnboardingDialog()).toBeNull()
   })
-
-  it('reopens from the PageHeader entry regardless of the seen marker', async () => {
-    window.localStorage.setItem('onboarding-seen-at', String(Date.now()))
-    await renderDashboard()
-
-    expect(getOnboardingDialog()).toBeNull()
-
-    const entry = view.container.querySelector<HTMLButtonElement>('button[aria-label="新手引导"]')
-    expect(entry).not.toBeNull()
-    await userEvent.setup().click(entry!)
-
-    await waitFor(() => expect(getOnboardingDialog()).not.toBeNull())
-    expect(getOnboardingDialog()?.getAttribute('aria-label')).toBe('新手引导')
-  })
 })

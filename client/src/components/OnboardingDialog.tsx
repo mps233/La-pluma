@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ArrowRight, Bot, Download, KeyRound, Monitor } from 'lucide-react'
+import { ArrowRight, Bot, Download, KeyRound, Monitor } from '@/icons'
 import { Button, CjkText } from './common'
 import { Modal } from './common/Modal'
 import { isDesktopRuntime } from '@/desktop/bridge'
@@ -92,7 +92,7 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
     >
       <div className="space-y-4">
         <p className="text-sm leading-6 text-secondary">
-          第一次使用 La Pluma？按下面的步骤准备好控制台。关闭后可以从控制台右上角随时重新打开。
+          第一次使用 La Pluma？按下面的步骤准备好控制台。关闭后可以从「配置」里随时重新打开。
         </p>
         <ol className="space-y-2.5">
           {steps.map((step, index) => (

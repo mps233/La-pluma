@@ -9,13 +9,14 @@ import {
   Check,
   ClipboardList,
   Filter,
+  FolderOpen,
   GraduationCap,
   Package,
   Search,
   Sparkles,
   Trash2,
   UserRoundSearch,
-} from 'lucide-react'
+} from '@/icons'
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { PageHeader, Card, SmoothPanel, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
@@ -76,13 +77,9 @@ function MaterialHierarchyNode({ node, depth = 0 }: MaterialHierarchyNodeProps) 
               ) : (
                 <div className={`default-icon w-10 h-10 rounded-lg ${getColorByDepth(depth)} flex items-center justify-center`}>
                   {hasChildren ? (
-                    <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                    </svg>
+                    <FolderOpen className="w-5 h-5 text-white" aria-hidden="true" />
                   ) : (
-                    <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                    </svg>
+                    <Package className="w-5 h-5 text-white" aria-hidden="true" />
                   )}
                 </div>
               )}
@@ -155,13 +152,9 @@ function MaterialHierarchyNode({ node, depth = 0 }: MaterialHierarchyNodeProps) 
           ) : (
             <div className={`fallback-icon w-7 h-7 rounded-lg ${getColorByDepth(depth)} flex items-center justify-center`}>
               {hasChildren ? (
-                <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                </svg>
+                <FolderOpen className="w-3.5 h-3.5 text-white" aria-hidden="true" />
               ) : (
-                <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                </svg>
+                <Package className="w-3.5 h-3.5 text-white" aria-hidden="true" />
               )}
             </div>
           )}

@@ -1,12 +1,11 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, Compass, Cpu, HardDrive, Database, PackageOpen, Play, ServerOff, Target, Thermometer, WifiOff } from 'lucide-react'
+import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, Cpu, HardDrive, Memorychip, PackageOpen, Play, ServerOff, Swords, Target, Thermometer, WifiOff } from '@/icons'
 import { getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import Icons from './Icons'
 import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText } from './common'
 import { ActivityIndicator } from '@/components/common'
 import { GlassActionButton, GlassButton } from '@/components/glass'
-import { GlassLiveCardButton } from '@/components/common'
 import { DashboardSkeleton } from './DashboardSkeleton'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useUIStore } from '@/state'
@@ -288,11 +287,7 @@ export default function Dashboard() {
   const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding())
   // Keep the guide mounted after its first open so its close animation can
   // finish, but never load it for users who already dismissed it.
-  const [onboardingLoaded, setOnboardingLoaded] = useState(onboardingOpen)
-  const openOnboarding = useCallback(() => {
-    setOnboardingLoaded(true)
-    setOnboardingOpen(true)
-  }, [])
+  const [onboardingLoaded] = useState(onboardingOpen)
   const closeOnboarding = useCallback(() => {
     markOnboardingSeen()
     setOnboardingOpen(false)
@@ -631,13 +626,6 @@ export default function Dashboard() {
               <div className="dashboard-status-slot min-w-0 flex-1 sm:flex-none">
                 <FloatingStatusIndicator className="dashboard-status-indicator w-full sm:w-auto" textClassName="truncate whitespace-nowrap" />
               </div>
-              <GlassLiveCardButton
-                onClick={openOnboarding}
-                icon={<Compass className="h-4 w-4" aria-hidden="true" />}
-                title="新手引导"
-                aria-label="新手引导"
-                className="dashboard-onboarding-entry h-9 w-9 shrink-0"
-              />
             </div>
           }
         />
@@ -705,7 +693,7 @@ export default function Dashboard() {
               className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`}
               aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}
             >
-              <Card smoothCorners className="dashboard-flow-card !p-0">
+              <Card smoothCorners smoothRadius={16} className="dashboard-flow-card !p-0">
               <div className="dashboard-flow-header">
                 <div className="flex min-w-0 items-center gap-4">
                   <div className="dashboard-flow-mark" aria-hidden="true">
@@ -887,7 +875,7 @@ export default function Dashboard() {
               <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
                 {([
                   { label: '自动化', tab: 'automation', Icon: Bot },
-                  { label: '作业', tab: 'combat', Icon: Activity },
+                  { label: '作业', tab: 'combat', Icon: Swords },
                   { label: '养成', tab: 'training', Icon: Target },
                 ] as const).map(({ label, tab, Icon }) => (
                   <button
@@ -919,7 +907,7 @@ export default function Dashboard() {
             <div className="dashboard-device-grid">
               {([
                 { label: 'CPU', pct: deviceStats.cpuPct, sub: deviceStats.load1m != null ? `负载 ${deviceStats.load1m.toFixed(1)}` : '', Icon: Cpu, value: undefined as string | undefined },
-                { label: '内存', pct: deviceStats.memPct, sub: `${deviceStats.memUsed ?? '--'} / ${deviceStats.memTotal ?? '--'}`, Icon: Database, value: undefined as string | undefined },
+                { label: '内存', pct: deviceStats.memPct, sub: `${deviceStats.memUsed ?? '--'} / ${deviceStats.memTotal ?? '--'}`, Icon: Memorychip, value: undefined as string | undefined },
                 { label: '磁盘', pct: deviceStats.diskPct, sub: `${deviceStats.diskUsed ?? '--'} / ${deviceStats.diskTotal ?? '--'}`, Icon: HardDrive, value: undefined as string | undefined },
                 { label: '温度', pct: undefined, sub: '', Icon: Thermometer, value: deviceStats.temp != null ? `${deviceStats.temp}°C` : '--' },
               ] as const).map(({ label, pct, sub, Icon, value }) => {
@@ -969,7 +957,7 @@ export default function Dashboard() {
         )}
 
         <div className="dashboard-summary-grid">
-          <Card smoothCorners className="dashboard-summary-card is-status !p-0">
+          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-status !p-0">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">
@@ -1025,7 +1013,7 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          <Card smoothCorners className="dashboard-summary-card is-stages !p-0">
+          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-stages !p-0">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">
@@ -1072,7 +1060,7 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          <Card smoothCorners className="dashboard-summary-card is-training !p-0">
+          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-training !p-0">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">
@@ -1124,7 +1112,7 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          <Card smoothCorners className="dashboard-summary-card is-drops !p-0">
+          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-drops !p-0">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">

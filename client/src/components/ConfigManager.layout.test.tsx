@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -135,7 +135,7 @@ describe('ConfigManager layout surfaces', () => {
     expect(page?.querySelector('.app-page-header-icon')).toBeNull()
 
     const cards = page?.querySelectorAll('.app-card[data-smooth-corners="true"]') ?? []
-    expect(cards).toHaveLength(6)
+    expect(cards).toHaveLength(7)
     cards.forEach((card) => {
       expect(card.classList.contains('!p-0')).toBe(true)
       expect(card.querySelector(':scope > .app-card-smooth-surface')).not.toBeNull()
@@ -148,10 +148,11 @@ describe('ConfigManager layout surfaces', () => {
     expect(primaryColumn?.classList.contains('min-w-0')).toBe(true)
     expect(secondaryColumn?.classList.contains('min-w-0')).toBe(true)
     expect(Array.from(primaryColumn?.querySelectorAll(':scope > .app-card') ?? [])).toEqual([cards[3]])
-    expect(Array.from(secondaryColumn?.querySelectorAll(':scope > .app-card') ?? [])).toEqual([cards[4]])
+    expect(Array.from(secondaryColumn?.querySelectorAll(':scope > .app-card') ?? [])).toEqual([cards[4], cards[5]])
     expect(cards[0]?.classList.contains('config-editor-card')).toBe(true)
     expect(cards[3]?.classList.contains('config-directory-card')).toBe(true)
-    expect(cards[4]?.classList.contains('config-update-card')).toBe(true)
+    expect(cards[4]?.classList.contains('config-onboarding-card')).toBe(true)
+    expect(cards[5]?.classList.contains('config-update-card')).toBe(true)
     expect(page?.querySelectorAll(':scope > .app-card')).toHaveLength(0)
     expect(cards[0]?.querySelector(':scope > .app-card-smooth-surface > .app-card-content')).not.toBeNull()
 
@@ -179,6 +180,16 @@ describe('ConfigManager layout surfaces', () => {
     const configPath = Array.from(page?.querySelectorAll('p') ?? []).find(element => element.textContent === '/tmp/la-pluma')
     expect(configPath?.classList.contains('break-all')).toBe(false)
     expect(configPath?.classList.contains('break-words')).toBe(true)
+  })
+
+  it('opens the onboarding guide from the configuration entry', async () => {
+    render(<ConfigManager />)
+    await flush()
+
+    await user.click(screen.getByRole('button', { name: '打开引导' }))
+
+    await waitFor(() => expect(screen.getByRole('dialog', { name: '新手引导' })).toBeTruthy())
+    expect(screen.getByRole('dialog', { name: '新手引导' }).textContent).toContain('创建第一个自动化任务')
   })
 
   it('switches configuration sections with a horizontal swipe', async () => {

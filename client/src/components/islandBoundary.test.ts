@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest'
 
 /**
- * The island provider, surface, activity adapters, islandcn visuals, and the
- * hugeicons package are one lazy chunk. Keep them out of the entry imports.
+ * The island provider, surface, activity adapters, and islandcn visuals are one
+ * lazy chunk. Keep them out of the entry imports.
  */
 const sources = import.meta.glob(['../App.tsx', './Layout.tsx', './IslandHost.tsx'], {
   query: '?raw',

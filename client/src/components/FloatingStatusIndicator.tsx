@@ -12,6 +12,8 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 interface FloatingStatusIndicatorProps {
   className?: string
   textClassName?: string
+  /** Docked copies follow a page-header anchor; chrome copies stay in place. */
+  floating?: boolean
 }
 
 /**
@@ -19,7 +21,7 @@ interface FloatingStatusIndicatorProps {
  * "就绪"状态始终显示在原位置
  * 其他状态在原位置可见时显示在原位置，滚出页面可视区后悬浮到右上角
  */
-export default function FloatingStatusIndicator({ className = '', textClassName = '' }: FloatingStatusIndicatorProps) {
+export default function FloatingStatusIndicator({ className = '', textClassName = '', floating = true }: FloatingStatusIndicatorProps) {
   const { message, messageType, isActive, runStatus, backendStatus, backendMessage } = useStatusStore(useShallow(state => ({
     message: state.message,
     messageType: state.messageType,
@@ -48,6 +50,7 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
   // leaves the scroll host, so notifications stay reachable without moving the
   // pill's default position.
   useEffect(() => {
+    if (!floating) return
     const anchor = anchorRef.current
     if (!anchor) return
 
@@ -82,7 +85,7 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
       scrollTarget.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
-  }, [])
+  }, [floating])
 
   // 显示文本：有消息显示消息，运行中显示运行态，否则显示干员台词
   const isBackendChecking = isOnline && (backendStatus === 'unknown' || backendStatus === 'checking')
@@ -152,7 +155,7 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
 
       {/* The docked copy is off-screen here; the live region above already
           announced the message, so the fixed copy stays hidden from AT. */}
-      {!isReady && isDockedOutOfView && (
+      {floating && !isReady && isDockedOutOfView && (
         <div className="floating-status-overlay" aria-hidden="true">
           {indicatorContent}
         </div>

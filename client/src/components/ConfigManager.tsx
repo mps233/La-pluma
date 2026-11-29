@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react'
 import { maaApi } from '../services/api'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
 import {
   Cable,
   Clock3,
+  Compass,
   Download,
   FolderOpen,
   LockKeyhole,
@@ -15,7 +16,7 @@ import {
   Save,
   Search,
   SlidersHorizontal,
-} from 'lucide-react'
+} from '@/icons'
 import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Checkbox, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore } from '@/state'
@@ -24,12 +25,16 @@ import FloatingStatusIndicator from './FloatingStatusIndicator'
 import DesktopSettings from './DesktopSettings'
 import AccessTokenSettings from './AccessTokenSettings'
 import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'
+import { markOnboardingSeen } from '../utils/onboarding'
 import type {
   MaaConnectionConfig,
   AutoUpdateConfig,
   ConfigSection,
   UpdateStatus
 } from '@/types/components'
+
+// The guide is only loaded when the settings entry opens it.
+const OnboardingDialog = lazy(() => import('./OnboardingDialog'))
 
 const isRecord = (value: unknown): value is Record<string, unknown> => (
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -150,6 +155,16 @@ export default function ConfigManager() {
   const [discoveringDevices, setDiscoveringDevices] = useState(false)
   const [testingConnection, setTestingConnection] = useState(false)
   const [connectionFeedback, setConnectionFeedback] = useState<ConnectionFeedback | null>(null)
+  const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [onboardingLoaded, setOnboardingLoaded] = useState(false)
+  const openOnboarding = useCallback(() => {
+    setOnboardingLoaded(true)
+    setOnboardingOpen(true)
+  }, [])
+  const closeOnboarding = useCallback(() => {
+    markOnboardingSeen()
+    setOnboardingOpen(false)
+  }, [])
   const didInitializeRef = useRef(false)
   const autoUpdateTouchedRef = useRef(false)
   const autoUpdateRevisionRef = useRef(0)
@@ -679,6 +694,12 @@ export default function ConfigManager() {
         )}
       />
 
+      {onboardingLoaded && (
+        <Suspense fallback={null}>
+          <OnboardingDialog isOpen={onboardingOpen} onClose={closeOnboarding} />
+        </Suspense>
+      )}
+
       <div className="w-full" data-config-sections>
         <GlassSegmented
           options={configSections.map(section => ({ label: section.name, icon: section.icon }))}
@@ -1029,6 +1050,34 @@ export default function ConfigManager() {
         </div>
 
         <div className="config-workspace-secondary app-stack-section min-w-0">
+      <Card smoothCorners className="config-onboarding-card !p-0">
+        <CardHeader title="新手引导" />
+        <CardContent className="app-stack-card">
+          <section className="surface-soft rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-label="新手引导">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 items-start gap-4">
+                <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
+                  <Compass size={18} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-primary"><CjkText>重新查看准备步骤</CjkText></h3>
+                  <p className="mt-1 text-xs leading-5 text-tertiary">访问令牌、第一个自动化任务与安装步骤。</p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openOnboarding}
+                icon={<Compass size={16} aria-hidden="true" />}
+              >
+                打开引导
+              </Button>
+            </div>
+          </section>
+        </CardContent>
+      </Card>
+
       <Card smoothCorners className="config-update-card !p-0">
         <CardHeader title="组件更新" />
         <CardContent className="app-stack-card">

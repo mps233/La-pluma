@@ -117,7 +117,7 @@ Props：
 
 ```tsx
 import { Button, IconButton } from '@/components/common'
-import { RefreshCw, Save } from 'lucide-react'
+import { RefreshCw, Save } from '@/icons'
 
 <Button variant="primary" icon={<Save />}>保存</Button>
 <Button variant="danger" loading={deleting}>删除</Button>

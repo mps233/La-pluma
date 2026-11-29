@@ -1,17 +1,17 @@
-import { Monitor, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { Monitor, Moon, Sun, type IconComponent } from '@/icons'
 import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/glass'
 import { GlassMenu } from './LayoutGlassChrome'
 import { useUIStore } from '@/state'
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
-const systemThemeOption: { value: ThemeMode; label: string; icon: LucideIcon } = {
+const systemThemeOption: { value: ThemeMode; label: string; icon: IconComponent } = {
   value: 'system',
   label: '跟随系统',
   icon: Monitor,
 }
 
-const themeOptions: Array<{ value: ThemeMode; label: string; icon: LucideIcon }> = [
+const themeOptions: Array<{ value: ThemeMode; label: string; icon: IconComponent }> = [
   { value: 'light', label: '亮色模式', icon: Sun },
   { value: 'dark', label: '暗色模式', icon: Moon },
   systemThemeOption,

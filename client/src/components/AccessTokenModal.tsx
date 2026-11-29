@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { KeyRound } from 'lucide-react'
+import { KeyRound } from '@/icons'
 import { Button, Input } from './common'
 import { Modal } from './common/Modal'
 import { readAccessToken, writeAccessToken } from '@/utils/accessToken'

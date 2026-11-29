@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, RefreshCw, Share2, SquarePlus } from 'lucide-react'
+import { Download, RefreshCw, Share2, SquarePlus } from '@/icons'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useStatusStore } from '@/state'
 import { GlassCard } from '@/components/glass'

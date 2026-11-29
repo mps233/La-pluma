@@ -30,6 +30,8 @@
 
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 
+import { ArrowRight } from '@/icons'
+
 import { GlassLayer, type GlassMaterial } from './glass-layer'
 
 export type GlassActionState = 'idle' | 'pending' | 'success'
@@ -108,14 +110,7 @@ const BEND: CSSProperties = { scale: 'var(--glass-bend, 1)' }
 const ease = 'duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none'
 
 const svg = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const
-// Optically centred: the head carries the weight, so the arrow sits one unit left of the
-// box centre and reads as centred in the droplet.
-const Arrow = () => (
-  <svg {...svg} strokeWidth="2">
-    <path d="M4 12h14" />
-    <path d="m11 5 7 7-7 7" />
-  </svg>
-)
+const Arrow = () => <ArrowRight className="size-4" aria-hidden />
 const Spinner = () => (
   <svg {...svg} strokeWidth="2.5" data-glass-spin="">
     <path d="M21 12a9 9 0 1 1-6.22-8.56" />

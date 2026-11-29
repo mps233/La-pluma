@@ -4,7 +4,7 @@ import { useImperativeHandle, useLayoutEffect, useState, useEffect, useEffectEve
 import { createPortal } from 'react-dom'
 import { generateTrainingPlan, maaApi, type TaskConfig } from '../services/api'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Pin, Play, Plus, SlidersHorizontal, Square, Trash2 } from 'lucide-react'
+import { AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Pin, Play, Plus, SlidersHorizontal, Square, StarFilled, Trash2 } from '@/icons'
 import Icons from './Icons'
 import ScreenMonitor from './ScreenMonitor'
 import NotificationSettings from './NotificationSettings'
@@ -3172,9 +3172,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                                         className="flex-1 px-1.5 bg-white/5 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center rounded-tr-xl"
                                         aria-label={`增加${field.label}执行次数`}
                                       >
-                                        <svg className="w-3 h-3 text-tertiary" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
-                                        </svg>
+                                        <ChevronUp className="w-3 h-3 text-tertiary" aria-hidden="true" />
                                       </button>
                                       <div className="w-full h-px bg-white/10"></div>
                                       <button
@@ -3189,9 +3187,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                                         className="flex-1 px-1.5 bg-white/5 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center rounded-br-xl"
                                         aria-label={`减少${field.label}执行次数`}
                                       >
-                                        <svg className="w-3 h-3 text-tertiary" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                                        </svg>
+                                        <ChevronDown className="w-3 h-3 text-tertiary" aria-hidden="true" />
                                       </button>
                                     </div>
                                   </div>
@@ -3219,9 +3215,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                                           />
                                           <span className="group-hover:text-[var(--app-accent)] transition-colors flex items-center space-x-1">
                                             <span>{star}</span>
-                                            <svg className="w-3.5 h-3.5 brand-text" fill="currentColor" viewBox="0 0 20 20">
-                                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                                            </svg>
+                                            <StarFilled className="w-3.5 h-3.5 brand-text" aria-hidden="true" />
                                           </span>
                                         </label>
                                       );

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import '../styles/pages/roguelike.css'
 import { GlassSegmented } from '@/components/glass'
-import { Check, Play, Square } from 'lucide-react'
+import { Check, Play, Square } from '@/icons'
 import { maaApi } from '../services/api'
 import { PageHeader, Input, Select, Button, SmoothPanel, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { CheckboxField } from '@/components/common/fields'

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, Search, Settings2, Swords, Wrench } from 'lucide-react'
+import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, PanelLeftClose, PanelLeftOpen, Search, Settings2, Swords, Wrench } from '@/icons'
 import { GlassButton, GlassCard, GlassSearch } from '@/components/glass'
 import { GlassLiveCardButton } from '@/components/common'
 import { GlassMenu, GlassNav } from './LayoutGlassChrome'
+import FloatingStatusIndicator from './FloatingStatusIndicator'
 import ThemeToggle from './ThemeToggle'
 import IslandHost from './IslandHost'
 import AsciiFieldBackdrop from './backgrounds/AsciiFieldBackdrop'
@@ -141,6 +142,7 @@ export default function Layout({ children }: LayoutProps) {
   const restoreFrame = useRef<number | null>(null)
   const scrollRestoreCleanupRef = useRef<(() => void) | null>(null)
   const { folded: tabBarFolded, open: openTabBar, barRef: tabBarRef } = useTabBarFold()
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   // Clear glass repaints on every scroll frame (and snapshots the page).
   // A touch tab bar uses the fixed tinted body instead; a mouse keeps clear.
   // (The tab bar is tinted in every compact layout, so the pointer type no longer decides its material.)
@@ -314,6 +316,8 @@ export default function Layout({ children }: LayoutProps) {
 
   const activePrimaryMobileIndex = mobileTabs.findIndex(tab => tab.id === activeTab)
   const isOverflowActive = overflowTabs.some(tab => tab.id === activeTab)
+  const activeTabDefinition = tabs.find(tab => tab.id === activeTab)
+  const activeTabName = activeTabDefinition?.name ?? ''
   const mobileNavItems = mobileTabs.map(tab => ({
     id: tab.id,
     label: tab.name,
@@ -357,8 +361,29 @@ export default function Layout({ children }: LayoutProps) {
 
   return (
     <div className="view view-main la-pluma-view">
-      <div ref={pageRef} className="page no-swipeback la-pluma-page" data-name="la-pluma">
+      <div ref={pageRef} className="page no-swipeback la-pluma-page" data-name="la-pluma" data-active-tab={activeTab} data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}>
         <AsciiFieldBackdrop />
+        {/* macOS-style strip above the sidebar: decorative window lights (the
+            real ones take over in the desktop shell) and the sidebar toggle. */}
+        <div className="la-pluma-window-controls">
+          <span className="la-pluma-window-lights" aria-hidden="true">
+            <span className="la-pluma-window-light is-red" />
+            <span className="la-pluma-window-light is-yellow" />
+            <span className="la-pluma-window-light is-green" />
+          </span>
+          <button
+            type="button"
+            className="la-pluma-sidebar-toggle"
+            aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="la-pluma-sidebar"
+            onClick={() => setSidebarCollapsed(collapsed => !collapsed)}
+          >
+            {sidebarCollapsed
+              ? <PanelLeftOpen aria-hidden="true" />
+              : <PanelLeftClose aria-hidden="true" />}
+          </button>
+        </div>
         <div className="la-pluma-sidebar-frame" aria-hidden="true">
           {/* Static colour for the clear GlassCard to frost; the animated ASCII field is left to the page. */}
           <div className="la-pluma-sidebar-aurora" />
@@ -381,10 +406,26 @@ export default function Layout({ children }: LayoutProps) {
               </div>
             </div>
             <div className="title">
-              <h1 className="la-pluma-navbar-title">{tabs.find(tab => tab.id === activeTab)?.name}</h1>
+              {activeTabDefinition && (
+                <span className="la-pluma-navbar-title-icon" aria-hidden="true">
+                  <TabIcon tab={activeTabDefinition} size="h-[1.25rem] w-[1.25rem]" />
+                </span>
+              )}
+              {/* The page header owns the document heading on compact layouts;
+                  phones leave it to this navbar title, so keep it an h1. */}
+              <h1 className="la-pluma-navbar-title">{activeTabName}</h1>
             </div>
             <div className="right">
               <div className="la-pluma-navbar-actions">
+                {/* Desktop chrome carries the live status pill; compact layouts
+                    keep the copy inside the page header. */}
+                <div className="la-pluma-navbar-status">
+                  <FloatingStatusIndicator
+                    floating={false}
+                    className="w-full"
+                    textClassName="truncate whitespace-nowrap"
+                  />
+                </div>
                 <ThemeToggle />
                 <GlassLiveCardButton
                   href="https://github.com/mps233/La-pluma"
@@ -401,7 +442,7 @@ export default function Layout({ children }: LayoutProps) {
         </header>
 
         <div className="la-pluma-page-body">
-          <aside className="la-pluma-sidebar" aria-label="主要功能">
+          <aside id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能">
             <search className="la-pluma-sidebar-search" role="search">
               <GlassSearch
                 label="搜索工作区"
@@ -453,10 +494,24 @@ export default function Layout({ children }: LayoutProps) {
                 </div>
               ))}
             </nav>
+
+            {/* The desktop brand lives at the sidebar's foot; the compact layouts
+                keep their 44px glass circle in the navbar instead. */}
+            <div className="la-pluma-sidebar-footer">
+              <button
+                type="button"
+                className="link la-pluma-brand-link"
+                aria-label="La Pluma 控制台"
+                onClick={() => navigateToTab('dashboard')}
+              >
+                <img src={brandMark} alt="" className="la-pluma-brand-mark" />
+                <span>La Pluma</span>
+              </button>
+            </div>
           </aside>
 
           <main className="la-pluma-scroll-host">
-            <div className="la-pluma-content app-shell">
+            <div className="la-pluma-content app-shell" data-active-tab={activeTab}>
               {pageContent}
             </div>
           </main>

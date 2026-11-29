@@ -8,7 +8,7 @@ import {
   ShoppingBag,
   Sparkles,
   Wrench,
-} from 'lucide-react'
+} from '@/icons'
 import { maaApi } from '../services/api'
 import { useStatusStore } from '@/state'
 import { Button, Card, CardContent, EmptyState, Input, Loading, PageHeader, Switch, CjkText } from './common'

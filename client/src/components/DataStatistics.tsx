@@ -19,7 +19,7 @@ import {
   Search,
   TrendingUp,
   Users,
-} from 'lucide-react'
+} from '@/icons'
 import Icons from './Icons'
 import DropRecords from './DropRecords'
 import StatisticsSummary from './StatisticsSummary'

@@ -117,6 +117,9 @@
   --app-radius-lg: var(--la-radius-16);
   --app-continuous-radius: var(--la-radius-20);
   --app-continuous-radius-compact: var(--la-radius-16);
+  /* One workspace grid gap for card-to-card spacing, section stacks, and the
+     page edge on the wide desktop layout. */
+  --app-workspace-gap: 0.75rem;
   --app-space-card: var(--la-space-14);
   --app-space-section: var(--la-space-18);
   --app-space-page: var(--la-space-20);
@@ -381,6 +384,10 @@ html.la-pluma-standalone #app-root .page {
   -webkit-tap-highlight-color: transparent;
 }
 
+.la-pluma-window-controls {
+  display: none;
+}
+
 .la-pluma-sidebar-frame {
   display: none;
 }
@@ -445,6 +452,23 @@ html.la-pluma-standalone #app-root .page {
   line-height: 1.2;
 }
 
+/* The wide-desktop workspace title carries the active workspace icon in a
+   small tile, matching the reference layout's icon-before-title header. */
+.la-pluma-navbar-title-icon {
+  display: none;
+  /* 20px icon + 12px on every side; the 44px tile then sits 12px from the
+     topbar's top and bottom and 12px before the title, matching the grid. */
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  background: var(--app-surface-muted);
+  color: var(--app-text);
+  box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
 .la-pluma-navbar-left,
 .la-pluma-navbar-actions {
   display: flex;
@@ -454,6 +478,12 @@ html.la-pluma-standalone #app-root .page {
 
 .la-pluma-navbar-actions {
   gap: 0;
+}
+
+/* Desktop exposes the live status pill beside the theme control. Compact
+   layouts hide this copy and keep the one docked in the page header. */
+.la-pluma-navbar-status {
+  display: none;
 }
 
 /* The islandcn stage is drawn from the navbar's content column. The engine's top metric already
@@ -584,6 +614,26 @@ html.la-pluma-standalone #app-root .page {
     padding-left: calc(1.5rem + 0.75rem);
   }
 
+  /* Keep the brand footer visible when the viewport is short: only the
+     navigation list scrolls, while search and identity stay put. */
+  .la-pluma-app .la-pluma-sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 6px;
+    margin: -6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-footer {
+    flex: none;
+  }
+
   .la-pluma-app .la-pluma-navbar {
     position: absolute;
     top: 0;
@@ -640,8 +690,20 @@ html.la-pluma-standalone #app-root .page {
 
   .la-pluma-app .la-pluma-navbar .navbar-inner {
     z-index: 2;
+    /* The desktop brand sits in the sidebar foot, so the left column goes away;
+       the workspace title takes the slot from the wide-desktop breakpoint up. */
+    grid-template-columns: minmax(0, 1fr) auto;
     padding-right: 2rem;
     padding-left: calc(var(--la-pluma-sidebar-width) + 1.25rem);
+  }
+
+  .la-pluma-app .la-pluma-navbar .navbar-inner > .left {
+    display: none;
+  }
+
+  .la-pluma-app .la-pluma-navbar .title {
+    justify-self: start;
+    text-align: left;
   }
 
   .la-pluma-app .la-pluma-page-body {
@@ -982,6 +1044,45 @@ html.la-pluma-standalone #app-root .page {
 
 .la-pluma-sidebar-nav-group:first-child .la-pluma-sidebar-nav-label {
   padding-top: 0;
+}
+
+/* The desktop brand closes the sidebar instead of opening the navbar. It is a
+   bare control on the sidebar's own glass, never a second glass surface. */
+.la-pluma-sidebar-footer {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--app-border);
+}
+
+.la-pluma-brand-link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0.875rem;
+  background: transparent;
+  color: var(--app-text);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+@media (hover: hover) {
+  .la-pluma-brand-link:hover {
+    background: var(--app-surface-muted);
+  }
+}
+
+.la-pluma-brand-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+  outline-offset: 2px;
 }
 
 .la-pluma-tab-link {
@@ -1979,96 +2080,6 @@ html.dark .la-pluma-app .dashboard-page .dashboard-summary-card .surface-soft {
     gap: var(--dashboard-card-gap);
   }
 
-  /* Keep the dashboard title in the normal content flow. The translucent
-     gradient belongs to the top three-button Navbar, not this section. */
-  .la-pluma-app .dashboard-page .app-page-header {
-    box-sizing: border-box;
-    min-height: 0;
-    margin: 0;
-    padding: 0.25rem 0 1rem;
-    align-items: center;
-    flex-direction: row;
-    gap: 0.75rem;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-heading {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-    align-items: center;
-    gap: 0.75rem;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-header-icon {
-    display: flex;
-    width: 2.75rem;
-    height: 2.75rem;
-    flex: 0 0 2.75rem;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-subtitle {
-    display: none;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-title {
-    font-size: 2rem;
-    font-weight: 700;
-    line-height: 1;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-actions {
-    width: auto;
-    min-width: 0;
-    min-height: 0;
-    justify-content: flex-end;
-  }
-
-  /* Phones hide page headers app-wide. Keep the Dashboard onboarding entry
-     reachable in a compact action row while the duplicate heading stays hidden. */
-  .la-pluma-app .dashboard-page .app-page-header {
-    position: relative !important;
-    width: auto !important;
-    height: auto !important;
-    overflow: visible !important;
-    clip: auto !important;
-    clip-path: none !important;
-    pointer-events: auto !important;
-    padding: 0 0 0.25rem !important;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-header .app-page-heading {
-    display: none !important;
-  }
-
-  .la-pluma-app .dashboard-page .app-page-header.is-mobile-inline .app-page-actions {
-    width: auto !important;
-    max-width: none !important;
-    flex: none !important;
-    justify-content: flex-end !important;
-    margin-left: auto !important;
-  }
-
-  .la-pluma-app .dashboard-page .dashboard-page-actions {
-    width: auto;
-    min-width: 0;
-  }
-
-  .la-pluma-app .dashboard-page .dashboard-status-slot {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 100%;
-    overflow: visible;
-  }
-
-  .la-pluma-app .dashboard-page .dashboard-status-slot > * {
-    max-width: 100%;
-  }
-
-  .la-pluma-app .dashboard-page .dashboard-status-indicator {
-    max-width: 100%;
-    overflow: hidden;
-  }
-
   .la-pluma-app .dashboard-page .dashboard-flow-layout {
     margin-top: 0;
     margin-bottom: 0;
@@ -2884,4 +2895,203 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
 
 .glass-select-field [data-glass-popup] {
   min-width: 12rem;
+}
+
+/* Wide desktop chrome: the navbar owns the workspace title and the live status
+   pill, and page headers stop repeating the heading. The pill needs roughly
+   9rem beside the theme and GitHub controls while the compact island keeps the
+   centre; below this width the page header still carries the title and pill. */
+@media (min-width: 1280px) {
+  .la-pluma-app .la-pluma-navbar-title {
+    display: block;
+  }
+
+  .la-pluma-app .la-pluma-navbar-title-icon {
+    display: inline-flex;
+  }
+
+  .la-pluma-app .la-pluma-navbar .title {
+    gap: 0.75rem;
+  }
+
+  .la-pluma-app .la-pluma-navbar-status {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 9rem;
+    align-items: center;
+  }
+
+  .la-pluma-app .la-pluma-navbar-status .floating-status-indicator {
+    max-width: 100%;
+  }
+
+  .la-pluma-app .app-page-header {
+    display: none;
+  }
+
+  /* One workspace spacing standard: the same 0.75rem drives every card stack,
+     every page-level grid, and the workspace edge. The floating sidebar already
+     contributes the left 0.75rem inset, so the content starts at its column
+     edge; the navbar and island use the same insets so the title, actions, and
+     cards share one left and right edge on every workspace. */
+  .la-pluma-app {
+    /* 44px controls + 12px above and below: the topbar's own padding and the
+       first card gap share the grid's 0.75rem, so the card sits 12px below the
+       theme control instead of 12px below the (taller) navbar box. */
+    --app-navbar-height: 4.25rem;
+    --app-space-card: var(--app-workspace-gap);
+    --app-space-section: var(--app-workspace-gap);
+    --app-space-page: var(--app-workspace-gap);
+  }
+
+  .la-pluma-app .la-pluma-content {
+    padding-top: calc(var(--app-navbar-height) + var(--app-safe-area-top));
+    padding-right: var(--app-workspace-gap);
+    padding-bottom: var(--app-workspace-gap);
+    padding-left: 0;
+  }
+
+  /* The page element must not add a second bottom gutter on top of the content
+     padding, otherwise the last card sits 24px from the edge instead of 12px. */
+  .la-pluma-app .app-page {
+    padding-bottom: 0;
+  }
+
+  /* The dashboard summary grid is the one card grid with a hard-coded gap. */
+  .la-pluma-app .dashboard-page .dashboard-summary-grid {
+    gap: var(--app-workspace-gap);
+  }
+
+  .la-pluma-app .la-pluma-navbar .navbar-inner {
+    padding-right: var(--app-workspace-gap);
+    padding-left: var(--la-pluma-sidebar-width);
+  }
+
+  .la-pluma-app .la-pluma-island-layer {
+    right: var(--app-workspace-gap);
+    left: var(--la-pluma-sidebar-width);
+  }
+
+  /* macOS-style window strip above the sidebar. The real traffic lights own
+     this area in the desktop shell; the web build shows decorative ones. */
+  .la-pluma-app .la-pluma-window-controls {
+    display: flex;
+    position: fixed;
+    z-index: 65;
+    top: 0;
+    left: 0;
+    height: var(--app-navbar-height);
+    align-items: center;
+    gap: 0.75rem;
+    padding-left: 1.5rem;
+  }
+
+  .la-pluma-window-lights {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .la-pluma-window-light {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--la-black) 20%, transparent);
+  }
+
+  .la-pluma-window-light.is-red {
+    background: #ff5f57;
+  }
+
+  .la-pluma-window-light.is-yellow {
+    background: #febc2e;
+  }
+
+  .la-pluma-window-light.is-green {
+    background: #28c840;
+  }
+
+  .la-pluma-sidebar-toggle {
+    display: inline-flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 0.625rem;
+    background: transparent;
+    color: var(--app-text-muted);
+    cursor: pointer;
+    transition: background 180ms ease, color 180ms ease;
+  }
+
+  .la-pluma-sidebar-toggle svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  @media (hover: hover) {
+    .la-pluma-sidebar-toggle:hover {
+      background: var(--app-surface-muted);
+      color: var(--app-text);
+    }
+  }
+
+  .la-pluma-sidebar-toggle:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+    outline-offset: 2px;
+  }
+
+  .la-pluma-app.is-desktop-shell .la-pluma-window-lights {
+    visibility: hidden;
+  }
+
+  /* The native macOS titlebar centres its traffic lights above the web strip's
+     centre; nudge the web toggle onto the same baseline in the desktop shell. */
+  .la-pluma-app.is-desktop-shell .la-pluma-sidebar-toggle {
+    margin-bottom: 0.625rem;
+  }
+
+  /* The sidebar begins where the first card row begins. */
+  .la-pluma-app .la-pluma-sidebar-frame {
+    top: var(--app-navbar-height);
+  }
+
+  .la-pluma-app .la-pluma-sidebar {
+    top: var(--app-navbar-height);
+    height: calc(var(--la-pluma-viewport-height) - var(--app-navbar-height) - 0.75rem);
+  }
+
+  /* Collapsed sidebar: the window strip stays, the workspace takes the full
+     width, and the title clears the window controls. */
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-frame,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar {
+    display: none;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-page-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-content {
+    padding-left: 0.75rem;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-navbar .navbar-inner {
+    padding-left: 8.75rem;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-island-layer {
+    left: 8.75rem;
+  }
+}
+
+@media (min-width: 1440px) {
+  .la-pluma-app .la-pluma-navbar-status {
+    max-width: 14rem;
+  }
 }

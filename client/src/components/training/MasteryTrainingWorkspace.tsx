@@ -16,7 +16,7 @@ import {
   Sparkles,
   Square,
   Trash2,
-} from 'lucide-react'
+} from '@/icons'
 import {
   Card,
   Button,

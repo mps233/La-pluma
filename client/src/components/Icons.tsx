@@ -21,14 +21,14 @@ import {
   Swords,
   TrendingUp,
   Users,
-  type LucideIcon,
-} from 'lucide-react'
+  type IconComponent,
+} from '@/icons'
 
 interface IconProps {
   className?: string
 }
 
-function createIcon(Icon: LucideIcon, defaultClassName = 'h-4 w-4') {
+function createIcon(Icon: IconComponent, defaultClassName = 'h-4 w-4') {
   function DomainIcon({ className = defaultClassName }: IconProps) {
     return <Icon className={className} strokeWidth={1.9} aria-hidden="true" />
   }

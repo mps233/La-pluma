@@ -43,6 +43,11 @@ vi.mock('framer-motion', async () => {
 
 vi.mock('./ThemeToggle', () => ({ default: () => <button type="button">主题</button> }))
 vi.mock('./IslandHost', () => ({ default: () => null }))
+vi.mock('./FloatingStatusIndicator', () => ({
+  default: ({ floating }: { floating?: boolean }) => (
+    <span className="floating-status-indicator" data-floating={String(floating)}>状态</span>
+  ),
+}))
 vi.mock('@/services/operatorQuotes', () => ({
   DEFAULT_OPERATOR_QUOTE: {
     operatorId: 'char_002_amiya',
@@ -297,7 +302,7 @@ describe('top-level application navigation', () => {
     const dashboardIcon = mobileTrack.querySelector('[data-lg-item="0"] svg')
     expect(mobileTrack.getAttribute('role')).toBe('tablist')
     expect(mobileTrack.getAttribute('aria-label')).toBe('主要功能')
-    expect(dashboardIcon?.classList.contains('lucide-layout-grid')).toBe(true)
+    expect(dashboardIcon?.getAttribute('data-sf-symbol')).toBe('square.grid.2x2')
     expect(mobileDestinations).toEqual([
       '控制台',
       '自动化',
@@ -324,6 +329,55 @@ describe('top-level application navigation', () => {
     expect(container.querySelector('.la-pluma-tabbar-more-anchor')?.classList.contains('is-active')).toBe(true)
     expect(container.querySelector('.la-pluma-tabbar-nav .lg-track > [data-lg-item][aria-selected="true"]')).toBeNull()
     expect(sidebar.querySelectorAll('.la-pluma-sidebar-nav button[data-app-tab]')).toHaveLength(9)
+  })
+
+  it('keeps the brand in the sidebar footer and titles the workspace chrome', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+
+    const sidebar = container.querySelector<HTMLElement>('.la-pluma-sidebar')!
+    const sidebarBrand = sidebar.querySelector<HTMLButtonElement>(
+      '.la-pluma-sidebar-footer .la-pluma-brand-link',
+    )!
+    expect(sidebarBrand.getAttribute('aria-label')).toBe('La Pluma 控制台')
+    expect(sidebarBrand.querySelector('img')?.getAttribute('src')).toContain('logo-graphite-')
+    expect(container.querySelector('.la-pluma-navbar-title')?.textContent).toBe('控制台')
+
+    await user.click(desktopLink('automation'))
+    expect(container.querySelector('.la-pluma-navbar-title')?.textContent).toBe('自动化')
+
+    await user.click(sidebarBrand)
+    expect(container.querySelector('[data-testid="active-tab"]')?.textContent).toBe('dashboard')
+  })
+
+  it('toggles the desktop sidebar from the window strip', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+
+    const toggle = container.querySelector<HTMLButtonElement>('.la-pluma-sidebar-toggle')!
+    const page = container.querySelector<HTMLElement>('.la-pluma-page')!
+    expect(container.querySelector('.la-pluma-window-lights')?.getAttribute('aria-hidden')).toBe('true')
+    expect(toggle.getAttribute('aria-controls')).toBe('la-pluma-sidebar')
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
+
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.getAttribute('aria-label')).toBe('展开侧栏')
+    expect(page.getAttribute('data-sidebar-collapsed')).toBe('true')
+
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.getAttribute('aria-label')).toBe('收起侧栏')
+    expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
+  })
+
+  it('keeps the live status pill beside the theme control in the navbar', () => {
+    renderLayout()
+
+    const status = container.querySelector<HTMLElement>('.la-pluma-navbar-status .floating-status-indicator')!
+    expect(status.getAttribute('data-floating')).toBe('false')
+    expect(status.closest('.la-pluma-navbar-status')?.nextElementSibling?.textContent).toContain('主题')
   })
 
   it('shows the daily operator portrait, name, and quote in the desktop identity area', async () => {
