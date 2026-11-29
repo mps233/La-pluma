@@ -3511,7 +3511,14 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
     width: 2.75rem;
     min-height: 2.75rem;
     justify-content: center;
+    /* The collapsed copy still counts as a flex item; its gap would push the
+       avatar and brand mark off-centre, so the rail drops it. */
+    gap: 0;
     padding: 0;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-avatar {
+    flex: 0 0 2.5rem;
   }
 
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-nav,
