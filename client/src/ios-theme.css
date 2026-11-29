@@ -157,6 +157,13 @@
   --la-pluma-tabbar-fold-height: var(--la-space-40);
   --la-pluma-navbar-fade-color: var(--la-white);
   --la-pluma-sidebar-width: 17rem;
+  /* Icon rail width when the desktop sidebar is collapsed: the 0.75rem window
+     inset on both sides, 0.75rem padding inside the glass, and a 2.75rem
+     control, so the icons keep a real gutter instead of being clipped. */
+  --la-pluma-sidebar-rail-width: 5.75rem;
+  /* Window strip: 1.5rem inset + three 0.75rem lights + two 0.5rem gaps +
+     0.75rem gap + the 2.25rem sidebar toggle. */
+  --la-pluma-window-controls-width: 7.75rem;
   --la-pluma-sidebar-selection: var(--app-accent-action);
   /* Component tokens reference semantic tokens only. */
   --app-card-radius: var(--app-radius-lg);
@@ -972,6 +979,34 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-sidebar-search {
   display: block;
   width: 100%;
+}
+
+/* Icon-only search affordance shown only in the collapsed rail. */
+.la-pluma-sidebar-rail-search {
+  display: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0.875rem;
+  background: var(--app-surface-muted);
+  color: var(--app-text-muted);
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+@media (hover: hover) {
+  .la-pluma-sidebar-rail-search:hover {
+    background: var(--app-surface);
+    color: var(--app-text);
+  }
+}
+
+.la-pluma-sidebar-rail-search:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+  outline-offset: 2px;
 }
 
 .la-pluma-sidebar-identity {
@@ -2488,15 +2523,6 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   background: transparent;
 }
 
-@media (min-width: 1024px) {
-  .la-pluma-app.is-desktop-shell .la-pluma-sidebar {
-    /* MyGo reports the full native title-bar height, which includes chrome
-       below the traffic lights. Cap the reservation so the search field sits
-       close to the lights instead of leaving a large dead band. */
-    padding-top: calc(1.125rem + clamp(28px, var(--mygo-titlebar-height, 0px), 40px));
-  }
-}
-
 /* ── Liquid Glass UI adapters (src/components/glass) ───────────────────────
    The adapters expose app-level classes over the registry installed in
    src/components/liquid-glass. This block supplies only the semantic geometry
@@ -2966,9 +2992,31 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
     padding-bottom: 0;
   }
 
-  /* Only promise the single-screen fit when the window is tall enough to hold
-     every card; below this the page keeps its normal scroll instead of clipping. */
-  @media (min-height: 780px) {
+  /* The dashboard preview is a card inside the workspace, not the combat
+     monitor's edge-to-edge screen. Keep this outside the single-screen media
+     query so the gutter and radius hold at every window height: the panel takes
+     the card's inner padding and the frame sits inside it with all four corners
+     rounded. */
+  .la-pluma-content .dashboard-preview-surface .task-monitor-panel.is-compact {
+    --scrcpy-compact-inset: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .la-pluma-content .dashboard-preview-surface .scrcpy-device-layout.is-compact .scrcpy-video-frame {
+    width: 100%;
+    margin-right: 0;
+    margin-left: 0;
+    border-radius: var(--app-radius-lg);
+  }
+
+  .la-pluma-content .dashboard-preview-surface .scrcpy-preview-toolbar {
+    padding-bottom: 0.75rem;
+  }
+
+  /* The single-screen fit is height-gated; the wide/short case is handled by
+     the compact rules inside so even a very wide window keeps every card on
+     screen. */
+  @media (min-height: 700px) {
     /* The dashboard is one screen. The content box is exactly the viewport height
        (topbar included in its padding), and the card rows share the remaining
        height, so the last card's bottom edge lines up with the sidebar's bottom
@@ -2999,10 +3047,6 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
       flex: 1 1 auto;
       min-height: 0;
       align-items: stretch;
-      /* The single-screen fit needs a wider flow column than the preview's 16:9
-         height would allow: the flow card keeps its actions on one row, and the
-         preview fills the rest of the row. */
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     }
 
     .la-pluma-app .dashboard-page .dashboard-flow-layout > * {
@@ -3055,6 +3099,18 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
 
     .la-pluma-app .dashboard-page .dashboard-flow-stages .mt-2 {
       margin-top: 0.375rem;
+    }
+
+    /* The metrics strip absorbs the leftover height instead of leaving a dead
+       band above the shortcuts: the three tiles grow and centre their content. */
+    .la-pluma-app .dashboard-page .dashboard-flow-metrics {
+      flex: 1 1 auto;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-metric {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
     }
 
     .la-pluma-app .dashboard-page .dashboard-flow-shortcuts {
@@ -3141,6 +3197,76 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
         padding: 0.5rem 0.75rem;
       }
     }
+
+    /* Very short windows (700–779px tall): trim the secondary chrome so the
+       whole dashboard still fits one screen. The stage chips, metrics and both
+       summary cards stay visible; only paddings, the flow eyebrow and the
+       shortcut strip height shrink. */
+    @media (max-height: 779px) {
+      .la-pluma-app .dashboard-page .dashboard-flow-eyebrow {
+        display: none;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-header {
+        padding: 0.375rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-command {
+        min-height: 4.25rem;
+        padding: 0.375rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title {
+        font-size: 1.25rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-metrics {
+        padding: 0.25rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-metric {
+        padding: 0.375rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-stages {
+        padding: 0.25rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-stages .brand-chip {
+        padding: 0.0625rem 0.375rem;
+        font-size: 10px;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-shortcuts {
+        padding: 0.25rem 0.375rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-shortcut {
+        min-height: 2.5rem;
+        padding: 0.25rem 0.625rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-header {
+        min-height: 2.5rem;
+        padding: 0.25rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-body {
+        min-height: 4rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-statline {
+        padding: 0.375rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-footer {
+        padding-bottom: 0.375rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-device-card {
+        padding: 0.375rem 0.75rem;
+      }
+    }
   }
 
   .la-pluma-app .dashboard-page .dashboard-flow-stages .brand-chip {
@@ -3209,6 +3335,12 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
     align-items: center;
     gap: 0.75rem;
     padding-left: 1.5rem;
+  }
+
+  /* Collapsed, the sidebar toggle keeps its own slot in the window strip and
+     stays above the navbar title so it can always be clicked. */
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-window-controls {
+    z-index: 66;
   }
 
   .la-pluma-window-lights {
@@ -3290,27 +3422,130 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
     height: calc(var(--la-pluma-viewport-height) - var(--app-navbar-height) - 0.75rem);
   }
 
-  /* Collapsed sidebar: the window strip stays, the workspace takes the full
-     width, and the title clears the window controls. */
-  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-frame,
+  /* Collapsed sidebar: it becomes an icon rail instead of disappearing. The
+     glass frame, the search icon, the avatar and the workspace icons stay; the
+     text labels, group headings and the brand wordmark hide. */
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-page-body {
+    grid-template-columns: var(--la-pluma-sidebar-rail-width) minmax(0, 1fr);
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-frame {
+    width: calc(var(--la-pluma-sidebar-rail-width) - 1.5rem);
+  }
+
+  /* The sidebar collapse is one motion: the grid column, the floating glass
+     frame and the sidebar's own padding animate together. `display` still
+     switches instantly for labels, so only geometry moves. */
+  .la-pluma-app .la-pluma-page-body {
+    transition: grid-template-columns 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .la-pluma-app .la-pluma-sidebar-frame {
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .la-pluma-app .la-pluma-sidebar {
+    transition: padding 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .la-pluma-app :is(
+    .la-pluma-sidebar-label,
+    .la-pluma-sidebar-identity-copy,
+    .la-pluma-brand-link > span:last-child
+  ) {
+    overflow: hidden;
+    max-width: 12rem;
+    opacity: 1;
+    white-space: nowrap;
+    transition:
+      max-width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms ease;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-identity {
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .la-pluma-app .la-pluma-tab-link.is-desktop-tab {
+    transition:
+      width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      min-height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 180ms ease,
+      background 180ms ease,
+      box-shadow 180ms ease,
+      transform 180ms ease;
+  }
+
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+    align-items: center;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-search,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-nav-label {
     display: none;
   }
 
-  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-page-body {
-    grid-template-columns: minmax(0, 1fr);
+  /* Text fades and collapses instead of popping, so the rail reads as one
+     motion rather than a jump cut. */
+  .la-pluma-page[data-sidebar-collapsed='true'] :is(
+    .la-pluma-sidebar-label,
+    .la-pluma-sidebar-identity-copy,
+    .la-pluma-brand-link > span:last-child
+  ) {
+    max-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
-  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-content {
-    padding-left: 0.75rem;
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-rail-search {
+    display: inline-flex;
   }
 
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-identity,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-brand-link {
+    width: 2.75rem;
+    min-height: 2.75rem;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-nav,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-nav-group {
+    width: 100%;
+    align-items: center;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-tab-link.is-desktop-tab {
+    width: 2.75rem;
+    min-height: 2.75rem;
+    justify-content: center;
+    /* The label collapses to max-width 0 but still counts as a flex item, and
+       its gap would push the icon off-centre; drop the gap with the text. */
+    gap: 0;
+    padding: 0 !important;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-tab-link.is-desktop-tab .lg-button__icon {
+    margin: 0;
+  }
+
+  /* Collapsed, the navbar title must clear the window strip (traffic lights +
+     sidebar toggle), otherwise the workspace icon sits on top of the toggle. */
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-navbar .navbar-inner {
-    padding-left: 8.75rem;
+    padding-left: calc(var(--la-pluma-window-controls-width) + 0.75rem);
   }
 
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-island-layer {
-    left: 8.75rem;
+    left: var(--la-pluma-window-controls-width);
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-footer {
+    justify-content: center;
   }
 }
 

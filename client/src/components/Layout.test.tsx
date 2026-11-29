@@ -372,6 +372,25 @@ describe('top-level application navigation', () => {
     expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
   })
 
+  it('collapses the desktop sidebar into an icon rail', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+
+    const toggle = container.querySelector<HTMLButtonElement>('.la-pluma-sidebar-toggle')!
+    const railSearch = container.querySelector<HTMLButtonElement>('.la-pluma-sidebar-rail-search')!
+    expect(railSearch.getAttribute('aria-label')).toBe('展开侧栏并搜索')
+
+    await user.click(toggle)
+    expect(container.querySelector<HTMLElement>('.la-pluma-page')?.getAttribute('data-sidebar-collapsed')).toBe('true')
+    // The rail keeps navigation reachable: every tab keeps its accessible name.
+    expect(desktopLink('automation').getAttribute('aria-label')).toBe('自动化')
+    expect(desktopLink('automation').getAttribute('title')).toBe('自动化')
+    expect(railSearch).not.toBeNull()
+
+    await user.click(railSearch)
+    expect(container.querySelector<HTMLElement>('.la-pluma-page')?.getAttribute('data-sidebar-collapsed')).toBeNull()
+  })
+
   it('keeps the live status pill beside the theme control in the navbar', () => {
     renderLayout()
 

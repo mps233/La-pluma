@@ -113,6 +113,8 @@ function TabLink({
     <GlassButton
       type="button"
       data-app-tab={tab.id}
+      aria-label={tab.name}
+      title={tab.name}
       aria-current={active ? 'page' : undefined}
       onPointerEnter={() => preloadPage(tab.id)}
       onFocus={() => preloadPage(tab.id)}
@@ -449,6 +451,17 @@ export default function Layout({ children }: LayoutProps) {
 
         <div className="la-pluma-page-body">
           <aside id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能">
+            {/* Collapsed rail: the search field is replaced by one icon that
+                expands the sidebar, so navigation stays icon-only. */}
+            <button
+              type="button"
+              className="la-pluma-sidebar-rail-search"
+              aria-label="展开侧栏并搜索"
+              onClick={() => setSidebarCollapsed(false)}
+            >
+              <Search className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" strokeWidth={1.9} />
+            </button>
+
             <search className="la-pluma-sidebar-search" role="search">
               <GlassSearch
                 label="搜索工作区"
