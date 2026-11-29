@@ -3,7 +3,7 @@ import SmoothPanel from './common/SmoothPanel'
 import { PageHeaderSkeleton, Skeleton } from './common/Skeleton'
 import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
 
-function DashboardSummarySkeleton({ variant }: { variant: 'status' | 'stages' | 'training' | 'drops' }) {
+function DashboardSummarySkeleton({ variant }: { variant: 'training' | 'drops' }) {
   return (
     <Card smoothCorners className={`dashboard-summary-card dashboard-summary-skeleton is-${variant} !p-0`}>
       <div className="dashboard-summary-header">
@@ -14,41 +14,8 @@ function DashboardSummarySkeleton({ variant }: { variant: 'status' | 'stages' | 
             <Skeleton variant="text" className="h-2.5 w-36" />
           </div>
         </div>
-        {variant === 'stages' && <Skeleton variant="rect" className="h-7 w-14 rounded-lg" />}
-        {(variant === 'training' || variant === 'drops') && (
-          <Skeleton variant="rect" className="h-8 w-8 rounded-lg" />
-        )}
+        <Skeleton variant="rect" className="h-8 w-8 rounded-lg" />
       </div>
-
-      {variant === 'status' && (
-        <div className="dashboard-status-grid">
-          {[1, 2].map(item => (
-            <div key={item} className="dashboard-status-block space-y-2.5">
-              <Skeleton variant="text" className="h-2.5 w-16" />
-              <Skeleton variant="title" className="h-5 w-24" />
-              <Skeleton variant="text" className="h-2.5 w-32 max-w-full" />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {variant === 'stages' && (
-        <div className="dashboard-stage-groups">
-          {[1, 2].map(group => (
-            <div key={group} className="dashboard-stage-group">
-              <div className="dashboard-stage-group-heading">
-                <Skeleton variant="text" className="h-2.5 w-14" />
-                <Skeleton variant="text" className="h-2.5 w-4" />
-              </div>
-                <div className="dashboard-stage-list">
-                  {[20, 24, 28, 22].map((width, index) => (
-                  <Skeleton key={index} variant="rect" className="h-6 rounded-lg" style={{ width: `${width / 4}rem` }} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       {variant === 'training' && (
         <div className="dashboard-summary-body">
@@ -267,8 +234,6 @@ export function DashboardSkeleton() {
         </div>
 
         <div className="dashboard-summary-grid">
-          <DashboardSummarySkeleton variant="status" />
-          <DashboardSummarySkeleton variant="stages" />
           <DashboardSummarySkeleton variant="training" />
           <DashboardSummarySkeleton variant="drops" />
         </div>

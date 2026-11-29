@@ -131,7 +131,6 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
       data-preview-status={statusText}
       data-preview-connection={connectionStatus}
       data-preview-error={connectionError ?? ''}
-      cornerSize="compact"
       className="dashboard-preview-card"
       surfaceClassName="automation-monitor-surface dashboard-preview-surface"
       aria-busy={isConnecting}

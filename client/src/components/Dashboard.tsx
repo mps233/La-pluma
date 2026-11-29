@@ -38,10 +38,10 @@ import {
 const OnboardingDialog = lazy(() => import('./OnboardingDialog'))
 
 const sectionTitleClass = 'app-card-title text-base font-bold text-primary'
-const labelClass = 'text-secondary'
-const progressTrackClass = 'h-1.5 rounded-full bg-[var(--app-surface-muted)] overflow-hidden'
 const dashboardChipClass = 'brand-chip rounded-lg px-2.5 py-1 text-xs font-medium'
 const mutedChipClass = 'rounded-lg px-2.5 py-1 surface-soft text-secondary text-xs'
+const labelClass = 'text-secondary'
+const progressTrackClass = 'h-1.5 rounded-full bg-[var(--app-surface-muted)] overflow-hidden'
 export const DASHBOARD_REFRESH_INTERVAL_MS = 5 * 60 * 1000
 
 const TemperatureSparkline = ({ values }: { values: number[] }) => {
@@ -597,23 +597,6 @@ export default function Dashboard() {
     },
   ]
 
-  const currentStatusValue = automationAvailable
-    ? runStatus.phase === 'unknown'
-      ? '状态未知'
-      : (runStatus.isRunning || scheduleSummary.isRunning ? '执行中' : '空闲中')
-    : '状态不可用'
-  const currentStatusDetail = keepNumberWithUnit(
-    automationAvailable
-      ? runStatus.isRunning
-        ? (runStatus.label || runStatus.detail || '任务执行中')
-        : (scheduleSummary.currentTask || scheduleSummary.message || '暂无进行中的流程')
-      : connectionDescription,
-  )
-  const lastRunValue = scheduleSummary.lastTask || '暂无记录'
-  const lastRunDetail = keepNumberWithUnit(
-    scheduleSummary.lastResult || '执行一次自动化流程后显示',
-  )
-
   return (
     <div className="app-page dashboard-page" data-page="dashboard">
       <div className="app-stack-section">
@@ -693,7 +676,7 @@ export default function Dashboard() {
               className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`}
               aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}
             >
-              <Card smoothCorners smoothRadius={16} className="dashboard-flow-card !p-0">
+              <Card smoothCorners className="dashboard-flow-card !p-0">
               <div className="dashboard-flow-header">
                 <div className="flex min-w-0 items-center gap-4">
                   <div className="dashboard-flow-mark" aria-hidden="true">
@@ -957,110 +940,7 @@ export default function Dashboard() {
         )}
 
         <div className="dashboard-summary-grid">
-          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-status !p-0">
-            <div className="dashboard-summary-header">
-              <div className="dashboard-summary-heading">
-                <span className="dashboard-summary-icon" aria-hidden="true">
-                  <Activity className="h-4 w-4" strokeWidth={1.8} />
-                </span>
-                <div className="min-w-0">
-                  <div className={sectionTitleClass}>执行状态</div>
-                  <div className={`mt-0.5 text-xs ${labelClass}`}>当前进度与最近一次结果</div>
-                </div>
-              </div>
-            </div>
-            <div className="dashboard-status-grid">
-              <div className="dashboard-status-block">
-                <div className="dashboard-summary-label">
-                  <span className={`dashboard-summary-dot ${scheduleSummary.isRunning || runStatus.isRunning ? 'is-active' : ''}`} />
-                  当前执行
-                </div>
-                <TruncatedText
-                  as="div"
-                  className="dashboard-summary-value"
-                  tooltip={currentStatusValue}
-                >
-                  {currentStatusValue}
-                </TruncatedText>
-                <TruncatedText
-                  as="div"
-                  className="dashboard-summary-detail"
-                  tooltip={currentStatusDetail}
-                >
-                  {currentStatusDetail}
-                </TruncatedText>
-              </div>
-              <div className="dashboard-status-block">
-                <div className="dashboard-summary-label">
-                  <span className="dashboard-summary-dot is-muted" />
-                  最近结果
-                </div>
-                <TruncatedText
-                  as="div"
-                  className="dashboard-summary-value"
-                  tooltip={lastRunValue}
-                >
-                  {lastRunValue}
-                </TruncatedText>
-                <TruncatedText
-                  as="div"
-                  className="dashboard-summary-detail"
-                  tooltip={lastRunDetail}
-                >
-                  {lastRunDetail}
-                </TruncatedText>
-              </div>
-            </div>
-          </Card>
-
-          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-stages !p-0">
-            <div className="dashboard-summary-header">
-              <div className="dashboard-summary-heading">
-                <span className="dashboard-summary-icon" aria-hidden="true">
-                  <CalendarDays className="h-4 w-4" strokeWidth={1.8} />
-                </span>
-                <div className="min-w-0">
-                  <div className={sectionTitleClass}>今日开放关卡</div>
-                  <div className={`mt-0.5 text-xs ${labelClass}`}>资源本与芯片本开放情况</div>
-                </div>
-              </div>
-              <span className="dashboard-summary-count">{keepNumberWithUnit(`${openStageSummary.open.length} 开放`)}</span>
-            </div>
-            <div className="dashboard-stage-groups">
-              <div className="dashboard-stage-group">
-                <div className="dashboard-stage-group-heading">
-                  <span className="dashboard-summary-label"><span className="dashboard-summary-dot is-active" />开放</span>
-                  <span className="dashboard-stage-count">{openStageSummary.open.length}</span>
-                </div>
-                <div className="dashboard-stage-list">
-                  {openStageSummary.open.length > 0 ? (
-                    openStageSummary.open.map(item => (
-                      <span key={item.stage} className="dashboard-stage-chip is-open">{item.stage} · {item.name}</span>
-                    ))
-                  ) : (
-                    <span className="dashboard-stage-chip is-empty">暂无开放数据</span>
-                  )}
-                </div>
-              </div>
-              <div className="dashboard-stage-group">
-                <div className="dashboard-stage-group-heading">
-                  <span className="dashboard-summary-label"><span className="dashboard-summary-dot is-muted" />未开放</span>
-                  <span className="dashboard-stage-count">{openStageSummary.closed.length}</span>
-                </div>
-                <div className="dashboard-stage-list">
-                  {openStageSummary.closed.length > 0 ? (
-                    openStageSummary.closed.map(item => (
-                      <span key={item.stage} className="dashboard-stage-chip">{item.stage} · {item.name}</span>
-                    ))
-                  ) : (
-                    <span className="dashboard-stage-chip is-empty">暂无未开放数据</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-training !p-0">
+          <Card smoothCorners className="dashboard-summary-card is-training !p-0">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">
@@ -1112,7 +992,7 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          <Card smoothCorners smoothRadius={16} className="dashboard-summary-card is-drops !p-0">
+          <Card smoothCorners className="dashboard-summary-card is-drops !p-0">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">
@@ -1176,7 +1056,7 @@ export default function Dashboard() {
 
         {/* 最后更新时间 */}
         {lastUpdateDate && (
-          <div className={`text-center text-sm ${labelClass}`}>
+          <div className={`dashboard-last-update text-center text-sm ${labelClass}`}>
             最后更新: {lastUpdateDate.toLocaleString('zh-CN')}
           </div>
         )}

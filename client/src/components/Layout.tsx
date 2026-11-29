@@ -3,6 +3,7 @@ import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, P
 import { GlassButton, GlassCard, GlassSearch } from '@/components/glass'
 import { GlassLiveCardButton } from '@/components/common'
 import { GlassMenu, GlassNav } from './LayoutGlassChrome'
+import SmoothSurface from './common/SmoothSurface'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import ThemeToggle from './ThemeToggle'
 import IslandHost from './IslandHost'
@@ -385,9 +386,14 @@ export default function Layout({ children }: LayoutProps) {
           </button>
         </div>
         <div className="la-pluma-sidebar-frame" aria-hidden="true">
-          {/* Static colour for the clear GlassCard to frost; the animated ASCII field is left to the page. */}
-          <div className="la-pluma-sidebar-aurora" />
-          <GlassCard material="clear" className="lg-host lg-card la-pluma-sidebar-surface h-full w-full rounded-[1.625rem]" />
+          {/* The frame draws the depth and the inner surface clips with the same
+              continuous-corner engine the cards use, so the sidebar and the
+              workspace cards share one corner shape at 16px. */}
+          <SmoothSurface className="la-pluma-sidebar-frame-surface" radius={16}>
+            {/* Static colour for the clear GlassCard to frost; the animated ASCII field is left to the page. */}
+            <div className="la-pluma-sidebar-aurora" />
+            <GlassCard material="clear" className="lg-host lg-card la-pluma-sidebar-surface h-full w-full rounded-[var(--app-radius-lg)]" />
+          </SmoothSurface>
         </div>
         <header className="navbar la-pluma-navbar">
           <div className="navbar-bg" aria-hidden="true" />

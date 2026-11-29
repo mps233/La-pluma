@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type HTMLAttributes, type RefObject } from 'react'
 
-// Keep in sync with --app-continuous-radius (1.25rem) in ios-theme.css.
-const IOS_CONTINUOUS_RADIUS = 20
+// Keep in sync with --app-continuous-radius (1rem) in ios-theme.css.
+const IOS_CONTINUOUS_RADIUS = 16
 const IOS_CONTINUOUS_SMOOTHING = 0.8
 
 type LisseModule = typeof import('@lisse/react')

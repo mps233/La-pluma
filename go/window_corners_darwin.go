@@ -27,9 +27,16 @@ func roundWindowCorners(window *mygo.Window, radius float64) {
 	if layer == 0 {
 		return
 	}
-	// The sidebar glass uses a CSS border-radius, a circular corner; the
-	// default corner curve matches it.
+	// The sidebar uses the continuous (squircle) corner engine, so the window
+	// layer must use the continuous corner curve too; a circular arc would
+	// leave a different curve at the same radius.
 	objc.Send[objc.ID](layer, objc.RegisterName("setCornerRadius:"), radius)
+	continuous := objc.Send[objc.ID](
+		objc.ID(objc.GetClass("NSString")),
+		objc.RegisterName("stringWithUTF8String:"),
+		"continuous",
+	)
+	objc.Send[objc.ID](layer, objc.RegisterName("setCornerCurve:"), continuous)
 	objc.Send[objc.ID](layer, objc.RegisterName("setMasksToBounds:"), uintptr(1))
 	if objc.Send[bool](win, objc.RegisterName("isOpaque")) {
 		// Move the window color into the content layer and clear the window,

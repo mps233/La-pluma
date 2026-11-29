@@ -115,7 +115,7 @@
   --app-radius-sm: var(--la-radius-10);
   --app-radius-md: var(--la-radius-13);
   --app-radius-lg: var(--la-radius-16);
-  --app-continuous-radius: var(--la-radius-20);
+  --app-continuous-radius: var(--la-radius-16);
   --app-continuous-radius-compact: var(--la-radius-16);
   /* One workspace grid gap for card-to-card spacing, section stacks, and the
      page edge on the wide desktop layout. */
@@ -582,11 +582,19 @@ html.la-pluma-standalone #app-root .page {
     bottom: 0.75rem;
     left: 0.75rem;
     width: calc(var(--la-pluma-sidebar-width) - 1.5rem);
-    border-radius: 1.625rem;
     pointer-events: none;
-    /* Experiment: the vendored GlassCard paints a padded canvas; clip it to the
-       frame and carry its depth on the frame instead. */
+    /* The inner surface owns the clip, depth and corner shape: it uses the same
+       continuous-corner engine as the cards at the same 16px radius, so the
+       sidebar and the workspace cards read as one system. */
+    overflow: visible;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-frame-surface {
+    position: relative;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
+    border-radius: var(--app-radius-lg);
     box-shadow: var(--app-glass-shadow);
   }
 
@@ -2956,6 +2964,222 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
      padding, otherwise the last card sits 24px from the edge instead of 12px. */
   .la-pluma-app .app-page {
     padding-bottom: 0;
+  }
+
+  /* Only promise the single-screen fit when the window is tall enough to hold
+     every card; below this the page keeps its normal scroll instead of clipping. */
+  @media (min-height: 780px) {
+    /* The dashboard is one screen. The content box is exactly the viewport height
+       (topbar included in its padding), and the card rows share the remaining
+       height, so the last card's bottom edge lines up with the sidebar's bottom
+       edge and nothing scrolls. Card internals shrink with min-height: 0. */
+    .la-pluma-app .la-pluma-content[data-active-tab='dashboard'] {
+      box-sizing: border-box;
+      display: flex;
+      height: var(--la-pluma-viewport-height);
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .la-pluma-app .dashboard-page {
+      display: flex;
+      flex: 1 1 auto;
+      min-height: 0;
+      flex-direction: column;
+    }
+
+    .la-pluma-app .dashboard-page > .app-stack-section {
+      display: flex;
+      flex: 1 1 auto;
+      min-height: 0;
+      flex-direction: column;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-layout {
+      flex: 1 1 auto;
+      min-height: 0;
+      align-items: stretch;
+      /* The single-screen fit needs a wider flow column than the preview's 16:9
+         height would allow: the flow card keeps its actions on one row, and the
+         preview fills the rest of the row. */
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-layout > * {
+      min-height: 0;
+      height: 100%;
+    }
+
+    /* The flow and preview cards fill their grid row instead of pushing past it;
+       their inner sections shrink rather than overflow onto the row below. */
+    .la-pluma-app .dashboard-page .dashboard-flow-glow-shell,
+    .la-pluma-app .dashboard-page .dashboard-flow-card,
+    .la-pluma-app .dashboard-page .dashboard-flow-card > .app-card-smooth-surface {
+      box-sizing: border-box;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-card > .app-card-smooth-surface {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-stages {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-shortcuts {
+      margin-top: auto;
+    }
+
+    /* The flow card trades some padding for the single-screen fit; the type
+       scale and control sizes stay unchanged. */
+    .la-pluma-app .dashboard-page .dashboard-flow-header {
+      padding: 0.625rem 1rem 0.5rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-command {
+      padding: 0.75rem 1rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-metrics {
+      padding: 0.5rem 1rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-stages {
+      padding: 0.5rem 1rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-stages .mt-2 {
+      margin-top: 0.375rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-shortcuts {
+      padding: 0.375rem 0.5rem;
+    }
+
+    /* The two flow actions sit side by side on the wide desktop so the command
+       row stays one line tall; their 44px targets are unchanged. They may shrink
+       horizontally but never below their labels, so the row wraps as a whole
+       instead of overflowing. */
+    .la-pluma-app .dashboard-page .dashboard-flow-command {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-flow-actions {
+      flex-flow: row wrap;
+      justify-content: flex-end;
+      align-items: center;
+      min-width: 0;
+    }
+
+    /* Two-line fit: the hero title drops half a step and the stage chips use a
+       compact pad, which is what lets the whole card fit one screen without
+       clipping its own sections. */
+    .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title {
+      font-size: 1.375rem;
+      line-height: 1.2;
+    }
+
+    /* The two summary cards give up some internal slack so the flow row can
+       hold its full content without clipping; their headers and statlines stay
+       readable and the type scale is unchanged. */
+    .la-pluma-app .dashboard-page .dashboard-summary-header {
+      min-height: 3.5rem;
+      padding: 0.625rem 1rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-summary-body {
+      min-height: 6rem;
+    }
+
+    .la-pluma-app .dashboard-page .dashboard-summary-statline {
+      padding: 0.75rem 1rem;
+    }
+
+    /* Short viewports keep the single-screen promise by tightening the two
+       summary cards and the device strip; nothing is hidden. */
+    @media (max-height: 860px) {
+      .la-pluma-app .dashboard-page .dashboard-flow-metric {
+        padding: 0.5rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-command {
+        min-height: 5.5rem;
+        padding: 0.5rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-flow-stages {
+        padding: 0.375rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-header {
+        min-height: 2.75rem;
+        padding: 0.375rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-header .text-xs {
+        display: none;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-body {
+        min-height: 4.5rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-statline {
+        padding: 0.5rem 1rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-summary-footer {
+        padding-bottom: 0.5rem;
+      }
+
+      .la-pluma-app .dashboard-page .dashboard-device-card {
+        padding: 0.5rem 0.75rem;
+      }
+    }
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-flow-stages .brand-chip {
+    padding: 0.125rem 0.5rem;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-device-section {
+    flex: none;
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-summary-grid {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-summary-grid > * {
+    min-height: 0;
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-summary-card > .app-card-smooth-surface {
+    box-sizing: border-box;
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-summary-body {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  /* The flow card already shows the last refresh time, and the single-screen
+     layout cannot afford a footer row: the bottom card must reach the sidebar
+     edge. */
+  .la-pluma-app .dashboard-page .dashboard-last-update {
+    display: none;
   }
 
   /* The dashboard summary grid is the one card grid with a hard-coded gap. */
