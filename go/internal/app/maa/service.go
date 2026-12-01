@@ -188,7 +188,22 @@ func (s *Service) runUnderParent(ctx context.Context, parentRunID string, reques
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
+	// The scheduler parses this command's stdout for fight summaries and drop
+	// records; without it every scheduled fight records nothing. The parent
+	// run's stored Result stays the outer flow summary, so the command output
+	// rides on the returned snapshot only.
+	updated.Result = commandResult(result)
 	return updated, false, nil
+}
+
+// commandResult is the executor result convention shared with execute: the
+// caller needs the child process output, not only the run lifecycle.
+func commandResult(result infraMaa.Result) map[string]any {
+	return map[string]any{
+		"exitCode": result.ExitCode,
+		"stdout":   result.Stdout,
+		"stderr":   result.Stderr,
+	}
 }
 
 func (s *Service) appendParentTaskResult(scope *runapp.Scope, parent domainrun.DTO, request RunRequest, state string, cause error) (domainrun.DTO, error) {
@@ -233,10 +248,7 @@ func (s *Service) execute(ctx context.Context, scope *runapp.Scope, request RunR
 		if result.Err != nil {
 			return nil, result.Err
 		}
-		return map[string]any{
-			"exitCode": result.ExitCode,
-			"stdout":   result.Stdout,
-		}, nil
+		return commandResult(result), nil
 	})
 	return run, false, err
 }

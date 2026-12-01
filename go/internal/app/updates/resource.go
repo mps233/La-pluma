@@ -113,8 +113,8 @@ func (s *Service) GetResourceInfo(ctx context.Context) (MaaResourceInfo, error) 
 	var run domainrun.DTO
 	var err error
 	if runner, ok := s.runner.(UntrackedRunner); ok {
-		// Metadata queries must not run inside the parent action's Run: the
-		// parent DTO carries the action result, not the command's stdout.
+		// A metadata query should not add a task result to the surrounding
+		// action's Run; the untracked path runs the CLI without touching it.
 		run, err = runner.RunCommandUntracked(ctx, "dir", []string{"resource"})
 	} else {
 		run, err = s.runMAA(ctx, "dir", []string{"resource"}, "", "")
