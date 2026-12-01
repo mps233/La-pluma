@@ -95,6 +95,14 @@
   --app-accent-strong: var(--la-blue-600);
   --app-accent-action: var(--la-blue-550);
   --app-accent-soft: color-mix(in srgb, var(--la-blue-500) 12%, transparent);
+  /* Sort strip: the bar behind the operator filter/sort terms. Light theme keeps
+     the same layout as the game but on a raised surface rather than a black bar,
+     so it sits on the light canvas without looking pasted in. */
+  --app-sortbar-bg: var(--la-gray-100);
+  --app-sortbar-text: color-mix(in srgb, var(--la-gray-900) 62%, transparent);
+  --app-sortbar-text-strong: var(--la-gray-900);
+  --app-sortbar-rule: color-mix(in srgb, var(--la-gray-800) 50%, transparent);
+  --app-sortbar-active: var(--la-blue-600);
   --app-success: var(--la-green-500);
   --app-success-text: var(--la-green-700);
   --app-success-action: var(--la-green-650);
@@ -246,6 +254,13 @@ html.dark,
   --app-accent-strong: var(--la-blue-400);
   --app-accent-action: var(--la-blue-550);
   --app-accent-soft: color-mix(in srgb, var(--la-blue-450) 20%, transparent);
+  /* Sort strip: the game's own bar, measured from the reference at #262627 with
+     a #4FA8F0 active term. */
+  --app-sortbar-bg: var(--la-slate-900);
+  --app-sortbar-text: color-mix(in srgb, var(--la-slate-100) 62%, transparent);
+  --app-sortbar-text-strong: var(--la-slate-25);
+  --app-sortbar-rule: color-mix(in srgb, var(--la-slate-100) 38%, transparent);
+  --app-sortbar-active: var(--la-blue-400);
   --app-success: var(--la-green-550);
   --app-success-text: var(--la-green-550);
   --app-success-action: var(--la-green-650);
@@ -1568,10 +1583,18 @@ html.la-pluma-standalone #app-root .page {
   background: var(--app-surface-solid);
 }
 
+/* The read-only config sections are groups inside the card, not nested cards:
+   the rule above removes their fill, radius and border. Their own
+   `p-[var(--app-space-panel)]` then also stacks on the card content's identical
+   padding and pushes every field one gutter to the right of the card title
+   (16px -> 32px). Keep only the vertical padding: the horizontal gutter already
+   comes from the card content, and the stacked sections in 组件更新 still need
+   their breathing room above and below each divider. */
 .la-pluma-app :is(.config-editor-card, .config-update-card) section.surface-soft {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  padding: var(--app-space-panel) 0;
 }
 
 .la-pluma-app .config-update-card .app-card-content {
