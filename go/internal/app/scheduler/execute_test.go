@@ -355,3 +355,66 @@ func TestEnabledTaskCountIgnoresDisabledTasks(t *testing.T) {
 		t.Fatalf("EnabledTaskCount(nil) = %d, want 0", got)
 	}
 }
+
+type fakeFightCallbacks struct {
+	checkpoints int
+	result      *FightCallbackResult
+}
+
+func (f *fakeFightCallbacks) Checkpoint(context.Context) string {
+	f.checkpoints++
+	return "checkpoint"
+}
+
+func (f *fakeFightCallbacks) Summary(context.Context, string) *FightCallbackResult {
+	return f.result
+}
+
+// TestFightRecordsDropsFromCallbacksWhenSummaryIsMissing covers maa-cli builds
+// that print no summary block: MaaCore callbacks must still produce a record.
+func TestFightRecordsDropsFromCallbacksWhenSummaryIsMissing(t *testing.T) {
+	recorder := &fakeDropRecorder{}
+	callbacks := &fakeFightCallbacks{result: &FightCallbackResult{
+		Stage:      "OS-9",
+		SanityUsed: 21,
+		Items: []FightDropItem{
+			{ItemID: "31053", Name: "化合切削液", Count: 2},
+			{ItemID: "4001", Name: "龙门币", Count: 252},
+		},
+	}}
+	executor := &fakeExecutor{stdout: ""}
+	service := newTestService(executor, Options{DropRecorder: recorder, FightCallbacks: callbacks})
+	defer service.Close()
+
+	flow := []any{
+		map[string]any{
+			"id":        "fight-1",
+			"commandId": "fight",
+			"name":      "理智作战",
+			"enabled":   true,
+			"params":    map[string]any{"stage": "OS-9", "times": "1"},
+		},
+	}
+	result := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "callbacks", TaskFlow: flow})
+	if !result.Success {
+		t.Fatalf("result = %+v", result)
+	}
+	if callbacks.checkpoints != 1 {
+		t.Fatalf("checkpoint calls = %d", callbacks.checkpoints)
+	}
+	payloads := recorder.payloadSnapshot()
+	if len(payloads) != 1 {
+		t.Fatalf("drop payloads = %+v", payloads)
+	}
+	payload := payloads[0].(map[string]any)
+	if payload["stage"] != "OS-9" || payload["sanity"] != float64(21) {
+		t.Fatalf("payload = %+v", payload)
+	}
+	items := payload["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("items = %+v", items)
+	}
+	if len(result.Summary.Actions) != 1 || result.Summary.Actions[0].DropCount != 2 {
+		t.Fatalf("actions = %+v", result.Summary.Actions)
+	}
+}

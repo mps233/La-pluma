@@ -345,6 +345,8 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 		// Startup preflight/post-checks go through the same saved-profile ADB
 		// path the rest of the app uses, so an emulator-bundled adb works.
 		DeviceProbe:        adbDeviceProbe{},
+		FightCallbacks:     newSchedulerFightCallbacks(cfg.Paths),
+		TaskCallbacks:      newTaskCallbacks(cfg.Paths),
 		CompletionNotifier: taskCompletionNotifier{service: notificationService}.Notify,
 	})
 	service.RestoreFromConfig()

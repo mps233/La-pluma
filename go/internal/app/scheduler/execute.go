@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
+	maaresults "github.com/mps233/la-pluma/go/internal/infra/maa/results"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
@@ -518,6 +520,60 @@ func (s *Service) recordSummary(e *flowExecution, taskName, stdout string) *Task
 	return summary
 }
 
+// fightCheckpoint records the MaaCore log position before a fight so the
+// callbacks written during it can be summarized afterwards.
+func (s *Service) fightCheckpoint(ctx context.Context) string {
+	if s.options.FightCallbacks == nil {
+		return ""
+	}
+	return s.options.FightCallbacks.Checkpoint(ctx)
+}
+
+// mergeFightCallbacks fills in what maa-cli's summary did not print. A fight
+// whose summary block was missing or incomplete still records its stage, drops
+// and sanity cost, because MaaCore reports them through callbacks.
+func (s *Service) mergeFightCallbacks(e *flowExecution, ctx context.Context, checkpoint, taskName string, summary *TaskSummary) *TaskSummary {
+	if checkpoint == "" || s.options.FightCallbacks == nil {
+		return summary
+	}
+	result := s.options.FightCallbacks.Summary(ctx, checkpoint)
+	if result == nil {
+		return summary
+	}
+	created := summary == nil
+	if created {
+		summary = &TaskSummary{Task: taskName}
+	}
+	if summary.Stage == "" && result.Stage != "" {
+		summary.Stage = result.Stage
+	}
+	if len(result.Items) > 0 {
+		summary.DropItems = append([]FightDropItem(nil), result.Items...)
+		parts := make([]string, 0, len(result.Items))
+		for _, item := range result.Items {
+			parts = append(parts, item.Name+" × "+strconv.FormatFloat(item.Count, 'f', -1, 64))
+		}
+		summary.Drops = strings.Join(parts, ", ")
+	}
+	if result.SanityUsed > 0 {
+		summary.Sanity = result.SanityUsed
+	}
+	// MaaCore counted the battles itself; prefer it over maa-cli's figure when
+	// the summary block was missing (or reported a different count).
+	if result.Battles > 0 {
+		summary.Times = strconv.Itoa(result.Battles)
+	}
+	if created && !summaryHasContent(summary) {
+		return nil
+	}
+	// recordSummary only stores output-derived summaries; keep the completed
+	// entry so notifications and the run summary carry the callback data too.
+	if created {
+		e.summaries = append(e.summaries, *summary)
+	}
+	return summary
+}
+
 func isFalse(value any) bool {
 	boolean, ok := value.(bool)
 	return ok && !boolean
@@ -546,9 +602,10 @@ func facilityCount(params map[string]any) int {
 	}
 }
 
-// executeSimpleCommand handles recruit, infrast, mall and award, whose Node
-// versions add one structured action and a short delay. Log-callback detail
-// parsing is not in the executor interface, so the action reports completion.
+// executeSimpleCommand handles recruit, infrast, mall and award. Each run
+// records one structured action; recruit, infrast and mall also fold the
+// MaaCore callbacks written during the task into counts and flags so the
+// client can show what actually happened.
 func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults, kind string) bool {
 	name := taskName(task)
 	params := taskParams(task)
@@ -569,7 +626,7 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 	}
 	if skipReason != "" {
 		e.skippedCount++
-		e.recordAction(TaskActionResult{Task: name, Action: kind, Status: "skipped", Message: skipReason})
+		e.recordAction(newSimpleAction(name, kind, "skipped", skipReason, params))
 		return false
 	}
 
@@ -577,10 +634,11 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 	if err != nil {
 		s.logger.Error("任务执行失败", "taskName", name, "error", err.Error())
 		e.recordError(name, err)
-		e.recordAction(TaskActionResult{Task: name, Action: kind, Status: "failed", Message: simpleFailureMessage(kind, err)})
+		e.recordAction(newSimpleAction(name, kind, "failed", simpleFailureMessage(kind, err), params))
 		return false
 	}
 
+	checkpoint := s.taskCheckpoint(ctx)
 	stdout, _, _, runErr := s.runSpec(ctx, spec, task)
 	if runErr != nil && isTransientMAAUpdateFailure(runErr) && ctx.Err() == nil {
 		s.logger.Warn("MAA 资源更新网络失败，重试任务", "taskName", name, "error", runErr.Error())
@@ -596,16 +654,257 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 		}
 		s.logger.Error("任务执行失败", "taskName", name, "error", runErr.Error())
 		e.recordError(name, runErr)
-		e.recordAction(TaskActionResult{Task: name, Action: kind, Status: "failed", Message: simpleFailureMessage(kind, runErr)})
+		action := newSimpleAction(name, kind, "failed", simpleFailureMessage(kind, runErr), params)
+		s.applySimpleTaskCallbacks(ctx, &action, kind, params, checkpoint, false)
+		e.recordAction(action)
 		return false
 	}
 
-	summary := s.recordSummary(e, name, stdout)
-	_ = summary
-	message := simpleSuccessMessage(kind, params)
+	s.recordSummary(e, name, stdout)
+	action := newSimpleAction(name, kind, "success", simpleSuccessMessage(kind, params), params)
+	s.applySimpleTaskCallbacks(ctx, &action, kind, params, checkpoint, true)
 	e.successCount++
-	e.recordAction(TaskActionResult{Task: name, Action: kind, Status: "success", Message: message})
+	e.recordAction(action)
 	return !s.delay(ctx, 2*time.Second)
+}
+
+// newSimpleAction builds one recruit/infrast/mall/award action. Infrast always
+// carries its configured facility list, including the empty one, because the
+// client distinguishes "skipped because nothing was selected" from a run.
+func newSimpleAction(name, kind, status, message string, params map[string]any) TaskActionResult {
+	action := TaskActionResult{Task: name, Action: kind, Status: status, Message: message}
+	if kind == "infrast" {
+		facilities := facilityList(params)
+		action.ConfiguredFacilities = &facilities
+	}
+	return action
+}
+
+func (s *Service) taskCheckpoint(ctx context.Context) string {
+	if s.options.TaskCallbacks == nil {
+		return ""
+	}
+	return s.options.TaskCallbacks.Checkpoint(ctx)
+}
+
+// applySimpleTaskCallbacks fills an action from the MaaCore callback window.
+// overrideMessage is false for failures, where the command error stays the
+// message but the counts are still worth recording.
+func (s *Service) applySimpleTaskCallbacks(
+	ctx context.Context,
+	action *TaskActionResult,
+	kind string,
+	params map[string]any,
+	checkpoint string,
+	overrideMessage bool,
+) {
+	if action == nil || s.options.TaskCallbacks == nil || checkpoint == "" {
+		return
+	}
+	logText := s.options.TaskCallbacks.Log(ctx, checkpoint)
+	if logText == "" {
+		return
+	}
+	switch kind {
+	case "recruit":
+		summary := maaresults.SummarizeRecruitCallbacks(logText, stringListParam(params, "preserve_tags"))
+		if !summary.Observed {
+			return
+		}
+		action.StartedCount = summary.StartedCount
+		action.CollectedCount = summary.CollectedCount
+		action.ExpeditedCount = summary.ExpeditedCount
+		action.RefreshCount = summary.RefreshCount
+		action.HighestLevel = summary.HighestLevel
+		action.PreservedTags = summary.PreservedTags
+		if overrideMessage {
+			action.Message = recruitActionMessage(summary)
+		}
+	case "infrast":
+		summary := maaresults.SummarizeInfrastCallbacks(logText)
+		if !summary.Observed {
+			return
+		}
+		action.ObservedFacilities = summary.ObservedFacilities
+		action.RewardCollected = summary.RewardCollected
+		action.RotationApplied = summary.RotationApplied
+		action.DroneUsed = summary.DroneUsed
+		action.CluesReceived = summary.CluesReceived
+		action.CluesSent = summary.CluesSent
+		action.ClueExchange = summary.ClueExchange
+		action.TrainingContinued = summary.TrainingContinued
+		action.TrainingCompleted = summary.TrainingCompleted
+		action.TrainingProcessing = summary.TrainingProcessing
+		if overrideMessage {
+			action.Message = infrastActionMessage(action)
+		}
+	case "mall":
+		summary := maaresults.SummarizeMallCallbacks(logText)
+		if !summary.Observed {
+			return
+		}
+		action.VisitedCount = summary.VisitedCount
+		action.CreditCollected = summary.CreditCollected
+		action.PurchasedCount = summary.PurchasedCount
+		action.NoMoney = summary.NoMoney
+		action.VisitLimited = summary.VisitLimited
+		action.NoFriends = summary.NoFriends
+		if overrideMessage {
+			action.Message = mallActionMessage(action)
+		}
+	}
+}
+
+func recruitActionMessage(summary maaresults.RecruitCallbackSummary) string {
+	parts := make([]string, 0, 6)
+	if summary.StartedCount > 0 {
+		parts = append(parts, fmt.Sprintf("开始 %d 次招募", summary.StartedCount))
+	}
+	if summary.CollectedCount > 0 {
+		parts = append(parts, fmt.Sprintf("收取 %d 次结果", summary.CollectedCount))
+	}
+	if summary.ExpeditedCount > 0 {
+		parts = append(parts, fmt.Sprintf("加急 %d 次", summary.ExpeditedCount))
+	}
+	if summary.RefreshCount > 0 {
+		parts = append(parts, fmt.Sprintf("刷新 %d 次", summary.RefreshCount))
+	}
+	if summary.HighestLevel > 0 {
+		parts = append(parts, fmt.Sprintf("最高 %d 星组合", summary.HighestLevel))
+	}
+	if len(parts) > 0 {
+		return "公招处理完成：" + strings.Join(parts, "；")
+	}
+	if len(summary.PreservedTags) > 0 {
+		return "发现保留标签 " + strings.Join(summary.PreservedTags, "、") + "，已保留该槽位"
+	}
+	if summary.NoPermit {
+		return "招聘许可不足，未开始新的公招"
+	}
+	return "自动公招流程已完成"
+}
+
+func infrastActionMessage(action *TaskActionResult) string {
+	details := make([]string, 0, 8)
+	if action.RewardCollected {
+		details = append(details, "已收取产物")
+	}
+	if action.RotationApplied {
+		details = append(details, "已执行换班")
+	}
+	if action.DroneUsed {
+		details = append(details, "已使用无人机")
+	}
+	if action.CluesReceived > 0 {
+		details = append(details, fmt.Sprintf("收取 %d 次线索", action.CluesReceived))
+	}
+	if action.CluesSent > 0 {
+		details = append(details, fmt.Sprintf("赠送 %d 次线索", action.CluesSent))
+	}
+	if action.ClueExchange {
+		details = append(details, "已处理线索交流")
+	}
+	switch {
+	case action.TrainingContinued:
+		details = append(details, "已继续专精训练")
+	case action.TrainingCompleted:
+		details = append(details, "专精训练已完成")
+	case action.TrainingProcessing:
+		details = append(details, "专精训练进行中")
+	}
+	if len(details) == 0 {
+		if action.ConfiguredFacilities != nil && len(*action.ConfiguredFacilities) > 0 {
+			return fmt.Sprintf("基建流程已完成，按配置处理 %d 类设施", len(*action.ConfiguredFacilities))
+		}
+		return "基建流程已完成"
+	}
+	return "基建流程完成：" + strings.Join(details, "；")
+}
+
+func mallActionMessage(action *TaskActionResult) string {
+	details := make([]string, 0, 6)
+	if action.VisitedCount > 0 {
+		details = append(details, fmt.Sprintf("访问 %d 位好友", action.VisitedCount))
+	}
+	if action.CreditCollected {
+		details = append(details, "已领取信用")
+	}
+	if action.PurchasedCount > 0 {
+		details = append(details, fmt.Sprintf("购买 %d 件商品", action.PurchasedCount))
+	}
+	if action.NoMoney {
+		details = append(details, "信用不足")
+	}
+	if action.VisitLimited {
+		details = append(details, "好友访问已达上限")
+	}
+	if action.NoFriends {
+		details = append(details, "暂无可访问好友")
+	}
+	if len(details) == 0 {
+		return "信用收支流程已完成"
+	}
+	return "信用收支完成：" + strings.Join(details, "；")
+}
+
+// facilityList returns the unique facility keys configured for an infrast
+// task. It keeps the empty slice non-nil so the client can tell "nothing was
+// selected" apart from an absent list.
+func facilityList(params map[string]any) []string {
+	result := make([]string, 0, 4)
+	seen := make(map[string]struct{}, 4)
+	appendFacility := func(value string) {
+		if value == "" {
+			return
+		}
+		if _, exists := seen[value]; exists {
+			return
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	switch facilities := params["facility"].(type) {
+	case []any:
+		for _, value := range facilities {
+			if text, ok := value.(string); ok {
+				appendFacility(text)
+			}
+		}
+	case []string:
+		for _, value := range facilities {
+			appendFacility(value)
+		}
+	}
+	return result
+}
+
+// stringListParam accepts the comma-separated string or array form the task
+// editor and saved configs use.
+func stringListParam(params map[string]any, key string) []string {
+	result := make([]string, 0, 4)
+	appendValue := func(value string) {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			result = append(result, value)
+		}
+	}
+	switch value := params[key].(type) {
+	case string:
+		for _, part := range strings.Split(value, ",") {
+			appendValue(part)
+		}
+	case []any:
+		for _, item := range value {
+			if text, ok := item.(string); ok {
+				appendValue(text)
+			}
+		}
+	case []string:
+		for _, item := range value {
+			appendValue(item)
+		}
+	}
+	return result
 }
 
 func simpleFailureMessage(kind string, err error) string {
@@ -744,6 +1043,10 @@ func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map
 		return false
 	}
 
+	var checkpoint string
+	if commandID == "fight" {
+		checkpoint = s.fightCheckpoint(ctx)
+	}
 	stdout, stderr, _, runErr := s.runSpec(ctx, spec, task)
 	if s.stopRequested(ctx) {
 		return true
@@ -767,6 +1070,7 @@ func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map
 	}
 	summary := s.recordSummary(e, name, stdout)
 	if commandID == "fight" {
+		summary = s.mergeFightCallbacks(e, ctx, checkpoint, name, summary)
 		s.recordDrops(summary, e.scheduleID)
 	}
 	delay := 2 * time.Second
@@ -932,6 +1236,7 @@ func (s *Service) executeDynamicFight(ctx context.Context, e *flowExecution, tas
 	name := taskName(task)
 	requestedStage := configuredFightStage(task)
 	start := len(e.actions)
+	checkpoint := s.fightCheckpoint(ctx)
 	stdout, stderr, _, runErr := s.runSpec(ctx, spec, task)
 	if s.stopRequested(ctx) {
 		return true
@@ -943,6 +1248,7 @@ func (s *Service) executeDynamicFight(ctx context.Context, e *flowExecution, tas
 	}
 	e.reports = append(e.reports, GetFightReportResults(task, requestedStage, stdout, stderr)...)
 	summary := s.recordSummary(e, name, stdout)
+	summary = s.mergeFightCallbacks(e, ctx, checkpoint, name, summary)
 	s.recordDrops(summary, e.scheduleID)
 	e.addFightAction(buildFightAction(name, requestedStage, summary, stdout+stderr, nil, ""))
 	e.countFightActions(start)
@@ -955,6 +1261,7 @@ func (s *Service) executeFightOnce(ctx context.Context, e *flowExecution, task m
 		displayName = name
 	}
 	start := len(e.actions)
+	checkpoint := s.fightCheckpoint(ctx)
 	stdout, stderr, _, runErr := s.runSpec(ctx, spec, task)
 	if s.stopRequested(ctx) {
 		return true
@@ -966,6 +1273,7 @@ func (s *Service) executeFightOnce(ctx context.Context, e *flowExecution, task m
 	}
 	e.reports = append(e.reports, GetFightReportResults(task, stage, stdout, stderr)...)
 	summary := s.recordSummary(e, displayName, stdout)
+	summary = s.mergeFightCallbacks(e, ctx, checkpoint, displayName, summary)
 	s.recordDrops(summary, e.scheduleID)
 	action := buildFightAction(displayName, stage, summary, stdout+stderr, nil, "")
 	e.addFightAction(action)
@@ -1038,6 +1346,7 @@ func (s *Service) executeMultiStage(ctx context.Context, e *flowExecution, task 
 		stageSpec := spec
 		stageSpec.Args = args
 
+		checkpoint := s.fightCheckpoint(ctx)
 		stdout, stderr, _, runErr := s.runSpec(ctx, stageSpec, task)
 		if runErr != nil {
 			if s.stopRequested(ctx) {
@@ -1056,6 +1365,7 @@ func (s *Service) executeMultiStage(ctx context.Context, e *flowExecution, task 
 			}
 			e.reports = append(e.reports, GetFightReportResults(task, entry.Stage, stdout, stderr)...)
 			summary := s.recordSummary(e, displayName, stdout)
+			summary = s.mergeFightCallbacks(e, ctx, checkpoint, displayName, summary)
 			s.recordDrops(summary, e.scheduleID)
 			combined := stdout + stderr
 			if IsFightSanityDepleted(combined, entry.Stage) {

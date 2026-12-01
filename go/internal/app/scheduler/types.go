@@ -81,6 +81,37 @@ type Options struct {
 	CompletionNotifier func(ctx context.Context, scheduleID string, summary *ExecutionSummary) error
 	// DeviceProbe validates the emulator before and after a startup task.
 	DeviceProbe DeviceProbe
+	// FightCallbacks reports the MaaCore callbacks written during a fight.
+	// When set, drops and sanity come from these callbacks and no longer
+	// depend on maa-cli printing its summary block.
+	FightCallbacks FightCallbackReader
+	// TaskCallbacks reports the MaaCore callbacks written during a recruit,
+	// infrast or mall task. Their counts are the only structured evidence
+	// those tasks produce, so the action results use them when available.
+	TaskCallbacks TaskCallbackReader
+}
+
+// TaskCallbackReader reads a window of MaaCore's asst.log for one simple task.
+// Checkpoint records the log position before the task; Log returns the bytes
+// written since then.
+type TaskCallbackReader interface {
+	Checkpoint(ctx context.Context) string
+	Log(ctx context.Context, checkpoint string) string
+}
+
+// FightCallbackReader reads a window of MaaCore's asst.log. Checkpoint records
+// the log position before a fight; Summary reports what happened since.
+type FightCallbackReader interface {
+	Checkpoint(ctx context.Context) string
+	Summary(ctx context.Context, checkpoint string) *FightCallbackResult
+}
+
+// FightCallbackResult is the drop/sanity evidence MaaCore recorded.
+type FightCallbackResult struct {
+	Stage      string
+	SanityUsed float64
+	Items      []FightDropItem
+	Battles    int
 }
 
 // DeviceProbe is the ADB surface used by startup preflight and post-checks.
@@ -175,8 +206,9 @@ type CommandSpec struct {
 
 // FightDropItem is a structured drop entry.
 type FightDropItem struct {
-	Name  string  `json:"name"`
-	Count float64 `json:"count"`
+	ItemID string  `json:"itemId,omitempty"`
+	Name   string  `json:"name"`
+	Count  float64 `json:"count"`
 }
 
 // RecruitSummary is one parsed recruit line.
@@ -212,7 +244,9 @@ type FightReportResult struct {
 }
 
 // TaskActionResult is the union of the per-command action results. Fight
-// fields are omitted for other actions.
+// fields are omitted for other actions. Recruit, infrast and mall tasks also
+// carry the counts parsed from MaaCore callbacks so the client can show what
+// actually happened instead of only "流程已完成".
 type TaskActionResult struct {
 	Task           string  `json:"task,omitempty"`
 	Action         string  `json:"action"`
@@ -227,6 +261,32 @@ type TaskActionResult struct {
 	Sanity         float64 `json:"sanity,omitempty"`
 	Duration       string  `json:"duration,omitempty"`
 	SanityDepleted bool    `json:"sanityDepleted,omitempty"`
+	// Recruit detail.
+	StartedCount   int      `json:"startedCount,omitempty"`
+	CollectedCount int      `json:"collectedCount,omitempty"`
+	ExpeditedCount int      `json:"expeditedCount,omitempty"`
+	RefreshCount   int      `json:"refreshCount,omitempty"`
+	HighestLevel   int      `json:"highestLevel,omitempty"`
+	PreservedTags  []string `json:"preservedTags,omitempty"`
+	// Infrast detail.
+	ConfiguredFacilities *[]string `json:"configuredFacilities,omitempty"`
+	ObservedFacilities   []string  `json:"observedFacilities,omitempty"`
+	RewardCollected      bool      `json:"rewardCollected,omitempty"`
+	RotationApplied      bool      `json:"rotationApplied,omitempty"`
+	DroneUsed            bool      `json:"droneUsed,omitempty"`
+	CluesReceived        int       `json:"cluesReceived,omitempty"`
+	CluesSent            int       `json:"cluesSent,omitempty"`
+	ClueExchange         bool      `json:"clueExchange,omitempty"`
+	TrainingContinued    bool      `json:"trainingContinued,omitempty"`
+	TrainingCompleted    bool      `json:"trainingCompleted,omitempty"`
+	TrainingProcessing   bool      `json:"trainingProcessing,omitempty"`
+	// Mall detail.
+	VisitedCount    int  `json:"visitedCount,omitempty"`
+	CreditCollected bool `json:"creditCollected,omitempty"`
+	PurchasedCount  int  `json:"purchasedCount,omitempty"`
+	NoMoney         bool `json:"noMoney,omitempty"`
+	VisitLimited    bool `json:"visitLimited,omitempty"`
+	NoFriends       bool `json:"noFriends,omitempty"`
 }
 
 // TaskErrorEntry mirrors the Node execution error entry.

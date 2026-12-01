@@ -118,3 +118,132 @@ func LatestSanityState(logOutput any) (SanityReading, bool) {
 }
 
 // LatestSanityState returns the newest SanityBeforeStage reading in a log window, in log order.
+
+// FightDropItem is one aggregated drop inside a fight window.
+type FightDropItem struct {
+	ItemID string  `json:"itemId"`
+	Name   string  `json:"name"`
+	Count  float64 `json:"count"`
+}
+
+// FightCallbackSummary collapses MaaCore fight callbacks from one window.
+// StageDrops.stats[].addQuantity is the per-battle delta while quantity is the
+// cumulative owned count, so stats wins over drops when both are present.
+type FightCallbackSummary struct {
+	Stage      string
+	Items      []FightDropItem
+	SanityUsed float64
+	Battles    int
+}
+
+// SummarizeFightCallbacks mirrors the Node summarizeFightCallbacks: it reads
+// the stage, the drop deltas and the sanity MaaCore reported for this window.
+func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
+	var summary FightCallbackSummary
+	items := make([]FightDropItem, 0, 4)
+	index := make(map[string]int)
+	sanityCost := float64(0)
+	// FightTimes.times_finished restarts at 0 only when a new Fight chain
+	// starts; its final value is the battle count for the whole chain.
+	lastFinished := float64(0)
+	sanityBefore, sanityAfter := float64(0), float64(0)
+	haveBefore, haveAfter := false, false
+
+	addItem := func(raw any) {
+		item := jsval.Record(raw)
+		if item == nil {
+			return
+		}
+		count, ok := lookupNumber(item, "addQuantity")
+		if !ok {
+			count, ok = lookupNumber(item, "quantity")
+		}
+		if !ok || count <= 0 {
+			return
+		}
+		itemID := jsval.StringOrNullish(coalesceField(item, "itemId", "id"))
+		name := jsval.StringOrNullish(coalesceField(item, "itemName", "name"))
+		if name == "" {
+			name = itemID
+		}
+		key := itemID + "\x00" + name
+		if position, exists := index[key]; exists {
+			items[position].Count += count
+			return
+		}
+		index[key] = len(items)
+		items = append(items, FightDropItem{ItemID: itemID, Name: name, Count: count})
+	}
+
+	for _, payload := range ParseMaaCallbackPayloads(logOutput) {
+		details := jsval.Record(payload.Details)
+		switch payload.What {
+		case "StageDrops":
+			stageDetails := jsval.Record(details["stage"])
+			if code, ok := stageDetails["stageCode"].(string); ok && code != "" {
+				summary.Stage = code
+			}
+			stats := jsval.Array(details["stats"])
+			if len(stats) > 0 {
+				for _, entry := range stats {
+					addItem(entry)
+				}
+			} else {
+				for _, entry := range jsval.Array(details["drops"]) {
+					addItem(entry)
+				}
+			}
+		case "FightTimes":
+			// MaaCore reports the plugin before every battle and repeats the
+			// final report. times_finished is the battle count finished so far
+			// (it jumps by the series size on 连战), and sanity_cost is the cost
+			// of that whole series, so only an increase adds cost.
+			cost, okCost := lookupNumber(details, "sanity_cost")
+			if !okCost || cost <= 0 {
+				continue
+			}
+			finished, okFinished := lookupNumber(details, "times_finished")
+			if !okFinished {
+				sanityCost += cost
+				lastFinished++
+				continue
+			}
+			if finished <= lastFinished {
+				continue
+			}
+			lastFinished = finished
+			if finished > 0 {
+				sanityCost += cost
+			}
+		case "SanityBeforeStage":
+			if current, ok := lookupNumber(details, "current_sanity"); ok {
+				if !haveBefore {
+					sanityBefore = current
+					haveBefore = true
+				}
+				sanityAfter = current
+				haveAfter = true
+			}
+		}
+	}
+
+	switch {
+	case sanityCost > 0:
+		summary.SanityUsed = sanityCost
+	case haveBefore && haveAfter && sanityBefore > sanityAfter:
+		summary.SanityUsed = sanityBefore - sanityAfter
+	}
+	summary.Items = items
+	summary.Battles = int(lastFinished)
+	return summary
+}
+
+// coalesceField returns the first present, non-empty string field.
+func coalesceField(record map[string]any, keys ...string) any {
+	for _, key := range keys {
+		if value, exists := record[key]; exists && value != nil {
+			return value
+		}
+	}
+	return nil
+}

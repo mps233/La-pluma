@@ -8,7 +8,9 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app/activity"
 	"github.com/mps233/la-pluma/go/internal/app/copilot"
+	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/config"
+	maaresults "github.com/mps233/la-pluma/go/internal/infra/maa/results"
 )
 
 type activityPlanProvider struct{ service *copilot.Service }
@@ -220,4 +222,69 @@ func parseCheckpointOffset(checkpoint string) (int64, bool) {
 		value = value*10 + int64(char-'0')
 	}
 	return value, true
+}
+
+// schedulerFightCallbacks reads the MaaCore callback window a fight produced.
+// Drops and sanity come from MaaCore itself, so a fight still records them
+// when maa-cli's summary block is missing or trimmed.
+type schedulerFightCallbacks struct{ path string }
+
+// fightCallbackMaxBytes bounds one fight's log window. A battle writes roughly
+// 80 KB of trace lines, so this covers a long sanity dump plus the callbacks.
+const fightCallbackMaxBytes = 16 * 1024 * 1024
+
+func newSchedulerFightCallbacks(paths config.Paths) schedulerFightCallbacks {
+	return schedulerFightCallbacks{path: filepath.Join(paths.MaaStateDir, "debug", "asst.log")}
+}
+
+func (c schedulerFightCallbacks) Checkpoint(ctx context.Context) string {
+	return activityNavigationLog{path: c.path}.Checkpoint(ctx)
+}
+
+func (c schedulerFightCallbacks) Summary(ctx context.Context, checkpoint string) *scheduler.FightCallbackResult {
+	logText := readLogWindow(c.path, checkpoint, fightCallbackMaxBytes)
+	if logText == "" {
+		return nil
+	}
+	summary := maaresults.SummarizeFightCallbacks(logText)
+	items := make([]scheduler.FightDropItem, 0, len(summary.Items))
+	for _, item := range summary.Items {
+		items = append(items, scheduler.FightDropItem{ItemID: item.ItemID, Name: item.Name, Count: item.Count})
+	}
+	return &scheduler.FightCallbackResult{
+		Stage:      summary.Stage,
+		SanityUsed: summary.SanityUsed,
+		Items:      items,
+		Battles:    summary.Battles,
+	}
+}
+
+// readLogWindow returns the log bytes written since checkpoint, capped at
+// maxBytes. A window larger than the cap keeps its beginning: the first battle
+// still contributes its stage and drops, and the caller's totals stay honest
+// about what was read.
+func readLogWindow(path, checkpoint string, maxBytes int64) string {
+	if checkpoint == "" {
+		return ""
+	}
+	offset, ok := parseCheckpointOffset(checkpoint)
+	if !ok {
+		return ""
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() <= offset {
+		return ""
+	}
+	size := info.Size() - offset
+	if size > maxBytes {
+		size = maxBytes
+	}
+	buffer := make([]byte, size)
+	n, _ := file.ReadAt(buffer, offset)
+	return string(buffer[:n])
 }
