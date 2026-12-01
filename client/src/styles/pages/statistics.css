@@ -849,10 +849,16 @@
   position: absolute;
   right: 0.25rem;
   bottom: 0.25rem;
-  max-width: calc(100% - 0.5rem);
+  /* Long counts (龙门币 is over 18 million) widen into the tile rather than
+     ellipsizing the digits: at 4-5 columns a tile is ~73px, so the old
+     `calc(100% - 0.5rem)` cap cut `18,323,000` down to `18,323,…`. The badge
+     still stops at the tile edge, so it never spills onto a neighbour. The
+     2px side padding is what lets the longest count fit the narrowest tile
+     (69px at 10 columns) with the 11px meta type. */
+  max-width: 100%;
   overflow: hidden;
   border-radius: var(--app-radius-pill);
-  padding: 0 0.25rem;
+  padding: 0 0.125rem;
   background: color-mix(in srgb, var(--app-surface-solid) 90%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--app-border) 72%, transparent);
   color: var(--app-text);
