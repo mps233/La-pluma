@@ -584,6 +584,7 @@ iOS 风格三档 `Button` 高度由 `Button` 的 `size` 统一管理，经 `app-
 - 无文字操作使用 `IconButton`，调用时必须提供 `aria-label`，并提供 `title` 或 `tooltip` 作为提示；只传 `tooltip` 时不能省略 `aria-label`。有文字的操作使用 `Button icon`。
 - `IconButton` 的 `sm`、`md`、`lg` 与相同档位的 `Button` 共用高度，并在手机和粗指针设备保持至少 44px。不要页面自行缩小点击面积；桌面高密度工具条使用 `IconButton size="sm"`（36px）。两者内部都是圆形/胶囊玻璃按钮。
 - 装饰图标加 `aria-hidden="true"`；状态和结果必须同时提供可读文字或 `aria-label`，不能只依赖颜色和图标。
+- 唯一的字形例外是游戏职业标识：`ProfessionIcon` + `client/src/icons/professionGlyphs.ts` 承载八个职业字形，只用于职业筛选、职业标签这类游戏语义位置。字形永远是职业名称旁的装饰（`aria-hidden`），文字必须照常可见；颜色取 `currentColor`，不新增职业色板；数据由 `client/scripts/generate-profession-glyphs.py` 生成并提交。第二个字形家族需要单独决策（ADR-0011）。
 
 按钮颜色按语义选择 `brand-action`、`status-success-action`、`status-danger-action`，不要按页面重新定义按钮渐变。
 
