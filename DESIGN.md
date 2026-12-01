@@ -582,7 +582,7 @@ iOS 风格三档 `Button` 高度由 `Button` 的 `size` 统一管理，经 `app-
 - 行内或文字旁图标使用 16px，常规操作和字段图标使用 20px，页面标题或大操作使用 24px。线宽使用 1.8–2.0；11–14px 的小箭头可用 2.1–2.4 补偿。
 - `icon-well` 只用于页面、概览和卡片的内容身份图标，不能包裹普通按钮图标；它是阴影规则的命名例外。
 - 无文字操作使用 `IconButton`，调用时必须提供 `aria-label`，并提供 `title` 或 `tooltip` 作为提示；只传 `tooltip` 时不能省略 `aria-label`。有文字的操作使用 `Button icon`。
-- `IconButton` 的 `sm`、`md`、`lg` 与相同档位的 `Button` 共用高度，并在手机和粗指针设备保持至少 44px。不要页面自行缩小点击面积；桌面高密度工具条使用 `IconButton size="sm"`（36px）。两者内部都是圆形/胶囊玻璃按钮。
+- `IconButton` 的 `sm`、`md`、`lg` 与相同档位的 `Button` 共用高度，并且必须是正方形（宽高都取同一档位的高度 token）；在手机和粗指针设备保持至少 44px。不要页面自行缩小点击面积；桌面高密度工具条使用 `IconButton size="sm"`（36px），七枚以上控件排成一行的设备预览工具条就是这种情况。两者内部都是圆形/胶囊玻璃按钮。尺寸与正方形由 `index.css` 的 `.app-glass-icon-button-*` 负责，这些规则必须在 `@layer components` 之外：Liquid Glass kit 在同一元素上输出 `h-8` / `px-5` 等 Tailwind utility，utility 会压过任何 layer 内的覆盖，`controlGeometryBoundary` 测试守住这条约束。
 - 装饰图标加 `aria-hidden="true"`；状态和结果必须同时提供可读文字或 `aria-label`，不能只依赖颜色和图标。
 - 唯一的字形例外是游戏职业标识：`ProfessionIcon` + `client/src/icons/professionGlyphs.ts` 承载八个职业字形，只用于职业筛选、职业标签这类游戏语义位置。字形永远是职业名称旁的装饰（`aria-hidden`），文字必须照常可见；颜色取 `currentColor`，不新增职业色板；数据由 `client/scripts/generate-profession-glyphs.py` 生成并提交。第二个字形家族需要单独决策（ADR-0011）。
 

@@ -222,8 +222,11 @@ describe('ScrcpyDeviceView automation availability', () => {
     expect(container.querySelector('.scrcpy-control-rail')).toBeNull()
     expect(openSettings?.getAttribute('aria-expanded')).toBe('false')
     expect(toolbar?.getAttribute('role')).toBe('toolbar')
+    // Seven controls share a phone-width frame, so the dense toolbar uses the
+    // 36px step (44px on touch through the shared media query). See DESIGN.md
+    // "桌面高密度工具条使用 IconButton size=sm".
     expect(Array.from(toolbar?.querySelectorAll('button') || []).every(button => (
-      button.className.includes('scrcpy-preview-control') && button.getAttribute('data-size') === 'md'
+      button.className.includes('scrcpy-preview-control') && button.getAttribute('data-size') === 'sm'
     ))).toBe(true)
 
     await user.click(openSettings!)

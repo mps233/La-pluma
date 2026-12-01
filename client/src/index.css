@@ -4337,6 +4337,15 @@ svg.w-5.h-5 {
     transform: none;
   }
 
+  /* Seven 44px touch targets do not fit a phone-width monitor panel. Wrapping
+     keeps every control inside the frame instead of clipping the first and last
+     one against the panel's rounded edge. The element's `gap-2` utility owns the
+     spacing, so `row-gap` is deliberately not overridden here: the second row
+     keeps the same 8px gap as the columns in the first. */
+  .scrcpy-preview-toolbar {
+    flex-wrap: wrap;
+  }
+
   .task-monitor-panel.is-compact .scrcpy-device-layout.is-compact > .space-y-3 > .scrcpy-video-frame {
     margin-block-end: 0;
   }
@@ -4699,6 +4708,72 @@ svg.w-5.h-5 {
     min-width: 0;
   }
 }
+
+/* Restore the app's control geometry for the shared Button / IconButton.
+ *
+ * These live outside `@layer components` on purpose: the Liquid Glass kit emits
+ * Tailwind height/padding utilities (`h-8`, `h-10`, `px-5`), and utilities beat
+ * everything in a layer. Without the explicit rules below the kit's own presets
+ * win, so `Button size="md"` rendered 40px instead of the documented 44px and
+ * `IconButton` inherited the kit's `px-5`, drawing a 50x40 ellipse instead of a
+ * circle. See DESIGN.md "iOS 风格三档 Button 高度".
+ */
+.la-pluma-app .app-glass-button-sm {
+  height: var(--app-control-height-sm);
+  min-height: var(--app-control-height-sm);
+}
+
+.la-pluma-app .app-glass-button-md {
+  height: var(--app-control-height-md);
+  min-height: var(--app-control-height-md);
+}
+
+.la-pluma-app .app-glass-button-lg {
+  height: var(--app-control-height-lg);
+  min-height: var(--app-control-height-lg);
+}
+
+/* IconButton is square. The kit's `px-5` sits on the same element as the
+   adapter's `p-0`; both are single-class utilities, so the later one wins and
+   the padding came back. The component marks this case with `!p-0`. */
+.la-pluma-app .app-glass-icon-button-sm {
+  width: var(--app-control-height-sm);
+  min-width: var(--app-control-height-sm);
+  height: var(--app-control-height-sm);
+  min-height: var(--app-control-height-sm);
+}
+
+.la-pluma-app .app-glass-icon-button-md {
+  width: var(--app-control-height-md);
+  min-width: var(--app-control-height-md);
+  height: var(--app-control-height-md);
+  min-height: var(--app-control-height-md);
+}
+
+.la-pluma-app .app-glass-icon-button-lg {
+  width: var(--app-control-height-lg);
+  min-width: var(--app-control-height-lg);
+  height: var(--app-control-height-lg);
+  min-height: var(--app-control-height-lg);
+}
+
+/* Small controls grow to a 44px touch target on touch devices. The width check
+   covers tablet portrait (768-1023px), which the app renders with the touch
+   tabbar before the desktop sidebar takes over at 1024px. */
+@media (pointer: coarse), (max-width: 1023px) {
+  .la-pluma-app .app-glass-button-sm {
+    height: var(--app-control-height-md);
+    min-height: var(--app-control-height-md);
+  }
+
+  .la-pluma-app .app-glass-icon-button-sm {
+    width: var(--app-control-height-md);
+    min-width: var(--app-control-height-md);
+    height: var(--app-control-height-md);
+    min-height: var(--app-control-height-md);
+  }
+}
+
 .preview-mode-shell {
   min-width: 0;
   width: 100%;

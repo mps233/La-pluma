@@ -124,7 +124,7 @@ export function IconButton({
       icon={icon}
       material={glassVariant.material}
       size={size}
-      className={`app-glass-icon-button app-glass-icon-button-${size} p-0 ${glassVariant.className} ${className}`.trim()}
+      className={`app-glass-icon-button app-glass-icon-button-${size} !p-0 ${glassVariant.className} ${className}`.trim()}
     />
   )
 

@@ -71,7 +71,10 @@ function DeviceNavigationButtons({
       key={label}
       icon={<Icon className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
       variant={immersive ? 'ghost' : 'secondary'}
-      size="md"
+      // Dense desktop toolbar uses the 36px step; the immersive overlay sits on
+      // a black full-screen surface and keeps the standard 44px target next to
+      // its own 44px exit button.
+      size={immersive ? 'md' : 'sm'}
       onClick={() => onCommand(command)}
       disabled={!connected || !automationAvailable}
       aria-label={label}
@@ -559,7 +562,7 @@ export default function ScrcpyDeviceView({
           <IconButton
             icon={<Clipboard className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
             variant="secondary"
-            size="md"
+            size="sm"
             onClick={copyDeviceClipboard}
             disabled={!automationAvailable || webrtc.status !== 'connected'}
             aria-label="读取设备剪贴板"
@@ -570,7 +573,7 @@ export default function ScrcpyDeviceView({
           <IconButton
             icon={<ClipboardPaste className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
             variant="secondary"
-            size="md"
+            size="sm"
             onClick={pasteLocalClipboard}
             disabled={!automationAvailable || webrtc.status !== 'connected'}
             aria-label="发送本机剪贴板"
@@ -581,7 +584,7 @@ export default function ScrcpyDeviceView({
           <IconButton
             icon={<Maximize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
             variant="secondary"
-            size="md"
+            size="sm"
             onClick={fullscreen}
             disabled={webrtc.status !== 'connected'}
             aria-label="全屏"
@@ -593,7 +596,7 @@ export default function ScrcpyDeviceView({
             <IconButton
               icon={<SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
               variant="secondary"
-              size="md"
+              size="sm"
               onClick={() => setCompactControlsOpen(open => !open)}
               aria-label={compactControlsOpen ? '收起预览设置' : '打开预览设置'}
               aria-expanded={compactControlsOpen}
