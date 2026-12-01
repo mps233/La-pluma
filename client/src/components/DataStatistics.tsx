@@ -1683,12 +1683,12 @@ export default function DataStatistics() {
                     itemContent={(_, oper) => (
                       <OperatorCard oper={oper} owned={oper.level > 0 || ownedOperatorIds.has(oper.id)} />
                     )}
-                    listClassName="data-statistics-item-grid grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+                    listClassName="data-statistics-item-grid data-statistics-operator-grid grid gap-4"
                     itemClassName="min-w-0"
                     increaseViewportBy={400}
                   />
                 ) : (
-                  <div className="data-statistics-item-grid grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  <div className="data-statistics-item-grid data-statistics-operator-grid grid gap-4">
                     {getFilteredAndSortedOperators.map((oper) => (
                       <OperatorCard
                         key={oper.id}

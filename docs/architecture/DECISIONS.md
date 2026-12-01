@@ -270,3 +270,58 @@ gains a guard that each filter key has exactly one container and that six
 triggers exist. The wide strip deliberately has no "⋯" button: all six filters
 are visible controls, so an ellipsis would be decoration with no target. The
 narrow row keeps the labelled menus plus the sort menu and reset button.
+
+## ADR-0012: The operator gallery sizes cards by column count, not by stretching
+
+Status: accepted (2026-12-01)
+
+Context: the operator gallery in `DataStatistics.tsx` stopped its responsive
+ladder at `xl:grid-cols-6`. The content pane keeps growing with the window, so
+past that breakpoint every extra pixel widened the cards. Measured in the running
+client: six columns at 1440 px (176 px portraits) and *still* six at 1920 px, so
+portraits got larger on the wider screen — the inverse of what a wide window
+should buy. On a roughly 1700 px window this left six very large cards per row.
+
+Decision: the gallery's column ladder moved into
+`client/src/styles/pages/statistics.css`, keyed on `.data-statistics-operator-grid`,
+with the counts in the stylesheet rather than `grid-cols-*` utilities on the
+element. Two columns on phones, then 5 / 6 / 7 / 9 / 10 at 40 / 48 / 64 / 80 / 96 rem.
+The card gap stays `var(--app-space-card)` — the `gap-4` token `DESIGN.md`
+requires for card grids. It resolves to 12 px at the widths below (the wide
+desktop theme tightens it), matching the committed spacing tokens.
+
+The counts cannot be utilities on this element. In Tailwind v4 the project's
+`@theme` block maps `--spacing-4/5/6` to the semantic app-space tokens while
+`--spacing` stays 0.25rem, so `gap-4` compiles to `gap: var(--spacing-4)` and
+`gap-3` to `gap: calc(var(--spacing) * 3)`. An element carrying both takes
+whichever utility is emitted last, independent of the token. A plain `gap`
+declaration in the page stylesheet has no utility to collide with.
+
+Measured in the running client after the change (owned card, so the tallest
+variant):
+
+| Viewport | Columns | Card | Was |
+| --- | --- | --- | --- |
+| 390 px | 2 | 155 px | 155 px |
+| 900 px | 6 | 126 px | 4 → 146 px |
+| 1100 px | 7 | 94 px | 5 → 138 px |
+| 1440 px | 9 | 114 px | 6 → 176 px |
+| 1920 px | 10 | 150 px | 6 → 256 px |
+
+Consequences: at 1440 px a row shows nine operators instead of six and cards are
+about a third smaller; at 1920 px cards are 42% smaller. Names still fit — no
+card in the rendered grid truncated its name at any of the widths above.
+`DataStatisticsSkeleton.tsx` keeps its own fixed grid; it is a loading
+placeholder and was left alone.
+
+The ladder has no unit test for the numbers: `@tailwindcss/vite` returns an empty
+string for `?raw` CSS imports under Vitest, and the app tsconfig has no Node
+types for a filesystem read. `DataStatistics.grid.test.ts` therefore guards the
+hook class on both render paths, and the table above is the browser-measured
+record. Anyone changing the breakpoints should re-measure and update it.
+
+Not fixed here: `.data-statistics-operator-item` still carries a flat
+`contain-intrinsic-size: auto 13rem` from before this change. It only affects the
+scroll-height estimate for off-screen rows, and deriving it per breakpoint needs
+the sidebar's collapsed state, which `100vw` cannot see — attempted and reverted
+rather than shipping a worse estimate. Treat it as a separate task.

@@ -189,6 +189,54 @@
 
 
 
+/* The operator gallery sizes cards by column count, not by stretching. The
+   counts live here rather than as `grid-cols-*` utilities because `@theme`
+   maps --spacing-4/5/6 onto the semantic gap tokens, which makes every `gap-*`
+   utility collide regardless of the token. See ADR-0012. */
+.data-statistics-operator-grid,
+.data-statistics-item-grid {
+  gap: var(--app-space-card);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 40rem) {
+  .data-statistics-operator-grid,
+  .data-statistics-item-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 48rem) {
+  .data-statistics-operator-grid,
+  .data-statistics-item-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .data-statistics-operator-grid,
+  .data-statistics-item-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 80rem) {
+  .data-statistics-operator-grid,
+  .data-statistics-item-grid {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 96rem) {
+  .data-statistics-operator-grid,
+  .data-statistics-item-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+
+
+
 /* ---- Operator filter strip ------------------------------------------------
    One `FilterMenu` per filter renders both trigger faces; CSS shows the text face
    in the narrow row and the icon face in the wide strip. Nothing is duplicated in
