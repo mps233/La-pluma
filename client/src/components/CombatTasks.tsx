@@ -246,8 +246,7 @@ export default function CombatTasks() {
   const currentRun = useRunStore(state => state.run)
   const [isLoadingSet, setIsLoadingSet] = useState(false)
   const [advancedParams, setAdvancedParams] = useState<CombatAdvancedParams>({
-    copilot: { ignoreRequirements: true, loopTimes: '1', executionStrategy: 'continue', raid: 'normal', allowOneMissingOperator: true },
-    paradoxcopilot: { executionStrategy: 'continue' },
+    copilot: { ignoreRequirements: true, loopTimes: '1', raid: 'normal', allowOneMissingOperator: true },
     ssscopilot: { loopTimes: '1' }
   })
   const [autoFormation, setAutoFormation] = useState<AutoFormationConfig>({ copilot: 'auto' })
@@ -796,7 +795,7 @@ export default function CombatTasks() {
       placeholder: 'prts://1234、作业站链接或本地文件路径',
       icon: <Icons.Document />,
       hasAdvanced: true,
-      description: '支持单作业、作业集、作业站链接、循环次数与失败处理策略'
+      description: '支持单作业、作业集、作业站链接与循环次数'
     },
     {
       id: 'ssscopilot',
@@ -813,7 +812,7 @@ export default function CombatTasks() {
       command: 'paradoxcopilot',
       placeholder: 'prts://1234 或本地文件路径',
       icon: <Icons.Puzzle />,
-      hasAdvanced: true,
+      hasAdvanced: false,
       description: '悖论模拟独立作业入口，可按干员搜索推荐作业并单独诊断'
     },
   ]
@@ -823,10 +822,6 @@ export default function CombatTasks() {
       copilot: [
         { key: 'ignoreRequirements', label: '忽略等级/技能要求', type: 'checkbox', param: '--ignore-requirements', helper: '精英化要求仍会校验' },
         { key: 'loopTimes', label: '循环次数', type: 'number', param: '--loop-times', placeholder: '1' },
-        { key: 'executionStrategy', label: '队列策略', type: 'select', param: '', options: [
-          { value: 'continue', label: '失败继续下一个' },
-          { value: 'stop', label: '失败后停止' },
-        ]},
         { key: 'formationIndex', label: '编队选择', type: 'select', param: '--formation-index', options: [
           { value: '', label: '当前编队' },
           { value: '1', label: '编队 1' },
@@ -848,12 +843,6 @@ export default function CombatTasks() {
       ],
       ssscopilot: [
         { key: 'loopTimes', label: '循环次数', type: 'number', param: '--loop-times', placeholder: '1' },
-      ],
-      paradoxcopilot: [
-        { key: 'executionStrategy', label: '队列策略', type: 'select', param: '', options: [
-          { value: 'continue', label: '失败继续' },
-          { value: 'stop', label: '失败停止' },
-        ]},
       ],
     }
     return options[taskId] || []
@@ -2601,14 +2590,6 @@ export default function CombatTasks() {
                             <span className="text-tertiary">输入</span>
                             <span className="text-primary">{taskUris.length ? `${taskUris.length} 项` : '待填写'}</span>
                           </div>
-                          {isParadox && (
-                            <div className="flex items-center justify-between gap-4">
-                              <span className="text-tertiary">队列策略</span>
-                              <span className="text-primary">
-                                {advancedParams.paradoxcopilot?.executionStrategy === 'stop' ? '失败停止' : '失败继续'}
-                              </span>
-                            </div>
-                          )}
                           {isParadox && recommendedParadox && (
                             <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2">
                               <div className="mb-1 text-tertiary">当前推荐</div>

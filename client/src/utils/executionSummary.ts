@@ -112,7 +112,7 @@ export function formatExecutionActionSummary(actions: unknown): string | undefin
     const preservedCount = normalizedActions.filter(
       action => Array.isArray(action.preservedTags) && action.preservedTags.length > 0
     ).length
-    const parts = ['公招完成']
+    const parts = [failedCount > 0 ? '公招失败' : '公招完成']
 
     if (startedCount > 0) parts.push(`招募 ${startedCount} 次`)
     if (collectedCount > 0) parts.push(`收取 ${collectedCount} 次`)
@@ -121,7 +121,7 @@ export function formatExecutionActionSummary(actions: unknown): string | undefin
     if (highestLevel > 0) parts.push(`最高 ${highestLevel} 星`)
     if (preservedCount > 0) parts.push(`保留 ${preservedCount} 个槽位`)
     if (failedCount > 0) parts.push(`失败 ${failedCount} 项`)
-    if (parts.length === 1 && skippedCount > 0) parts.push('已跳过')
+    if (parts.length === 1 && skippedCount > 0) parts[0] = '公招已跳过'
     return parts.join(' · ')
   }
 

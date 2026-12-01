@@ -76,6 +76,25 @@ describe('execution summary formatting', () => {
     ])).toBe('基建任务 · 已跳过')
   })
 
+  it('labels a recruit that never ran as skipped, not completed at the head', () => {
+    expect(formatExecutionActionSummary([
+      {
+        action: 'recruit',
+        status: 'skipped',
+      },
+    ])).toBe('公招已跳过')
+  })
+
+  it('does not head a failed recruit with 完成', () => {
+    expect(formatExecutionActionSummary([
+      {
+        action: 'recruit',
+        status: 'failed',
+        startedCount: 2,
+      },
+    ])).toBe('公招失败 · 招募 2 次 · 失败 1 项')
+  })
+
   it('formats observed Mall operations and limits', () => {
     expect(formatExecutionActionSummary([
       {
