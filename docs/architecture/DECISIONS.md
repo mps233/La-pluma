@@ -225,3 +225,48 @@ Consequences: `DESIGN.md`'s icon section names this exception. The artwork
 remains Hypergryph/Yostar property and is used here for a local, non-commercial
 tool; redistributing this repository does not grant rights to the glyphs. The
 first consumer is the profession filter in `DataStatistics.tsx`.
+
+## ADR-0013: The operator sort strip renders one control per filter
+
+Status: accepted (2026-12-01)
+
+Context: the operator filter row was a wrap of labelled menus. It needed to read
+like the in-game operator list's header: one dark rule-separated strip with the
+filters as icons, the sort terms as labels carrying a direction caret, and the
+count at the far end.
+
+A first attempt rendered each filter twice — a labelled trigger for phones and an
+icon trigger for the rail — both sharing one `openMenu` key. That broke real
+behaviour rather than just tests: both instances mounted a menu, both registered
+document-level pointerdown/focusin listeners, and each closed the other's menu.
+Arrow-key navigation and Escape-to-trigger focus both failed. Layering `scope`,
+`useScopeMatches`, `openerRef` and `ownsMenuRef` over the duplication did not fix
+it; removing the duplication did.
+
+Decision: one `FilterMenu` instance per filter renders both trigger faces inside
+a single button, and CSS chooses which face is visible — text below 64rem, icon
+above it. The narrow row and the wide strip are therefore the same controls at
+every width, and each filter owns exactly one button and one menu.
+
+The strip is built from semantic tokens added to both themes:
+`--app-sortbar-bg`, `--app-sortbar-text`, `--app-sortbar-text-strong`,
+`--app-sortbar-rule` and `--app-sortbar-active`. It is dark in the dark theme and
+a raised light surface in the light theme, so it follows the theme rather than
+pasting a black bar onto a light canvas.
+
+Measured contrast against the strip's own background (light / dark):
+
+| Element | Light | Dark | Requirement |
+| --- | --- | --- | --- |
+| Active sort term | 4.83 | 7.99 | 4.5:1 text |
+| Inactive sort term | 5.74 | 6.75 | 4.5:1 text |
+| Filter icon | 5.74 | 6.75 | 3:1 non-text |
+| Count | 4.83 | 7.99 | 4.5:1 text |
+| Rule | 8.71 | 3.35 | 3:1 non-text |
+
+Consequences: `DataStatistics.grid.test.ts` and the layout tests stay green
+without weakening any behavioural assertion. `DataStatistics.layout.test.tsx`
+gains a guard that each filter key has exactly one container and that six
+triggers exist. The wide strip deliberately has no "⋯" button: all six filters
+are visible controls, so an ellipsis would be decoration with no target. The
+narrow row keeps the labelled menus plus the sort menu and reset button.

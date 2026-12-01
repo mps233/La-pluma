@@ -189,13 +189,272 @@
 
 
 
+/* ---- Operator filter strip ------------------------------------------------
+   One `FilterMenu` per filter renders both trigger faces; CSS shows the text face
+   in the narrow row and the icon face in the wide strip. Nothing is duplicated in
+   the DOM, so focus, aria-controls and Escape each have a single owner.
+
+   Wide form: one rule-separated strip — filters as icons, sort terms as labels
+   with the direction caret underneath, reset, then the count block. It follows
+   the in-game operator list's header: a measured 69px bar, near-equal sort
+   segments, 1px rules, accent only on the active term and the count.
+   Narrow form: the labelled row the page has always used. */
+
+.data-statistics-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+  margin-block-end: var(--app-space-3);
+}
+
+/* Wide strip and its count block share one right-aligned row. On narrow screens
+   the row is a plain block holding the scrolling menu row; only the wide layout
+   turns it into the right-aligned flex line. */
+.data-statistics-filter-row {
+  display: block;
+}
+
 .data-statistics-filter-section {
-    min-width: 0;
+  min-width: 0;
+}
+
+/* Narrow: one scrolling row of labelled menus. Six menus plus reset do not fit a
+   phone width, and wrapping them into stacked lines would push the gallery off
+   the first screen. */
+.data-statistics-sortbar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--app-space-2);
+  overflow-x: auto;
+  padding-block-end: 2px;
+  margin-block-end: var(--app-space-3);
+  scrollbar-width: none;
+}
+
+.data-statistics-sortbar::-webkit-scrollbar {
+  display: none;
+}
+
+.data-statistics-sortbar .filter-menu-container {
+  flex: none;
+}
+
+/* Narrow: only the text face is shown, and the strip's sort terms, rules and
+   count block are hidden — the sort menu is one of the labelled menus there. */
+.data-filter-icon-face {
+  display: none;
+}
+
+.data-statistics-sortbar-rule,
+.data-statistics-sortbar-terms,
+.data-statistics-sortbar-total {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  .data-statistics-filter-head {
+    display: none;
   }
 
+  .data-statistics-filter-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-block-end: var(--app-space-3);
+  }
 
+  /* Wide: the strip is a bar, right-aligned beside the gallery it controls. */
+  .data-statistics-sortbar {
+    display: flex;
+    height: 69px;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 0;
+    margin-block-end: 0;
+    overflow: visible;
+    padding-block-end: 0;
+    background: var(--app-sortbar-bg);
+    border-radius: var(--app-radius-sm);
+  }
 
+  /* The sort menu and the glass reset are the narrow row's form; the wide strip
+     replaces them with the spread terms and the icon reset. */
+  .data-statistics-sortbar > .filter-menu-container[data-menu-key='sort'],
+  .data-statistics-sortbar-narrow-reset {
+    display: none;
+  }
 
+  .data-statistics-sortbar .filter-menu-container {
+    display: flex;
+    width: 72px;
+    align-items: stretch;
+    border-inline-end: 1px solid var(--app-sortbar-rule);
+  }
+
+  .data-statistics-sortbar .data-statistics-filter-trigger {
+    display: inline-flex;
+    width: 100%;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+    border-radius: 0;
+    color: var(--app-sortbar-text);
+    transition: background 160ms ease, color 160ms ease;
+  }
+
+  .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-text-face {
+    display: none;
+  }
+
+  .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-icon-face {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  @media (hover: hover) {
+    .data-statistics-sortbar .data-statistics-filter-trigger:hover {
+      background: color-mix(in srgb, var(--app-sortbar-text-strong) 6%, transparent);
+      color: var(--app-sortbar-text-strong);
+    }
+  }
+
+  .data-statistics-sortbar .data-statistics-filter-trigger.is-open {
+    background: color-mix(in srgb, var(--app-sortbar-text-strong) 10%, transparent);
+    color: var(--app-sortbar-text-strong);
+  }
+
+  .data-statistics-sortbar .data-statistics-filter-trigger.is-active {
+    background: color-mix(in srgb, var(--app-sortbar-active) 16%, transparent);
+    color: var(--app-sortbar-active);
+  }
+
+  .data-statistics-sortbar-rule {
+    display: block;
+    flex: none;
+    width: 1px;
+    background: var(--app-sortbar-rule);
+  }
+
+  .data-statistics-sortbar-terms {
+    display: flex;
+    min-width: 0;
+    flex: 0 1 auto;
+    align-items: stretch;
+  }
+
+  .data-statistics-sortbar-term-wrap {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: stretch;
+  }
+
+  .data-statistics-sortbar-term-rule {
+    flex: none;
+    align-self: center;
+    width: 1px;
+    height: 24px;
+    background: var(--app-sortbar-rule);
+  }
+
+  /* A term is a centered label with the caret underneath, as in the game. */
+  .data-statistics-sortbar-term {
+    display: inline-flex;
+    min-width: 5.5rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding-inline: var(--app-space-3);
+    color: var(--app-sortbar-text);
+    font-size: 0.9375rem;
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: nowrap;
+    transition: color 160ms ease;
+  }
+
+  @media (hover: hover) {
+    .data-statistics-sortbar-term:hover {
+      color: var(--app-sortbar-text-strong);
+    }
+  }
+
+  .data-statistics-sortbar-term.is-active {
+    color: var(--app-sortbar-active);
+  }
+
+  .data-statistics-sortbar-term:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--app-accent);
+  }
+
+  .data-statistics-sortbar-caret {
+    width: 12px;
+    height: 8px;
+    flex: none;
+  }
+
+  /* Direction is the same V, rotated — matching the reference's caret. */
+  .data-statistics-sortbar-caret[data-direction='asc'] {
+    transform: rotate(180deg);
+  }
+
+  .data-statistics-sortbar-reset {
+    display: inline-flex;
+    width: 44px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-sortbar-text);
+    transition: color 160ms ease, background 160ms ease;
+  }
+
+  @media (hover: hover) {
+    .data-statistics-sortbar-reset:hover {
+      background: color-mix(in srgb, var(--app-sortbar-text-strong) 6%, transparent);
+      color: var(--app-sortbar-text-strong);
+    }
+  }
+
+  .data-statistics-sortbar-reset:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--app-accent);
+  }
+
+  /* The trailing count block, in the accent colour like the reference. */
+  .data-statistics-sortbar-total {
+    display: flex;
+    width: 72px;
+    height: 69px;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    background: var(--app-sortbar-bg);
+    border-radius: var(--app-radius-sm);
+    color: var(--app-sortbar-active);
+  }
+
+  .data-statistics-sortbar-total-value {
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .data-statistics-sortbar-total-label {
+    font-size: var(--app-font-caption);
+    line-height: 1.1;
+  }
+}
 .data-statistics-menu-scroll {
     display: flex;
     min-height: 0;

@@ -464,6 +464,45 @@ describe('DataStatistics layout surfaces', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('renders one trigger and one menu per filter at every width', async () => {
+    mocks.getAllOperators.mockResolvedValue({
+      success: true,
+      data: [{ id: 'char_001', name: '测试干员', rarity: 6, profession: 'SNIPER' }],
+    })
+    mocks.getOperBoxData.mockResolvedValue({
+      success: true,
+      data: {
+        operCount: 1,
+        data: [{ id: 'char_001', name: '测试干员', rarity: 6, level: 80, elite: 2, potential: 1 }],
+      },
+    })
+
+    renderPage()
+    await flush()
+
+    // The wide strip and the narrow row are the same controls, not two copies:
+    // each filter owns exactly one button and opens exactly one menu. Two live
+    // copies sharing one `openMenu` was what made Escape and arrow-key focus
+    // land on the hidden twin.
+    for (const key of ['ownership', 'rarity', 'profession', 'elite', 'potential', 'sort']) {
+      expect(container.querySelectorAll(`.filter-menu-container[data-menu-key="${key}"]`)).toHaveLength(1)
+    }
+
+    const triggers = container.querySelectorAll('.data-statistics-filter-trigger')
+    expect(triggers).toHaveLength(6)
+
+    const ownership = findButton('拥有状态')!
+    await click(ownership)
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+
+    // The same trigger carries the icon face used by the wide strip, so the
+    // accessible name is available there without a second button.
+    expect(ownership.querySelector('.data-filter-icon-face')).not.toBeNull()
+    expect(ownership.getAttribute('title')).toBe('拥有状态：拥有状态')
+  })
+
   it('right-aligns end-of-row menus on phones without changing desktop alignment', async () => {
     mocks.getAllOperators.mockResolvedValue({
       success: true,
@@ -481,7 +520,8 @@ describe('DataStatistics layout surfaces', () => {
     await flush()
 
     for (const label of ['职业', '排序']) {
-      const expectedWidth = label === '职业' ? 72 : 100
+      // 104 leaves room for the profession glyph beside the option label.
+      const expectedWidth = label === '职业' ? 104 : 100
       const trigger = findButton(label)!
       vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
         x: 220,

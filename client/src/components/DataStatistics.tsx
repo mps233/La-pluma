@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import '../styles/pages/statistics.css'
 import { memo, forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { VirtuosoGrid } from 'react-virtuoso'
 import type { GridComponents, GridItemProps, GridListProps } from 'react-virtuoso'
@@ -12,15 +12,22 @@ import { GlassCard, GlassSegmented } from '@/components/glass'
 import { formatDateTime } from '../utils/format'
 import {
   ChevronDown,
+  Crown,
   Download,
   Package as PackageIcon,
   Play,
   RotateCcw,
   Search,
+  Sparkles,
+  Star,
   TrendingUp,
+  UserRoundSearch,
   Users,
+  LayoutGrid,
 } from '@/icons'
 import Icons from './Icons'
+import ProfessionIcon from './ProfessionIcon'
+import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
 import DropRecords from './DropRecords'
 import StatisticsSummary from './StatisticsSummary'
 import { PageHeader, Button, Card, EmptyState, Input, Loading, CjkText, SwipeModePager } from './common'
@@ -40,6 +47,7 @@ import type {
   FilterOwnership,
   FilterProfession,
   SortBy,
+  SortDirection,
   ActiveTask,
   ActiveTab,
   OpenMenu,
@@ -106,6 +114,16 @@ interface FilterMenuProps {
   options: readonly FilterMenuOption[]
   isActive: boolean
   isOpen: boolean
+  /** Glyph drawn beside the label when a profession is chosen. */
+  selectedProfession?: ProfessionGlyphKey
+  /**
+   * Icon form for the wide sort strip. One trigger renders a text label below
+   * 64rem and this icon above it — CSS swaps the two, so every filter has
+   * exactly one button and one menu at every width.
+   */
+  icon?: ReactNode
+  /** Accessible name for the icon form; required when `icon` is set. */
+  iconLabel?: string
   mobileAlign?: 'start' | 'end'
   menuWidth?: number
   onOpenChange: (menu: OpenMenu) => void
@@ -210,12 +228,35 @@ const potentialOptions: readonly FilterMenuOption[] = [
   { value: '2', label: '潜能2' },
   { value: '1', label: '潜能1' },
 ]
+/** Sort terms shown side by side in the strip, in the order players read them. */
 const sortOptions: readonly FilterMenuOption[] = [
   { value: 'default', label: '默认顺序' },
   { value: 'rarity', label: '星级降序' },
   { value: 'level', label: '等级降序' },
   { value: 'potential', label: '潜能降序' },
 ]
+const sortLabels: Record<SortBy, string> = {
+  default: '排序',
+  rarity: '星级降序',
+  level: '等级降序',
+  potential: '潜能降序',
+}
+
+const sortTerms: readonly { value: SortBy; label: string }[] = [
+  { value: 'default', label: '默认' },
+  { value: 'level', label: '等级' },
+  { value: 'rarity', label: '星级' },
+  { value: 'potential', label: '潜能' },
+]
+
+/** The first click on a term uses the order players expect from it. */
+const naturalSortDirection: Record<SortBy, SortDirection> = {
+  default: 'asc',
+  level: 'desc',
+  rarity: 'desc',
+  potential: 'desc',
+}
+
 const ownershipLabels: Record<FilterOwnership, string> = {
   all: '拥有状态',
   owned: '已拥有',
@@ -231,12 +272,6 @@ const professionLabels: Record<FilterProfession, string> = {
   MEDIC: '医疗',
   SUPPORT: '辅助',
   SPECIAL: '特种',
-}
-const sortLabels: Record<SortBy, string> = {
-  default: '排序',
-  rarity: '星级降序',
-  level: '等级降序',
-  potential: '潜能降序',
 }
 const depotTypeLabelMap: Record<string, string> = {
   NONE: '资源/凭证',
@@ -292,6 +327,9 @@ function FilterMenu({
   options,
   isActive,
   isOpen,
+  selectedProfession,
+  icon,
+  iconLabel,
   mobileAlign = 'start',
   menuWidth = 128,
   onOpenChange,
@@ -411,6 +449,7 @@ function FilterMenu({
     <div
       ref={containerRef}
       className="filter-menu-container relative w-[calc(33.333%_-_0.5rem)] sm:w-auto"
+      data-menu-key={menuKey}
     >
       <button
         ref={triggerRef}
@@ -433,12 +472,25 @@ function FilterMenu({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={menuId}
+        aria-label={icon ? iconLabel : undefined}
+        title={icon ? iconLabel : undefined}
+        data-variant={icon ? 'icon' : 'text'}
       >
-        <span className="truncate">{label}</span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 flex-none transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
+        {/* Icon form for the wide strip; hidden below 64rem by CSS. */}
+        {icon && (
+          <span className="data-filter-icon-face" aria-hidden="true">{icon}</span>
+        )}
+        {/* Text form for the narrow row; hidden above 64rem when an icon exists. */}
+        <span className={`data-filter-text-face flex min-w-0 items-center gap-1.5${icon ? ' data-filter-text-face--with-icon' : ''}`}>
+          {selectedProfession && (
+            <ProfessionIcon profession={selectedProfession} size={16} className="flex-none" />
+          )}
+          <span className="truncate">{label}</span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 flex-none transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </span>
       </button>
       {isOpen && menuPosition && createPortal(
         <div
@@ -646,6 +698,7 @@ export default function DataStatistics() {
   const [filterOwnership, setFilterOwnership] = useState<FilterOwnership>('all')
   const [filterProfession, setFilterProfession] = useState<FilterProfession>('all')
   const [sortBy, setSortBy] = useState<SortBy>('default')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
   const [depotFilter, setDepotFilter] = useState('all')
   const [depotQuery, setDepotQuery] = useState('')
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null)
@@ -1252,6 +1305,7 @@ export default function DataStatistics() {
     || filterOwnership !== 'all'
     || filterProfession !== 'all'
     || sortBy !== 'default'
+    || sortDirection !== naturalSortDirection[sortBy]
 
   const resetOperatorFilters = () => {
     setFilterRarity('all')
@@ -1260,6 +1314,23 @@ export default function DataStatistics() {
     setFilterOwnership('all')
     setFilterProfession('all')
     setSortBy('default')
+    setSortDirection(naturalSortDirection.default)
+  }
+
+  /**
+   * Clicking a term sorts by it in its natural order; clicking the active term
+   * flips the direction. Both setters are functional so a second click in the
+   * same tick sees the first click's result.
+   */
+  const selectSortTerm = (term: SortBy) => {
+    setSortBy(current => {
+      if (current === term) {
+        setSortDirection(direction => (direction === 'asc' ? 'desc' : 'asc'))
+        return current
+      }
+      setSortDirection(naturalSortDirection[term])
+      return term
+    })
   }
 
   const activeTabIndex = Math.max(0, statisticsTabs.findIndex(tab => tab.id === activeTab))
@@ -1420,15 +1491,17 @@ export default function DataStatistics() {
                 />
 
                 <section className="data-statistics-filter-section" aria-labelledby="operator-filter-title">
-                  <div className="mb-3 flex items-center justify-between gap-4">
+                  {/* Narrow layout keeps the heading row; the wide strip replaces
+                      it, so the strip and the gallery share one line. */}
+                  <div className="data-statistics-filter-head">
                     <h3 id="operator-filter-title" className="min-w-0 text-sm font-semibold text-primary"><CjkText>筛选与排序</CjkText></h3>
                     <p className="shrink-0 text-xs text-secondary" aria-live="polite">
-                      显示 <span className="font-semibold text-primary">{getFilteredAndSortedOperators.length}</span>{'\u00A0'}项
+                      显示 <span className="font-semibold text-primary">{getFilteredAndSortedOperators.length}</span>{' '}项
                     </p>
                   </div>
 
-                  <div className="flex w-full flex-wrap items-center gap-2">
-                    {/* 拥有状态 */}
+                  <div className="data-statistics-filter-row">
+                  <div className="data-statistics-sortbar">
                     <FilterMenu
                       menuKey="ownership"
                       label={ownershipLabels[filterOwnership]}
@@ -1436,12 +1509,12 @@ export default function DataStatistics() {
                       options={ownershipOptions}
                       isActive={filterOwnership !== 'all'}
                       isOpen={openMenu === 'ownership'}
+                      icon={<UserRoundSearch className="h-5 w-5" aria-hidden="true" />}
+                      iconLabel={`拥有状态：${ownershipLabels[filterOwnership]}`}
                       menuWidth={88}
                       onOpenChange={setOpenMenu}
                       onSelect={value => setFilterOwnership(value as FilterOwnership)}
                     />
-
-                    {/* 星级 */}
                     <FilterMenu
                       menuKey="rarity"
                       label={filterRarity === 'all' ? '星级' : `${filterRarity}星`}
@@ -1449,12 +1522,12 @@ export default function DataStatistics() {
                       options={rarityOptions}
                       isActive={filterRarity !== 'all'}
                       isOpen={openMenu === 'rarity'}
+                      icon={<Star className="h-5 w-5" aria-hidden="true" />}
+                      iconLabel={`星级：${filterRarity === 'all' ? '全部' : `${filterRarity}星`}`}
                       menuWidth={72}
                       onOpenChange={setOpenMenu}
                       onSelect={value => setFilterRarity(value as FilterRarity)}
                     />
-
-                    {/* 职业 */}
                     <FilterMenu
                       menuKey="profession"
                       label={professionLabels[filterProfession]}
@@ -1462,13 +1535,16 @@ export default function DataStatistics() {
                       options={professionOptions}
                       isActive={filterProfession !== 'all'}
                       isOpen={openMenu === 'profession'}
-                      menuWidth={72}
+                      selectedProfession={filterProfession === 'all' ? undefined : filterProfession}
+                      icon={filterProfession === 'all'
+                        ? <LayoutGrid className="h-5 w-5" aria-hidden="true" />
+                        : <ProfessionIcon profession={filterProfession} size={20} />}
+                      iconLabel={`职业：${professionLabels[filterProfession]}`}
+                      menuWidth={104}
                       mobileAlign="end"
                       onOpenChange={setOpenMenu}
                       onSelect={value => setFilterProfession(value as FilterProfession)}
                     />
-
-                    {/* 精英化 */}
                     <FilterMenu
                       menuKey="elite"
                       label={filterElite === 'all' ? '精英化' : `精英${filterElite}`}
@@ -1476,12 +1552,12 @@ export default function DataStatistics() {
                       options={eliteOptions}
                       isActive={filterElite !== 'all'}
                       isOpen={openMenu === 'elite'}
+                      icon={<Crown className="h-5 w-5" aria-hidden="true" />}
+                      iconLabel={`精英化：${filterElite === 'all' ? '全部' : `精英${filterElite}`}`}
                       menuWidth={88}
                       onOpenChange={setOpenMenu}
                       onSelect={value => setFilterElite(value as FilterElite)}
                     />
-
-                    {/* 潜能 */}
                     <FilterMenu
                       menuKey="potential"
                       label={filterPotential === 'all' ? '潜能' : `潜能${filterPotential}`}
@@ -1489,37 +1565,98 @@ export default function DataStatistics() {
                       options={potentialOptions}
                       isActive={filterPotential !== 'all'}
                       isOpen={openMenu === 'potential'}
+                      icon={<Sparkles className="h-5 w-5" aria-hidden="true" />}
+                      iconLabel={`潜能：${filterPotential === 'all' ? '全部' : `潜能${filterPotential}`}`}
                       menuWidth={88}
                       onOpenChange={setOpenMenu}
                       onSelect={value => setFilterPotential(value as FilterPotential)}
                     />
 
-                    {/* 排序 */}
+                    {/* Narrow-only: the sort menu and the reset button. Wide
+                        screens get the spread sort terms and the icon reset. */}
                     <FilterMenu
                       menuKey="sort"
                       label={sortLabels[sortBy]}
                       value={sortBy}
                       options={sortOptions}
-                      isActive={sortBy !== 'default'}
+                      isActive={sortBy !== 'default' || sortDirection !== naturalSortDirection[sortBy]}
                       isOpen={openMenu === 'sort'}
                       menuWidth={100}
                       mobileAlign="end"
                       onOpenChange={setOpenMenu}
-                      onSelect={value => setSortBy(value as SortBy)}
+                      onSelect={value => {
+                        setSortBy(value as SortBy)
+                        setSortDirection(naturalSortDirection[value as SortBy])
+                      }}
                     />
-
-                    {/* 重置按钮 */}
                     {hasActiveOperatorFilters && (
                       <Button
                         onClick={resetOperatorFilters}
                         variant="ghost"
                         size="sm"
                         icon={<RotateCcw size={14} aria-hidden="true" />}
-                        className="min-h-11 w-[calc(33.333%_-_0.5rem)] sm:w-auto"
+                        className="data-statistics-sortbar-narrow-reset min-h-11 flex-none"
                       >
                         重置
                       </Button>
                     )}
+
+                    <span className="data-statistics-sortbar-rule" aria-hidden="true" />
+
+                    <div className="data-statistics-sortbar-terms" role="group" aria-label="排序">
+                      {sortTerms.map((term, index) => {
+                        const isActive = sortBy === term.value
+                        const direction = isActive ? sortDirection : null
+                        return (
+                          <span key={term.value} className="data-statistics-sortbar-term-wrap">
+                            {index > 0 && <span className="data-statistics-sortbar-term-rule" aria-hidden="true" />}
+                            <button
+                              type="button"
+                              onClick={() => selectSortTerm(term.value)}
+                              className={`data-statistics-sortbar-term${isActive ? ' is-active' : ''}`}
+                              aria-pressed={isActive}
+                              aria-label={isActive
+                                ? `${term.label}，当前${direction === 'asc' ? '升序' : '降序'}，点击切换方向`
+                                : `按${term.label}排序`}
+                            >
+                              <span>{term.label}</span>
+                              {direction && (
+                                <svg
+                                  className="data-statistics-sortbar-caret"
+                                  viewBox="0 0 12 8"
+                                  aria-hidden="true"
+                                  data-direction={direction}
+                                >
+                                  <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              )}
+                            </button>
+                          </span>
+                        )
+                      })}
+                    </div>
+
+                    {hasActiveOperatorFilters && (
+                      <button
+                        type="button"
+                        onClick={resetOperatorFilters}
+                        className="data-statistics-sortbar-reset"
+                        aria-label="重置筛选与排序"
+                        title="重置筛选与排序"
+                      >
+                        <RotateCcw size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* The count block that closes the strip, as in the game. */}
+                  <div className="data-statistics-sortbar-total" aria-live="polite">
+                    <span className="data-statistics-sortbar-total-value">{getFilteredAndSortedOperators.length}</span>
+                    <span className="data-statistics-sortbar-total-label">干员</span>
+                    <svg className="data-statistics-sortbar-caret" viewBox="0 0 12 8" aria-hidden="true">
+                      <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </div>
                   </div>
                 </section>
 

@@ -626,7 +626,7 @@ iOS 风格三档 `Button` 高度由 `Button` 的 `size` 统一管理，经 `app-
 | 删除、清空、不可逆操作 | `ConfirmDialog` | 标题写“动词 + 对象”，正文写后果与可逆性；异步失败保持打开 |
 | ≤6 字段的短表单 | `Modal`（从 `@/components/common` 导出） | size `sm/md/lg/xl` = 28/32/42/56rem；焦点陷阱、关闭归还、滚动锁由组件处理 |
 | 长表单、多分组 | 独立路由页 | 不要塞进 Modal；保存条固定在页面或 section |
-| 筛选、排序 | 页内筛选菜单（参考 DataStatistics 的 FilterMenu，不是公共组件） | 不遮挡主内容；关闭后焦点回触发按钮 |
+| 筛选、排序 | 页内筛选菜单（参考 DataStatistics 的 FilterMenu，不是公共组件）；≥1024px 时同一批控件显示为一条右对齐的排序栏，窄屏仍是文字菜单行 | 不遮挡主内容；关闭后焦点回触发按钮；同一个筛选只有一个按钮和一个菜单，不要为两种宽度各渲染一份（ADR-0013） |
 | 页面导航 | `Layout` 的 tabbar / `GlassMenu` | 移动端更多菜单是 Layout 内部组件，不是 `@/components/common` 的公共导出；页面不要自行复刻 |
 | 详情 | 路由 + 返回 | 返回保持列表滚动位置 |
 
