@@ -354,6 +354,31 @@ func manualOutcome(result *copilot.ManualStepResult) runapp.Outcome {
 	return runapp.Outcome{Result: result, Stopped: result.Stopped, Finished: result.Finished}
 }
 
+// writeManualWaitingProgress projects a manual set that is waiting for the next
+// stage onto run.progress. A reloaded page then restores the completed entries,
+// the selection and the next index instead of resubmitting the whole set.
+func (h *Handler) writeManualWaitingProgress(scope *runapp.Scope, result *copilot.ManualStepResult) {
+	if scope == nil || result == nil || !result.WaitingForNext {
+		return
+	}
+	progress := map[string]any{
+		"phase":           "waiting_for_next",
+		"setId":           result.SetID,
+		"selectedIndexes": result.SelectedItemIndexes,
+		"message":         "等待开始下一关",
+	}
+	if result.NextItemIndex != nil {
+		progress["nextItemIndex"] = *result.NextItemIndex
+	}
+	taskResults := result.TaskResults
+	if taskResults == nil {
+		taskResults = []any{}
+	}
+	if _, err := scope.Progress(progress, taskResults); err != nil && h.logger != nil {
+		h.logger.Warn("写入手动作业集等待进度失败", "runId", result.RunID, "error", err.Error())
+	}
+}
+
 func (h *Handler) sendManualResult(w http.ResponseWriter, runID string, result *copilot.ManualStepResult) {
 	data := structMap(result)
 	if run, ok := h.app.Runs.Get(runID); ok {
@@ -422,6 +447,7 @@ func (h *Handler) startManualCopilotSet(w http.ResponseWriter, r *http.Request) 
 	if result == nil {
 		result = &copilot.ManualStepResult{RunID: runID, State: copilot.ManualStateSucceeded, Finished: true}
 	}
+	h.writeManualWaitingProgress(scope, result)
 	h.sendManualResult(w, runID, result)
 }
 
@@ -469,6 +495,7 @@ func (h *Handler) continueManualCopilotSet(w http.ResponseWriter, r *http.Reques
 	if result == nil {
 		result = &copilot.ManualStepResult{RunID: runID, State: copilot.ManualStateSucceeded, Finished: true}
 	}
+	h.writeManualWaitingProgress(scope, result)
 	h.sendManualResult(w, runID, result)
 }
 

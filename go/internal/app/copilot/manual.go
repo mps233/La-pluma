@@ -35,16 +35,17 @@ type ManualSession struct {
 // ManualStepResult is the result of starting, continuing or stopping a
 // manual copilot set.
 type ManualStepResult struct {
-	RunID          string `json:"runId"`
-	State          string `json:"state"`
-	SetID          string `json:"setId"`
-	Name           string `json:"name"`
-	WaitingForNext bool   `json:"waitingForNext"`
-	Finished       bool   `json:"finished"`
-	Stopped        bool   `json:"stopped"`
-	NextItemIndex  *int   `json:"nextItemIndex"`
-	TaskResults    []any  `json:"taskResults"`
-	Message        string `json:"message"`
+	RunID               string `json:"runId"`
+	State               string `json:"state"`
+	SetID               string `json:"setId"`
+	Name                string `json:"name"`
+	WaitingForNext      bool   `json:"waitingForNext"`
+	Finished            bool   `json:"finished"`
+	Stopped             bool   `json:"stopped"`
+	NextItemIndex       *int   `json:"nextItemIndex"`
+	SelectedItemIndexes []int  `json:"selectedItemIndexes,omitempty"`
+	TaskResults         []any  `json:"taskResults"`
+	Message             string `json:"message"`
 }
 
 // ManualStepRequest is passed to the injected executor. Wiring it to the MAA
@@ -345,16 +346,17 @@ func (m *ManualManager) makeResult(
 	taskResults := make([]any, len(session.taskResults))
 	copy(taskResults, session.taskResults)
 	return &ManualStepResult{
-		RunID:          session.session.RunID,
-		State:          session.state,
-		SetID:          session.session.SetID,
-		Name:           session.session.Name,
-		WaitingForNext: waiting,
-		Finished:       finished,
-		Stopped:        stopped,
-		NextItemIndex:  next,
-		TaskResults:    taskResults,
-		Message:        message,
+		RunID:               session.session.RunID,
+		State:               session.state,
+		SetID:               session.session.SetID,
+		Name:                session.session.Name,
+		WaitingForNext:      waiting,
+		Finished:            finished,
+		Stopped:             stopped,
+		NextItemIndex:       next,
+		SelectedItemIndexes: append([]int(nil), session.session.SelectedItemIndexes...),
+		TaskResults:         taskResults,
+		Message:             message,
 	}
 }
 

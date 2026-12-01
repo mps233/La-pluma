@@ -11,6 +11,7 @@ import (
 	"time"
 
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
+	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
@@ -340,7 +341,13 @@ func (s *Service) executeNativePlan(
 	lifecycle *ExecutionLifecycle,
 ) (*ExecutionResult, error) {
 	// Native delegation is a single executor call, so the executor owns the
-	// lease and the copilot layer does not wrap it again.
+	// lease and the copilot layer does not wrap it again. The set URI only
+	// names the set, so invalidate each member's cached file explicitly.
+	memberIDs := make([]int, 0, len(entries))
+	for _, entry := range entries {
+		memberIDs = append(memberIDs, entry.CopilotID)
+	}
+	infraMaa.InvalidateCopilotCache(s.paths.MaaCacheDir, memberIDs)
 	args := BuildNativeCopilotCommand(planID, raid, ParseCopilotOptions(options))
 	emitExecutionStarted(lifecycle)
 	dto, err := s.executor.RunCommand(ctx, "copilot", args, plan.Name, "copilot", true)

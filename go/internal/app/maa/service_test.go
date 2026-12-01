@@ -14,6 +14,7 @@ import (
 
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
 	"github.com/mps233/la-pluma/go/internal/app/execution"
+	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
@@ -154,6 +155,71 @@ func TestRunUnderParentAttachesToOuterRun(t *testing.T) {
 	result, _ := current.TaskResults[0].(map[string]any)
 	if result["command"] != "fight" || result["state"] != "succeeded" {
 		t.Fatalf("task result = %#v", result)
+	}
+	// The scheduler parses the returned DTO for the fight summary and drop
+	// records instead of reading the persisted parent run.
+	returned, _ := run.Result.(map[string]any)
+	if _, ok := returned["stdout"]; !ok {
+		t.Fatalf("nested run result lost the command stdout: %#v", run.Result)
+	}
+	if _, ok := returned["exitCode"]; !ok {
+		t.Fatalf("nested run result lost the command exit code: %#v", run.Result)
+	}
+	// The persisted parent keeps its own result for the outer flow summary.
+	if current.Result != nil {
+		t.Fatalf("parent run result was polluted: %#v", current.Result)
+	}
+}
+
+// TestScheduledFightRecordsDrops covers the whole path the dashboard depends
+// on: a fight inside an outer run must still hand its stdout to the scheduler,
+// which parses it into a drop record.
+func TestScheduledFightRecordsDrops(t *testing.T) {
+	service, root := newTestService(t)
+	script := filepath.Join(root, "maa")
+	body := "#!/bin/sh\n" +
+		"if [ \"$1\" = run ] && [ \"$2\" = --batch ]; then cat \"tasks/$3.json\" 2>/dev/null; exit 0; fi\n" +
+		"cat <<'EOF'\n" +
+		"Fight CE-6 3 times, drops:\n" +
+		"total drops: 源岩 × 5, 龙门币 × 300\n" +
+		"EOF\n" +
+		"exit 0\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	scope, _, err := service.runs.Open(runapp.Request{
+		OperationID: "run_daily_flow",
+		Input:       map[string]any{"scheduleId": "default"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, _ := scope.Run()
+	if _, err := scope.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := runapp.WithParentRun(context.Background(), outer.RunID)
+	run, _, err := service.Run(ctx, RunRequest{
+		OperationID: "run_task",
+		Command:     "fight",
+		Args:        []string{"CE-6"},
+		TaskName:    "作战",
+		TaskType:    "fight",
+		Wait:        true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, _ := run.Result.(map[string]any)
+	stdout, _ := result["stdout"].(string)
+	summary := scheduler.ParseTaskSummary("作战", stdout)
+	if summary == nil || summary.Stage != "CE-6" {
+		t.Fatalf("summary from nested run = %#v (stdout %q)", summary, stdout)
+	}
+	if len(summary.DropItems) != 2 {
+		t.Fatalf("drop items = %#v", summary.DropItems)
 	}
 }
 

@@ -25,6 +25,17 @@ import (
 
 const dynamicTaskDir = "_lapluma"
 
+// isCopilotCommand reports whether a maa command downloads PRTS copilot files
+// into maa-cli's cache.
+func isCopilotCommand(command string) bool {
+	switch command {
+	case "copilot", "ssscopilot", "paradoxcopilot":
+		return true
+	default:
+		return false
+	}
+}
+
 // Service executes MAA CLI commands through the shared execution lease and
 // records every accepted side effect as a durable Agent run.
 type Service struct {
@@ -85,6 +96,12 @@ func (s *Service) lineHandler() func(stream, line string) {
 func (s *Service) Run(ctx context.Context, request RunRequest) (domainrun.DTO, bool, error) {
 	if strings.TrimSpace(request.Command) == "" {
 		return domainrun.DTO{}, false, apperrors.Validation("MAA_COMMAND_REQUIRED", "MAA 命令不能为空", nil)
+	}
+	// maa-cli reuses <cache>/copilot/<id>.json without checking the remote
+	// content. Drop the cached copies for the requested copilots so an edited
+	// job is fetched again instead of replaying its old formation.
+	if isCopilotCommand(request.Command) {
+		infraMaa.InvalidateCopilotCache(s.cfg.Paths.MaaCacheDir, infraMaa.CopilotIDsFromArgs(request.Args))
 	}
 	if parentRunID := runapp.ParentRunID(ctx); parentRunID != "" {
 		return s.runUnderParent(ctx, parentRunID, request)
