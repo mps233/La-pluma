@@ -60,18 +60,43 @@
 import { Children, createContext, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom } from './dom-snapshot'
-import { GLOW, GLOW_SMALL, GOOEY, HANDED_ON, MENU, MORPH, MORPH_GLOW, MORPH_GLOW_SMALL, SPRINGS, clamp, getGlassEngine, lerp, rgbCss, smooth, stepSpring, surfaceColorOf, type GlassEngine, type GlassLens, type GlassView, type Rgb, type Spring } from './engine'
-import { GlassStyles } from './glass-layer'
+import { GLOW, GLOW_SMALL, GOOEY, HANDED_ON, MENU, MORPH, MORPH_GLOW, MORPH_GLOW_SMALL, SPRINGS, clamp, getGlassEngine, lerp, mixRgb, rgbCss, smooth, stepSpring, surfaceColorOf, type GlassEngine, type GlassLens, type GlassView, type Rgb, type Spring } from './engine'
+import { GlassStyles, type GlassOptics } from './glass-layer'
 
 const DESIGN_HEIGHT = 120
 /** The control is GlassButton's glass: its tint, no frost, its light and shadow. */
 const TINT = 0.6
-/** The surface is GlassCard's glass from the moment it leaves the control: frosted, with its tighter bend. */
-const CARD = { tint: 0.7, blur: 5, bendCurve: 9.75, bendDepth: 1.35 }
+/**
+ * The surface wears the glass of everything that opens over the page (a dialog's pane has the same
+ * values, glass-dialog.tsx), from the moment it leaves the control. It is tuned over a page of
+ * text: a 60% tint, white on a light page and black on a dark one, a 10.25 px frost that lets
+ * 11% of the sharp page through and is a little heavier at the rim, what shows through 1.5 times
+ * as vivid, and a bend that stays close to the edge.
+ */
+const CARD = { tint: 0.6, darkTint: 0.6, dark: [0, 0, 0] as Rgb, blur: 10.25, frostMix: 0.89, frostEdge: 1.15, saturation: 1.5, bendCurve: 12, bendDepth: 0.7 }
 /** Under a control painted in its own colour, the surface's tint covers this much. */
 const FILLED = 0.92
-/** The surface has no light of its own: this thin white line draws its edge, a soft CSS shadow lifts it. */
-const LINE = { alpha: 0.6, darkAlpha: 0.25, width: 1.3 }
+/** The surface has no light of its own: this 0.3 px line draws its edge (black at 8% on light glass, white at 79% on dark), a soft CSS shadow lifts it. */
+const LINE = { alpha: 0.08, darkAlpha: 0.79, width: 0.3 }
+/**
+ * The same glass as a GlassCard's props, for a card that belongs to a surface and lies beside it
+ * (a menu's submenu): `<GlassCard {...SURFACE_CARD} />`.
+ */
+export const SURFACE_CARD: { tint: number; blur: number; optics: GlassOptics } = {
+  tint: CARD.tint,
+  blur: CARD.blur,
+  optics: {
+    borderColor: '#000000',
+    borderAlpha: LINE.alpha,
+    borderWidth: LINE.width,
+    frostMix: CARD.frostMix,
+    frostEdge: CARD.frostEdge,
+    saturation: CARD.saturation,
+    bendDepth: CARD.bendDepth,
+    bendCurve: CARD.bendCurve,
+    dark: { tintColor: '#000000', borderColor: '#ffffff', borderAlpha: LINE.darkAlpha },
+  },
+}
 /** Room around the trigger's own canvas, and around the popup's. */
 const TRIGGER_PAD = 16
 /** How far (px) the control's canvas reaches past the seam, under the popup's, so no line shows where they meet. */
@@ -285,6 +310,10 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
   let cover = TINT
   /** And how much covers the surface: the card's, or nearly all of it under a painted control, so the list keeps its colour. */
   let cardCover = CARD.tint
+  /** The surface's own tint colour: Card's, or the control's on a control painted in its own colour. */
+  let cardTint: Rgb = [1, 1, 1]
+  /** The glass reads as light (dark text on it, a black hairline) or dark. */
+  let lightTone = true
   let panelRadius = 24
 
   const isOpen = () => !!content && content.hasAttribute('data-open') && !content.hasAttribute('data-ending-style')
@@ -478,8 +507,18 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     return a || b || c || d || e || greeting
   }
 
-  /** The surface's glass, whichever way it comes out: Card's frost and bend, and the thin white line at its edge. */
-  const surfaceGlass = () => ({ frost: cardCover, blur: CARD.blur, bendCurve: CARD.bendCurve, bendDepth: CARD.bendDepth, borderAlpha: tint[0] > 0.5 ? LINE.alpha : LINE.darkAlpha, borderWidth: LINE.width })
+  /** The surface's glass, whichever way it comes out: Card's tint, frost, colour and bend, and the hairline at its edge. */
+  const surfaceGlass = () => ({
+    frost: cardCover,
+    blur: CARD.blur,
+    bendCurve: CARD.bendCurve,
+    bendDepth: CARD.bendDepth,
+    borderAlpha: lightTone ? LINE.alpha : LINE.darkAlpha,
+    borderWidth: LINE.width,
+    color: cardTint,
+    saturation: CARD.saturation,
+    borderShade: lightTone ? 0 : 1,
+  })
 
   /** Everything both canvases need, in viewport px. */
   const measure = () => {
@@ -790,10 +829,11 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       shadowSoftness: 34 * lerp(0.6, 1, s.t),
       shadowOffset: 22 * lerp(0.5, 1, s.t),
       strength: 1 - card,
-      tune: { bendCurve: lerp(1.6, CARD.bendCurve, card), bendDepth: lerp(1, CARD.bendDepth, card), fresnel: 1 - card },
-      color: tint,
-      border: card > 0 ? [1, 1, 1] : undefined,
-      borderAlpha: card > 0 ? card * (tint[0] > 0.5 ? LINE.alpha : LINE.darkAlpha) : undefined,
+      // (Only the surface is frosted, so its rim's frost can be set for the whole lens.)
+      tune: { bendCurve: lerp(1.6, CARD.bendCurve, card), bendDepth: lerp(1, CARD.bendDepth, card), saturation: lerp(1, CARD.saturation, card), frostEdge: CARD.frostEdge, fresnel: 1 - card },
+      color: card > 0 ? mixRgb(tint, cardTint, card) : tint,
+      border: card > 0 ? (lightTone ? [0, 0, 0] : [1, 1, 1]) : undefined,
+      borderAlpha: card > 0 ? card * (lightTone ? LINE.alpha : LINE.darkAlpha) : undefined,
       borderWidth: card > 0 ? LINE.width : undefined,
       surface,
       edgeClear: 0.2,
@@ -871,6 +911,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
         blurEdge: 2.2,
         frost: lerp(cover, cardCover, card),
         blur: CARD.blur * card,
+        blurMix: CARD.frostMix,
       },
       screenX: s.body.cx,
       screenY: s.body.cy,
@@ -912,7 +953,8 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     let light = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2] > 0.5
     tint = light ? [1, 1, 1] : [0, 0, 0]
     cover = TINT
-    cardCover = CARD.tint
+    cardCover = light ? CARD.tint : CARD.darkTint
+    cardTint = light ? [1, 1, 1] : CARD.dark
     if ('glassFill' in host.dataset) {
       // A control painted in its own CSS background (`data-glass-fill`, as a tinted
       // GlassButtonGroup is): the glass takes that colour whole, and the surface follows it.
@@ -925,9 +967,11 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
         tint = [fill[0], fill[1], fill[2]]
         cover = 1
         cardCover = FILLED
+        cardTint = tint
         light = 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2] > 0.5
       }
     }
+    lightTone = light
     const tone = light ? 'light' : 'dark'
     if (host.dataset.glassTone !== tone) host.dataset.glassTone = tone
     if (content) {
