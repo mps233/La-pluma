@@ -687,7 +687,10 @@ export function GlassLayer({
         const rect = host.getBoundingClientRect()
         const pc = clamp(press.x)
         const unit = sh / DESIGN_HEIGHT
-        const bevel = lerp(DESIGN_HEIGHT * 0.42, 62, pc)
+        // The bevel is a share of the glass's own height, capped by the design
+        // height: a short host (a 36px pill) would otherwise get a bevel taller
+        // than itself, and the rounded ends would be cut flat.
+        const bevel = lerp(Math.min(sh, DESIGN_HEIGHT) * 0.42, 62, pc)
         // Square corners swell with the glass.
         const radius = corner === null ? 999 : corner * (hy / (h / 2))
         const each = corners ? (corners.map((r) => r * (hy / (h / 2))) as [number, number, number, number]) : undefined

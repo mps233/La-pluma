@@ -7,7 +7,7 @@ import {
   GlassDialogFooter,
   GlassDialogTitle,
 } from '@/components/glass'
-import Button from './Button'
+import Button, { NoButtonCohesionContext } from './Button'
 import CjkText from './CjkText'
 
 interface ModalProps {
@@ -35,18 +35,22 @@ interface ConfirmDialogProps {
   variant?: 'danger' | 'primary' | 'success'
 }
 
+/**
+ * The registry pane is 28rem wide at most; the other sizes only widen it. The
+ * `!` matters: the pane carries its own width class and the stylesheet's order,
+ * not the class order, would otherwise decide.
+ */
 const SIZE_WIDTH: Record<NonNullable<ModalProps['size']>, string> = {
-  sm: 'w-[min(28rem,calc(100%-2rem))]',
-  md: 'w-[min(32rem,calc(100%-2rem))]',
-  lg: 'w-[min(42rem,calc(100%-2rem))]',
-  xl: 'w-[min(56rem,calc(100%-2rem))]',
+  sm: '!w-[min(24rem,calc(100%-2rem))]',
+  md: '',
+  lg: '!w-[min(36rem,calc(100%-2rem))]',
+  xl: '!w-[min(48rem,calc(100%-2rem))]',
 }
 
 /**
- * The application's dialog. The panel is the registry's `GlassDialog` (a pane of
- * glass that rises over the page and bends it); this wrapper keeps the props the
- * app already uses — controlled `isOpen`, title/footer slots, four widths, an
- * alert-dialog role and the safe initial focus.
+ * The application's dialog: the registry's `GlassDialog` pane — its glass, 28px
+ * corners, p-6 rhythm and deep shadow — with the props the app already uses
+ * (controlled `isOpen`, title/footer slots, four widths, an alert-dialog role).
  */
 export function Modal({
   isOpen,
@@ -84,18 +88,18 @@ export function Modal({
         // empty name there. The id reference still wins where it resolves.
         aria-label={title || ariaLabel || '对话框'}
         aria-describedby={descriptionId}
-        className={`max-h-[calc(100dvh-2rem)] gap-0 p-0 ${SIZE_WIDTH[size]} bg-[var(--app-surface-muted)]`}
-        tint={0.86}
-        blur={14}
+        className={SIZE_WIDTH[size]}
       >
         {(title || showClose) && (
-          <div className="flex min-h-14 items-center justify-between gap-4 px-5 py-3 shadow-[inset_0_-1px_0_var(--app-border)] sm:px-6">
+          <div className="flex items-start justify-between gap-4">
             {title
-              ? <GlassDialogTitle id={titleId} className="min-w-0 text-base font-semibold text-primary sm:text-lg"><CjkText>{title}</CjkText></GlassDialogTitle>
+              ? <GlassDialogTitle id={titleId} className="min-w-0"><CjkText>{title}</CjkText></GlassDialogTitle>
               : <span />}
             {showClose && (
               <GlassDialogClose
-                className="h-8 w-8 shrink-0 rounded-full px-0 text-current/70 hover:text-current"
+                // The pane's own action is h-10/px-5; a corner button keeps the
+                // title's line and still reads as one of them.
+                className="!h-8 !w-8 shrink-0 !rounded-full !px-0 text-current/70 hover:text-current"
                 disabled={!dismissible}
                 title="关闭对话框"
                 aria-label="关闭对话框"
@@ -106,16 +110,18 @@ export function Modal({
           </div>
         )}
 
-        {/* Long content scrolls in its own box: the pane itself never scrolls. */}
-        <div ref={bodyRef} id={descriptionId} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
-          {children}
-        </div>
+        <NoButtonCohesionContext.Provider value>
+          {/* The pane never scrolls: long content scrolls here, in its own box. */}
+          <div id={descriptionId} ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto">
+            {children}
+          </div>
 
-        {footer && (
-          <GlassDialogFooter className="mt-0 flex-wrap items-center gap-4 px-5 py-4 shadow-[inset_0_1px_0_var(--app-border)] sm:px-6">
-            {footer}
-          </GlassDialogFooter>
-        )}
+          {footer && (
+            <GlassDialogFooter className="mt-0">
+              {footer}
+            </GlassDialogFooter>
+          )}
+        </NoButtonCohesionContext.Provider>
       </GlassDialogContent>
     </GlassDialog>
   )

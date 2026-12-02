@@ -7,9 +7,15 @@ deliberate and must survive a re-vendor: the four SF Symbols imports
 (`glass-search`, `glass-menu`, `glass-select`, `glass-action-button`) come
 from `@/icons`, and `glass-button-group.tsx` stays on the 2.1.1
 implementation until the UI SDK toolbar semantics are decided separately.
-`glass-accordion.tsx` and `glass-dialog.tsx` are vendored with the kit but
-are not re-exported from the adapter; adopting them is a separate decision.
-A kit upgrade replaces the whole folder; do not edit registry files in place.
+`glass-accordion.tsx` and `glass-dialog.tsx` are vendored with the kit;
+`GlassDialog` is re-exported because `common/Modal` renders through it, while
+`GlassAccordion` stays unexported until a page needs it.
+`glass-layer.tsx` carries one fix upstream does not have yet: the bevel is
+`min(sh, DESIGN_HEIGHT) * 0.42`, not `DESIGN_HEIGHT * 0.42`. Upstream computes
+a 50px bevel for every host, which is taller than a 36px `size="sm"` button and
+cuts its rounded ends flat. Re-apply this after a re-vendor.
+A kit upgrade replaces the whole folder; edit local deviations only through
+this list, never ad hoc.
 
 ## Rules
 

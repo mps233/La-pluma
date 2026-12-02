@@ -42,8 +42,8 @@ describe('ConfirmDialog', () => {
     expect(document.getElementById(dialog.getAttribute('aria-labelledby') || '')?.textContent).toBe('清空日志？')
     expect(document.getElementById(dialog.getAttribute('aria-describedby') || '')?.textContent).toContain('此操作无法撤销。')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '取消' }))
-    // The page behind is made inert by the UI SDK's top layer rather than by
-    // mutating the app container, so assert the SDK's own marker instead.
+    // The SDK presents the pane in the browser's top layer, which makes the
+    // page inert without touching the app container: assert its own markers.
     expect(dialog.hasAttribute('popover')).toBe(true)
     expect(dialog.getAttribute('data-open')).not.toBeNull()
   })

@@ -35,6 +35,8 @@ export type GlassButtonProps = {
   tint?: number
   /** Hold and drag: the button follows the pointer a little way, stretches along the pull and swings back when let go. Default `true`. */
   pull?: boolean
+  /** Hover swell, press growth and cohesion with a neighbouring button. `false` for a button that must not melt into one across a gap. Default `true`. */
+  swell?: boolean
   /** Render the glass on the single child element (e.g. a router `<Link>`) instead of a `<button>`. */
   asChild?: boolean
   className?: string
@@ -63,6 +65,7 @@ export function GlassButton({
   iconPosition = 'end',
   tint,
   pull = true,
+  swell = true,
   asChild = false,
   className = '',
   type = 'button',
@@ -76,7 +79,7 @@ export function GlassButton({
   // The glass layer must be the host's first child.
   const content = (label: ReactNode) => (
     <>
-      <GlassLayer material={material} tint={tint} pull={pull} />
+      <GlassLayer material={material} tint={tint} pull={pull} swell={swell} />
       {icon && iconPosition === 'start' && icon}
       {label}
       {icon && iconPosition === 'end' && icon}

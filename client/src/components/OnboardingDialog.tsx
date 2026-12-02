@@ -118,7 +118,8 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
                 </div>
               </div>
               <Button
-                variant="secondary"
+                type="button"
+                variant="outline"
                 size="sm"
                 className="w-full shrink-0 sm:w-auto"
                 onClick={step.onAction}
