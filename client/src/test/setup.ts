@@ -120,3 +120,35 @@ if (typeof Element !== 'undefined') {
     Element.prototype.getAnimations = () => []
   }
 }
+
+// The UI SDK puts dialogs in the browser's top layer with `popover`; jsdom has
+// no popover and never applies the `data-open` display rule, so an open dialog
+// reads as `display: none`. Restore visibility only for the SDK's own dialog
+// parts, identified by their `data-slot`, and leave every other element alone.
+if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+  const originalComputedStyle = window.getComputedStyle.bind(window)
+  const DIALOG_SLOTS = new Set([
+    'dialog-content', 'alert-dialog-content', 'dialog-backdrop', 'alert-dialog-backdrop',
+  ])
+  window.getComputedStyle = ((element: Element, pseudo?: string | null) => {
+    const style = originalComputedStyle(element, pseudo ?? undefined)
+    const slot = element.getAttribute?.('data-slot') ?? ''
+    if (DIALOG_SLOTS.has(slot) && style.display === 'none') {
+      // Keep the real declaration object: helpers call its methods
+      // (`getPropertyValue`) as well as reading properties.
+      return new Proxy(style, {
+        get(target, prop) {
+          if (prop === 'display') return 'block'
+          // Accessible-name helpers read through `getPropertyValue`, so it must
+          // report the same display the property does.
+          if (prop === 'getPropertyValue') {
+            return (name: string) => (name === 'display' ? 'block' : target.getPropertyValue(name))
+          }
+          const value = Reflect.get(target, prop)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      }) as CSSStyleDeclaration
+    }
+    return style
+  }) as typeof window.getComputedStyle
+}

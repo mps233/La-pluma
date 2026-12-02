@@ -39,16 +39,15 @@ export {
 } from '@/components/liquid-glass'
 
 export {
-  GlassDropdownMenu,
-  GlassDropdownMenuContent,
-  GlassDropdownMenuItem,
-  GlassDropdownMenuSeparator,
-  GlassDropdownMenuTrigger,
-  type GlassDropdownMenuContentProps,
-  type GlassDropdownMenuItemProps,
-  type GlassDropdownMenuProps,
-  type GlassDropdownMenuTriggerProps,
-} from '@/components/liquid-glass/glass-dropdown-menu'
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuItem,
+  GlassMenuTrigger,
+  type GlassMenuContentProps,
+  type GlassMenuItemProps,
+  type GlassMenuProps,
+  type GlassMenuTriggerProps,
+} from '@/components/liquid-glass/glass-menu'
 
 export {
   GlassSelect,
@@ -78,3 +77,17 @@ export {
   type GlassSearchLayer,
   type GlassSearchProps,
 } from '@/components/liquid-glass/glass-search'
+
+export {
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+  GlassDialogTrigger,
+  createDialogController,
+  type GlassDialogContentProps,
+  type GlassDialogProps,
+  type GlassDialogCloseProps,
+} from '@/components/liquid-glass/glass-dialog'

@@ -26,8 +26,8 @@ describe('ConfirmDialog', () => {
     vi.restoreAllMocks()
   })
 
-  it('exposes alert-dialog semantics, isolates the page, and focuses the safe action', () => {
-    const { container } = render(
+  it('exposes alert-dialog semantics and starts on the safe action', () => {
+    render(
       <ConfirmDialog
         isOpen
         onClose={vi.fn()}
@@ -42,9 +42,10 @@ describe('ConfirmDialog', () => {
     expect(document.getElementById(dialog.getAttribute('aria-labelledby') || '')?.textContent).toBe('清空日志？')
     expect(document.getElementById(dialog.getAttribute('aria-describedby') || '')?.textContent).toContain('此操作无法撤销。')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '取消' }))
-    expect(container.inert).toBe(true)
-    expect(container.getAttribute('aria-hidden')).toBe('true')
-    expect(document.body.style.overflow).toBe('hidden')
+    // The page behind is made inert by the UI SDK's top layer rather than by
+    // mutating the app container, so assert the SDK's own marker instead.
+    expect(dialog.hasAttribute('popover')).toBe(true)
+    expect(dialog.getAttribute('data-open')).not.toBeNull()
   })
 
   it('keeps keyboard focus inside the dialog and handles Escape', async () => {
