@@ -590,6 +590,12 @@ export type DomSnapshotOptions = {
   origin: { left: number; top: number }
   /** Visit only elements whose box intersects this viewport rectangle. */
   region?: { left: number; top: number; right: number; bottom: number }
+  /**
+   * Fixed and sticky elements are painted only where they reach this viewport rectangle (default:
+   * wherever they reach the region). For a picture taken wider than what is read from it now: what
+   * is pinned to the viewport is no part of the page around, and would be left behind by a scroll.
+   */
+  pinnedIn?: { left: number; top: number; right: number; bottom: number }
   /** Return true to leave an element and everything inside it out. */
   skip?: (element: Element) => boolean
   /** Called when an image or an SVG that was not ready has loaded: draw again. */
@@ -652,7 +658,7 @@ function localeOf(lang: string) {
 }
 
 export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: DomSnapshotOptions) {
-  const { origin, region, skip, onStale, cacheKey = document.documentElement.className, found } = options
+  const { origin, region, pinnedIn, skip, onStale, cacheKey = document.documentElement.className, found } = options
   const originX = origin.left
   const originY = origin.top
   const deferred: { element: Element; opacity: number }[] = []
@@ -811,7 +817,13 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
     if (clips) ctx.restore()
   }
   walk(root, 1)
-  for (let i = 0; i < deferred.length; i++) walk(deferred[i].element, deferred[i].opacity, true)
+  for (let i = 0; i < deferred.length; i++) {
+    if (pinnedIn) {
+      const rect = deferred[i].element.getBoundingClientRect()
+      if (!(rect.right > pinnedIn.left && rect.left < pinnedIn.right && rect.bottom > pinnedIn.top && rect.top < pinnedIn.bottom)) continue
+    }
+    walk(deferred[i].element, deferred[i].opacity, true)
+  }
   ctx.globalAlpha = 1
 }
 

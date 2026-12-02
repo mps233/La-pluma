@@ -161,15 +161,13 @@ const ARRIVE_CSS = `
 
 // The field's own glass, under yours: Button's glass with a frosted face that takes only a
 // quarter of the kit's light (inner shading, the reflection across the top, the caustic), a
-// hairline of dark on its very edge over a faint light one, and vivid colour through it. The rim
+// hairline of dark on its very edge, and vivid colour through it. Inside that hairline its rim is
+// a button's: no line of its own, only the light. The rim
 // keeps its light, which leans towards the pointer as it moves around the field: that is why
 // `light` stays as it is and only the face's shares are turned down. Its shadow is Card's: as
 // soft, as deep and as faint, whatever the field's own height (Card casts its in CSS; here the
 // glass casts it, so it follows the droplets too), and it begins right at the field's edge.
 const OPTICS: GlassOptics = {
-  borderColor: '#ffffff',
-  borderAlpha: 0.27,
-  borderWidth: 0,
   outlineColor: '#000000',
   outlineAlpha: 0.13,
   outlineWidth: 0.85,
@@ -532,6 +530,8 @@ export function GlassSearch({
             <div ref={room2} className="relative h-full min-w-0 flex-1">
               <CommandInput
                 aria-label={label}
+                // Command is an inline list, open at all times to itself: the field says what the glass shows.
+                render={<input aria-expanded={open} />}
                 placeholder={placeholder}
                 onKeyDown={onKeyDown}
                 autoComplete="off"

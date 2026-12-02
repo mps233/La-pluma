@@ -1,9 +1,15 @@
 # Glass adapter
 
 `@/components/glass` is the only application-facing import for the Liquid
-Glass registry. The registry in `components/liquid-glass/` is copied verbatim
-from `bilalgursen/liquid-glass` at `f697b08` (Search 2.1.1). A kit upgrade
-replaces the whole folder; do not edit registry files in place.
+Glass registry. The registry in `components/liquid-glass/` follows
+`bilalgursen/liquid-glass` at `7419236` (Tabs 2.3.6). Local deviations are
+deliberate and must survive a re-vendor: the four SF Symbols imports
+(`glass-search`, `glass-menu`, `glass-select`, `glass-action-button`) come
+from `@/icons`, and `glass-button-group.tsx` stays on the 2.1.1
+implementation until the UI SDK toolbar semantics are decided separately.
+`glass-accordion.tsx` and `glass-dialog.tsx` are vendored with the kit but
+are not re-exported from the adapter; adopting them is a separate decision.
+A kit upgrade replaces the whole folder; do not edit registry files in place.
 
 ## Rules
 

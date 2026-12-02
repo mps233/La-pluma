@@ -62,7 +62,7 @@ import { Children, useContext, type ComponentProps, type ReactElement, type Reac
 
 import { Check, ChevronRight } from '@/icons'
 import { GlassCard } from './glass-card'
-import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, useGlassPopup } from './glass-popup'
+import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, SURFACE_CARD, useGlassPopup } from './glass-popup'
 
 export type GlassMenuProps = MenuProps
 
@@ -214,7 +214,8 @@ export function GlassMenuSubContent({ children, className = '', sideOffset = 14,
       sideOffset={sideOffset}
       alignOffset={alignOffset}
       // (Never a scroll box: the glass is drawn a little past the card's own box.)
-      render={<GlassCard className={`${SURFACE} overflow-visible! transition-[opacity,scale] duration-150 ease-out data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:scale-100! ${tone} ${className}`} />}
+      // The glass of the menu it lies beside, not a card's own.
+      render={<GlassCard {...SURFACE_CARD} className={`${SURFACE} overflow-visible! transition-[opacity,scale] duration-150 ease-out data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:scale-100! ${tone} ${className}`} />}
       {...rest}
     >
       <div className="flex flex-col">{children}</div>
