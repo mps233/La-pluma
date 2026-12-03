@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type KeyboardEventHandler, type ReactNode } from 'react'
 
-import { GlassCard, GlassButtonGroup, GlassButtonGroupItem } from '@/components/glass'
+import { GlassCard, GlassTabs as KitGlassTabs } from '@/components/glass'
 import {
-  GlassDropdownMenu,
-  GlassDropdownMenuContent,
-  GlassDropdownMenuItem,
-  GlassDropdownMenuTrigger,
+  GlassMenu as KitGlassMenu,
+  GlassMenuContent as KitGlassMenuContent,
+  GlassMenuItem as KitGlassMenuItem,
+  GlassMenuTrigger as KitGlassMenuTrigger,
 } from '@/components/glass'
 
 const HOST = 'lg-host'
@@ -30,8 +30,9 @@ export interface GlassMenuProps {
   /** Override the trigger geometry (the tabbar More uses the floating height). */
   triggerClassName?: string
   /**
-   * Keep the trigger's own tint instead of snapshotting the page behind it. A control
-   * that sits over scrolling content pays for that snapshot on a timer.
+   * Marks a trigger that sits over scrolling content, where the kit's page
+   * snapshot would re-capture on a timer. The upstream kit no longer reads
+   * `data-glass-plain`; the app CSS paints the trigger surface instead.
    */
   plainTrigger?: boolean
 }
@@ -61,20 +62,20 @@ export function GlassMenu({ icon, items, 'aria-label': ariaLabel, align = 'end',
 
   return (
     <div ref={setContainer} className={`${HOST} lg-menu relative inline-flex ${className}`.trim()}>
-      <GlassDropdownMenu container={container}>
-        <GlassDropdownMenuTrigger
+      <KitGlassMenu container={container}>
+        <KitGlassMenuTrigger
           aria-label={ariaLabel}
           data-icon-only=""
           {...(plainTrigger ? { 'data-glass-plain': '' } : {})}
           className={`lg-button ${MENU_TRIGGER_SIZES[size]} ${triggerClassName || '!h-[var(--la-pluma-tabbar-floating-height)] !w-[var(--la-pluma-tabbar-floating-height)] !px-0'}`}
         >
           {icon}
-        </GlassDropdownMenuTrigger>
-        <GlassDropdownMenuContent align={align} aria-label={ariaLabel} className={menuClassName}>
+        </KitGlassMenuTrigger>
+        <KitGlassMenuContent align={align} aria-label={ariaLabel} className={menuClassName}>
           {items.map((item, index) => {
             const isRadio = typeof item.checked === 'boolean'
             return (
-              <GlassDropdownMenuItem
+              <KitGlassMenuItem
                 key={index}
                 role={isRadio ? 'menuitemradio' : undefined}
                 aria-checked={isRadio ? item.checked : undefined}
@@ -88,11 +89,11 @@ export function GlassMenu({ icon, items, 'aria-label': ariaLabel, align = 'end',
                     <span aria-hidden="true" className="ml-auto pl-2">{item.checked ? '✓' : ''}</span>
                   )}
                 </span>
-              </GlassDropdownMenuItem>
+              </KitGlassMenuItem>
             )
           })}
-        </GlassDropdownMenuContent>
-      </GlassDropdownMenu>
+        </KitGlassMenuContent>
+      </KitGlassMenu>
     </div>
   )
 }
@@ -110,77 +111,75 @@ export interface GlassNavProps {
   className?: string
   'aria-label'?: string
   /**
-   * Body material. Tinted glass is a fixed frosted body; clear glass bends the
-   * page behind it and repaints on every scroll, so the touch tab bar uses
-   * tinted to keep scrolling cheap.
+   * Body material. The kit's Tabs draws the track and its travelling lens;
+   * tinted lays the fixed app surface under both instead of the kit's
+   * translucent track.
    */
   material?: 'clear' | 'tinted'
 }
 
 export function GlassNav({ items, activeIndex, onChange, className = '', 'aria-label': ariaLabel = '主导航', material = 'clear' }: GlassNavProps) {
   const navRef = useRef<HTMLElement>(null)
-  const moveTo = (index: number) => {
-    if (index < 0 || index >= items.length) return
-    onChange(index)
-    requestAnimationFrame(() => {
-      navRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus()
+  const valueOf = (index: number) => items[index]?.id ?? `nav-${index}`
+  const options = items.map((item, index) => ({
+    value: valueOf(index),
+    label: item.label,
+    icon: item.icon,
+    'aria-label': item.label,
+  }))
+  useEffect(() => {
+    // A radio only carries aria-checked; the dock is also the page's primary
+    // navigation, so mark the checked entry as the current page.
+    navRef.current?.querySelectorAll<HTMLElement>('[role="radio"]').forEach((radio) => {
+      if (radio.getAttribute('aria-checked') === 'true') radio.setAttribute('aria-current', 'page')
+      else radio.removeAttribute('aria-current')
     })
-  }
+  }, [activeIndex, items.length])
   return (
     <nav
       ref={navRef}
       className={`${HOST} lg-nav`}
-      onKeyDown={(event) => {
-        let next: number | null = null
-        if (event.key === 'ArrowLeft') next = (activeIndex - 1 + items.length) % items.length
-        else if (event.key === 'ArrowRight') next = (activeIndex + 1) % items.length
-        else if (event.key === 'Home') next = 0
-        else if (event.key === 'End') next = items.length - 1
-        if (next === null) return
+      data-material={material}
+      onKeyDownCapture={(event) => {
+        const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
+        if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault()
+          const index = event.key === 'Home' ? 0 : radios.length - 1
+          if (index < 0) return
+          onChange(index)
+          window.requestAnimationFrame(() => radios[index]?.focus({ preventScroll: true }))
+          return
+        }
+        if (event.key !== 'Enter') return
+        // The kit's radio swallows Enter (it tries to submit a form), so the
+        // dock keeps Enter as navigation and as the repeat-tap gesture.
+        const radio = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="radio"]') : null
+        const index = radio ? radios.indexOf(radio) : -1
+        if (index < 0) return
         event.preventDefault()
-        moveTo(next)
+        onChange(index)
+      }}
+      onClickCapture={(event) => {
+        // The kit reports a change only when another option is pressed; a tap
+        // on the current view stays the "back to top" gesture.
+        if (activeIndex < 0) return
+        const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="radio"]') : null
+        if (target?.getAttribute('aria-checked') !== 'true') return
+        onChange(activeIndex)
       }}
     >
-      <GlassButtonGroup
-        role="tablist"
+      <KitGlassTabs
         aria-label={ariaLabel}
-        data-material={material}
-        material={material}
         size="lg"
-        className={`lg-track h-[var(--la-pluma-tabbar-floating-height)] w-full text-[var(--app-text)] ${material === 'tinted' ? 'bg-[var(--app-surface)]' : ''} ${className}`.trim()}
-      >
-        {/* The current-view capsule travels between equal-width items; it is
-            hidden while the bar is folded onto a single view. */}
-        <span
-          aria-hidden="true"
-          className="la-pluma-tabbar-indicator"
-          style={{
-            width: `calc((100% - 0.5rem) / ${items.length})`,
-            transform: `translateX(${activeIndex * 100}%)`,
-          }}
-        />
-        {items.map((item, index) => {
-          const active = index === activeIndex
-          return (
-            <GlassButtonGroupItem
-              key={item.id ?? index}
-              data-lg-item={index}
-              role="tab"
-              aria-label={item.label}
-              aria-selected={active}
-              aria-current={active ? 'page' : undefined}
-              tabIndex={active ? 0 : -1}
-              onClick={() => onChange(index)}
-              className={`lg-nav-item h-full flex-1 ${active ? 'is-active bg-[var(--la-pluma-tabbar-active-bg)] text-[var(--app-accent-strong)]' : ''}`.trim()}
-            >
-              <span className="inline-flex flex-col items-center gap-0.5 text-[11px] leading-none">
-                {item.icon}
-                <span>{item.label}</span>
-              </span>
-            </GlassButtonGroupItem>
-          )
-        })}
-      </GlassButtonGroup>
+        value={activeIndex >= 0 ? valueOf(activeIndex) : null}
+        onValueChange={(next) => {
+          const index = items.findIndex((_, itemIndex) => valueOf(itemIndex) === next)
+          if (index >= 0) onChange(index)
+        }}
+        options={options}
+        highlightClassName="bg-[var(--la-pluma-tabbar-active-bg)]"
+        className={`lg-track h-[var(--la-pluma-tabbar-floating-height)] w-full text-[var(--app-text)] ${className}`.trim()}
+      />
     </nav>
   )
 }
