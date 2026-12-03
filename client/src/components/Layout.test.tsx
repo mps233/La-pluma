@@ -186,7 +186,8 @@ describe('top-level application navigation', () => {
     renderLayout()
 
     const track = container.querySelector('.la-pluma-tabbar .lg-track')
-    expect(track?.getAttribute('data-material')).toBe('tinted')
+    expect(container.querySelector('.la-pluma-tabbar-nav [data-material]')?.getAttribute('data-material')).toBe('tinted')
+    expect(track?.getAttribute('data-glass-host')).toBe('')
     // The navbar's live clear glass repaints every frame; the touch fallback
     // is the fixed tinted body as well.
     const brand = container.querySelector('.la-pluma-navbar .la-pluma-brand')
@@ -204,7 +205,7 @@ describe('top-level application navigation', () => {
     currentScrollY = 320
 
     const currentTab = container.querySelector<HTMLButtonElement>(
-      '.la-pluma-tabbar-nav [data-lg-item][aria-selected="true"]',
+      '.la-pluma-tabbar-nav [role="radio"][aria-checked="true"]',
     )
     expect(currentTab).not.toBeNull()
     await user.click(currentTab!)
@@ -212,6 +213,50 @@ describe('top-level application navigation', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
     expect(getScrollHost().scrollTop).toBe(0)
     expect(container.querySelector('[data-testid="active-tab"]')?.textContent).toBe('dashboard')
+
+    // Enter on the checked entry is the same back-to-top gesture; the kit's
+    // radio swallows its native click.
+    currentTab?.focus()
+    await user.keyboard('{Enter}')
+    expect(scrollTo).toHaveBeenCalledTimes(2)
+  })
+
+  it('navigates from the dock and marks the current page', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+    const automation = container.querySelector<HTMLButtonElement>(
+      '.la-pluma-tabbar-nav [role="radio"][aria-label="自动化"]',
+    )!
+
+    await user.click(automation)
+
+    await waitFor(() => expect(container.querySelector('[data-testid="active-tab"]')?.textContent).toBe('automation'))
+    expect(automation.getAttribute('aria-checked')).toBe('true')
+    expect(automation.getAttribute('aria-current')).toBe('page')
+    expect(container.querySelector('.la-pluma-tabbar-nav [role="radio"][aria-current="page"]')).toBe(automation)
+  })
+
+  it('keeps Home/End on the dock', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+    const current = container.querySelector<HTMLButtonElement>(
+      '.la-pluma-tabbar-nav [role="radio"][aria-checked="true"]',
+    )!
+    expect(current.getAttribute('aria-current')).toBe('page')
+    current.focus()
+
+    await user.keyboard('{End}')
+
+    await waitFor(() => expect(container.querySelector('[data-testid="active-tab"]')?.textContent).toBe('config'))
+    const config = container.querySelector<HTMLButtonElement>(
+      '.la-pluma-tabbar-nav [role="radio"][aria-checked="true"]',
+    )!
+    expect(config.getAttribute('aria-current')).toBe('page')
+    expect(document.activeElement).toBe(config)
+
+    await user.keyboard('{Home}')
+
+    await waitFor(() => expect(container.querySelector('[data-testid="active-tab"]')?.textContent).toBe('dashboard'))
   })
 
   it('keeps the installed-app URL stable while restoring tabs from history state', async () => {
@@ -287,6 +332,10 @@ describe('top-level application navigation', () => {
     renderLayout()
 
     const sidebar = container.querySelector<HTMLElement>('.la-pluma-sidebar')!
+    // The panel is Glisse's Sidebar, carrying the app's own class for styling.
+    expect(sidebar.classList.contains('lg-sidebar-panel')).toBe(true)
+    expect(sidebar.getAttribute('aria-label')).toBe('主要功能')
+    expect(container.querySelector('.la-pluma-sidebar-provider')?.getAttribute('data-state')).toBe('expanded')
     const groups = [...sidebar.querySelectorAll<HTMLElement>('[role="group"]')]
     expect(groups.map(group => group.getAttribute('aria-label'))).toEqual([
       '任务与执行',
@@ -297,10 +346,10 @@ describe('top-level application navigation', () => {
 
     const mobileNav = container.querySelector<HTMLElement>('.la-pluma-tabbar-nav')!
     const mobileTrack = mobileNav.querySelector<HTMLElement>('.lg-track')!
-    const mobileDestinations = [...mobileTrack.querySelectorAll<HTMLButtonElement>(':scope > [data-lg-item]')]
-      .map(button => button.getAttribute('aria-label'))
-    const dashboardIcon = mobileTrack.querySelector('[data-lg-item="0"] svg')
-    expect(mobileTrack.getAttribute('role')).toBe('tablist')
+    const mobileDestinations = [...mobileTrack.querySelectorAll<HTMLElement>(':scope > [role="radio"]')]
+      .map(item => item.getAttribute('aria-label'))
+    const dashboardIcon = mobileTrack.querySelector('[role="radio"] svg')
+    expect(mobileTrack.getAttribute('role')).toBe('radiogroup')
     expect(mobileTrack.getAttribute('aria-label')).toBe('主要功能')
     expect(dashboardIcon?.getAttribute('data-sf-symbol')).toBe('square.grid.2x2')
     expect(mobileDestinations).toEqual([
@@ -309,7 +358,8 @@ describe('top-level application navigation', () => {
       '作业',
       '配置',
     ])
-    expect(mobileTrack.querySelector('[data-lg-item="0"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(mobileTrack.querySelector('[role="radio"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(mobileTrack.querySelector('[role="radio"]')?.getAttribute('aria-current')).toBe('page')
     const moreTrigger = mobileMoreTrigger()
     expect(moreTrigger.getAttribute('aria-label')).toBe('更多工作区')
     expect(moreTrigger.getAttribute('aria-haspopup')).toBe('menu')
@@ -327,7 +377,7 @@ describe('top-level application navigation', () => {
     expect(sidebar.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
     expect(sidebar.querySelector<HTMLElement>('[aria-current="page"]')?.dataset.appTab).toBe('statistics')
     expect(container.querySelector('.la-pluma-tabbar-more-anchor')?.classList.contains('is-active')).toBe(true)
-    expect(container.querySelector('.la-pluma-tabbar-nav .lg-track > [data-lg-item][aria-selected="true"]')).toBeNull()
+    expect(container.querySelector('.la-pluma-tabbar-nav .lg-track > [role="radio"][aria-checked="true"]')).toBeNull()
     expect(sidebar.querySelectorAll('.la-pluma-sidebar-nav button[data-app-tab]')).toHaveLength(9)
   })
 
@@ -356,20 +406,24 @@ describe('top-level application navigation', () => {
 
     const toggle = container.querySelector<HTMLButtonElement>('.la-pluma-sidebar-toggle')!
     const page = container.querySelector<HTMLElement>('.la-pluma-page')!
+    const provider = container.querySelector<HTMLElement>('.la-pluma-sidebar-provider')!
     expect(container.querySelector('.la-pluma-window-lights')?.getAttribute('aria-hidden')).toBe('true')
     expect(toggle.getAttribute('aria-controls')).toBe('la-pluma-sidebar')
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
+    expect(provider.getAttribute('data-state')).toBe('expanded')
 
     await user.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(toggle.getAttribute('aria-label')).toBe('展开侧栏')
     expect(page.getAttribute('data-sidebar-collapsed')).toBe('true')
+    expect(provider.getAttribute('data-state')).toBe('collapsed')
 
     await user.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(toggle.getAttribute('aria-label')).toBe('收起侧栏')
     expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
+    expect(provider.getAttribute('data-state')).toBe('expanded')
   })
 
   it('collapses the desktop sidebar into an icon rail', async () => {
@@ -382,13 +436,19 @@ describe('top-level application navigation', () => {
 
     await user.click(toggle)
     expect(container.querySelector<HTMLElement>('.la-pluma-page')?.getAttribute('data-sidebar-collapsed')).toBe('true')
-    // The rail keeps navigation reachable: every tab keeps its accessible name.
+    // The rail keeps navigation reachable: every tab keeps its accessible
+    // name, and Glisse's icon-mode tooltip carries the visible label.
     expect(desktopLink('automation').getAttribute('aria-label')).toBe('自动化')
-    expect(desktopLink('automation').getAttribute('title')).toBe('自动化')
+    expect(desktopLink('automation').getAttribute('title')).toBeNull()
     expect(railSearch).not.toBeNull()
 
     await user.click(railSearch)
     expect(container.querySelector<HTMLElement>('.la-pluma-page')?.getAttribute('data-sidebar-collapsed')).toBeNull()
+    // The rail button's label promises a search: focus lands in the field,
+    // not on <body> once the button leaves the layout.
+    expect(document.activeElement).toBe(
+      container.querySelector<HTMLInputElement>('input[aria-label="搜索工作区"]'),
+    )
   })
 
   it('keeps the live status pill beside the theme control in the navbar', () => {

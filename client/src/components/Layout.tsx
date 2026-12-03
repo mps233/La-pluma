@@ -1,9 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  useSidebar,
+} from 'glisse'
 import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, PanelLeftClose, PanelLeftOpen, Search, Settings2, Swords, Wrench } from '@/icons'
-import { GlassButton, GlassCard, GlassSearch } from '@/components/glass'
+import { GlassSearch } from '@/components/glass'
 import { GlassLiveCardButton } from '@/components/common'
 import { GlassMenu, GlassNav } from './LayoutGlassChrome'
-import SmoothSurface from './common/SmoothSurface'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import ThemeToggle from './ThemeToggle'
 import IslandHost from './IslandHost'
@@ -100,33 +113,31 @@ function GitHubMark() {
   )
 }
 
-function TabLink({
-  tab,
-  active,
-  onNavigate,
-}: {
-  tab: typeof tabs[number]
-  active: boolean
-  onNavigate: (tab: AppTab) => void
-}) {
+function SidebarTabLink({ tab }: { tab: typeof tabs[number] }) {
+  const { state } = useSidebar()
+  // Glisse selects the row through the Sidebar's controlled `value`, so the
+  // press handler lives on `onValueChange` rather than on the button, and a
+  // press never navigates twice.
   return (
-    <GlassButton
+    <SidebarMenuButton
       type="button"
       data-app-tab={tab.id}
+      value={tab.id}
       aria-label={tab.name}
-      title={tab.name}
-      aria-current={active ? 'page' : undefined}
-      onPointerEnter={() => preloadPage(tab.id)}
-      onFocus={() => preloadPage(tab.id)}
-      onClick={() => onNavigate(tab.id)}
-      icon={<span className="la-pluma-sidebar-icon"><TabIcon tab={tab} size="h-4 w-4" /></span>}
-      iconPosition="start"
-      material="tinted"
-      size="md"
-      className={`lg-host lg-button la-pluma-tab-link link is-desktop-tab ${active ? 'is-active bg-[var(--app-accent-action)] text-white' : 'bg-[var(--app-surface-muted)] text-[var(--app-text)]'}`}
+      // In the icon rail Glisse's glass tooltip labels the row, so the native
+      // title is only kept while the label is visible, where it cannot double up.
+      title={state === 'expanded' ? tab.name : undefined}
+      tooltip={tab.name}
+      // `pointerover`/`focusCapture` rather than `pointerenter`/`focus`: Glisse
+      // spreads these props after its own tooltip handlers, so the enter/focus
+      // names would replace them and the collapsed rail would lose its labels.
+      onPointerOver={() => preloadPage(tab.id)}
+      onFocusCapture={() => preloadPage(tab.id)}
+      className="la-pluma-sidebar-item"
     >
+      <span className="la-pluma-sidebar-icon"><TabIcon tab={tab} size="h-4 w-4" /></span>
       <span className="la-pluma-sidebar-label">{tab.name}</span>
-    </GlassButton>
+    </SidebarMenuButton>
   )
 }
 
@@ -146,9 +157,28 @@ export default function Layout({ children }: LayoutProps) {
   const scrollRestoreCleanupRef = useRef<(() => void) | null>(null)
   const { folded: tabBarFolded, open: openTabBar, barRef: tabBarRef } = useTabBarFold()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  // Clear glass repaints on every scroll frame (and snapshots the page).
-  // A touch tab bar uses the fixed tinted body instead; a mouse keeps clear.
-  // (The tab bar is tinted in every compact layout, so the pointer type no longer decides its material.)
+  const sidebarSearchRef = useRef<HTMLElement>(null)
+
+  // The window strip, and with it the only control that restores the sidebar,
+  // exists only at the wide-desktop breakpoint. Crossing below it while
+  // collapsed would otherwise leave Glisse's 68px icon rail with no way back.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(min-width: 1280px)')
+    const sync = () => {
+      if (!query.matches) setSidebarCollapsed(false)
+    }
+    sync()
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', sync)
+      return () => query.removeEventListener('change', sync)
+    }
+    query.addListener(sync)
+    return () => query.removeListener(sync)
+  }, [])
+  // The dock's lens paints the track's own items; while travelling its rim
+  // mirrors a small, throttled picture of the page around it (a scroll does
+  // not re-take it), so the body stays the fixed tinted surface.
 
   // The folded capsule is as wide as the current view's icon and label plus
   // 14 px either side. Measuring it before paint lets max-width animate from
@@ -156,9 +186,11 @@ export default function Layout({ children }: LayoutProps) {
   useLayoutEffect(() => {
     if (!tabBarFolded) return
     const bar = tabBarRef.current
-    const content = bar?.querySelector<HTMLElement>('.lg-nav-item.is-active > span')
-    if (!bar || !content) return
-    const width = content.getBoundingClientRect().width
+    const item = bar?.querySelector<HTMLElement>('.lg-nav [role="radio"][aria-checked="true"]')
+    if (!bar || !item) return
+    const parts = [...item.querySelectorAll<HTMLElement>(':scope > span:not([data-glass-highlight])')]
+    const width = parts.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0)
+      + Math.max(0, parts.length - 1) * 6
     if (width > 0) {
       bar.style.setProperty('--la-pluma-tabbar-fold-width', `${Math.ceil(width + 28)}px`)
     }
@@ -387,16 +419,6 @@ export default function Layout({ children }: LayoutProps) {
               : <PanelLeftClose aria-hidden="true" />}
           </button>
         </div>
-        <div className="la-pluma-sidebar-frame" aria-hidden="true">
-          {/* The frame draws the depth and the inner surface clips with the same
-              continuous-corner engine the cards use, so the sidebar and the
-              workspace cards share one corner shape at 16px. */}
-          <SmoothSurface className="la-pluma-sidebar-frame-surface" radius={16}>
-            {/* Static colour for the clear GlassCard to frost; the animated ASCII field is left to the page. */}
-            <div className="la-pluma-sidebar-aurora" />
-            <GlassCard material="clear" className="lg-host lg-card la-pluma-sidebar-surface h-full w-full rounded-[var(--app-radius-lg)]" />
-          </SmoothSurface>
-        </div>
         <header className="navbar la-pluma-navbar">
           <div className="navbar-bg" aria-hidden="true" />
           <div className="navbar-inner">
@@ -449,92 +471,132 @@ export default function Layout({ children }: LayoutProps) {
           </div>
         </header>
 
-        <div className="la-pluma-page-body">
-          <aside id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能">
+        <SidebarProvider
+          className="la-pluma-page-body la-pluma-sidebar-provider"
+          open={!sidebarCollapsed}
+          onOpenChange={(open) => setSidebarCollapsed(!open)}
+          shortcut={false}
+          breakpoint={0}
+          // The panel paints the app's static aurora; it must not resample the
+          // animated ASCII field the way live refraction would.
+          data-glisse-refraction="off"
+        >
+          <Sidebar
+            id="la-pluma-sidebar"
+            className="la-pluma-sidebar"
+            aria-label="主要功能"
+            collapsible="icon"
+            value={activeTab}
+            onValueChange={(value) => {
+              if (isAppTab(value)) navigateToTab(value)
+            }}
+          >
             {/* Collapsed rail: the search field is replaced by one icon that
                 expands the sidebar, so navigation stays icon-only. */}
             <button
               type="button"
               className="la-pluma-sidebar-rail-search"
               aria-label="展开侧栏并搜索"
-              onClick={() => setSidebarCollapsed(false)}
+              onClick={() => {
+                setSidebarCollapsed(false)
+                // The rail button disappears with the rail; give the keyboard
+                // to the field its label promises instead of dropping focus
+                // to <body>. Two frames let the expanded layout paint first.
+                window.requestAnimationFrame(() => {
+                  window.requestAnimationFrame(() => {
+                    sidebarSearchRef.current?.querySelector<HTMLInputElement>('input')?.focus()
+                  })
+                })
+              }}
             >
               <Search className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" strokeWidth={1.9} />
             </button>
 
-            <search className="la-pluma-sidebar-search" role="search">
-              <GlassSearch
-                label="搜索工作区"
-                placeholder="搜索工作区"
-                className="w-full"
-                layers={[workspaceSearchLayer]}
-                onAction={(item) => {
-                  if (isAppTab(item.value)) navigateToTab(item.value)
-                }}
-              />
-            </search>
-
-            <div
-              className="la-pluma-sidebar-identity"
-              aria-label={`${sidebarIdentity.operator}：${sidebarIdentity.quote}`}
-            >
-              <span className="la-pluma-sidebar-avatar" aria-hidden="true">
-                <img
-                  key={sidebarIdentity.operatorId}
-                  src={getOperatorAvatarUrl(sidebarIdentity.operatorId)}
-                  alt=""
-                  decoding="async"
-                  onError={(event) => {
-                    const target = event.currentTarget
-                    if (target.dataset.fallbackApplied === 'true') return
-                    target.dataset.fallbackApplied = 'true'
-                    target.src = brandMark
+            <SidebarHeader className="la-pluma-sidebar-header">
+              <search ref={sidebarSearchRef} className="la-pluma-sidebar-search" role="search">
+                <GlassSearch
+                  label="搜索工作区"
+                  placeholder="搜索工作区"
+                  className="w-full"
+                  layers={[workspaceSearchLayer]}
+                  onAction={(item) => {
+                    if (isAppTab(item.value)) navigateToTab(item.value)
                   }}
                 />
-              </span>
-              <span className="la-pluma-sidebar-identity-copy">
-                <strong title={sidebarIdentity.operator}>{sidebarIdentity.operator}</strong>
-                <small title={sidebarIdentity.quote}>{sidebarIdentity.quote}</small>
-              </span>
-            </div>
+              </search>
 
-            <nav className="la-pluma-sidebar-nav" aria-label="工作台">
+              <div
+                className="la-pluma-sidebar-identity"
+                aria-label={`${sidebarIdentity.operator}：${sidebarIdentity.quote}`}
+              >
+                <span className="la-pluma-sidebar-avatar" aria-hidden="true">
+                  <img
+                    key={sidebarIdentity.operatorId}
+                    src={getOperatorAvatarUrl(sidebarIdentity.operatorId)}
+                    alt=""
+                    decoding="async"
+                    onError={(event) => {
+                      const target = event.currentTarget
+                      if (target.dataset.fallbackApplied === 'true') return
+                      target.dataset.fallbackApplied = 'true'
+                      target.src = brandMark
+                    }}
+                  />
+                </span>
+                <span className="la-pluma-sidebar-identity-copy">
+                  <strong title={sidebarIdentity.operator}>{sidebarIdentity.operator}</strong>
+                  <small title={sidebarIdentity.quote}>{sidebarIdentity.quote}</small>
+                </span>
+              </div>
+            </SidebarHeader>
+
+            <SidebarContent className="la-pluma-sidebar-nav">
               {desktopTabGroups.map(group => (
-                <div
+                <SidebarGroup
                   key={group.id}
                   className="la-pluma-sidebar-nav-group"
                   role="group"
                   aria-label={group.label}
                 >
-                  <span className="la-pluma-sidebar-nav-label" aria-hidden="true">{group.label}</span>
-                  {group.tabs.map(tab => (
-                    <TabLink key={tab.id} tab={tab} active={activeTab === tab.id} onNavigate={navigateToTab} />
-                  ))}
-                </div>
+                  <SidebarGroupLabel className="la-pluma-sidebar-nav-label" aria-hidden="true">{group.label}</SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {group.tabs.map(tab => (
+                        <SidebarMenuItem key={tab.id}>
+                          <SidebarTabLink tab={tab} />
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
               ))}
-            </nav>
+            </SidebarContent>
 
             {/* The desktop brand lives at the sidebar's foot; the compact layouts
                 keep their 44px glass circle in the navbar instead. */}
-            <div className="la-pluma-sidebar-footer">
-              <button
-                type="button"
-                className="link la-pluma-brand-link"
-                aria-label="La Pluma 控制台"
-                onClick={() => navigateToTab('dashboard')}
-              >
-                <img src={brandMark} alt="" className="la-pluma-brand-mark" />
-                <span>La Pluma</span>
-              </button>
-            </div>
-          </aside>
+            <SidebarFooter className="la-pluma-sidebar-footer">
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    type="button"
+                    className="link la-pluma-brand-link"
+                    aria-label="La Pluma 控制台"
+                    onClick={() => navigateToTab('dashboard')}
+                  >
+                    <img src={brandMark} alt="" className="la-pluma-brand-mark" />
+                    <span>La Pluma</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarFooter>
+          </Sidebar>
 
           <main className="la-pluma-scroll-host">
             <div className="la-pluma-content app-shell" data-active-tab={activeTab}>
               {pageContent}
             </div>
           </main>
-        </div>
+        </SidebarProvider>
 
         <footer
           ref={tabBarRef}
@@ -564,9 +626,9 @@ export default function Layout({ children }: LayoutProps) {
                 activeIndex={activePrimaryMobileIndex}
                 onChange={handleMobileNavChange}
                 aria-label="主要功能"
-                // The bar only exists in the compact layout, where it sits over the page:
-                // a clear surface there bends the content behind it until controls show
-                // through it. Tinted keeps the bar reading as a surface, not a lens.
+                // The bar only exists in the compact layout, where it sits over the page.
+                // The kit's lens paints the track's items; while travelling its rim
+                // mirrors a small throttled page picture, so tinted keeps the body fixed.
                 material="tinted"
                 className="la-pluma-tabbar-glass"
               />

@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import './styles/glisse-layer'
 import './index.css'
 import './ios-theme.css'
 import App from './App.tsx'
@@ -29,7 +30,7 @@ document.addEventListener('touchstart', () => {}, { passive: true })
 // Render this hoisted pin first so the layer order is fixed before any glass
 // component mounts. (index.html carries the same statement for non-React
 // shells; React's hoisted copy is the one that lands first.)
-const CASCADE_LAYER_ORDER = '@layer properties, theme, base, components, utilities;'
+const CASCADE_LAYER_ORDER = '@layer properties, theme, base, glisse, components, utilities;'
 
 // eslint-disable-next-line react-refresh/only-export-components -- entry module, no Fast Refresh boundary
 function CascadeLayers() {
