@@ -61,7 +61,7 @@ import { Children, createContext, useEffect, useMemo, useRef, type CSSProperties
 
 import { drawAround, drawDom } from './dom-snapshot'
 import { GLOW, GLOW_SMALL, GOOEY, HANDED_ON, MENU, MORPH, MORPH_GLOW, MORPH_GLOW_SMALL, SPRINGS, clamp, getGlassEngine, lerp, mixRgb, rgbCss, smooth, stepSpring, surfaceColorOf, type GlassEngine, type GlassLens, type GlassView, type Rgb, type Spring } from './engine'
-import { GlassStyles, type GlassOptics } from './glass-layer'
+import { GlassStyles, whenSettled, type GlassOptics } from './glass-layer'
 
 const DESIGN_HEIGHT = 120
 /** The control is GlassButton's glass: its tint, no frost, its light and shadow. */
@@ -211,9 +211,12 @@ type Page = {
   sy: number
   pinned: Element[]
   rigid: boolean
+  /** A scroll of the page asked for the frame being drawn, and the timer of the picture taken once it has ended. */
+  scrolled: boolean
+  timer: number
 }
 
-const newPage = (): Page => ({ canvas: document.createElement('canvas'), ctx: null, key: '', at: 0, stale: true, fill: '', size: '', left: 0, top: 0, sx: 0, sy: 0, pinned: [], rigid: false })
+const newPage = (): Page => ({ canvas: document.createElement('canvas'), ctx: null, key: '', at: 0, stale: true, fill: '', size: '', left: 0, top: 0, sx: 0, sy: 0, pinned: [], rigid: false, scrolled: false, timer: 0 })
 
 /** The shared physics and shape of one popup: the anchor's canvas and the surface's both draw it. */
 function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: GlassPopupFrom) {
@@ -864,8 +867,28 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
               const b = el.getBoundingClientRect()
               return b.width > 0 && b.height > 0 && b.right > region.left && b.left < region.right && b.bottom > region.top && b.top < region.bottom
             })
-          // Never re-read the page mid-flight: that would drop frames.
-          const again = !!page.ctx && (page.stale || (key !== page.key && !rides) || (!moving && now - page.at > 120))
+          // Never re-read the page mid-flight: that would drop frames. Nor for its age while the
+          // page scrolls and the glass rides along (as in GlassLayer): nothing behind it changes
+          // then, and it takes one picture once the scroll has ended, in its turn.
+          const aged = now - page.at > 120
+          const carried = rides && page.scrolled
+          page.scrolled = false
+          const again = !!page.ctx && (page.stale || (key !== page.key && !rides) || (!moving && aged && !carried))
+          clearTimeout(page.timer)
+          page.timer = 0
+          if (carried && aged && !again && !moving) {
+            whenSettled(
+              (timer) => (page.timer = timer),
+              () => {
+                // (The page behind is looked at again, not the glass: no size or colour is re-read,
+                // and no new picture of the surroundings is taken for the mirror.)
+                page.stale = true
+                if (triggerView) triggerView.repaint = true
+                if (panelView) panelView.repaint = true
+                engine?.wake()
+              },
+            )
+          }
           if (page.ctx && again) {
             page.stale = false
             page.key = key
@@ -1356,7 +1379,9 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     const ro = new ResizeObserver(dirty)
     ro.observe(el)
     // A scroll changes what lies behind, never the glass: colours and sizes are not read again.
-    const onScroll = () => {
+    // (When it is the page that scrolls, the glass and what is behind it go by together.)
+    const onScroll = (ev: Event) => {
+      if (!(ev.target instanceof Element)) for (const p of [...pages, panelPage]) if (p) p.scrolled = true
       if (triggerView) triggerView.repaint = true
       if (panelView) panelView.repaint = true
       e.wake()
@@ -1382,6 +1407,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       io.disconnect()
       ro.disconnect()
       removeEventListener('scroll', onScroll, { capture: true })
+      for (const p of pages) clearTimeout(p.timer)
       delete el.dataset.glassReady
       delete el.dataset.glassTone
       triggerView = null
@@ -1538,6 +1564,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       io.disconnect()
       delete el.dataset.glassTone
       panelView = null
+      clearTimeout(page.timer)
       panelPage = null
       panelDrawn = false
       content = null
