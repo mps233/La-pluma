@@ -49,6 +49,19 @@ export {
   type GlassMenuTriggerProps,
 } from '@/components/liquid-glass/glass-menu'
 
+// The desktop chrome still renders the pre-Menu dropdown (LayoutGlassChrome's overflow
+// menu). Keep its exports available until that caller moves to GlassMenu.
+export {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+  GlassDropdownMenuTrigger,
+  type GlassDropdownMenuContentProps,
+  type GlassDropdownMenuItemProps,
+  type GlassDropdownMenuProps,
+  type GlassDropdownMenuTriggerProps,
+} from '@/components/liquid-glass/glass-dropdown-menu'
+
 export {
   GlassSelect,
   type GlassSelectOption,
