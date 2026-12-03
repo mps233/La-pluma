@@ -9,6 +9,7 @@ import Tooltip from './Tooltip'
  * the engine's cohesion to bridge them, and the bridge draws nothing where the
  * two glasses are meant to join, which reads as a cut-off pill.
  */
+// eslint-disable-next-line react-refresh/only-export-components -- Modal provides this context beside the buttons it governs.
 export const NoButtonCohesionContext = createContext(false)
 
 /**
