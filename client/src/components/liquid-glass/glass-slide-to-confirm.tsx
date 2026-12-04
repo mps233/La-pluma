@@ -7,14 +7,16 @@
 //     Slide to send $240
 //   </GlassSlideToConfirm>
 //
-//   idle      ( › )  Slide to send $240       the thumb rests as frosted white glass
+//   idle      ( › )  Slide to send $240       the thumb rests as frosted white glass; the label
+//                                             is dim and a band of light keeps crossing it, at
+//                                             rest and under the glass alike (`shimmer`)
 //   drag      ███═( › )  to send $240         clear glass: it bends the fill and the label
 //                                             it passes and stretches with its speed; its
 //                                             icon takes the fill's text colour; the fill trails it
 //                                             on a bridge that thins as they pull apart,
 //                                             and the track swells around it like a membrane.
-//                                             Past the end the track stretches like a rubber
-//                                             band; against the start the wall gives a little
+//                                             The end confirms as the thumb reaches it, finger
+//                                             still down; against the start the wall gives a little
 //   pending              Sending ((◌))        the track draws in to a ring around the thumb; the
 //                                             chevron gives way to a spinner
 //   success                 Sent  ( ✓ )       the glass takes the fill's colour and the
@@ -28,7 +30,7 @@
 // Space or Enter glides it to the end. Colour the fill with `fillClassName`. Without WebGL2
 // or with reduced motion the thumb is a plain white disc that follows the finger. COPY VERBATIM. MIT.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
@@ -50,12 +52,14 @@ export type GlassSlideToConfirmProps = {
   successLabel?: string
   /** Replaces the instruction after a failure, until the next slide. */
   errorLabel?: string
-  /** Share of the track the thumb must pass before letting go confirms. */
+  /** Share of the track the thumb must pass before letting go confirms. The end itself confirms without letting go. */
   threshold?: number
   /** Milliseconds after a success before the track opens again. `0` stays confirmed. */
   resetAfter?: number
   /** Nudge the thumb every few seconds until it has been touched, to show that it moves. */
   hint?: boolean
+  /** The label is dim and a band of light crosses it again and again, at rest and while the thumb is dragged over it. `false` leaves the label plain. */
+  shimmer?: boolean
   /** The thumb's idle icon (default: a chevron). */
   icon?: ReactNode
   size?: GlassSlideSize
@@ -89,12 +93,7 @@ const BULGE_REACH = 1.35
 const BULGE_SPEED = 0.8
 /** …on an underdamped spring, so its edge wobbles once as it settles. */
 const MEMBRANE = { omega: 24, zeta: 0.32 }
-/**
- * Past the end the track stretches like a rubber band: the thumb follows the finger ever less
- * (half of the way is reached with the finger this many track heights past the limit), and the
- * track's end gives this share of the thumb's way…
- */
-const RUBBER_GIVE = 1.35
+/** A thumb that lands past the end takes the track's end with it, by this share of its way… */
 const RUBBER_TRACK = 0.78
 /** …but neither end of the track ever reaches further out than this (px), however hard the pull. */
 const OVERFLOW = 16
@@ -120,6 +119,20 @@ const REST = 'inset(8px 0 round 999px)'
 const HOLD_SECONDS = 0.9
 /** Milliseconds between two idle nudges. */
 const HINT_EVERY = 4200
+/**
+ * The label's shimmer (motion-primitives' Text Shimmer, at its defaults): the label is dim, and a
+ * band of light reaching `spread` px per letter to either side of its middle crosses it from left
+ * to right every `seconds`, from a quarter of the label's width before it to a quarter past it.
+ * The reference moves a gradient clipped to the text, which is painted again on every frame. Here
+ * the lit label lies under a mask of the band's shape, and the mask and the label move against each
+ * other by `reach` % of the label's width to either side (the `75%` in their classes, where they
+ * wait): two transforms, which need no painting.
+ */
+const SHIMMER = { seconds: 2, spread: 2, reach: 75 }
+const bandOf = (letters: number): CSSProperties => {
+  const mask = `linear-gradient(90deg,#0000,#000,#0000) center / ${2 * SHIMMER.spread * letters}px 100% no-repeat`
+  return { mask, WebkitMask: mask }
+}
 /** Once confirmed, the spinner takes the chevron's place when the track is this far drawn in. */
 const SPIN_AT = 0.6
 const SPIN = { omega: 18, zeta: 1 }
@@ -187,6 +200,7 @@ export function GlassSlideToConfirm({
   threshold = 0.9,
   resetAfter = 0,
   hint = true,
+  shimmer = true,
   icon,
   size = 'md',
   fillClassName = 'bg-[#3291FF] text-white',
@@ -223,9 +237,12 @@ export function GlassSlideToConfirm({
       onConfirmError?.(error)
     }
   }
+  const text = failed ? (errorLabel ?? children) : children
+  // Only the instruction shimmers: not an error, nor the label of a disabled slide.
+  const shimmers = shimmer && !failed && !disabled
   // What the gesture reads: always the latest props, without rebuilding the glass.
-  const live = useRef({ run, threshold, hint, disabled, state, fill, mirror })
-  live.current = { run, threshold, hint, disabled, state, fill, mirror }
+  const live = useRef({ run, threshold, hint, disabled, state, fill, mirror, shimmers })
+  live.current = { run, threshold, hint, disabled, state, fill, mirror, shimmers }
 
   useEffect(() => {
     alive.current = true
@@ -234,8 +251,8 @@ export function GlassSlideToConfirm({
     }
   }, [])
 
-  // The thumb's marks are driven by springs: a new state starts them.
-  useEffect(() => controller.current?.wake(), [state])
+  // The thumb's marks are driven by springs: a new state starts them. The shimmer is looked at again too.
+  useEffect(() => controller.current?.wake(), [state, shimmers])
 
   useEffect(() => {
     if (state !== 'success' || !resetAfter) return
@@ -320,6 +337,67 @@ export function GlassSlideToConfirm({
     const popY: Spring = { x: 0, v: 0 }
     let greeted = live.current.state === 'success'
     let marks = ''
+    // The label's shimmer: its band runs while the label shows (not once the track has drawn in,
+    // nor out of view, nor with reduced motion).
+    let faded = false
+    let shimmering = false
+    let bands: Animation[] = []
+    const syncShimmer = () => {
+      const band = part('band')
+      const lit = band?.firstElementChild
+      const on = !!band && !!lit && live.current.shimmers && view.visible && !faded && !reduced.matches
+      if (on === shimmering) return
+      shimmering = on
+      bands.forEach((one) => one.cancel())
+      bands = []
+      if (!on || !band || !lit) return
+      // The band and the lit label under it move against each other: the label stays where it is.
+      const to = `translateX(${SHIMMER.reach}%)`
+      const from = `translateX(${-SHIMMER.reach}%)`
+      const timing = { duration: SHIMMER.seconds * 1000, iterations: Infinity }
+      bands = [band.animate({ transform: [from, to] }, timing), lit.animate({ transform: [to, from] }, timing)]
+    }
+    /**
+     * The band in the glass's picture of the track. The picture cannot see a mask, so the band is
+     * left out of it and painted here: the lit label, cut to where the band is now, and only ahead
+     * of the fill, which covers the label behind the thumb.
+     */
+    let scratch: HTMLCanvasElement | null = null
+    const paintBand = (back: CanvasRenderingContext2D, origin: DOMRect) => {
+      const band = shimmering ? part('band') : null
+      const lit = band?.firstElementChild
+      if (!band || !lit) return
+      const at = lit.getBoundingClientRect()
+      const lane = band.getBoundingClientRect()
+      const wide = Math.ceil(at.width)
+      const tall = Math.ceil(at.height)
+      const pen = (scratch ??= document.createElement('canvas')).getContext('2d')
+      if (!pen || !wide || !tall) return
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      scratch.width = Math.ceil(wide * dpr)
+      scratch.height = Math.ceil(tall * dpr)
+      pen.setTransform(dpr, 0, 0, dpr, 0, 0)
+      drawDom(pen, lit, { origin: at })
+      const mid = lane.left + lane.width / 2 - at.left
+      const half = SHIMMER.spread * (lit.textContent ?? '').length
+      const light = pen.createLinearGradient(mid - half, 0, mid + half, 0)
+      light.addColorStop(0, 'rgba(0,0,0,0)')
+      light.addColorStop(0.5, '#000')
+      light.addColorStop(1, 'rgba(0,0,0,0)')
+      pen.globalCompositeOperation = 'destination-in'
+      pen.fillStyle = light
+      pen.fillRect(0, 0, wide, tall)
+      back.save()
+      if (fillVeil !== 'hidden') {
+        const ahead = fill.getBoundingClientRect().right - origin.left
+        back.beginPath()
+        back.rect(ahead, -1e4, 2e4, 2e4)
+        back.clip()
+      }
+      back.globalAlpha = Number(label.style.opacity || 1)
+      back.drawImage(scratch, at.left - origin.left, at.top - origin.top, wide, tall)
+      back.restore()
+    }
 
     const measure = () => {
       W = root.offsetWidth
@@ -452,6 +530,7 @@ export function GlassSlideToConfirm({
       }
       label.style.translate = `${shift.toFixed(2)}px`
       label.style.opacity = fade
+      faded = +fade < 0.01
       // The copy on the fill stays exactly over the label, wherever the fill starts.
       copy.style.translate = `${(shift - off - back).toFixed(2)}px`
       copy.style.opacity = fade
@@ -514,12 +593,9 @@ export function GlassSlideToConfirm({
     const tick = (dt: number, still: boolean) => {
       let goal = locked ? travel : 0
       if (input === 'drag') {
-        // The finger may pass both ends: the thumb follows it there ever less.
-        const over = dragGoal - travel
-        const give = RUBBER_GIVE * h
-        // The thumb's own way past the end: as far as the track's overflow lets its end follow.
-        const most = OVERFLOW / RUBBER_TRACK
-        goal = over > 0 ? travel + (most * over) / (over + give) : dragGoal < 0 ? (pad * dragGoal) / (d / 2 - dragGoal) : dragGoal
+        // The finger may pass the start: the thumb follows it there ever less. It never passes
+        // the end, which confirms as it is reached (`onMove`).
+        goal = dragGoal < 0 ? (pad * dragGoal) / (d / 2 - dragGoal) : Math.min(dragGoal, travel)
       }
       else if (input === 'keys') goal = keyValue * travel
       else if (input === 'hold') {
@@ -603,7 +679,10 @@ export function GlassSlideToConfirm({
         marking = a || b || c || e || f || g
       }
       write()
-      return moving || closing || marking || freed || (input === 'hold' && !still)
+      syncShimmer()
+      // While the glass is clear over a shimmering label, its picture is taken on every frame: the band moves in it.
+      const glinting = shimmering && lensOn && press.x > 0.05
+      return moving || closing || marking || freed || glinting || (input === 'hold' && !still)
     }
 
     let raf = 0
@@ -668,12 +747,13 @@ export function GlassSlideToConfirm({
               back.translate(padX, padTop)
               drawDom(back, root, {
                 origin: box,
-                skip: (el) => el === canvas || el === thumb,
+                skip: (el) => el === canvas || el === thumb || (el as HTMLElement).dataset.glassSlide === 'band',
                 onStale: () => {
                   view.dirty = true
                   gl.wake()
                 },
               })
+              paintBand(back, box)
             },
             refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
             magnify: 0.12 * pc,
@@ -723,6 +803,9 @@ export function GlassSlideToConfirm({
     const onMove = (e: PointerEvent) => {
       if (input !== 'drag') return
       dragGoal = localX(e) - grab
+      // The end confirms by itself, without waiting for the finger to lift: a touch that ends
+      // in a system gesture or outside the window may never send its `pointerup`.
+      if (dragGoal >= travel) commit()
       wake()
     }
     const onUp = (e: PointerEvent) => {
@@ -790,7 +873,10 @@ export function GlassSlideToConfirm({
         input = 'none'
         wake()
       },
-      wake: () => wake(),
+      wake: () => {
+        syncShimmer()
+        wake()
+      },
     }
 
     root.addEventListener('pointerdown', onDown)
@@ -808,6 +894,7 @@ export function GlassSlideToConfirm({
         view.dirty = true
         wake()
       }
+      syncShimmer()
     })
     io.observe(root)
     const ro = new ResizeObserver(() => {
@@ -831,6 +918,7 @@ export function GlassSlideToConfirm({
       engine?.remove(view)
       cancelAnimationFrame(raf)
       clearInterval(nudge)
+      bands.forEach((one) => one.cancel())
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       io.disconnect()
       ro.disconnect()
@@ -850,7 +938,6 @@ export function GlassSlideToConfirm({
   }, [])
 
   const swap = touched ? { 'data-glass-in': '' } : {}
-  const text = failed ? (errorLabel ?? children) : children
   const statusText = state === 'pending' ? (pendingLabel ?? '') : state === 'success' ? (successLabel ?? '') : ''
   // The last status stays written while the track opens again, so it leaves with the track's edge.
   if (statusText) lastStatus.current = statusText
@@ -888,7 +975,18 @@ export function GlassSlideToConfirm({
         </span>
       </span>
       <span aria-hidden data-glass-slide="label" className={`${centered} inset-y-0 right-0 ${s.label} ${failed ? 'text-red-600 dark:text-red-400' : ''}`}>
-        {text}
+        {shimmers ? (
+          // The label dim, and over it the same label lit, under a mask shaped like the band of light.
+          // Both wait a band's way off to the left until the shimmer runs (and stay there with reduced motion, where the label is plain).
+          <span className="relative">
+            <span className="motion-safe:text-neutral-400 dark:motion-safe:text-neutral-500">{text}</span>
+            <span data-glass-slide="band" className="absolute inset-0 [transform:translateX(-75%)] text-black motion-reduce:hidden dark:text-white" style={bandOf(text.length)}>
+              <span className="absolute inset-0 [transform:translateX(75%)]">{text}</span>
+            </span>
+          </span>
+        ) : (
+          text
+        )}
       </span>
       {/* The fill the thumb pulls behind it, with its own copy of the label. */}
       <span aria-hidden data-glass-slide="fill" className={`absolute -top-1 left-1 overflow-hidden rounded-full ${s.fill} ${fillClassName}`} style={{ clipPath: REST }}>

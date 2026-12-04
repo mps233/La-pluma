@@ -134,8 +134,16 @@ const flush = async () => {
   })
 }
 
+const visibleText = (element: HTMLElement) => {
+  // GlassSwap repeats the label: aria-hidden letter spans plus an sr-only
+  // full label. Drop the letter spans and compare the accessible copy.
+  const clone = element.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('[aria-hidden="true"]').forEach(node => node.remove())
+  return clone.textContent?.trim() ?? ''
+}
+
 const buttonsByText = (text: string) => screen.queryAllByRole('button', { hidden: true })
-  .filter(button => button.textContent?.trim() === text) as HTMLButtonElement[]
+  .filter(button => visibleText(button) === text) as HTMLButtonElement[]
 
 const click = (element: HTMLElement) => {
   fireEvent.click(element)

@@ -88,12 +88,20 @@ const renderView = () => {
   return view
 }
 
+const visibleText = (element: HTMLElement) => {
+  // GlassSwap repeats the label: aria-hidden letter spans plus an sr-only
+  // full label. Drop the letter spans and compare the accessible copy.
+  const clone = element.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('[aria-hidden="true"]').forEach(node => node.remove())
+  return clone.textContent?.trim() ?? ''
+}
+
 const buttonByText = (text: string) => {
   const find = (root: ParentNode) => Array.from(root.querySelectorAll('button'))
-    .find(button => button.textContent?.trim() === text) as HTMLButtonElement | undefined
+    .find(button => visibleText(button) === text) as HTMLButtonElement | undefined
   // Mode slides stay mounted so the incoming card can follow the finger; only
   // the visible slide is interactive.
-  const activeSlide = document.querySelector('.swipe-mode-slide:not([aria-hidden="true"])')
+  const activeSlide = document.querySelector<HTMLElement>('.swipe-mode-slide:not([aria-hidden="true"])')
   return (activeSlide ? find(activeSlide) : undefined) ?? find(document)
 }
 

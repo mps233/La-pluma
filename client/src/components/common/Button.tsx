@@ -1,16 +1,7 @@
-import { createContext, useContext, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { GlassButton } from '@/components/glass'
 import ActivityIndicator from './ActivityIndicator'
 import Tooltip from './Tooltip'
-
-/**
- * True inside a dialog. Buttons there must not melt into one another: the
- * dialog's own footer button can sit close enough to a button in its body for
- * the engine's cohesion to bridge them, and the bridge draws nothing where the
- * two glasses are meant to join, which reads as a cut-off pill.
- */
-// eslint-disable-next-line react-refresh/only-export-components -- Modal provides this context beside the buttons it governs.
-export const NoButtonCohesionContext = createContext(false)
 
 /**
  * 按钮组件 Props
@@ -77,7 +68,6 @@ export default function Button({
   ...props
 }: ButtonProps) {
   const isDisabled = disabled || loading
-  const noCohesion = useContext(NoButtonCohesionContext)
   const glassVariant = glassVariants[variant]
   const content = loading ? loadingText : children
   const leadingIcon = loading
@@ -98,7 +88,6 @@ export default function Button({
       iconPosition="start"
       material={glassVariant.material}
       size={size}
-      swell={!noCohesion}
       className={`app-glass-button app-glass-button-${size} ${glassVariant.className} ${fullWidth ? 'w-full' : ''} ${loading ? 'is-loading' : ''} ${className}`.trim()}
     >
       {content}

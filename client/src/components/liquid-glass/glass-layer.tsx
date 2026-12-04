@@ -38,7 +38,7 @@
 // and bends what really lies behind it. COPY VERBATIM.
 // MIT — https://github.com/bilalgursen/liquid-glass
 
-import { useEffect, useRef } from 'react'
+import { isValidElement, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom } from './dom-snapshot'
 import {
@@ -164,9 +164,10 @@ export type GlassLayerProps = {
    * for as long as it stays inside, instead of picturing the page again on every frame it
    * moves. Default 0: a picture the size of the glass. Glass that only travels one way takes its
    * room that way alone (`{ y: 256 }`: up and down, as a stack of tiles does): the picture is that
-   * much smaller.
+   * much smaller. Glass that travels sideways but keeps its width (a toast under a swipe) says
+   * `fixedWidth`: its canvas then ends 8 px past the glass, with no columns to spare beside it.
    */
-  slack?: number | { x?: number; y?: number }
+  slack?: number | { x?: number; y?: number; fixedWidth?: boolean }
   /** Clear glass: CSS selector of elements left out of what it bends (glass that moves alongside it). */
   except?: string
   /** Listen for hover/press on this ancestor instead of the host (e.g. a whole card link). */
@@ -262,7 +263,10 @@ const GROW = 24
  * Glass that grows sideways too (room beside it in its picture: an accordion's pill opening into
  * its card) keeps its canvas's width to steps of this many px, the same way: the columns it has
  * to spare lie past the glass's right edge, clear, and the glass keeps its place from the
- * canvas's left.
+ * canvas's left. Glass that never changes width has no use for them (`slack.fixedWidth`), and
+ * they are in the way where it stands at the edge of a screen: iOS counts what reaches past the
+ * right edge of the viewport into the page's width, even from glass that is pinned to it (a
+ * toast), and the whole page can then be dragged sideways.
  */
 const GROW_WIDE = 128
 
@@ -277,6 +281,9 @@ export const GLASS_CSS = `
 /* Swapped labels and icons rise from a soft blur; a check draws itself in. */
 @keyframes glass-in{from{opacity:0;filter:blur(3px);transform:translateY(4px)}}
 [data-glass-in]{animation:glass-in .38s cubic-bezier(.2,.8,.2,1) both}
+/* What a button says changes letter by letter, each letter out of a blur and the dark (GlassSwap). */
+@keyframes glass-letter{from{opacity:0;filter:blur(10px) brightness(0)}}
+[data-glass-letter]{animation:glass-letter .4s ease-out both;animation-delay:calc(var(--glass-c,0) * .01s)}
 @keyframes glass-draw{from{stroke-dashoffset:25}}
 [data-glass-draw]{stroke-dasharray:25;animation:glass-draw .42s cubic-bezier(.65,0,.35,1) .12s both}
 @keyframes glass-spin{to{transform:rotate(1turn)}}
@@ -284,8 +291,71 @@ export const GLASS_CSS = `
 [data-glass-ready] [data-glass-fallback]{visibility:hidden}
 /* A hidden fallback stops moving too. Its marquee ran on unseen, on the main thread, and made the browser work out the page's layers again on every frame of anything else on the page. */
 [data-glass-ready] [data-glass-fallback] [data-glass-marquee]{animation:none}
-@media (prefers-reduced-motion:reduce){[data-glass-marquee],[data-glass-in],[data-glass-draw],[data-glass-spin]{animation:none}}
+@media (prefers-reduced-motion:reduce){[data-glass-marquee],[data-glass-in],[data-glass-letter],[data-glass-draw],[data-glass-spin]{animation:none}}
 `
+
+/**
+ * Whether two things a button shows look the same: the same text, or the same element with the
+ * same look (its type and key, what it is given that is plain text or a number, an `icon` it is
+ * handed, and what is inside it). Handlers, styles and other objects are made again on every
+ * render and say nothing about the look: they are not read.
+ */
+function sameLook(a: ReactNode, b: ReactNode): boolean {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => sameLook(item, b[i]))
+  if (!isValidElement(a) || !isValidElement(b)) return false
+  if (a.type !== b.type || a.key !== b.key) return false
+  const pa = a.props as Record<string, unknown>
+  const pb = b.props as Record<string, unknown>
+  for (const key of new Set([...Object.keys(pa), ...Object.keys(pb)])) {
+    const x = pa[key]
+    const y = pb[key]
+    if (key === 'children') {
+      if (!sameLook(x as ReactNode, y as ReactNode)) return false
+    } else if (key === 'icon' || ((x === null || typeof x !== 'object') && typeof x !== 'function') || ((y === null || typeof y !== 'object') && typeof y !== 'function')) {
+      if (!Object.is(x, y) && !(typeof x === 'function' && typeof y === 'function')) return false
+    }
+  }
+  return true
+}
+
+/**
+ * What a button says or shows, changing as it does in every glass button: when it becomes
+ * something else, plain text comes in letter by letter, each letter out of a blur and the dark,
+ * and anything else (an icon) rises in as one piece out of a soft blur. Nothing plays for what
+ * was there from the start, and until the first change the children are rendered as they are.
+ * GlassButton and GlassButtonGroupItem wrap their label and their icon in it; use it for a label
+ * of your own that changes inside glass.
+ */
+export function GlassSwap({ children }: { children?: ReactNode }) {
+  const [shown, setShown] = useState({ look: children, turn: 0 })
+  // Several things side by side (an icon and a word) each change by themselves, and stay the host's own children: its gap still lies between them.
+  const many = Array.isArray(children)
+  // (Derived during render: the new look is on the screen in the same paint as the change.)
+  if (!many && !sameLook(shown.look, children)) setShown({ look: children, turn: shown.turn + 1 })
+  if (many) return <>{children.map((child, i) => <GlassSwap key={i}>{child}</GlassSwap>)}</>
+  if (shown.turn === 0 || children === null || children === undefined || typeof children === 'boolean') return <>{children}</>
+  if (typeof children === 'string' || typeof children === 'number') {
+    const text = String(children)
+    return (
+      <>
+        <span key={shown.turn} aria-hidden>
+          {Array.from(text, (char, i) => (
+            <span key={i} data-glass-letter="" style={{ '--glass-c': i } as CSSProperties}>
+              {char}
+            </span>
+          ))}
+        </span>
+        <span className="sr-only">{text}</span>
+      </>
+    )
+  }
+  return (
+    <span key={shown.turn} data-glass-in="" style={{ display: 'inline-flex' }}>
+      {children}
+    </span>
+  )
+}
 
 /** Injects GLASS_CSS once (React 19 hoists and dedupes `<style href precedence>`). */
 export function GlassStyles() {
@@ -321,6 +391,7 @@ export function GlassLayer({
   // The room in the picture of the page, each way (`slack`), as two numbers: an object written in place is a new one on every render.
   const roomX = Math.max(0, typeof slack === 'number' ? slack : (slack.x ?? 0))
   const roomY = Math.max(0, typeof slack === 'number' ? slack : (slack.y ?? 0))
+  const fixedWidth = typeof slack === 'object' && !!slack.fixedWidth
   // Tint, frost and optics are read on every frame: changing them redraws, never rebuilds.
   const tuneRef = useRef({ tint, blur, optics, restHeight })
   tuneRef.current = { tint, blur, optics, restHeight }
@@ -677,7 +748,7 @@ export function GlassLayer({
         // Glass that grows keeps its canvas to steps of GROW: the rest of a step is spare room above it.
         const padTop = above + (roomX > 0 || roomY > 0 ? (GROW - ((Math.ceil(h) + above + padBottom) % GROW)) % GROW : 0)
         // Glass that grows sideways keeps its canvas's width to steps of GROW_WIDE: the rest of a step is spare room past its right edge.
-        const spare = roomX > 0 ? (GROW_WIDE - ((Math.ceil(w) + 2 * padX) % GROW_WIDE)) % GROW_WIDE : 0
+        const spare = roomX > 0 && !fixedWidth ? (GROW_WIDE - ((Math.ceil(w) + 2 * padX) % GROW_WIDE)) % GROW_WIDE : 0
         const origin = `${padX + w / 2}px ${padTop + h / 2}px`
         const undo = px === 1 && py === 1 ? '' : `${(1 / px).toFixed(6)} ${(1 / py).toFixed(6)}`
         if (undo !== unstretched || (undo && origin !== unstretchedAt)) {
@@ -687,10 +758,7 @@ export function GlassLayer({
         const rect = host.getBoundingClientRect()
         const pc = clamp(press.x)
         const unit = sh / DESIGN_HEIGHT
-        // The bevel is a share of the glass's own height, capped by the design
-        // height: a short host (a 36px pill) would otherwise get a bevel taller
-        // than itself, and the rounded ends would be cut flat.
-        const bevel = lerp(Math.min(sh, DESIGN_HEIGHT) * 0.42, 62, pc)
+        const bevel = lerp(DESIGN_HEIGHT * 0.42, 62, pc)
         // Square corners swell with the glass.
         const radius = corner === null ? 999 : corner * (hy / (h / 2))
         const each = corners ? (corners.map((r) => r * (hy / (h / 2))) as [number, number, number, number]) : undefined
@@ -1083,7 +1151,7 @@ export function GlassLayer({
       pulseRef.current = null
       nodRef.current = null
     }
-  }, [material, backdrop, live, roomX, roomY, except, trigger, disabled, swell, pull])
+  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull])
 
   return (
     <>

@@ -194,7 +194,7 @@ describe('ThemeToggle mobile menu', () => {
     const user = userEvent.setup({ delay: null })
     render(<ThemeToggle />)
 
-    const group = screen.getByRole('group', { name: '界面主题' })
+    const group = screen.getByRole('toolbar', { name: '界面主题' })
     const buttons = within(group).getAllByRole('button')
 
     expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
@@ -212,6 +212,21 @@ describe('ThemeToggle mobile menu', () => {
     expect(useUIStore.getState().theme).toBe('light')
     expect(group.dataset.theme).toBe('light')
     expect(buttons.filter(button => button.getAttribute('aria-pressed') === 'true')).toEqual([buttons[0]])
+  })
+
+  it('moves focus through the theme toolbar with the arrow keys', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<ThemeToggle />)
+
+    const toolbar = screen.getByRole('toolbar', { name: '界面主题' })
+    const buttons = within(toolbar).getAllByRole('button')
+    buttons[0]!.focus()
+
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(buttons[1])
+
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(buttons[0])
   })
 
   it('closes with Escape and restores focus to the trigger', async () => {

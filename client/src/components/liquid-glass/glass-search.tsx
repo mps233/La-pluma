@@ -41,8 +41,6 @@
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList, createCommandController } from '@ui-sdk/react/command'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
-import { Search } from '@/icons'
-
 import { stepSpring, type Spring } from './engine'
 import { GlassLayer, type GlassMaterial, type GlassOptics } from './glass-layer'
 
@@ -191,7 +189,13 @@ const fallback: Record<GlassMaterial, string> = {
   tinted: '',
 }
 
-const Lens = () => <Search className="size-[18px] shrink-0 opacity-60" aria-hidden />
+const svg = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const
+const Lens = () => (
+  <svg {...svg} className="size-[18px] shrink-0 opacity-60">
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </svg>
+)
 
 // Letters compare without case or accents (ç = c, İ = i), so "sik" finds "Şikâyet".
 const fold = (text: string) =>

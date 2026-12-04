@@ -12,6 +12,9 @@
 // own CSS background, so you colour it with a normal class. With `asChild` the glass goes
 // on your own element (a router link, an <a>) instead of a <button>.
 //
+// A label or an icon that changes (Save → Saved) comes in out of a blur, letter by letter for
+// plain text: that is GlassSwap of glass-layer.tsx, the same change Action Button makes.
+//
 // The button itself is UI SDK's: return a Promise from `onClick` and it stays pending
 // (no second press, announced to screen readers) until it settles. Needs @ui-sdk/core
 // and @ui-sdk/react. COPY VERBATIM. MIT.
@@ -19,7 +22,7 @@
 import { Button } from '@ui-sdk/react/button'
 import { Children, cloneElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 
-import { GlassLayer, type GlassMaterial } from './glass-layer'
+import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
 
 export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl'
 
@@ -28,15 +31,13 @@ export type GlassButtonProps = {
   /** Glass look. Default `clear`. */
   material?: GlassMaterial
   size?: GlassButtonSize
-  /** An icon element (e.g. an SF Symbols icon from `@/icons`). */
+  /** An icon element (e.g. a Hugeicons icon). */
   icon?: ReactNode
   iconPosition?: 'start' | 'end'
   /** Clear glass: how much tint covers the backdrop (0–1). */
   tint?: number
   /** Hold and drag: the button follows the pointer a little way, stretches along the pull and swings back when let go. Default `true`. */
   pull?: boolean
-  /** Hover swell, press growth and cohesion with a neighbouring button. `false` for a button that must not melt into one across a gap. Default `true`. */
-  swell?: boolean
   /** Render the glass on the single child element (e.g. a router `<Link>`) instead of a `<button>`. */
   asChild?: boolean
   className?: string
@@ -65,7 +66,6 @@ export function GlassButton({
   iconPosition = 'end',
   tint,
   pull = true,
-  swell = true,
   asChild = false,
   className = '',
   type = 'button',
@@ -79,10 +79,11 @@ export function GlassButton({
   // The glass layer must be the host's first child.
   const content = (label: ReactNode) => (
     <>
-      <GlassLayer material={material} tint={tint} pull={pull} swell={swell} />
-      {icon && iconPosition === 'start' && icon}
-      {label}
-      {icon && iconPosition === 'end' && icon}
+      <GlassLayer material={material} tint={tint} pull={pull} />
+      {/* A label or an icon that changes comes in out of a blur, as in every glass button (GlassSwap). */}
+      {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
+      <GlassSwap>{label}</GlassSwap>
+      {icon && iconPosition === 'end' && <GlassSwap>{icon}</GlassSwap>}
     </>
   )
   if (asChild) {

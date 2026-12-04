@@ -20,8 +20,13 @@
 // The glass is Button's. It is tinted white unless you colour it with a `bg-*` class of your
 // own (`className="bg-blue-600 text-white"`); `material="clear"` bends the page behind it
 // instead. The items are plain
-// buttons with no glass of their own: do not put a GlassButton inside. COPY VERBATIM. MIT.
+// buttons with no glass of their own: do not put a GlassButton inside.
+// The group is a toolbar: one tab stop for all of it, the arrow keys (Home and End too) move
+// between its items, and a group nested in it is a `group` of the same toolbar. UI SDK owns
+// that (the roving focus, disabled items that stay reachable, ARIA); the kit's engine owns the
+// glass. Needs @ui-sdk/core and @ui-sdk/react. COPY VERBATIM. MIT.
 
+import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from '@ui-sdk/react/toolbar'
 import {
   Children,
   cloneElement,
@@ -34,7 +39,7 @@ import {
   type ReactNode,
 } from 'react'
 
-import { GlassLayer, type GlassMaterial } from './glass-layer'
+import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
 import { GlassPopupAnchor, GlassPopupContext } from './glass-popup'
 
 export type GlassButtonGroupSize = 'sm' | 'md' | 'lg'
@@ -50,6 +55,10 @@ export type GlassButtonGroupProps = {
   material?: GlassMaterial
   /** Clear glass: how much tint covers the backdrop (0–1). */
   tint?: number
+  /** Stops every item from being used. They stay reachable with the arrow keys, so the group keeps its tab stop. */
+  disabled?: boolean
+  /** Whether the arrow keys wrap from the last item to the first (default true). Set on the outermost group. */
+  loop?: boolean
   className?: string
 } & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>
 
@@ -63,6 +72,27 @@ export type GlassButtonGroupItemProps = {
 type Group = { size: GlassButtonGroupSize; vertical: boolean }
 
 const GroupContext = createContext<Group>({ size: 'md', vertical: false })
+/** Whether a toolbar is around: the outermost group is the toolbar, the groups in it are its groups. */
+const Bar = createContext(false)
+
+type FrameProps = Pick<GlassButtonGroupProps, 'children' | 'orientation' | 'disabled' | 'loop' | 'className'> & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>
+
+/** The group's element: the toolbar itself, or a group of the toolbar it is nested in. */
+function Frame({ children, orientation, disabled, loop, ...rest }: FrameProps) {
+  const nested = useContext(Bar)
+  if (nested) {
+    return (
+      <ToolbarGroup disabled={disabled} {...rest}>
+        {children}
+      </ToolbarGroup>
+    )
+  }
+  return (
+    <Toolbar orientation={orientation} disabled={disabled} loop={loop} {...rest}>
+      <Bar.Provider value>{children}</Bar.Provider>
+    </Toolbar>
+  )
+}
 
 // The body: its padding, and its corners when stacked (an item's half height plus the padding,
 // so the items sit concentric in the corners). Side by side it is a pill.
@@ -71,6 +101,10 @@ const bodies: Record<GlassButtonGroupSize, { pad: string; stacked: string }> = {
   md: { pad: 'p-1', stacked: 'rounded-[20px]' },
   lg: { pad: 'p-1', stacked: 'rounded-[24px]' },
 }
+
+// A separator in a row is half an item tall. (A share of the row's height would be none at all:
+// the row has no height of its own to take a share of.)
+const rules: Record<GlassButtonGroupSize, string> = { sm: 'h-3.5', md: 'h-4', lg: 'h-5' }
 
 const items: Record<GlassButtonGroupSize, string> = {
   sm: 'h-7 min-w-7 gap-1.5 px-3 text-[13px] [&_svg]:size-3.5',
@@ -99,6 +133,8 @@ export function GlassButtonGroup({
   size = 'md',
   material = 'tinted',
   tint,
+  disabled,
+  loop,
   className = '',
   ...rest
 }: GlassButtonGroupProps) {
@@ -109,19 +145,20 @@ export function GlassButtonGroup({
   // is its own body of glass, so some actions sit together and some apart.
   if (Children.toArray(children).some((child) => isValidElement(child) && child.type === GlassButtonGroup)) {
     return (
-      <div role="group" data-orientation={orientation} className={`inline-flex shrink-0 gap-2 ${vertical ? 'flex-col items-stretch' : 'items-center'} ${className}`} {...rest}>
+      <Frame orientation={orientation} disabled={disabled} loop={loop} className={`inline-flex shrink-0 gap-2 ${vertical ? 'flex-col items-stretch' : 'items-center'} ${className}`} {...rest}>
         {children}
-      </div>
+      </Frame>
     )
   }
   const white = material === 'tinted' && !/(^|\s)!?bg-/.test(className) ? WHITE : ''
   // Any `rounded-*` class of your own replaces the group's corners.
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? bodies[size].stacked : 'rounded-full'
   return (
-    <div
-      role="group"
+    <Frame
+      orientation={orientation}
+      disabled={disabled}
+      loop={loop}
       data-glass-host=""
-      data-orientation={orientation}
       data-glass-fill={popup && material === 'tinted' ? '' : undefined}
       className={`inline-flex shrink-0 ${vertical ? 'flex-col items-stretch' : 'items-center'} ${corners} ${bodies[size].pad} font-semibold whitespace-nowrap select-none ${fallback[material]} ${white} ${className}`}
       {...rest}
@@ -129,36 +166,49 @@ export function GlassButtonGroup({
       {/* The glass layer must be the host's first child. */}
       {popup ? <GlassPopupAnchor popup={popup} /> : <GlassLayer material={material} tint={tint} optics={vertical ? STACKED : undefined} />}
       <GroupContext.Provider value={{ size, vertical }}>{children}</GroupContext.Provider>
-    </div>
+    </Frame>
   )
 }
 
 /** One action of the group: a plain button that lies in the group's glass. */
 export function GlassButtonGroupItem({ children, asChild = false, className = '', type = 'button', ...rest }: GlassButtonGroupItemProps) {
   const { size } = useContext(GroupContext)
+  const bar = useContext(Bar)
   // No fill of its own, under the pointer either: the glass answers for the whole group.
   const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full ${items[size]} outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40 [&_svg]:shrink-0`
+  // In a group it is an item of the toolbar: the arrow keys reach it, and it holds the tab stop
+  // when it was focused last. A link stays a link. (The child's own classes are merged in.)
+  if (bar) {
+    return (
+      <ToolbarButton render={asChild ? (Children.only(children) as ReactElement) : undefined} type={type} className={`${classes} ${className}`} {...rest}>
+        {asChild ? undefined : <GlassSwap>{children}</GlassSwap>}
+      </ToolbarButton>
+    )
+  }
+  // On its own, outside any group: a plain button.
   if (asChild) {
     const child = Children.only(children) as ReactElement<{ className?: string }>
     return cloneElement(child, { ...rest, className: `${classes} ${child.props.className ?? ''} ${className}` } as Record<string, unknown>)
   }
   return (
     <button type={type} className={`${classes} ${className}`} {...rest}>
-      {children}
+      <GlassSwap>{children}</GlassSwap>
     </button>
   )
 }
 
 /** A hairline between two items. It turns with the group. */
 export function GlassButtonGroupSeparator({ className = '' }: { className?: string }) {
-  const { vertical } = useContext(GroupContext)
-  return (
+  const { size, vertical } = useContext(GroupContext)
+  const bar = useContext(Bar)
+  const line = (
     <span
       role="separator"
       aria-orientation={vertical ? 'horizontal' : 'vertical'}
-      className={`shrink-0 bg-current opacity-20 ${vertical ? 'mx-2.5 my-0.5 h-px' : 'mx-0.5 h-1/2 w-px'} ${className}`}
+      className={`shrink-0 bg-current opacity-20 ${vertical ? 'mx-2.5 my-0.5 h-px' : `mx-0.5 ${rules[size]} w-px`} ${className}`}
     />
   )
+  return bar ? <ToolbarSeparator render={line} /> : line
 }
 
 /** Text that is not a button: a unit, a count, a label for the items next to it. */

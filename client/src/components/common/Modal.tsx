@@ -7,7 +7,7 @@ import {
   GlassDialogFooter,
   GlassDialogTitle,
 } from '@/components/glass'
-import Button, { NoButtonCohesionContext } from './Button'
+import Button from './Button'
 import CjkText from './CjkText'
 
 interface ModalProps {
@@ -110,18 +110,16 @@ export function Modal({
           </div>
         )}
 
-        <NoButtonCohesionContext.Provider value>
-          {/* The pane never scrolls: long content scrolls here, in its own box. */}
-          <div id={descriptionId} ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto">
-            {children}
-          </div>
+        {/* The pane never scrolls: long content scrolls here, in its own box. */}
+        <div id={descriptionId} ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto">
+          {children}
+        </div>
 
-          {footer && (
-            <GlassDialogFooter className="mt-0">
-              {footer}
-            </GlassDialogFooter>
-          )}
-        </NoButtonCohesionContext.Provider>
+        {footer && (
+          <GlassDialogFooter className="mt-0">
+            {footer}
+          </GlassDialogFooter>
+        )}
       </GlassDialogContent>
     </GlassDialog>
   )
