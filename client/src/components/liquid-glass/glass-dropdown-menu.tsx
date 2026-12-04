@@ -33,6 +33,7 @@
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuProps } from '@ui-sdk/react/menu'
 import { Children, cloneElement, createContext, isValidElement, useContext, type CSSProperties, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 
+import type { GlassTempo } from './engine'
 import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, OVER_CENTER, OVER_EDGE, spellLabel, useGlassPopup } from './glass-popup'
 
 export type GlassDropdownMenuProps = MenuProps & {
@@ -47,6 +48,8 @@ export type GlassDropdownMenuProps = MenuProps & {
    * and the menu comes down from above. `bottom`: the other way up.
    */
   from?: 'top' | 'bottom'
+  /** `quick`: it opens in 250 ms and shuts in 200 (Emil Kowalski's timings for a list that opens), the same motion played faster. Default: the page's tempo (`setGlassTempo`), else `default`, the time it was made with. */
+  tempo?: GlassTempo
 }
 
 /** Where this menu lies over its control, if it does. */
@@ -63,8 +66,8 @@ export type GlassDropdownMenuContentProps = { children?: ReactNode; className?: 
 
 export type GlassDropdownMenuItemProps = { className?: string } & Omit<ComponentProps<typeof MenuItem>, 'className' | 'render'>
 
-export function GlassDropdownMenu({ children, over, from = 'top', ...options }: GlassDropdownMenuProps) {
-  const popup = useGlassPopup({ opening: over ? 'morph' : 'stretch', from })
+export function GlassDropdownMenu({ children, over, from = 'top', tempo, ...options }: GlassDropdownMenuProps) {
+  const popup = useGlassPopup({ opening: over ? 'morph' : 'stretch', from, tempo })
   return (
     <Menu {...options}>
       <OverContext.Provider value={over}>
@@ -122,7 +125,7 @@ export function GlassDropdownMenuContent({ children, className = '', sideOffset,
 export function GlassDropdownMenuItem({ className = '', ...rest }: GlassDropdownMenuItemProps) {
   return (
     <MenuItem
-      className={`relative flex h-10 cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 font-medium whitespace-nowrap outline-none select-none transition-colors duration-100 data-[disabled]:cursor-not-allowed data-[highlighted]:bg-current/10 data-[destructive]:text-red-600 group-data-[glass-tone=dark]/glass:data-[destructive]:text-red-400 [&_svg]:size-4 [&_svg]:shrink-0 ${className}`}
+      className={`relative flex h-10 cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 font-medium whitespace-nowrap outline-none select-none data-[disabled]:cursor-not-allowed data-[highlighted]:bg-current/10 data-[destructive]:text-red-600 group-data-[glass-tone=dark]/glass:data-[destructive]:text-red-400 [&_svg]:size-4 [&_svg]:shrink-0 ${className}`}
       {...rest}
     />
   )

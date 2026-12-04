@@ -134,6 +134,16 @@ export type GlassLens = {
      * as its echo, the lower right. `refract`, `magnify`, `radial` and the bend band are then unused.
      */
     bezel?: { depth: number; bend: number; zoom?: number; split?: number; shine?: number }
+    /**
+     * Glass that travels over a page changing under it (a slide's thumb over its track): the
+     * painter paints all of it on every frame, and the glass reads only what lies under its body,
+     * bent `refract` at most, and as far again as its blur gathers. Only that part of the
+     * picture is uploaded; the rest of the texture keeps what it last held, which the glass never
+     * reads (and once it would, the whole picture is painted again). Glass whose reading that does
+     * not bound (a bezel, a radial bend, a frost, a blob or droplets, glass melted into another)
+     * uploads its whole picture as before.
+     */
+    part?: boolean
   }
   /**
    * What the rim mirrors, while the glass is clear: the page around it (see MIRROR). `paint` draws it into a context
@@ -595,6 +605,51 @@ export const BUD = {
  */
 export const HANDED_ON = new WeakSet<Event>()
 
+/**
+ * The kit's two tempos. `default`: every motion at the time it was made with. `quick`: the same
+ * motions in less time, after Emil Kowalski's rules for interface motion: a list or a menu that opens
+ * is in place within 2% by 250 ms and gone by 200 (closing a little faster than opening), a
+ * disclosure by 300, a label that changes by 250. Only the time changes, never the shape. The page's tempo is `setGlassTempo`'s
+ * (it also marks <html data-glass-tempo>); a component's `tempo` prop overrides it for that one.
+ */
+export type GlassTempo = 'default' | 'quick'
+/** What `quick` plays the motions at. Popups: × their pace. Menu: its spring times (seconds). */
+export const QUICK = {
+  /** The stretch (Select, Dropdown Menu): 2.12 × as fast opening (in place by 250 ms), 1.12 × closing (gone by 200 ms). */
+  stretch: { open: 2.12, close: 1.12 },
+  /** The morph (Popover, Dropdown Menu `over`): the way down included, in place by 250 ms; back in by 200 ms. */
+  morph: { open: 3.4, close: 2.08 },
+  /** The growing menu (Menu): MENU.open and MENU.close in place of Glass HQ's 0.42 and 0.32. */
+  menu: { open: 0.4, close: 0.27 },
+}
+let tempoNow: GlassTempo = 'default'
+const tempoListeners = new Set<() => void>()
+/** The page's tempo. */
+export const glassTempo = () => tempoNow
+/** Sets the page's tempo, for every component that has no `tempo` of its own. */
+export function setGlassTempo(tempo: GlassTempo) {
+  tempoNow = tempo
+  if (typeof document !== 'undefined') {
+    if (tempo === 'quick') document.documentElement.dataset.glassTempo = 'quick'
+    else delete document.documentElement.dataset.glassTempo
+  }
+  tempoListeners.forEach((l) => l())
+}
+/** Told whenever the page's tempo changes (for React: useGlassTempo in glass-layer.tsx). */
+export function onGlassTempo(listener: () => void) {
+  tempoListeners.add(listener)
+  return () => void tempoListeners.delete(listener)
+}
+/** A component's tempo: its own `tempo` prop, else the page's. */
+export const tempoOf = (own?: GlassTempo) => own ?? tempoNow
+/**
+ * The CSS times `quick` changes, as custom properties: a label or an icon that changes (GlassSwap,
+ * Action Button's letters, a popup control's label). The nearest `data-glass-tempo` decides, so a
+ * component's own `tempo` wins over the page's.
+ */
+export const TEMPO_CSS = `[data-glass-tempo=quick]{--glass-swap-time:.25s;--glass-swap-ease:cubic-bezier(0.23,1,0.32,1);--glass-letter-time:.25s;--glass-letter-ease:cubic-bezier(0.23,1,0.32,1)}
+[data-glass-tempo=default]{--glass-swap-time:.38s;--glass-swap-ease:cubic-bezier(.2,.8,.2,1);--glass-letter-time:.4s;--glass-letter-ease:ease-out}`
+
 /** A rubber band: a short pull follows almost one to one, a long one nears `limit` and never reaches it. */
 export function rubberBand(offset: number, limit: number, resistance = 0.55) {
   if (!(limit > 0)) return 0
@@ -746,11 +801,14 @@ export const MORPH = {
  * are the look: do not tune them casually.
  */
 export const MENU = {
-  /** Opening takes about `open` seconds and lands a little past the menu (`openBounce`: 0 = not at all, towards 1 = more). */
-  open: 0.42,
+  /**
+   * The opening spring's period in seconds (`open`); it lands a little past the menu (`openBounce`:
+   * 0 = not at all, towards 1 = more). 0.94 settles in about 0.59 s, as Popover's shape does.
+   */
+  open: 0.94,
   openBounce: 0.18,
-  /** Closing: the same, on its own spring. */
-  close: 0.32,
+  /** Closing: the same, on its own spring. 0.56 settles in about 0.42 s, as Popover's closing does. */
+  close: 0.56,
   closeBounce: 0.1,
   /**
    * The side the menu lies on leads and the other follows, both as exponents: the leading side
@@ -1566,13 +1624,21 @@ function createEngine(): GlassEngine | null {
   }
   /** A picture on the GPU, and the size its storage was made for (0 = none yet). */
   type Picture = { tex: WebGLTexture | null; w: number; h: number }
+  /** A part of a picture, in its px, the top row first. */
+  type Part = { x: number; y: number; w: number; h: number }
+  /** The part to upload, copied out of its canvas pixel for pixel (see `upload`). */
+  const strip = layer()
   /**
    * Puts a canvas into a picture, on the texture unit that is active. Its storage is made once
    * for a size (with every mip level, where the picture is seen blurred) and a canvas of that size
    * is then written into it in place: asking for a new image on every upload makes the GPU give
    * the texture new storage each time.
+   * With `part`, only that part of the canvas is written, once the storage is there: the part it
+   * wrote is returned, null for all of it. (The part is copied into a canvas of its own size and
+   * that one is uploaded: browsers do not agree on which part of a canvas a sub-rectangle upload
+   * takes once it is flipped, as these are.)
    */
-  const upload = (to: Picture, from: HTMLCanvasElement, mipmapped: boolean) => {
+  const upload = (to: Picture, from: HTMLCanvasElement, mipmapped: boolean, part?: Part | null): Part | null => {
     const w = from.width
     const h = from.height
     if (!to.tex || to.w !== w || to.h !== h) {
@@ -1583,9 +1649,30 @@ function createEngine(): GlassEngine | null {
       gl.texStorage2D(gl.TEXTURE_2D, mipmapped ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h)
       to.w = w
       to.h = h
+      part = null
     } else gl.bindTexture(gl.TEXTURE_2D, to.tex)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, from)
+    if (part && strip.ctx) {
+      // The canvas it is copied into only grows (a canvas given a new size is made anew): a part
+      // smaller than it is widened to its size, more of the picture and never less.
+      const sw = Math.min(w, Math.max(strip.canvas.width, part.w))
+      const sh = Math.min(h, Math.max(strip.canvas.height, part.h))
+      if (strip.canvas.width !== sw || strip.canvas.height !== sh) {
+        strip.canvas.width = sw
+        strip.canvas.height = sh
+      }
+      part = { x: Math.min(part.x, w - sw), y: Math.min(part.y, h - sh), w: sw, h: sh }
+      const c = strip.ctx
+      c.globalCompositeOperation = 'copy'
+      c.imageSmoothingEnabled = false
+      c.drawImage(from, part.x, part.y, part.w, part.h, 0, 0, part.w, part.h)
+      // Flipped, the part's bottom row lands as many rows up as there are beneath it.
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, part.x, h - part.y - part.h, gl.RGBA, gl.UNSIGNED_BYTE, strip.canvas)
+    } else {
+      part = null
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, from)
+    }
     if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D)
+    return part ?? null
   }
   const back = layer()
   const front = layer()
@@ -1639,7 +1726,8 @@ function createEngine(): GlassEngine | null {
     const soft = Math.max(0, r.blur ?? 0) * Math.min(1, Math.max(0.05, m.tune?.frostEdge ?? 1)) * dpr
     return soft > 0 ? clamp(Math.floor(Math.log2(soft * 0.8) - 0.5), 0, BACK_SKIP.most) : 0
   }
-  type Painted = { back: Picture; front: Picture; w: number; h: number; skip: number; at: number }
+  /** `held`: what of the page's picture its texture holds (refraction.part), null = all of it. */
+  type Painted = { back: Picture; front: Picture; w: number; h: number; skip: number; at: number; held: Part | null }
   const painted = new Map<GlassView, Painted>()
   // A third, small one for what surrounds a lens (its reflection), and each view's own texture of it:
   // where the picture was taken (the canvas's box then, CSS px) and how far past it it reaches.
@@ -2204,6 +2292,44 @@ function createEngine(): GlassEngine | null {
     return { changed, regrouped }
   }
 
+  /**
+   * Where glass with `refraction.part` reads its picture of the page, in device px of its canvas:
+   * null where that is not bounded (see `part`), or is most of the canvas anyway.
+   * The shader reads the page (`bent` in FRAGMENT) only where the glass covers the pixel, within
+   * under 1.5 CSS px of its edge, at `uCenter + local / (uMag·h + 1)`, pushed `refract·(1 + 0.35
+   * uDisp)` design units at most, and down the mip levels to max(blurCenter, blurEdge) +
+   * uBlurShift: a reading of level k and its neighbours come from within 2^(k+2) px of level 0,
+   * on canvases of odd sizes too. The part is rounded out to PART.grain px, so that the canvas it
+   * is copied into (which only grows) reaches its size in a few steps.
+   */
+  const PART = { grain: 32, most: 0.85 }
+  const partOf = (v: GlassView, m: GlassLens, dpr: number, devW: number, devH: number, skip: number): Part | null => {
+    const r = m.refraction
+    if (!r?.part || skip || (r.blur ?? 0) > 0 || (r.radial ?? 0) > 0 || (r.bezel && r.bezel.depth > 0) || r.magnify <= -1) return null
+    if (m.blob || (m.droplet && m.droplet.r > 0) || m.droplets?.length) return null
+    if (v.button === true && COHESION.on && nears.get(v)?.length) return null
+    const unit = m.unit
+    const s = r.magnify >= 0 ? 1 : 1 / (1 + r.magnify)
+    const hx = Math.max(m.hx, unit / 2) + 2
+    const hy = Math.max(m.hy, unit / 2) + 2
+    const push = Math.abs(r.refract) * (1 + 0.35 * Math.abs(r.dispersion)) * unit
+    const lod = Math.max(r.blurCenter, r.blurEdge) + Math.log2(Math.max((unit * dpr) / 2.27, 1e-3))
+    const reach = 2 ** (Math.ceil(Math.max(lod, 0)) + 2) + 4
+    // (A reading past the canvas is one of its edge.)
+    const span = (lo: number, hi: number, size: number) => {
+      const from = Math.max(0, Math.floor(clamp(lo * dpr, 0, size) - reach))
+      const to = Math.min(size, Math.ceil(clamp(hi * dpr, 0, size) + reach))
+      const length = Math.min(size, Math.ceil((to - from) / PART.grain) * PART.grain)
+      return [Math.max(0, Math.min(from, size - length)), length]
+    }
+    const [x, w] = span(m.cx + Math.min(0, s * (m.bodyX - hx)) - push, m.cx + Math.max(0, s * (m.bodyX + hx)) + push, devW)
+    const [y, h] = span(m.cy - s * hy - push, m.cy + s * hy + push, devH)
+    return w * h < PART.most * devW * devH ? { x, y, w, h } : null
+  }
+  /** The texture holds all of what the glass reads (a part of the picture, or all of it). */
+  const holds = (held: Part | null, part: Part | null) =>
+    !held || (!!part && held.x <= part.x && held.y <= part.y && held.x + held.w >= part.x + part.w && held.y + held.h >= part.y + part.h)
+
   const draw = (v: GlassView, refresh: boolean, repaint: boolean, read?: GlassLens | null) => {
     const m = read !== undefined ? read : v.lens(refresh)
     let on = shown.get(v)
@@ -2244,12 +2370,16 @@ function createEngine(): GlassEngine | null {
     // A painter that takes only `back` has no front layer: none is cleared or uploaded.
     const fronted = !!r && r.paint.length > 1
     const skip = backSkipOf(m, dpr)
+    /** What of the page's picture the glass reads (`refraction.part`): null = all of it. */
+    const part = r?.part ? partOf(v, m, dpr, devW, devH, skip) : null
     if (r) {
       p = painted.get(v)
-      if (!p) painted.set(v, (p = { back: { tex: null, w: 0, h: 0 }, front: { tex: null, w: 0, h: 0 }, w: 0, h: 0, skip: 0, at: 0 }))
+      if (!p) painted.set(v, (p = { back: { tex: null, w: 0, h: 0 }, front: { tex: null, w: 0, h: 0 }, w: 0, h: 0, skip: 0, at: 0, held: null }))
       const now = performance.now()
       const sized = p.w === devW && p.h === devH && p.skip === skip
-      fresh = !repaint && sized && now - p.at < REPAINT_EVERY
+      // (A texture that holds only a part of the picture is painted again once the glass reads past it.)
+      const held = holds(p.held, part)
+      fresh = !repaint && sized && held && now - p.at < REPAINT_EVERY
       if (!fresh) {
         // The page's picture, smaller where the frost never reads it at full size (BACK_SKIP),
         // and fitted to its canvas, so that it covers the glass's canvas exactly as before.
@@ -2266,7 +2396,7 @@ function createEngine(): GlassEngine | null {
           l.front.ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
         }
         // A painter that says nothing changed keeps the textures it already has.
-        fresh = r.paint(l.back.ctx!, (l.front ?? front).ctx!) === false && sized
+        fresh = r.paint(l.back.ctx!, (l.front ?? front).ctx!) === false && sized && held
         if (!fresh) {
           layers = l
           p.w = devW
@@ -2507,7 +2637,7 @@ function createEngine(): GlassEngine | null {
     // What lies beneath, what rides on top and what surrounds the glass: the pictures taken on
     // this frame are uploaded, the others are the ones this view already has.
     gl.activeTexture(gl.TEXTURE0)
-    if (p && layers) upload(p.back, layers.back.canvas, true)
+    if (p && layers) p.held = upload(p.back, layers.back.canvas, true, part)
     else gl.bindTexture(gl.TEXTURE_2D, p?.back.tex ?? blank.back)
     gl.activeTexture(gl.TEXTURE1)
     if (p && layers?.front && fronted) upload(p.front, layers.front.canvas, false)

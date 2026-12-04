@@ -44,9 +44,9 @@
 import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger, createAccordionController } from '@ui-sdk/react/accordion'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
-import { getGlassEngine } from './engine'
+import { getGlassEngine, type GlassTempo } from './engine'
 import { GlassButton, type GlassButtonProps } from './glass-button'
-import { GlassLayer, type GlassOptics } from './glass-layer'
+import { GlassLayer, useGlassTempo, type GlassOptics } from './glass-layer'
 
 export { createAccordionController }
 
@@ -59,6 +59,8 @@ export type GlassAccordionProps = {
   variant?: GlassAccordionVariant
   /** Tiles: whether the height goes a little past its size before it settles (default true). `false`: it settles without a bounce. */
   bounce?: boolean
+  /** `quick`: a pill grows into its card in 300 ms and shrinks in 250, tiles part and close in 250 with a subtler bounce (Emil Kowalski's timings), not 450 ms and about 650. Default: the page's tempo (`setGlassTempo`), else `default`. */
+  tempo?: GlassTempo
   /** The glass: how much tint covers the page (0–1, default 0.6: white on a light page, black on a dark one). */
   tint?: number
   /** The glass: how much the page is frosted, in px like CSS `blur()` (default 10.25). */
@@ -88,7 +90,14 @@ export type GlassAccordionControlProps = { children?: ReactNode; className?: str
  * a pill's glass has to be drawn at the size the pill has on that same frame. (The label's and
  * the content's times are in LABEL and CONTENT: Tailwind reads them from the source.)
  */
-const MORPH = { seconds: 0.45, ease: [0.645, 0.045, 0.355, 1] as const }
+const MORPH = { seconds: 0.45, closeSeconds: 0.45, ease: [0.645, 0.045, 0.355, 1] as const }
+/**
+ * The quick tempo (`tempo="quick"`, GlassTempo in engine.ts): Emil Kowalski's budget for UI, under
+ * 300 ms and closing faster than opening. The card grows in 300 ms and shrinks in 250; the
+ * content arrives over 200 ms, 100 ms in, and leaves in 120; the label comes back over 150 ms
+ * once the card is 150 ms into shrinking (LABEL_QUICK, CONTENT_QUICK).
+ */
+const MORPH_QUICK = { seconds: 0.3, closeSeconds: 0.25 }
 
 /**
  * The tiles' motion, measured on Skiper UI's "Bouncy accordion" (skiper-ui.com/v1/skiper103) from a
@@ -100,6 +109,12 @@ const MORPH = { seconds: 0.45, ease: [0.645, 0.045, 0.355, 1] as const }
  */
 const STIFFNESS = 300
 const DAMPING = { bounce: 20, flat: 35 }
+/**
+ * The quick tempo: quicker, and its bounce subtler, in Emil Kowalski's budget (under 300 ms, a
+ * bounce of 0.1–0.3). Stiffness 545 and damping 35 (zeta 0.75) go about 3% past the size and are
+ * within 2% of it by 250 ms; without the bounce, critically damped (2√545 ≈ 47), also 250 ms.
+ */
+const TILES_QUICK = { stiffness: 545, bounce: 35, flat: 47 }
 /** How far the open tile steps away from its neighbours, and how round a tile's free corners are (px). Both are in TILE too. */
 const GAP = 10
 const CORNER = 18
@@ -180,17 +195,23 @@ const HEADING = 'flex rounded-[inherit] group-data-[open]/item:absolute group-da
 /** The label gets out of the way at once (and out of the tab order as it has gone), and returns only after the card has mostly shrunk back, so it never spills over the card. */
 const LABEL =
   'flex h-14 w-max origin-left cursor-pointer items-center gap-3 rounded-[inherit] ps-3.5 pe-8 text-left text-base font-medium whitespace-nowrap outline-none transition-[opacity,scale,visibility] delay-[200ms,200ms,0s] duration-[300ms,300ms,0s] ease-out focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3291FF] group-data-[open]/item:invisible group-data-[open]/item:scale-90 group-data-[open]/item:opacity-0 group-data-[open]/item:delay-[0s,0s,150ms] group-data-[open]/item:duration-[150ms,150ms,0s] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 motion-reduce:group-data-[open]/item:scale-100 rtl:origin-right'
-/** The card's content is sized by its own text, not by the pill it grows out of. (It stays to be seen until the card has shrunk back: 450 ms.) */
+const LABEL_QUICK =
+  'flex h-14 w-max origin-left cursor-pointer items-center gap-3 rounded-[inherit] ps-3.5 pe-8 text-left text-base font-medium whitespace-nowrap outline-none transition-[opacity,scale,visibility] delay-[150ms,150ms,0s] duration-[150ms,150ms,0s] ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3291FF] group-data-[open]/item:invisible group-data-[open]/item:scale-90 group-data-[open]/item:opacity-0 group-data-[open]/item:delay-[0s,0s,150ms] group-data-[open]/item:duration-[150ms,150ms,0s] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 motion-reduce:group-data-[open]/item:scale-100 rtl:origin-right'
+/** The card's content is sized by its own text, not by the pill it grows out of. (It stays to be seen until the card has shrunk back: 450 ms, 250 when quick.) */
 const CARD =
   'group/panel absolute start-0 top-0 w-max max-w-[min(25rem,100cqw-5rem)] rounded-[inherit] outline-none transition-[visibility] duration-[450ms] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3291FF] data-[open]:relative data-[closed]:not-[[hidden=until-found]]:invisible motion-reduce:transition-none'
+const CARD_QUICK =
+  'group/panel absolute start-0 top-0 w-max max-w-[min(25rem,100cqw-5rem)] rounded-[inherit] outline-none transition-[visibility] duration-[250ms] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3291FF] data-[open]:relative data-[closed]:not-[[hidden=until-found]]:invisible motion-reduce:transition-none'
 /** The content leaves fast, and arrives once the card has room for it. */
 const CONTENT =
   'flex flex-col gap-3 p-7 text-base text-pretty transition-[opacity,translate] delay-150 duration-[400ms] ease-out group-data-[closed]/panel:translate-y-4 group-data-[closed]/panel:opacity-0 group-data-[closed]/panel:delay-0 group-data-[closed]/panel:duration-150 group-data-[starting-style]/panel:translate-y-4 group-data-[starting-style]/panel:opacity-0 motion-reduce:group-data-[closed]/panel:translate-y-0 motion-reduce:group-data-[starting-style]/panel:translate-y-0'
+const CONTENT_QUICK =
+  'flex flex-col gap-3 p-7 text-base text-pretty transition-[opacity,translate] delay-100 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[closed]/panel:translate-y-4 group-data-[closed]/panel:opacity-0 group-data-[closed]/panel:delay-0 group-data-[closed]/panel:duration-[120ms] group-data-[starting-style]/panel:translate-y-4 group-data-[starting-style]/panel:opacity-0 motion-reduce:group-data-[closed]/panel:translate-y-0 motion-reduce:group-data-[starting-style]/panel:translate-y-0'
 /** The span around an up, down or close button: it shows the button only while a card is open. */
 const CONTROL =
   'inline-flex shrink-0 scale-90 opacity-0 transition-[opacity,scale] duration-150 ease-out data-[shown]:scale-100 data-[shown]:opacity-100 data-[shown]:duration-[250ms,150ms] motion-reduce:scale-100'
 
-type Glass = { variant: GlassAccordionVariant; tint: number; blur: number; optics: GlassOptics; look: CSSProperties }
+type Glass = { variant: GlassAccordionVariant; quick: boolean; tint: number; blur: number; optics: GlassOptics; look: CSSProperties }
 /** An item the up and down buttons can step to: its `value`, and whether it can open. */
 type Entry = { value: string; disabled: boolean }
 type Steps = { open: boolean; next: (offset: -1 | 1) => Entry | undefined; step: (offset: -1 | 1) => void; close: () => void }
@@ -292,14 +313,14 @@ const tween = (): Tween => ({ from: 0, to: 0, x: 0, t: 0, d: 0, k: 1 })
  * takes as much less time as the way it had come was short of the whole: what a CSS transition
  * does when it is reversed, so a pill pressed again half way does not crawl back.
  */
-function head(side: Tween, from: number, to: number) {
+function head(side: Tween, from: number, to: number, time: { seconds: number; closeSeconds: number }) {
   const back = side.t < side.d && Math.abs(to - side.from) < 0.5
   const come = side.d > 0 ? EASE(Math.min(1, side.t / side.d)) : 1
   side.k = back ? Math.min(1, Math.max(0, come * side.k + (1 - side.k))) : 1
   side.from = side.x = from
   side.to = to
   side.t = 0
-  side.d = MORPH.seconds * side.k
+  side.d = (to >= from ? time.seconds : time.closeSeconds) * side.k
 }
 
 /** `dt` seconds on. Returns whether the side still moves. */
@@ -319,7 +340,7 @@ function walk(side: Tween, dt: number) {
  * it is there. Focus follows the card. `report` is told the items, in order, when they change.
  * Returns the cleanup.
  */
-function bindPills(root: HTMLElement, report: (entries: Entry[]) => void) {
+function bindPills(root: HTMLElement, report: (entries: Entry[]) => void, quick: () => boolean) {
   const pills = new WeakMap<HTMLElement, Pill>()
   const placed = new WeakMap<HTMLElement, string>()
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -389,8 +410,9 @@ function bindPills(root: HTMLElement, report: (entries: Entry[]) => void) {
         // (A pill caught half way turns where it is.)
         const was = leaving ?? arriving
         const from = pill.moving ? { width: pill.width.x, height: pill.height.x } : { width: was.offsetWidth, height: was.offsetHeight }
-        head(pill.width, from.width, arriving.offsetWidth)
-        head(pill.height, from.height, arriving.offsetHeight)
+        const time = quick() ? MORPH_QUICK : MORPH
+        head(pill.width, from.width, arriving.offsetWidth, time)
+        head(pill.height, from.height, arriving.offsetHeight, time)
       }
       pill.moving = grows
       // Before the next paint: an opening pill starts from the size it has, not from its card's.
@@ -440,12 +462,12 @@ type Tile = {
 const spring = (x: number): Spring => ({ x, v: 0, to: x })
 
 /** One step of a spring on a mass of 1, in slices of a quarter of a millisecond at most (coarser ones lose some of the bounce). Returns whether it still moves. */
-function step(s: Spring, damping: number, dt: number) {
+function step(s: Spring, stiffness: number, damping: number, dt: number) {
   if (s.x === s.to && s.v === 0) return false
   const slices = Math.max(1, Math.ceil(dt / 0.00025))
   const h = dt / slices
   for (let i = 0; i < slices; i++) {
-    s.v += (-STIFFNESS * (s.x - s.to) - damping * s.v) * h
+    s.v += (-stiffness * (s.x - s.to) - damping * s.v) * h
     s.x += s.v * h
   }
   if (Math.abs(s.x - s.to) < 0.05 && Math.abs(s.v) < 0.5) {
@@ -461,7 +483,7 @@ function step(s: Spring, damping: number, dt: number) {
  * aims each tile's springs at its new rest, and writes height, space and corners every frame
  * until they rest. Returns the cleanup.
  */
-function bindTiles(root: HTMLElement, damping: () => number) {
+function bindTiles(root: HTMLElement, feel: () => { k: number; c: number }) {
   const tiles = new WeakMap<HTMLElement, Tile>()
   const placed = new WeakMap<HTMLElement, string>()
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -493,7 +515,7 @@ function bindTiles(root: HTMLElement, damping: () => number) {
 
   /** One frame of the springs, `dt` seconds on: every tile is stepped and written, and its glass told. Returns whether any still moves. */
   const frames = onFrames((dt) => {
-    const c = damping()
+    const { k, c } = feel()
     const hosts = hostsOf()
     const own = new Set<HTMLElement>()
     let moving = false
@@ -502,8 +524,8 @@ function bindTiles(root: HTMLElement, damping: () => number) {
       if (!tile) continue
       const springs = [tile.height, tile.marginTop, tile.marginBottom, tile.top, tile.bottom]
       const was = springs.map((s) => s.x)
-      const height = step(tile.height, c, dt)
-      const edges = [tile.marginTop, tile.marginBottom, tile.top, tile.bottom].map((s) => step(s, c, dt)).some(Boolean)
+      const height = step(tile.height, k, c, dt)
+      const edges = [tile.marginTop, tile.marginBottom, tile.top, tile.bottom].map((s) => step(s, k, c, dt)).some(Boolean)
       // Open and at rest: the content keeps its own height from here (it may wrap, or grow).
       const settles = !height && tile.height.to > 0 && !tile.settled
       if (settles) tile.settled = true
@@ -588,14 +610,18 @@ function bindTiles(root: HTMLElement, damping: () => number) {
 
 // ── The parts ──
 
-export function GlassAccordion({ children, className = '', variant = 'pills', bounce = true, tint = TINT, blur = BLUR, optics, controller: given, onKeyDown, ...options }: GlassAccordionProps) {
+export function GlassAccordion({ children, className = '', variant = 'pills', bounce = true, tint = TINT, blur = BLUR, optics, tempo, controller: given, onKeyDown, ...options }: GlassAccordionProps) {
   const root = useRef<HTMLDivElement>(null)
-  const damping = useRef(DAMPING.bounce)
-  damping.current = bounce ? DAMPING.bounce : DAMPING.flat
+  const quick = useGlassTempo(tempo) === 'quick'
+  // (Read on every frame: a change of tempo or bounce takes effect at once.)
+  const feel = useRef({ k: STIFFNESS, c: DAMPING.bounce })
+  feel.current = quick ? { k: TILES_QUICK.stiffness, c: bounce ? TILES_QUICK.bounce : TILES_QUICK.flat } : { k: STIFFNESS, c: bounce ? DAMPING.bounce : DAMPING.flat }
+  const quickNow = useRef(quick)
+  quickNow.current = quick
   const [entries, setEntries] = useState<Entry[]>([])
   useEffect(() => {
     if (!root.current) return
-    return variant === 'tiles' ? bindTiles(root.current, () => damping.current) : bindPills(root.current, setEntries)
+    return variant === 'tiles' ? bindTiles(root.current, () => feel.current) : bindPills(root.current, setEntries, () => quickNow.current)
   }, [variant])
   // The up, down and close buttons open and close through a controller: yours, or the accordion's own.
   const own = useMemo(() => createAccordionController(), [])
@@ -604,6 +630,7 @@ export function GlassAccordion({ children, className = '', variant = 'pills', bo
   const glass = useMemo<Glass>(
     () => ({
       variant,
+      quick,
       tint,
       blur,
       optics: {
@@ -613,7 +640,7 @@ export function GlassAccordion({ children, className = '', variant = 'pills', bo
       },
       look: { '--glass-accordion-tint': `${Math.min(1, Math.max(0, tint)) * 100}%`, '--glass-accordion-blur': `${Math.max(0, blur)}px` } as CSSProperties,
     }),
-    [variant, tint, blur, optics],
+    [variant, quick, tint, blur, optics],
   )
   if (variant === 'tiles')
     return (
@@ -729,7 +756,7 @@ export function GlassAccordionTrigger({ children, className = '', ...rest }: Gla
     )
   return (
     <AccordionHeader data-glass-accordion-heading="" className={HEADING}>
-      <AccordionTrigger className={`${LABEL} ${className}`} {...rest}>
+      <AccordionTrigger className={`${glass?.quick ? LABEL_QUICK : LABEL} ${className}`} {...rest}>
         <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none size-7 shrink-0">
           <circle cx="12" cy="12" r="10" />
           <path d="M8 12h8M12 8v8" />
@@ -749,14 +776,14 @@ export function GlassAccordionContent({ children, className = '', ...rest }: Gla
   const glass = useContext(GlassContext)
   if (glass?.variant === 'tiles')
     return (
-      // (It stays to be seen until the spring has closed it: 0.7 s covers the bounce.)
-      <AccordionPanel data-glass-accordion-panel="" className="group/panel overflow-hidden transition-[visibility] duration-700 data-[closed]:not-[[hidden=until-found]]:invisible motion-reduce:transition-none" {...rest}>
+      // (It stays to be seen until the spring has closed it: 0.7 s covers the bounce, 0.4 s when quick.)
+      <AccordionPanel data-glass-accordion-panel="" className={`group/panel overflow-hidden transition-[visibility] ${glass.quick ? 'duration-400' : 'duration-700'} data-[closed]:not-[[hidden=until-found]]:invisible motion-reduce:transition-none`} {...rest}>
         <div className={`pb-2.5 text-base leading-relaxed text-current/70 ${ANSWER} ${className}`}>{children}</div>
       </AccordionPanel>
     )
   return (
-    <AccordionPanel data-glass-accordion-panel="" tabIndex={-1} className={CARD} {...rest}>
-      <div className={`${CONTENT} ${className}`}>{children}</div>
+    <AccordionPanel data-glass-accordion-panel="" tabIndex={-1} className={glass?.quick ? CARD_QUICK : CARD} {...rest}>
+      <div className={`${glass?.quick ? CONTENT_QUICK : CONTENT} ${className}`}>{children}</div>
     </AccordionPanel>
   )
 }

@@ -61,9 +61,13 @@ import {
 import { Children, useContext, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 
 import { GlassCard } from './glass-card'
+import type { GlassTempo } from './engine'
 import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, SURFACE_CARD, useGlassPopup } from './glass-popup'
 
-export type GlassMenuProps = MenuProps
+export type GlassMenuProps = MenuProps & {
+  /** `quick`: it opens in 250 ms and shuts in 200 (Emil Kowalski's timings for a list that opens), the same motion played faster. Default: the page's tempo (`setGlassTempo`), else `default`, the time it was made with. */
+  tempo?: GlassTempo
+}
 
 export type GlassMenuTriggerProps = {
   children?: ReactNode
@@ -84,14 +88,14 @@ export type GlassMenuSubTriggerProps = { children?: ReactNode; className?: strin
 
 /** One row of the menu: an action, a checkbox, a radio or the trigger of a submenu. */
 const ROW =
-  'relative flex h-10 cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 font-medium whitespace-nowrap outline-none select-none transition-colors duration-100 data-[disabled]:cursor-not-allowed data-[highlighted]:bg-current/10 [&_svg]:size-4 [&_svg]:shrink-0'
+  'relative flex h-10 cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 font-medium whitespace-nowrap outline-none select-none data-[disabled]:cursor-not-allowed data-[highlighted]:bg-current/10 [&_svg]:size-4 [&_svg]:shrink-0'
 /** The surface's own words: the menu's, and a submenu's. */
 const SURFACE = 'min-w-44 rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
 
 const icon = { 'aria-hidden': true, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
-export function GlassMenu({ children, ...options }: GlassMenuProps) {
-  const popup = useGlassPopup({ opening: 'grow' })
+export function GlassMenu({ children, tempo, ...options }: GlassMenuProps) {
+  const popup = useGlassPopup({ opening: 'grow', tempo })
   return (
     <Menu {...options}>
       <GlassPopupContext.Provider value={popup}>{children}</GlassPopupContext.Provider>
@@ -219,7 +223,7 @@ export function GlassMenuSubContent({ children, className = '', sideOffset = 14,
       alignOffset={alignOffset}
       // (Never a scroll box: the glass is drawn a little past the card's own box.)
       // The glass of the menu it lies beside, not a card's own.
-      render={<GlassCard {...SURFACE_CARD} className={`${SURFACE} overflow-visible! transition-[opacity,scale] duration-150 ease-out data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:scale-100! ${tone} ${className}`} />}
+      render={<GlassCard {...SURFACE_CARD} className={`${SURFACE} overflow-visible! origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:duration-100 data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:scale-100! ${tone} ${className}`} />}
       {...rest}
     >
       <div className="flex flex-col">{children}</div>

@@ -39,6 +39,7 @@ import {
   type ReactNode,
 } from 'react'
 
+import type { GlassTempo } from './engine'
 import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
 import { GlassPopupAnchor, GlassPopupContext } from './glass-popup'
 
@@ -59,6 +60,8 @@ export type GlassButtonGroupProps = {
   disabled?: boolean
   /** Whether the arrow keys wrap from the last item to the first (default true). Set on the outermost group. */
   loop?: boolean
+  /** `quick`: a label or an icon that changes comes in over 250 ms instead of about 400 (Emil Kowalski's timings). Default: the page's tempo (`setGlassTempo`), else `default`. Set on the outermost group. */
+  tempo?: GlassTempo
   className?: string
 } & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>
 
@@ -135,6 +138,7 @@ export function GlassButtonGroup({
   tint,
   disabled,
   loop,
+  tempo,
   className = '',
   ...rest
 }: GlassButtonGroupProps) {
@@ -145,7 +149,7 @@ export function GlassButtonGroup({
   // is its own body of glass, so some actions sit together and some apart.
   if (Children.toArray(children).some((child) => isValidElement(child) && child.type === GlassButtonGroup)) {
     return (
-      <Frame orientation={orientation} disabled={disabled} loop={loop} className={`inline-flex shrink-0 gap-2 ${vertical ? 'flex-col items-stretch' : 'items-center'} ${className}`} {...rest}>
+      <Frame orientation={orientation} disabled={disabled} loop={loop} data-glass-tempo={tempo} className={`inline-flex shrink-0 gap-2 ${vertical ? 'flex-col items-stretch' : 'items-center'} ${className}`} {...rest}>
         {children}
       </Frame>
     )
@@ -159,6 +163,7 @@ export function GlassButtonGroup({
       disabled={disabled}
       loop={loop}
       data-glass-host=""
+      data-glass-tempo={tempo}
       data-glass-fill={popup && material === 'tinted' ? '' : undefined}
       className={`inline-flex shrink-0 ${vertical ? 'flex-col items-stretch' : 'items-center'} ${corners} ${bodies[size].pad} font-semibold whitespace-nowrap select-none ${fallback[material]} ${white} ${className}`}
       {...rest}

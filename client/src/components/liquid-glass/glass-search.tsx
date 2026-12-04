@@ -41,8 +41,8 @@
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList, createCommandController } from '@ui-sdk/react/command'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
-import { stepSpring, type Spring } from './engine'
-import { GlassLayer, type GlassMaterial, type GlassOptics } from './glass-layer'
+import { getGlassEngine, stepSpring, type GlassTempo, type Spring } from './engine'
+import { GlassLayer, useGlassTempo, type GlassMaterial, type GlassOptics } from './glass-layer'
 
 export type GlassSearchItem = {
   /** Identifies the result inside its layer. */
@@ -99,6 +99,8 @@ export type GlassSearchProps = {
   blur?: number
   /** Fine-tuning of the glass (see GlassOptics). */
   optics?: GlassOptics
+  /** `quick`: the field grows into its results in 250 ms and shuts in 200 (Emil Kowalski's timings), not about 640 ms and 1.6 s. Default: the page's tempo (`setGlassTempo`), else `default`. */
+  tempo?: GlassTempo
   /** Sizes the field: its width is yours (`w-96`, `w-full max-w-xl`). */
   className?: string
 }
@@ -111,6 +113,18 @@ const DROPLETS = 4
  * The field's own timing and measures, read on every render (the droplets' motion itself is the
  * engine's: BUD and SPRINGS.bud* in engine.ts). These values are the look: do not tune them casually.
  */
+/**
+ * The quick tempo (`tempo="quick"`, GlassTempo in engine.ts): Emil Kowalski's time for a list that
+ * opens. Critically damped, the field is within 2% of its results by 250 ms and shut by 200 (about
+ * 640 ms and 1.6 s by default); the text's room follows the droplets over 250 ms and 200.
+ */
+export const SEARCH_QUICK = {
+  opening: { mass: 1, stiffness: 545, damping: 47 },
+  closing: { mass: 1, stiffness: 841, damping: 58 },
+  rowMs: 250,
+  rowBackMs: 200,
+}
+
 export const SEARCH = {
   /** The gap between droplets, and between the field and the first one (px). */
   gap: 8,
@@ -154,7 +168,8 @@ const FLOW_MASK: CSSProperties = { maskImage: FLOW_FADE, WebkitMaskImage: FLOW_F
 const ARRIVE_CSS = `
 @keyframes glass-search-in{from{opacity:0;scale:var(--glass-search-from,1.1);filter:blur(4px)}}
 [data-glass-arrive]{animation:glass-search-in var(--glass-search-ms,149ms) cubic-bezier(.2,.9,.3,1.12)}
-@media (prefers-reduced-motion:reduce){[data-glass-arrive]{animation:none}}
+@keyframes glass-search-fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){[data-glass-arrive]{animation:glass-search-fade .15s ease-out}}
 `
 
 // The field's own glass, under yours: Button's glass with a frosted face that takes only a
@@ -234,9 +249,12 @@ export function GlassSearch({
   tint = 0.74,
   blur = 3.5,
   optics,
+  tempo,
   className = '',
 }: GlassSearchProps) {
   const { gap: GAP, bodyMin: BODY_MIN, meltMs: MELT_MS } = SEARCH
+  const quick = useGlassTempo(tempo) === 'quick'
+  const time = quick ? SEARCH_QUICK : SEARCH
   // Yours over the field's own.
   const glass = useMemo<GlassOptics>(() => ({ ...OPTICS, ...optics, dark: { ...OPTICS.dark, ...optics?.dark } }), [optics])
   const [controller] = useState(createCommandController)
@@ -379,7 +397,10 @@ export function GlassSearch({
 
   // The field's height rides a spring (SEARCH.opening / SEARCH.closing): it grows into its
   // results once the droplets are back in, and shuts over them. Written straight to the host,
-  // frame by frame; the glass follows the host's size. Once shut, the results it kept are let go.
+  // frame by frame, on the engine's frame (before the glass draws, so the glass has the host's
+  // size of that same frame); the glass follows the host's size. Once shut, the results it kept
+  // are let go. Open, a new count of results (typing) gives the field its new height at once: a
+  // key is pressed many times, and the field would glide under every one of them.
   const host = useRef<HTMLDivElement>(null)
   const clip = useRef<HTMLDivElement>(null)
   const tall = useRef<Spring>({ x: HEIGHT, v: 0 })
@@ -397,18 +418,14 @@ export function GlassSearch({
       if (!open) setLeaving(false)
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return land()
-    let raf = 0
-    let last = 0
-    const tick = (now: number) => {
-      const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
-      last = now
-      const { mass, stiffness, damping } = open ? SEARCH.opening : SEARCH.closing
+    // Already open and at rest, or open and the results are gone: the new height at once.
+    const growing = Math.abs(spring.v) > 0.5
+    if (open && !growing && spring.x > HEIGHT + 0.5) return land()
+    const advance = (dt: number) => {
+      const { mass, stiffness, damping } = open ? time.opening : time.closing
       const m = Math.max(0.05, mass)
       const k = Math.max(1, stiffness)
-      const moving = stepSpring(spring, goal, { omega: Math.sqrt(k / m), zeta: Math.max(0.05, damping) / (2 * Math.sqrt(k * m)) }, dt)
-      // Asked for before the glass is told: on the next frame this runs first, and the glass
-      // then draws the height it has just been given.
-      if (moving) raf = requestAnimationFrame(tick)
+      const moving = stepSpring(spring, goal, { omega: Math.sqrt(k / m), zeta: Math.max(0.05, damping) / (2 * Math.sqrt(k * m)) }, Math.min(dt, 1 / 30))
       // What cuts the results stays a frame behind the host, so they never show past the glass
       // on a frame the glass is late for.
       inside.style.height = el.style.height
@@ -416,10 +433,28 @@ export function GlassSearch({
       el.style.height = `${Math.max(HEIGHT * 0.85, spring.x).toFixed(2)}px`
       el.dispatchEvent(new Event('glass-measure'))
       if (!moving) land()
+      return moving
+    }
+    let done = false
+    const engine = getGlassEngine()
+    if (engine) {
+      const release = engine.drive((dt) => !done && advance(dt))
+      return () => {
+        done = true
+        release()
+      }
+    }
+    // Without the engine (no WebGL2: a plain field), on frames of its own.
+    let raf = 0
+    let last = 0
+    const tick = (now: number) => {
+      const dt = last ? (now - last) / 1000 : 1 / 60
+      last = now
+      if (advance(dt)) raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [goal, open])
+  }, [goal, open, time])
 
   // The placeholder is the field's own text (not the input's), so one too long for the field can
   // flow through it: measured against the room the text has, which narrows as the droplets come out.
@@ -517,7 +552,7 @@ export function GlassSearch({
         {/* The glass layer must be the host's first child. It is shaded for the field's height, however far it has opened. */}
         <GlassLayer material={material} tint={tint} blur={blur} swell={false} droplet={apart ? 'apart' : 'merged'} restHeight={HEIGHT} optics={glass} />
         <div ref={clip} className="absolute inset-x-0 top-0 h-12 overflow-hidden rounded-[inherit]">
-          <div className="flex h-12 items-center gap-2.5 pl-4 transition-[padding] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none" style={{ paddingRight: apart ? room + 8 : 14, transitionDuration: `${apart ? SEARCH.rowMs : SEARCH.rowBackMs}ms` }}>
+          <div className="flex h-12 items-center gap-2.5 pl-4 transition-[padding] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none" style={{ paddingRight: apart ? room + 8 : 14, transitionDuration: `${apart ? time.rowMs : time.rowBackMs}ms` }}>
             <Lens />
             {chosen && (
               <button
@@ -598,7 +633,7 @@ export function GlassSearch({
                 ))}
               </div>
             )}
-            <CommandList className={`max-h-[min(20rem,60vh)] overflow-y-auto outline-none ${open && rows.length ? 'p-1.5' : ''}`}>
+            <CommandList className={`max-h-[min(20rem,60vh)] overflow-y-auto overscroll-contain outline-none ${open && rows.length ? 'p-1.5' : ''}`}>
               {open &&
                 rows.map((row) => (
                   <CommandItem key={row.key} value={row.key} label={row.item.label} disabled={row.item.disabled} data-glass-item="" className={rowClass}>

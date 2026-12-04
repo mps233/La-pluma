@@ -476,16 +476,34 @@ function bringCss() {
  * picture: the elements that carry a name are found by their style and marked, and the sweep's CSS
  * takes the name off them; `marked` gathers them, the old page's and then the new one's, for
  * `rename`. (A rule on every element did the same at a cost to every element's style, the new
- * page's too, worked out while the browser holds the screen still to put it up.)
+ * page's too, worked out while the browser holds the screen still to put it up.) What is inside an
+ * element that is not displayed is not looked at: none of it is in the transition, whatever its
+ * name, and the browser has no style for it, so asking for one made it work out every element's
+ * there, one by one (a docs sidebar hidden on a phone), inside the frame the screen stands still in.
  */
 function unname(marked: Set<Element>) {
-  for (const el of document.documentElement.getElementsByTagName('*')) {
-    if (marked.has(el) || el.hasAttribute('data-glass-gather') || el.hasAttribute('data-sweep-band')) continue
-    const name = getComputedStyle(el).getPropertyValue('view-transition-name')
-    if (!name || name === 'none') continue
-    el.setAttribute('data-sweep-unnamed', '')
-    marked.add(el)
+  const walk = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT)
+  let el = walk.nextNode() as Element | null
+  while (el) {
+    let shown = true
+    if (!marked.has(el) && !el.hasAttribute('data-glass-gather') && !el.hasAttribute('data-sweep-band')) {
+      const style = getComputedStyle(el)
+      const name = style.getPropertyValue('view-transition-name')
+      if (name && name !== 'none') {
+        el.setAttribute('data-sweep-unnamed', '')
+        marked.add(el)
+      }
+      shown = style.display !== 'none'
+    }
+    el = (shown ? walk.nextNode() : past(walk)) as Element | null
   }
+}
+/** The next element after the walk's one and all that is inside it, or null at the end. */
+function past(walk: TreeWalker) {
+  do {
+    if (walk.nextSibling()) return walk.currentNode
+  } while (walk.parentNode())
+  return null
 }
 function rename(marked: Set<Element>) {
   for (const el of marked) el.removeAttribute('data-sweep-unnamed')

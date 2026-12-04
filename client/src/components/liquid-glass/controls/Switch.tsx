@@ -36,6 +36,8 @@ const KNOB = { w: 81, h: 51 }
 const PAD = (TRACK.h - KNOB.h) / 2
 const MARGIN = { x: 60, top: 50, bottom: 130 }
 const heights = { sm: 22, md: 28, lg: 36 }
+/** A flick: let go while the knob still moves at least `speed` px per ms (over the last `window` ms), and it goes the way it was flicked. */
+const FLICK = { speed: 0.11, window: 80 }
 
 export function Switch({
   checked = false,
@@ -65,7 +67,8 @@ export function Switch({
     pressed: false,
     dragPos: null as number | null,
   })
-  const drag = useRef<{ startX: number; startPos: number; moved: boolean } | null>(null)
+  // One pointer at a time (a second finger changes nothing), and where it has been lately: a flick toggles whatever the knob's place.
+  const drag = useRef<{ id: number; startX: number; startPos: number; moved: boolean; trail: { x: number; t: number }[] } | null>(null)
   const pointerToggled = useRef(false)
 
   const { canvasRef } = useGlassCanvas({
@@ -118,26 +121,37 @@ export function Switch({
 
   const localX = (e: PointerEvent<HTMLButtonElement>) => e.clientX - e.currentTarget.getBoundingClientRect().left
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    if (disabled || e.button !== 0) return
+    if (disabled || e.button !== 0 || drag.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
     sim.current.pressed = true
-    drag.current = { startX: localX(e), startPos: on ? 1 : 0, moved: false }
+    drag.current = { id: e.pointerId, startX: localX(e), startPos: on ? 1 : 0, moved: false, trail: [{ x: localX(e), t: e.timeStamp }] }
   }
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
     const d = drag.current
-    if (!d) return
+    if (!d || e.pointerId !== d.id) return
+    d.trail.push({ x: localX(e), t: e.timeStamp })
+    while (d.trail.length > 2 && e.timeStamp - d.trail[0].t > FLICK.window) d.trail.shift()
     const dx = localX(e) - d.startX
     if (!d.moved && Math.abs(dx) < 3) return
     d.moved = true
     sim.current.dragPos = saturate(d.startPos + dx / (travel * unit))
   }
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
     const d = drag.current
+    if (d && e.pointerId !== d.id) return
     drag.current = null
     const s = sim.current
     s.pressed = false
     if (!d) return
-    const next = d.moved ? (s.dragPos ?? 0) > 0.5 : !on
+    // Taken by the browser (a scroll, a system gesture): nothing is toggled.
+    if (e.type === 'pointercancel') {
+      s.dragPos = null
+      return
+    }
+    const first = d.trail[0]
+    const span = e.timeStamp - first.t
+    const speed = span > 0 && span <= FLICK.window * 2 ? (localX(e) - first.x) / span : 0
+    const next = !d.moved ? !on : Math.abs(speed) >= FLICK.speed ? speed > 0 : (s.dragPos ?? 0) > 0.5
     s.dragPos = null
     pointerToggled.current = true
     setOn(next)

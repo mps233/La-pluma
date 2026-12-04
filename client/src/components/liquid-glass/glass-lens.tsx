@@ -177,6 +177,10 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     let target: Box | null = null
     let active = false
     let pressed = false
+    /** The one pointer a press follows: a second finger on the options changes nothing. */
+    let finger = -1
+    /** Whether the selection last changed by a key (an arrow): the lens is there at once then, as a key is pressed often. */
+    let byKey = false
     let dragX: number | null = null
     /** The row a press on another option landed in: glass that appears there is dragged along it. */
     let dragY: number | null = null
@@ -399,6 +403,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         clearTimeout(holdTimer)
         clearTimeout(graceTimer)
         pressed = false
+        finger = -1
         dragX = dragY = null
         stop()
       },
@@ -446,7 +451,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         fade?.cancel()
         fade = null
       }
-      if (!slide || !next || !old || !view.visible || reduced.matches) {
+      if (!slide || byKey || !next || !old || !view.visible || reduced.matches) {
         target = next
         if (active && !pressed) stop()
         return
@@ -494,6 +499,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       engine.wake()
     }
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== finger) return
       const x = localX(e)
       if (!moved && Math.abs(x - downX) < 4) return
       moved = true
@@ -506,6 +512,8 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       engine.wake()
     }
     const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== finger) return
+      finger = -1
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
       removeEventListener('pointercancel', onUp)
@@ -529,7 +537,8 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       engine.wake()
     }
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0 || reduced.matches || !target || !view.visible) return
+      byKey = false
+      if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
       const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
       if (!option) return
       clearTimeout(holdTimer)
@@ -537,6 +546,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       // A new press ends glass that was on its way out.
       if (leaving) stop()
       pressed = true
+      finger = e.pointerId
       moved = false
       downX = localX(e)
       downY = e.clientY - root.getBoundingClientRect().top
@@ -551,7 +561,11 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       addEventListener('pointercancel', onUp)
       engine.wake()
     }
+    const onKey = () => {
+      byKey = true
+    }
     root.addEventListener('pointerdown', onDown)
+    root.addEventListener('keydown', onKey, { capture: true })
     const touchAction = root.style.touchAction
     root.style.touchAction = 'pan-y'
     const io = new IntersectionObserver(([entry]) => {
@@ -570,6 +584,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       io.disconnect()
       ro.disconnect()
       root.removeEventListener('pointerdown', onDown)
+      root.removeEventListener('keydown', onKey, { capture: true })
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
       removeEventListener('pointercancel', onUp)

@@ -83,7 +83,8 @@ export function RangeSlider({
   const fraction = max > min ? saturate((current - min) / (max - min)) : 0
 
   const sim = useRef({ value: { x: fraction, v: 0 } as Spring, press: { x: 0, v: 0 } as Spring, stretch: 0, pressed: false })
-  const drag = useRef<{ startX: number; startFraction: number } | null>(null)
+  // One pointer at a time (a second finger changes nothing). `before`: the value the press found, put back if the browser takes the touch for a scroll before it has moved the thumb.
+  const drag = useRef<{ id: number; startX: number; startFraction: number; before: number; moved: boolean } | null>(null)
   const optics = { ...sliderOptics, refraction, dispersion, rimIntensity, magnification }
 
   const glassCenter = () => {
@@ -150,7 +151,7 @@ export function RangeSlider({
   const localX = (e: PointerEvent<HTMLDivElement>) => e.clientX - e.currentTarget.getBoundingClientRect().left
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || drag.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
     sim.current.pressed = true
     const x = localX(e)
@@ -161,14 +162,21 @@ export function RangeSlider({
       start = x / areaW
       setFraction(start)
     }
-    drag.current = { startX: x, startFraction: start }
+    drag.current = { id: e.pointerId, startX: x, startFraction: start, before: current, moved: false }
     e.preventDefault()
   }
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
-    if (d) setFraction(d.startFraction + (localX(e) - d.startX) / areaW)
+    if (!d || e.pointerId !== d.id) return
+    const dx = localX(e) - d.startX
+    if (Math.abs(dx) > 3) d.moved = true
+    setFraction(d.startFraction + dx / areaW)
   }
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    if (d && e.pointerId !== d.id) return
+    // A touch the page took for a scroll leaves the value as it found it.
+    if (d && e.type === 'pointercancel' && !d.moved) setCurrent(d.before)
     drag.current = null
     sim.current.pressed = false
   }
@@ -198,7 +206,7 @@ export function RangeSlider({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
-          className="relative flex-1 cursor-grab touch-none rounded-full select-none active:cursor-grabbing has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4 has-[:focus-visible]:outline-[#3291FF]"
+          className="relative flex-1 cursor-grab touch-pan-y [-webkit-tap-highlight-color:transparent] rounded-full select-none active:cursor-grabbing has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4 has-[:focus-visible]:outline-[#3291FF]"
           style={{ height: areaH }}
         >
           <canvas

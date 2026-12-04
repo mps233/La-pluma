@@ -38,7 +38,7 @@
 // and bends what really lies behind it. COPY VERBATIM.
 // MIT — https://github.com/bilalgursen/liquid-glass
 
-import { isValidElement, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { isValidElement, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom } from './dom-snapshot'
 import {
@@ -46,6 +46,7 @@ import {
   DESIGN_HEIGHT,
   PULL,
   SPRINGS,
+  TEMPO_CSS,
   clamp,
   cohesionSoftness,
   getGlassEngine,
@@ -55,6 +56,9 @@ import {
   smooth,
   stepSpring,
   surfaceColorOf,
+  onGlassTempo,
+  tempoOf,
+  type GlassTempo,
   type GlassView,
   type Rgb,
   type Spring,
@@ -272,18 +276,21 @@ const GROW_WIDE = 128
 
 /** The CSS the glass relies on. Rendered once per page by <GlassStyles /> (React 19 dedupes it). */
 export const GLASS_CSS = `
+${TEMPO_CSS}
 /* Layered, so a utility class on the host (absolute, fixed) still wins over relative. */
 @layer components{:where([data-glass-host]){position:relative;isolation:isolate}}
 /* Unlayered on purpose: once the glass draws, it must beat the host's own fill utilities. */
+/* No grey flash on a tap: the glass answers the press itself. */
+[data-glass-host],[data-glass-anchor]{-webkit-tap-highlight-color:transparent}
 [data-glass-host][data-glass-ready]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 @keyframes glass-marquee{to{transform:translateX(-50%)}}
 [data-glass-marquee]{animation:glass-marquee var(--glass-marquee-duration,5s) linear infinite}
 /* Swapped labels and icons rise from a soft blur; a check draws itself in. */
 @keyframes glass-in{from{opacity:0;filter:blur(3px);transform:translateY(4px)}}
-[data-glass-in]{animation:glass-in .38s cubic-bezier(.2,.8,.2,1) both}
+[data-glass-in]{animation:glass-in var(--glass-swap-time,.38s) var(--glass-swap-ease,cubic-bezier(.2,.8,.2,1)) both}
 /* What a button says changes letter by letter, each letter out of a blur and the dark (GlassSwap). */
 @keyframes glass-letter{from{opacity:0;filter:blur(10px) brightness(0)}}
-[data-glass-letter]{animation:glass-letter .4s ease-out both;animation-delay:calc(var(--glass-c,0) * .01s)}
+[data-glass-letter]{animation:glass-letter var(--glass-letter-time,.4s) var(--glass-letter-ease,ease-out) both;animation-delay:calc(var(--glass-c,0) * .01s)}
 @keyframes glass-draw{from{stroke-dashoffset:25}}
 [data-glass-draw]{stroke-dasharray:25;animation:glass-draw .42s cubic-bezier(.65,0,.35,1) .12s both}
 @keyframes glass-spin{to{transform:rotate(1turn)}}
@@ -291,7 +298,10 @@ export const GLASS_CSS = `
 [data-glass-ready] [data-glass-fallback]{visibility:hidden}
 /* A hidden fallback stops moving too. Its marquee ran on unseen, on the main thread, and made the browser work out the page's layers again on every frame of anything else on the page. */
 [data-glass-ready] [data-glass-fallback] [data-glass-marquee]{animation:none}
-@media (prefers-reduced-motion:reduce){[data-glass-marquee],[data-glass-in],[data-glass-letter],[data-glass-draw],[data-glass-spin]{animation:none}}
+/* Reduced motion keeps what is not movement: a swap fades, a spinner breathes instead of turning. */
+@keyframes glass-fade{from{opacity:0}}
+@keyframes glass-breathe{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){[data-glass-marquee],[data-glass-draw]{animation:none}[data-glass-in],[data-glass-letter]{animation:glass-fade .15s ease-out both}[data-glass-spin]{animation:glass-breathe 1.6s ease-in-out infinite}}
 `
 
 /**
@@ -327,6 +337,11 @@ function sameLook(a: ReactNode, b: ReactNode): boolean {
  * GlassButton and GlassButtonGroupItem wrap their label and their icon in it; use it for a label
  * of your own that changes inside glass.
  */
+/** A component's tempo, as React state: its own `tempo`, else the page's (setGlassTempo), kept up to date. */
+export function useGlassTempo(own?: GlassTempo): GlassTempo {
+  return useSyncExternalStore(onGlassTempo, () => tempoOf(own), () => own ?? 'default')
+}
+
 export function GlassSwap({ children }: { children?: ReactNode }) {
   const [shown, setShown] = useState({ look: children, turn: 0 })
   // Several things side by side (an icon and a word) each change by themselves, and stay the host's own children: its gap still lies between them.

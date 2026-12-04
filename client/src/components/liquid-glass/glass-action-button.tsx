@@ -53,7 +53,7 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSPropert
 import { flushSync } from 'react-dom'
 
 import { GlassLayer, type GlassMaterial } from './glass-layer'
-import { sweepFrom, sweepPage, type SweepFrom, type SweepLook } from './glass-sweep'
+import { sweepFrom, sweepPage, type SWEEP, type SweepFrom, type SweepLook } from './glass-sweep'
 
 export type GlassActionState = 'idle' | 'pending' | 'success'
 
@@ -71,6 +71,8 @@ export type GlassActionSweep = {
   colors?: readonly string[] | null
   /** What crosses the screen: `wave`, or `band`, the band of colour that came before it. Default: `SWEEP.look`. */
   look?: SweepLook
+  /** Numbers of `SWEEP` for this button's turn alone (a palette of its own, say), as `sweepPage` takes them. `from` and `colors` win over it. */
+  tune?: Partial<typeof SWEEP>
 }
 
 export type GlassActionButtonProps = {
@@ -127,17 +129,19 @@ const fallback: Record<GlassMaterial, string> = {
   tinted: '',
 }
 
-// Letter by letter: each letter takes 0.4s and starts 0.01s after the one before it.
-const LETTER = { duration: 0.4, gap: 0.01 }
-// A label in one piece takes 0.38s (glass-in); the check has drawn itself 0.54s in (glass-draw).
-const RISE = 0.38
+// Letter by letter: each letter takes 0.25s on a strong ease-out (Emil Kowalski's timing) and
+// starts 0.01s after the one before it, whatever the page's tempo.
+const LETTER = { duration: 0.25, gap: 0.01 }
+// A label in one piece takes 0.25s (glass-in, at the quick tempo the host always has); the check has drawn itself 0.54s in (glass-draw).
+const RISE = 0.25
 const CHECK = 0.54
 // On a success the glass stays swollen until the label and the check are in, and this much longer (seconds).
 const SUCCESS_WAIT = 0.6
 const LETTERS_CSS = `
 @keyframes glass-letter{from{opacity:0;filter:blur(10px) brightness(0)}}
-[data-glass-letter]{animation:glass-letter .4s ease-out both;animation-delay:calc(var(--glass-c,0) * .01s)}
-@media (prefers-reduced-motion:reduce){[data-glass-letter]{animation:none}}
+[data-glass-letter]{animation:glass-letter var(--glass-letter-time,.4s) var(--glass-letter-ease,ease-out) both;animation-delay:calc(var(--glass-c,0) * .01s)}
+@keyframes glass-fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){[data-glass-letter]{animation:glass-fade .15s ease-out both}}
 `
 
 // The label's box fades out at its edges instead of cutting what is in it (a letter's blur).
@@ -268,7 +272,7 @@ export function GlassActionButton({
       return turned
     }
     // A failed action lets the page go by itself (`sweepPage` does that); the button is told here.
-    if (sweepPage({ ...sweepFrom(host, turn.from), colors: turn.colors, look: turn.look, work, change })) work.catch(fail)
+    if (sweepPage({ ...sweepFrom(host, turn.from), colors: turn.colors, look: turn.look, tune: turn.tune, work, change })) work.catch(fail)
     else work.then(change, fail)
   }
 
@@ -282,6 +286,8 @@ export function GlassActionButton({
     <button
       type={type}
       data-glass-host=""
+      // Always the quick tempo: the label and the check come in over 250 ms on a strong ease-out.
+      data-glass-tempo="quick"
       data-state={state}
       aria-busy={state === 'pending'}
       aria-disabled={state !== 'idle' || undefined}
