@@ -25,6 +25,7 @@ interface TaskParamField {
   key: string
   label: string
   type: TaskParamFieldType
+  span?: 'full' | 'half'
   placeholder?: string
   helper?: string
   options?: Array<{ value: string; label: string }> | string[]
@@ -343,7 +344,7 @@ export interface AutoUpdateConfig {
 }
 
 export interface ConfigSection {
-  id: 'connection' | 'resource' | 'instance'
+  id: 'connection' | 'updates' | 'system'
   name: string
   icon: ReactNode
 }

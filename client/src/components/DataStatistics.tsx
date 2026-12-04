@@ -708,10 +708,33 @@ export default function DataStatistics() {
   const shouldReduceMotion = useReducedMotion()
   const statisticsTabsRef = useRef<HTMLDivElement>(null)
   const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null)
+  const [isSingleScreen, setIsSingleScreen] = useState(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1280px) and (min-height: 700px)').matches
+      : false
+  ))
+  const [operboxScrollEl, setOperboxScrollEl] = useState<HTMLDivElement | null>(null)
+  const [depotScrollEl, setDepotScrollEl] = useState<HTMLDivElement | null>(null)
 
   useLayoutEffect(() => {
     setScrollParent(document.querySelector<HTMLElement>('.la-pluma-scroll-host'))
   }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(min-width: 1280px) and (min-height: 700px)')
+    const sync = () => setIsSingleScreen(query.matches)
+    sync()
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', sync)
+      return () => query.removeEventListener('change', sync)
+    }
+    query.addListener(sync)
+    return () => query.removeListener(sync)
+  }, [])
+
+  const activeOperboxScrollParent = isSingleScreen ? operboxScrollEl : scrollParent
+  const activeDepotScrollParent = isSingleScreen ? depotScrollEl : scrollParent
 
   const selectStatisticsTab = useCallback((tab: ActiveTab) => {
     setActiveTab(tab)
@@ -1385,7 +1408,7 @@ export default function DataStatistics() {
           />
         </div>
 
-        <div>
+        <div className="data-statistics-pager-shell">
           {/* 功能卡片 */}
           <SwipeModePager track={statisticsTrack} index={activeTabIndex}>
           <motion.div
@@ -1395,7 +1418,7 @@ export default function DataStatistics() {
             initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={shouldReduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 38, mass: 0.72 }}
-            className="min-w-0"
+            className="data-statistics-tabpanel min-w-0"
           >
             <Card
               smoothCorners
@@ -1465,7 +1488,7 @@ export default function DataStatistics() {
               />
             )}
             {operBoxData && operBoxData.data && operBoxData.data.length > 0 && (
-              <div className="app-stack-card">
+              <div className="data-statistics-loaded-body app-stack-card">
                 <StatisticsSummary
                   ariaLabel="干员数据概览"
                   primary={{
@@ -1661,6 +1684,7 @@ export default function DataStatistics() {
                 </section>
 
                 {/* 干员卡片网格 */}
+                <div ref={setOperboxScrollEl} className="data-statistics-grid-scroll app-single-screen-scroll">
                 {getFilteredAndSortedOperators.length === 0 ? (
                   <EmptyState
                     compact
@@ -1675,10 +1699,10 @@ export default function DataStatistics() {
                     ) : undefined}
                   />
                 ) : (
-                scrollParent ? (
+                activeOperboxScrollParent ? (
                   <VirtuosoGrid
                     data={getFilteredAndSortedOperators}
-                    customScrollParent={scrollParent}
+                    customScrollParent={activeOperboxScrollParent}
                     computeItemKey={(_, oper) => oper.id}
                     itemContent={(_, oper) => (
                       <OperatorCard oper={oper} owned={oper.level > 0 || ownedOperatorIds.has(oper.id)} />
@@ -1699,6 +1723,7 @@ export default function DataStatistics() {
                   </div>
                 )
                 )}
+                </div>
                   </div>
                 )}
               </div>
@@ -1712,7 +1737,7 @@ export default function DataStatistics() {
             initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={shouldReduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 38, mass: 0.72 }}
-            className="min-w-0"
+            className="data-statistics-tabpanel min-w-0"
           >
             <Card
               smoothCorners
@@ -1771,7 +1796,7 @@ export default function DataStatistics() {
               />
             )}
             {depotData && (
-              <div className="app-stack-card">
+              <div className="data-statistics-loaded-body app-stack-card">
                 {depotData.complete === false && (
                   <div
                     role="status"
@@ -1865,6 +1890,7 @@ export default function DataStatistics() {
                     )}
                   </div>
 
+                  <div ref={setDepotScrollEl} className="data-statistics-grid-scroll app-single-screen-scroll">
                   {depotData.items.length === 0 ? (
                     <EmptyState
                       compact
@@ -1874,10 +1900,10 @@ export default function DataStatistics() {
                       description="下一次仓库识别会重新读取物品清单。"
                     />
                   ) : depotFilteredItems.length > 0 ? (
-                    scrollParent ? (
+                    activeDepotScrollParent ? (
                       <VirtuosoGrid<DepotEntry, DepotGridContext>
                         data={depotFilteredItems}
-                        customScrollParent={scrollParent}
+                        customScrollParent={activeDepotScrollParent}
                         context={depotGridContext}
                         components={depotGridComponents}
                         computeItemKey={(_, item) => item.id || item.iconId}
@@ -1910,6 +1936,7 @@ export default function DataStatistics() {
                       )}
                     />
                   )}
+                  </div>
                 </section>
               </div>
             )}
@@ -1924,7 +1951,7 @@ export default function DataStatistics() {
               initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={shouldReduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 38, mass: 0.72 }}
-              className="min-w-0"
+              className="data-statistics-tabpanel min-w-0"
             >
               <DropRecords
                 dropStatistics={dropStatistics}

@@ -1,5 +1,19 @@
 /* Split from index.css / ios-theme.css; imported by the lazy logs route. */
 
+.log-controls-bar {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--app-space-section);
+}
+
+.log-workspace-grid {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--app-space-section);
+}
+
 
 
 

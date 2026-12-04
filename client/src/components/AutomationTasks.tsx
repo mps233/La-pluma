@@ -4,9 +4,8 @@ import { useImperativeHandle, useLayoutEffect, useState, useEffect, useEffectEve
 import { createPortal } from 'react-dom'
 import { generateTrainingPlan, maaApi, type TaskConfig } from '../services/api'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Pin, Play, Plus, SlidersHorizontal, Square, StarFilled, Trash2 } from '@/icons'
+import { Activity, AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Pin, Play, Plus, SlidersHorizontal, Square, StarFilled, Trash2 } from '@/icons'
 import Icons from './Icons'
-import ScreenMonitor from './ScreenMonitor'
 import NotificationSettings from './NotificationSettings'
 import { EmptyState, PageHeader, Button, IconButton, SmoothPanel, Switch, CjkText, TruncatedText, Select } from './common'
 import { CheckboxField, GlassSelectWithFill } from '@/components/common/fields'
@@ -923,7 +922,7 @@ const appliedExecutionRevisionRef = useRef(-1)
 
     lastExecutionFingerprintRef.current = fingerprint
     setLastExecutionSummary(summary)
-    setExecutionDetailsOpen(executionSummaryHasFailure(summary))
+    setExecutionDetailsOpen(true)
   }
 
   useEffect(() => {
@@ -1082,8 +1081,8 @@ const appliedExecutionRevisionRef = useRef(-1)
         startGameEnabled: true
       },
       paramFields: [
-        { key: 'startGameEnabled', label: '启动游戏客户端', type: 'checkbox', helper: '关闭后只建立 MAA 连接，不拉起游戏客户端' },
-        { key: 'clientType', label: '客户端类型', type: 'select', options: [
+        { key: 'startGameEnabled', label: '启动游戏客户端', type: 'checkbox', span: 'full', helper: '关闭后只建立 MAA 连接，不拉起游戏客户端' },
+        { key: 'clientType', label: '客户端类型', type: 'select', span: 'half', options: [
           { value: 'Official', label: '官服' },
           { value: 'Bilibili', label: 'B服' },
           { value: 'YoStarEN', label: '美服' },
@@ -1091,7 +1090,7 @@ const appliedExecutionRevisionRef = useRef(-1)
           { value: 'YoStarKR', label: '韩服' },
           { value: 'Txwy', label: '繁中服' }
         ]},
-        { key: 'accountName', label: '切换账号', type: 'text', placeholder: '留空则不切换', helper: '输入已登录账号的部分字符即可，如 "123****4567" 可输入 "4567"' }
+        { key: 'accountName', label: '切换账号', type: 'text', span: 'half', placeholder: '留空则不切换', helper: '输入已登录账号的部分字符即可，如 "123****4567" 可输入 "4567"' }
       ]
     },
     {
@@ -1118,12 +1117,12 @@ const appliedExecutionRevisionRef = useRef(-1)
         yituliu_id: ''
       },
       paramFields: [
-        { key: 'stages', label: '关卡', type: 'multi-stages', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: '使用 HD-数字代表当前活动关卡；置顶关卡会优先执行。主线可在末尾加 -NORMAL/-HARD：10-14\u00A0章为标准/磨难，15\u00A0章后为常规/险地' },
-        { key: 'drops', label: '掉落目标', type: 'text', placeholder: '30011=10,30062=5', helper: '任一物品达到目标数量后停止；格式为物品 ID=数量，多个目标用逗号分隔' },
-        { key: 'medicine', label: '理智药', type: 'number', placeholder: '0', helper: '使用理智药数量' },
-        { key: 'medicineExpireDays', label: '临期药', type: 'expiry-medicine', helper: '按天优先使用该天数内过期的理智药；按瓶直接指定临期药数量。0 表示不启用' },
-        { key: 'stone', label: '源石', type: 'number', placeholder: '0', helper: '使用源石数量' },
-        { key: 'series', label: '连战', type: 'select', options: [
+        { key: 'stages', label: '关卡', type: 'multi-stages', span: 'full', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: '使用 HD-数字代表当前活动关卡；置顶关卡会优先执行。主线可在末尾加 -NORMAL/-HARD：10-14\u00A0章为标准/磨难，15\u00A0章后为常规/险地' },
+        { key: 'drops', label: '掉落目标', type: 'text', span: 'full', placeholder: '30011=10,30062=5', helper: '任一物品达到目标数量后停止；格式为物品 ID=数量，多个目标用逗号分隔' },
+        { key: 'medicine', label: '理智药', type: 'number', span: 'half', placeholder: '0', helper: '使用理智药数量' },
+        { key: 'medicineExpireDays', label: '临期药', type: 'expiry-medicine', span: 'half', helper: '按天优先使用该天数内过期的理智药；按瓶直接指定临期药数量。0 表示不启用' },
+        { key: 'stone', label: '源石', type: 'number', span: 'half', placeholder: '0', helper: '使用源石数量' },
+        { key: 'series', label: '连战', type: 'select', span: 'half', options: [
           { value: '-1', label: '禁用' },
           { value: '0', label: '自动' },
           { value: '1', label: '1次' },
@@ -1166,13 +1165,12 @@ const appliedExecutionRevisionRef = useRef(-1)
         reception_send_clue: true
       },
       paramFields: [
-        { key: 'mode', label: '换班模式', type: 'select', options: [
+        { key: 'mode', label: '换班模式', type: 'select', span: 'half', options: [
           { value: '0', label: '默认换班' },
           { value: '10000', label: '自定义换班' },
           { value: '20000', label: '一键轮换' }
         ], helper: '一键轮换使用游戏内队列，并保留无人机、会客室等基础操作' },
-        { key: 'facility', label: '设施选择', type: 'facility-select', helper: '选择要换班的设施' },
-        { key: 'drones', label: '无人机用途', type: 'select', options: [
+        { key: 'drones', label: '无人机用途', type: 'select', span: 'half', options: [
           { value: '_NotUse', label: '不使用无人机' },
           { value: 'Money', label: '龙门币' },
           { value: 'SyntheticJade', label: '合成玉' },
@@ -1181,10 +1179,11 @@ const appliedExecutionRevisionRef = useRef(-1)
           { value: 'OriginStone', label: '源石碎片' },
           { value: 'Chip', label: '芯片' }
         ], hiddenWhen: { key: 'mode', value: '10000' } },
-        { key: 'threshold', label: '心情阈值', type: 'number', placeholder: '0.3', step: '0.1', min: '0', max: '1' },
-        { key: 'replenish', label: '自动补货', type: 'checkbox' },
-        { key: 'filename', label: '排班文件', type: 'text', placeholder: 'schedules/base.json', helper: '自定义换班使用的排班配置文件路径', visibleWhen: { key: 'mode', value: '10000' } },
-        { key: 'plan_index', label: '方案序号', type: 'number', placeholder: '0', min: '0', helper: '配置文件中的方案序号，从 0 开始', visibleWhen: { key: 'mode', value: '10000' } },
+        { key: 'filename', label: '排班文件', type: 'text', span: 'half', placeholder: 'schedules/base.json', helper: '自定义换班使用的排班配置文件路径', visibleWhen: { key: 'mode', value: '10000' } },
+        { key: 'plan_index', label: '方案序号', type: 'number', span: 'half', placeholder: '0', min: '0', helper: '配置文件中的方案序号，从 0 开始', visibleWhen: { key: 'mode', value: '10000' } },
+        { key: 'facility', label: '设施选择', type: 'facility-select', span: 'full', helper: '选择要换班的设施' },
+        { key: 'threshold', label: '心情阈值', type: 'number', span: 'half', placeholder: '0.3', step: '0.1', min: '0', max: '1' },
+        { key: 'replenish', label: '自动补货', type: 'checkbox', span: 'half' },
       ],
       taskType: 'Infrast'
     },
@@ -1215,15 +1214,15 @@ const appliedExecutionRevisionRef = useRef(-1)
         recruitment_time: { '3': 540, '4': 540 }
       },
       paramFields: [
-        { key: 'refresh', label: '刷新标签', type: 'checkbox' },
-        { key: 'force_refresh', label: '无许可时仍刷新', type: 'checkbox', helper: '招聘许可耗尽后，仍会使用可用刷新次数', visibleWhen: { key: 'refresh', value: true } },
-        { key: 'select', label: '招募星级', type: 'star-select', helper: '支持 6\u00A0星自动公招；勾选 6\u00A0星后会保留高价值标签并自动选择对应组合' },
-        { key: 'confirm', label: '确认星级', type: 'star-select', helper: '建议至少保留 5/6\u00A0星确认，避免高价值标签被跳过' },
-        { key: 'times', label: '招募次数', type: 'number', placeholder: '4' },
-        { key: 'expedite', label: '使用加急', type: 'checkbox' },
-        { key: 'expedite_times', label: '加急次数', type: 'number', placeholder: '0', visibleWhen: { key: 'expedite', value: true } },
-        { key: 'preserve_tags', label: '保留标签', type: 'text', placeholder: '支援机械,高级资深干员', helper: '识别到任一标签时保留该公招槽位，多个标签用逗号分隔' },
-        { key: 'level3_recruitment_permit_reserve', label: '3\u00A0星许可保留数', type: 'number', placeholder: '0', min: '0', helper: '剩余招聘许可不超过该值时跳过 3 星招募；0 表示禁用' },
+        { key: 'refresh', label: '刷新标签', type: 'checkbox', span: 'half' },
+        { key: 'force_refresh', label: '无许可时仍刷新', type: 'checkbox', span: 'half', helper: '招聘许可耗尽后，仍会使用可用刷新次数', visibleWhen: { key: 'refresh', value: true } },
+        { key: 'select', label: '招募星级', type: 'star-select', span: 'full', helper: '支持 6\u00A0星自动公招；勾选 6\u00A0星后会保留高价值标签并自动选择对应组合' },
+        { key: 'confirm', label: '确认星级', type: 'star-select', span: 'full', helper: '建议至少保留 5/6\u00A0星确认，避免高价值标签被跳过' },
+        { key: 'times', label: '招募次数', type: 'number', span: 'half', placeholder: '4' },
+        { key: 'level3_recruitment_permit_reserve', label: '3\u00A0星许可保留数', type: 'number', span: 'half', placeholder: '0', min: '0', helper: '剩余招聘许可不超过该值时跳过 3 星招募；0 表示禁用' },
+        { key: 'expedite', label: '使用加急', type: 'checkbox', span: 'half' },
+        { key: 'expedite_times', label: '加急次数', type: 'number', span: 'half', placeholder: '0', visibleWhen: { key: 'expedite', value: true } },
+        { key: 'preserve_tags', label: '保留标签', type: 'text', span: 'full', placeholder: '支援机械,高级资深干员', helper: '识别到任一标签时保留该公招槽位，多个标签用逗号分隔' },
       ],
       taskType: 'Recruit'
     },
@@ -1244,15 +1243,15 @@ const appliedExecutionRevisionRef = useRef(-1)
         formation_index: 0
       },
       paramFields: [
-        { key: 'visit_friends', label: '访问好友', type: 'checkbox' },
-        { key: 'shopping', label: '自动购物', type: 'checkbox' },
-        { key: 'buy_first', label: '优先购买', type: 'text', placeholder: '招聘许可,龙门币（逗号分隔）', visibleWhen: { key: 'shopping', value: true } },
-        { key: 'blacklist', label: '黑名单', type: 'text', placeholder: '家具零件,碳（逗号分隔）', visibleWhen: { key: 'shopping', value: true } },
-        { key: 'only_buy_discount', label: '只买折扣商品', type: 'checkbox', helper: '仅影响优先购买之外的普通购物', visibleWhen: { key: 'shopping', value: true } },
-        { key: 'reserve_max_credit', label: '保留 300\u00A0信用', type: 'checkbox', helper: '普通购物时信用低于 300 就停止购买', visibleWhen: { key: 'shopping', value: true } },
-        { key: 'force_shopping_if_credit_full', label: '信用溢出时无视黑名单', type: 'checkbox', visibleWhen: { key: 'shopping', value: true } },
-        { key: 'credit_fight', label: '信用助战', type: 'checkbox', helper: '借助战完成一次 OF-1，以便次日获得更多信用' },
-        { key: 'formation_index', label: '助战编队', type: 'select', options: [
+        { key: 'visit_friends', label: '访问好友', type: 'checkbox', span: 'half' },
+        { key: 'shopping', label: '自动购物', type: 'checkbox', span: 'half' },
+        { key: 'buy_first', label: '优先购买', type: 'text', span: 'half', placeholder: '招聘许可,龙门币（逗号分隔）', visibleWhen: { key: 'shopping', value: true } },
+        { key: 'blacklist', label: '黑名单', type: 'text', span: 'half', placeholder: '家具零件,碳（逗号分隔）', visibleWhen: { key: 'shopping', value: true } },
+        { key: 'only_buy_discount', label: '只买折扣商品', type: 'checkbox', span: 'half', helper: '仅影响优先购买之外的普通购物', visibleWhen: { key: 'shopping', value: true } },
+        { key: 'reserve_max_credit', label: '保留 300\u00A0信用', type: 'checkbox', span: 'half', helper: '普通购物时信用低于 300 就停止购买', visibleWhen: { key: 'shopping', value: true } },
+        { key: 'force_shopping_if_credit_full', label: '信用溢出时无视黑名单', type: 'checkbox', span: 'full', visibleWhen: { key: 'shopping', value: true } },
+        { key: 'credit_fight', label: '信用助战', type: 'checkbox', span: 'half', helper: '借助战完成一次 OF-1，以便次日获得更多信用' },
+        { key: 'formation_index', label: '助战编队', type: 'select', span: 'half', options: [
           { value: '0', label: '当前编队' },
           { value: '1', label: '编队 1' },
           { value: '2', label: '编队 2' },
@@ -1277,13 +1276,13 @@ const appliedExecutionRevisionRef = useRef(-1)
         signinevent: false
       },
       paramFields: [
-        { key: 'award', label: '每日奖励', type: 'checkbox' },
-        { key: 'mail', label: '邮件奖励', type: 'checkbox' },
-        { key: 'recruit', label: '公招奖励', type: 'checkbox' },
-        { key: 'orundum', label: '合成玉奖励', type: 'checkbox' },
-        { key: 'mining', label: '采矿奖励', type: 'checkbox' },
-        { key: 'specialaccess', label: '特别通行证', type: 'checkbox' },
-        { key: 'signinevent', label: '限时签到奖励', type: 'checkbox', helper: '仅支持常见横向版式活动' },
+        { key: 'award', label: '每日奖励', type: 'checkbox', span: 'half' },
+        { key: 'mail', label: '邮件奖励', type: 'checkbox', span: 'half' },
+        { key: 'recruit', label: '公招奖励', type: 'checkbox', span: 'half' },
+        { key: 'orundum', label: '合成玉奖励', type: 'checkbox', span: 'half' },
+        { key: 'mining', label: '采矿奖励', type: 'checkbox', span: 'half' },
+        { key: 'specialaccess', label: '特别通行证', type: 'checkbox', span: 'half' },
+        { key: 'signinevent', label: '限时签到奖励', type: 'checkbox', span: 'full', helper: '仅支持常见横向版式活动' },
       ],
       taskType: 'Award'
     },
@@ -1297,7 +1296,7 @@ const appliedExecutionRevisionRef = useRef(-1)
         recognizeDepotBeforeClose: false
       },
       paramFields: [
-        { key: 'clientType', label: '客户端类型', type: 'select', options: [
+        { key: 'clientType', label: '客户端类型', type: 'select', span: 'half', options: [
           { value: 'Official', label: '官服' },
           { value: 'Bilibili', label: 'B服' },
           { value: 'YoStarEN', label: '美服' },
@@ -1305,7 +1304,7 @@ const appliedExecutionRevisionRef = useRef(-1)
           { value: 'YoStarKR', label: '韩服' },
           { value: 'Txwy', label: '繁中服' }
         ]},
-        { key: 'recognizeDepotBeforeClose', label: '关闭前识别仓库', type: 'checkbox', helper: '启用后会先识别并保存仓库数据，再关闭游戏客户端' }
+        { key: 'recognizeDepotBeforeClose', label: '关闭前识别仓库', type: 'checkbox', span: 'half', helper: '启用后会先识别并保存仓库数据，再关闭游戏客户端' }
       ]
     },
   ]
@@ -2472,11 +2471,14 @@ const appliedExecutionRevisionRef = useRef(-1)
 
   const schedulePanel = (
     <div className="automation-schedule-column">
-      <SmoothPanel className="automation-schedule-panel">
+      <SmoothPanel
+        className="automation-schedule-panel"
+        surfaceClassName="automation-schedule-surface"
+      >
         <div className="automation-schedule-heading">
           <div>
-            <h3><Clock3 size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>定时与通知</CjkText></span></h3>
-            <p>自动运行与结果推送</p>
+            <h3><Clock3 size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>定时执行</CjkText></span></h3>
+            <p>按时间表自动运行流程</p>
           </div>
           <div className="automation-schedule-actions">
             <Switch
@@ -2489,6 +2491,7 @@ const appliedExecutionRevisionRef = useRef(-1)
           </div>
         </div>
 
+        <div className="automation-schedule-scroll app-single-screen-scroll">
         {scheduleEnabled ? (
           <motion.div
             className="automation-schedule-body"
@@ -2643,7 +2646,17 @@ const appliedExecutionRevisionRef = useRef(-1)
             <p>打开右上角开关后设置执行时间</p>
           </div>
         )}
+        </div>
+      </SmoothPanel>
+    </div>
+  )
 
+  const notificationPanel = (
+    <div className="automation-notification-column">
+      <SmoothPanel
+        className="automation-notification-card"
+        surfaceClassName="automation-notification-surface"
+      >
         <NotificationSettings />
       </SmoothPanel>
     </div>
@@ -2935,140 +2948,183 @@ const appliedExecutionRevisionRef = useRef(-1)
                   )}
                 </div>
               </div>
-
-
-              {lastExecutionSummary && (
-                <section className="border-t border-[var(--app-border)] px-3.5 py-3 sm:px-4" aria-label="最近执行结果">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-semibold text-primary"><CjkText>最近执行</CjkText></h4>
-                    <span className="text-[11px] text-tertiary">
-                      成功 {lastExecutionSummary.successCount}
-                      {lastExecutionSummary.failedCount > 0 && ` · 失败 ${lastExecutionSummary.failedCount}`}
-                      {lastExecutionSummary.skippedCount > 0 && ` · 跳过 ${lastExecutionSummary.skippedCount}`}
-                      {keepNumberWithUnit(` · ${Math.max(1, Math.round(lastExecutionSummary.durationMs / 1000))} 秒`)}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex min-w-0 items-center gap-2">
-                    {executionSummaryHasFailure(lastExecutionSummary)
-                      ? <AlertTriangle size={14} className="shrink-0 text-[var(--app-danger-text)]" strokeWidth={2} />
-                      : lastExecutionSummary.skippedCount > 0 && lastExecutionSummary.successCount === 0
-                        ? <CircleMinus size={14} className="shrink-0 text-tertiary" strokeWidth={2} />
-                        : <CheckCircle2 size={14} className="shrink-0 text-[var(--app-success-text)]" strokeWidth={2} />}
-                    <span className="min-w-0 flex-1 text-xs leading-5 text-secondary">
-                      {keepNumberWithUnit(formatExecutionActionSummary(lastExecutionSummary.actions)
-                        || (lastExecutionSummary.failedCount > 0
-                          ? `${lastExecutionSummary.failedCount} 项任务执行失败`
-                          : lastExecutionSummary.skippedCount > 0
-                            ? `${lastExecutionSummary.skippedCount} 项任务已跳过`
-                            : '任务流程执行完成'))}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setExecutionDetailsOpen(open => !open)}
-                      aria-expanded={executionDetailsOpen}
-                      aria-label={executionDetailsOpen ? '收起执行详情' : '展开执行详情'}
-                      title={executionDetailsOpen ? '收起详情' : '展开详情'}
-                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-                    >
-                      <ChevronDown
-                        size={15}
-                        strokeWidth={2}
-                        className={`${shouldReduceMotion ? '' : 'transition-transform duration-200'} ${executionDetailsOpen ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-                  </div>
-
-                  {executionDetailsOpen && (
-                    <motion.div
-                      initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: 'easeOut' }}
-                      className="overflow-hidden"
-                    >
-                      {lastExecutionSummary.summaries.some(summary => summary.stage || summary.drops) && (
-                        <div className="mt-2 space-y-2 border-t border-[var(--app-border)] pt-2">
-                          {lastExecutionSummary.summaries
-                            .filter(summary => summary.stage || summary.drops)
-                            .map((summary, summaryIndex) => (
-                              <div key={`${summary.task}-${summary.stage || summaryIndex}`} className="min-w-0 text-xs">
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-primary">
-                                  <span className="font-semibold">{summary.stage || summary.task}</span>
-                                  {summary.times && <span className="text-tertiary">{keepNumberWithUnit(`${summary.times} 次`)}</span>}
-                                  {summary.duration && <span className="text-tertiary">{summary.duration}</span>}
-                                </div>
-                                {summary.drops && (
-                                  <p className="mt-1 break-words leading-5 text-secondary">{summary.drops}</p>
-                                )}
-                              </div>
-                            ))}
-                        </div>
-                      )}
-
-                      {lastExecutionSummary.reports.length > 0 && (
-                        <div className="mt-2 space-y-1.5 border-t border-[var(--app-border)] pt-2">
-                          {lastExecutionSummary.reports.map((report, reportIndex) => (
-                            <div
-                              key={`${report.provider}-${report.stage || reportIndex}-${reportIndex}`}
-                              className={`flex min-w-0 items-start gap-2 text-xs ${report.status === 'success' ? 'text-[var(--app-success-text)]' : 'text-[var(--app-warning-text)]'}`}
-                            >
-                              {report.status === 'success'
-                                ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
-                                : <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />}
-                              <span className="min-w-0 break-words">
-                                {report.message}{report.stage ? ` · ${report.stage}` : ''}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {lastExecutionSummary.actions?.length > 0 && (
-                        <div className="mt-2 space-y-1.5 border-t border-[var(--app-border)] pt-2">
-                          {lastExecutionSummary.actions.map((action, actionIndex) => (
-                            <div
-                              key={`${action.action}-${action.task}-${actionIndex}`}
-                              className={`flex min-w-0 items-start gap-2 text-xs ${action.status === 'success' ? 'text-[var(--app-success-text)]' : action.status === 'skipped' ? 'text-secondary' : 'text-[var(--app-danger-text)]'}`}
-                            >
-                              {action.status === 'success'
-                                ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
-                                : action.status === 'skipped'
-                                  ? <CircleMinus size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
-                                  : <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />}
-                              <span className="min-w-0 break-words">{action.message}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {lastExecutionSummary.errors
-                        ?.filter(error => {
-                          const taskName = typeof error === 'string' ? error : error.task
-                          return !lastExecutionSummary.actions?.some(action => action.status === 'failed' && action.task === taskName)
-                        })
-                        .map((error, errorIndex) => (
-                          <p key={`${typeof error === 'string' ? error : error.task}-${errorIndex}`} className="mt-2 flex items-start gap-2 text-xs leading-5 text-[var(--app-danger-text)]">
-                            <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
-                            <span>{typeof error === 'string' ? error : `${error.task}：${error.error}`}</span>
-                          </p>
-                        ))}
-
-                      {lastExecutionSummary.warnings.map((warning, warningIndex) => (
-                        <p key={`${warning}-${warningIndex}`} className="mt-2 flex items-start gap-2 text-xs leading-5 text-[var(--app-warning-text)]">
-                          <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
-                          <span>{warning}</span>
-                        </p>
-                      ))}
-                    </motion.div>
-                  )}
-                </section>
-              )}
             </SmoothPanel>
+
+            {(() => {
+              const unmergedErrors = lastExecutionSummary?.errors?.filter(error => {
+                const taskName = typeof error === 'string' ? error : error.task
+                return !lastExecutionSummary.actions?.some(action => action.status === 'failed' && action.task === taskName)
+              }) ?? []
+              const hasExecutionDetails = Boolean(
+                lastExecutionSummary && (
+                  lastExecutionSummary.summaries.some(summary => summary.stage || summary.drops)
+                  || lastExecutionSummary.reports.length > 0
+                  || (lastExecutionSummary.actions?.length ?? 0) > 0
+                  || unmergedErrors.length > 0
+                  || lastExecutionSummary.warnings.length > 0
+                ),
+              )
+
+              return (
+                <SmoothPanel
+                  className="automation-recent-panel"
+                  surfaceClassName="automation-recent-surface"
+                  role="region"
+                  aria-label="最近执行结果"
+                >
+                  <div className="automation-recent-heading">
+                    <div className="min-w-0">
+                      <h3>
+                        <Activity size={16} strokeWidth={1.8} aria-hidden="true" />
+                        <span><CjkText>最近执行</CjkText></span>
+                      </h3>
+                      <p className="tabular-nums">
+                        {lastExecutionSummary ? (
+                          <>
+                            成功 {lastExecutionSummary.successCount}
+                            {lastExecutionSummary.failedCount > 0 && ` · 失败 ${lastExecutionSummary.failedCount}`}
+                            {lastExecutionSummary.skippedCount > 0 && ` · 跳过 ${lastExecutionSummary.skippedCount}`}
+                            {keepNumberWithUnit(` · ${Math.max(1, Math.round(lastExecutionSummary.durationMs / 1000))} 秒`)}
+                          </>
+                        ) : (
+                          '完成一次流程后在这里汇总结果'
+                        )}
+                      </p>
+                    </div>
+                    {lastExecutionSummary && hasExecutionDetails && (
+                      <button
+                        type="button"
+                        onClick={() => setExecutionDetailsOpen(open => !open)}
+                        aria-expanded={executionDetailsOpen}
+                        aria-label={executionDetailsOpen ? '收起执行详情' : '展开执行详情'}
+                        title={executionDetailsOpen ? '收起详情' : '展开详情'}
+                        className="automation-recent-toggle flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors"
+                      >
+                        <ChevronDown
+                          size={15}
+                          strokeWidth={2}
+                          className={`${shouldReduceMotion ? '' : 'transition-transform duration-200'} ${executionDetailsOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                    )}
+                  </div>
+
+                  {lastExecutionSummary ? (
+                    <div className="automation-recent-body app-single-screen-scroll">
+                      <div className="flex min-w-0 items-start gap-2">
+                        {executionSummaryHasFailure(lastExecutionSummary)
+                          ? <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[var(--app-danger-text)]" strokeWidth={2} />
+                          : lastExecutionSummary.skippedCount > 0 && lastExecutionSummary.successCount === 0
+                            ? <CircleMinus size={14} className="mt-0.5 shrink-0 text-tertiary" strokeWidth={2} />
+                            : <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[var(--app-success-text)]" strokeWidth={2} />}
+                        <span className="min-w-0 flex-1 text-xs leading-5 text-secondary">
+                          {keepNumberWithUnit(formatExecutionActionSummary(lastExecutionSummary.actions)
+                            || (lastExecutionSummary.failedCount > 0
+                              ? `${lastExecutionSummary.failedCount} 项任务执行失败`
+                              : lastExecutionSummary.skippedCount > 0
+                                ? `${lastExecutionSummary.skippedCount} 项任务已跳过`
+                                : '任务流程执行完成'))}
+                        </span>
+                      </div>
+
+                      {executionDetailsOpen && hasExecutionDetails && (
+                        <motion.div
+                          initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: 'easeOut' }}
+                          className="overflow-hidden"
+                        >
+                          {lastExecutionSummary.summaries.some(summary => summary.stage || summary.drops) && (
+                            <div className="mt-2.5 space-y-2 border-t border-[var(--app-border)] pt-2.5">
+                              {lastExecutionSummary.summaries
+                                .filter(summary => summary.stage || summary.drops)
+                                .map((summary, summaryIndex) => (
+                                  <div key={`${summary.task}-${summary.stage || summaryIndex}`} className="min-w-0 text-xs">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-primary">
+                                      <span className="font-semibold">{summary.stage || summary.task}</span>
+                                      {summary.times && <span className="text-tertiary">{keepNumberWithUnit(`${summary.times} 次`)}</span>}
+                                      {summary.duration && <span className="text-tertiary">{summary.duration}</span>}
+                                    </div>
+                                    {summary.drops && (
+                                      <p className="mt-1 break-words leading-5 text-secondary">{summary.drops}</p>
+                                    )}
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+
+                          {lastExecutionSummary.reports.length > 0 && (
+                            <div className="mt-2.5 space-y-1.5 border-t border-[var(--app-border)] pt-2.5">
+                              {lastExecutionSummary.reports.map((report, reportIndex) => (
+                                <div
+                                  key={`${report.provider}-${report.stage || reportIndex}-${reportIndex}`}
+                                  className={`flex min-w-0 items-start gap-2 text-xs ${report.status === 'success' ? 'text-[var(--app-success-text)]' : 'text-[var(--app-warning-text)]'}`}
+                                >
+                                  {report.status === 'success'
+                                    ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
+                                    : <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />}
+                                  <span className="min-w-0 break-words">
+                                    {report.message}{report.stage ? ` · ${report.stage}` : ''}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {lastExecutionSummary.actions?.length > 0 && (
+                            <div className="mt-2.5 space-y-1.5 border-t border-[var(--app-border)] pt-2.5">
+                              {lastExecutionSummary.actions.map((action, actionIndex) => (
+                                <div
+                                  key={`${action.action}-${action.task}-${actionIndex}`}
+                                  className={`flex min-w-0 items-start gap-2 text-xs ${action.status === 'success' ? 'text-[var(--app-success-text)]' : action.status === 'skipped' ? 'text-secondary' : 'text-[var(--app-danger-text)]'}`}
+                                >
+                                  {action.status === 'success'
+                                    ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
+                                    : action.status === 'skipped'
+                                      ? <CircleMinus size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
+                                      : <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />}
+                                  <span className="min-w-0 break-words">{action.message}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {unmergedErrors.map((error, errorIndex) => (
+                            <p key={`${typeof error === 'string' ? error : error.task}-${errorIndex}`} className="mt-2.5 flex items-start gap-2 text-xs leading-5 text-[var(--app-danger-text)]">
+                              <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
+                              <span>{typeof error === 'string' ? error : `${error.task}：${error.error}`}</span>
+                            </p>
+                          ))}
+
+                          {lastExecutionSummary.warnings.map((warning, warningIndex) => (
+                            <p key={`${warning}-${warningIndex}`} className="mt-2.5 flex items-start gap-2 text-xs leading-5 text-[var(--app-warning-text)]">
+                              <AlertTriangle size={14} className="mt-0.5 shrink-0" strokeWidth={2} />
+                              <span>{warning}</span>
+                            </p>
+                          ))}
+                        </motion.div>
+                      )}
+                    </div>
+                  ) : (
+                    <EmptyState
+                      className="automation-recent-empty"
+                      compact
+                      icon={<Activity size={18} strokeWidth={1.8} />}
+                      title="暂无执行记录"
+                      description="点击上方「立即执行」或等待定时运行"
+                    />
+                  )}
+                </SmoothPanel>
+              )
+            })()}
           </div>
 
           {/* 当前任务配置 */}
           <div ref={editorColumnRef} id="automation-task-editor" className="automation-editor-column" tabIndex={-1}>
-            <SmoothPanel className="automation-editor-panel">
+            <SmoothPanel
+              className="automation-editor-panel"
+              surfaceClassName="automation-editor-surface"
+            >
               <div className="automation-editor-heading">
                 <div>
                   <h3><SlidersHorizontal size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>任务配置</CjkText></span></h3>
@@ -3087,7 +3143,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                   description="先从任务流程中添加一个任务"
                 />
               ) : (
-                <div className="automation-editor-content">
+                <div className="automation-editor-content app-single-screen-scroll">
                   {taskFlow.filter(task => task.id === activeTaskId).map((task) => {
                     const index = taskFlow.findIndex(item => item.id === task.id)
                     const connectionFeedback = connectionStatus[task.id]
@@ -3113,8 +3169,13 @@ const appliedExecutionRevisionRef = useRef(-1)
                               return null
                             }
                             const fieldId = `automation-${task.id}-${field.key}`
+                            const fieldSpan = field.span ?? (
+                              field.type === 'multi-stages' || field.type === 'facility-select' || field.type === 'stage-with-times'
+                                ? 'full'
+                                : 'half'
+                            )
                             return (
-                            <div key={field.key} className={`automation-param-field is-${field.type}`}>
+                            <div key={field.key} className={`automation-param-field is-${field.type} is-${fieldSpan}`}>
                               {field.type === 'checkbox' ? (
                                 <label htmlFor={fieldId} className="group flex min-h-11 cursor-pointer items-center space-x-2 text-sm text-secondary">
                                   <CheckboxField
@@ -3230,7 +3291,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                               ) : field.type === 'facility-select' ? (
                                 <fieldset>
                                   <legend className="automation-field-label mb-2 block">{field.label}</legend>
-                                  <div className="grid grid-cols-2 gap-2">
+                                  <div className="automation-facility-grid grid grid-cols-2 gap-2">
                                     {[
                                       { value: 'Mfg', label: '制造站' },
                                       { value: 'Trade', label: '贸易站' },
@@ -3943,18 +4004,8 @@ const appliedExecutionRevisionRef = useRef(-1)
           </div>
 
           <div className="automation-support-column">
-            <div className="automation-monitor-column">
-              <SmoothPanel
-                className="automation-monitor-panel"
-                surfaceClassName="automation-monitor-surface"
-              >
-                <div className="task-monitor-panel is-compact">
-                  <ScreenMonitor variant="compact" />
-                </div>
-              </SmoothPanel>
-            </div>
-
             {schedulePanel}
+            {notificationPanel}
           </div>
         </div>
         </div>

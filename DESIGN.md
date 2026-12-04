@@ -86,18 +86,20 @@ iOS / macOS 27 的 Liquid Glass 是 iOS 26 材质的精修，不是换一套语�
 
 ### Liquid Glass 材质
 
-所有玻璃材质统一使用 shadcn 安装的 Liquid Glass UI registry（`client/src/components/liquid-glass/`），并且只通过 `@/components/glass` 适配器使用；不要直接改 registry 文件，也不要再引入 `@zakisheriff/liquid-glass` 或 Glasswork / `.glass` 材质类。桌面浮动 chrome 与页面内控件使用同一套材质：
+所有玻璃材质统一使用 shadcn 安装的 Liquid Glass UI registry（`client/src/components/liquid-glass/`），并且只通过 `@/components/glass` 适配器使用（唯一例外是桌面侧栏：它使用 `glisse` 的 Sidebar 部件，见下）；不要直接改 registry 文件，也不要再引入 `@zakisheriff/liquid-glass` 或 Glasswork / `.glass` 材质类。桌面浮动 chrome 与页面内控件使用同一套材质：
 
 - 桌面侧栏搜索使用官方 `GlassSearch` 适配器（工作区单层）；结果列表由组件自己维护，选择结果直接导航，侧栏导航不再做原地过滤。不要在页面里另写搜索结果列表。
-- 桌面侧栏框架使用 `GlassCard`（`la-pluma-sidebar-surface`），材质由 registry 绘制，应用 CSS 只负责框架尺寸和减少透明度 / 增强对比度降级；侧栏导航项使用 `GlassButton`：选中态 `variant="filled"` + `--app-accent-action`（实色 accent、白字），未选中态 `variant="clear"`（轻量玻璃，hover/focus 由组件处理）。
+- 桌面侧栏结构由 `glisse` 包的 `SidebarProvider` / `Sidebar` 部件承担（`SidebarHeader` / `SidebarContent` / `SidebarGroup` / `SidebarMenu` / `SidebarMenuButton` / `SidebarFooter`）；分组、行、选中态、`collapsible="icon"` 图标轨和收起后的 tooltip 由 Glisse 提供。应用类 `la-pluma-sidebar*` 只负责 La Pluma 的尺寸、44px 胶囊几何、accent 选中态和实色面板；不要改回手写 `<aside>` 导航。
+- 侧栏面板继续使用 0.75rem 内缩的浮动玻璃：`--app-surface-solid` 实色打底，不叠加彩色光晕，16px 圆角，`--app-glass-shadow` 投影；面板不采样页面的 ASCII 滚动背景（`data-glisse-refraction="off"`），减少透明度 / 增强对比度时保持实色。导航选中态使用 `--app-accent-action` 实色 + 白字/白图标（`data-active`），不要改成 subtle fill + 彩色图标，也不要新增左侧指示条。
+- Glisse 的全局样式必须通过 `client/src/styles/glisse-layer.ts` 注入到 `@layer glisse`，层序固定在 `base` 与 `components` 之间（`index.html` 与 `main.tsx` 各有一份 pin）。不要在别处直接 `import 'glisse/styles.css'`，也不要把该层移到 `components` / `utilities` 之后：`lg-button`、`lg-input`、`lg-menu`、`lg-switch`、`lg-segmented` 和 Liquid Glass kit 共用类名，层序错了会覆盖应用 kit 的尺寸和 hover 态。
 - 顶栏主题胶囊使用 `GlassCard` 作为材质容器，内部保留三按钮和蓝色选中指示；GitHub 和移动端主题触发器使用 `GlassButton`（GitHub 使用 `href`）。品牌在桌面落在侧栏底部，作为侧栏玻璃上的裸按钮，不再叠一层玻璃；收纳布局仍保留顶栏里的 44px 品牌圆钮。
 - 移动端顶栏的品牌、主题、GitHub 圆形入口使用同一套 `GlassButton` 材质。
 - `prefers-reduced-transparency: reduce` 下由 `ios-theme.css` 把应用 chrome 退化为实色并关闭 backdrop-filter；`prefers-contrast: more` 通过应用类加强边框和文字，不依赖 registry 的内部 token。
 - `GlassLiveCardButton` 的 `live` 是逐帧重绘开关，默认关闭；只有背后确实有持续运动内容时才显式开启。静态 chrome 按钮使用默认的快照刷新，避免玻璃引擎在空闲时持续出帧。
-- 页面和组件不要新增手写玻璃或 Glasswork 类；需要新玻璃面时使用 `GlassCard`、`GlassButton`、`GlassSegmented`、`GlassNav`、`GlassMenu`、`GlassSwitch`。其中 `GlassNav` / `GlassMenu` 是 `client/src/components/LayoutGlassChrome.tsx` 里的应用适配器（基于 kit 的 ButtonGroup / DropdownMenu），不是 registry 直接导出的组件；页面仍通过 `Layout` 使用它们，不要另写导航或菜单。
-- 页面内分段控件统一使用 `GlassSegmented` 适配器（作业类型、肉鸽模式、日志内容、数据视图、养成方式、养成状态、配置分区），不再使用 `app-liquid-tab-pill` 胶囊或手写高亮层。预览卡直接使用 registry 的 `GlassTabs`（`client/src/components/liquid-glass/glass-tabs.tsx`，见 `PreviewModeControls`）；不要把这个例外扩散到其他页面。作业类型 wrapper 通过 `data-theme` 继承明暗主题（`system` 时交给媒体查询）；页面级轨道由 `.lg-segmented` 适配器铺满容器。
-- 移动端底部导航使用 `GlassNav`（控制台、自动化、作业、配置四个 Tab）+ 独立圆形 `GlassMenu`（更多）；「更多」不是第五个 Tab，点击后从按钮向左上展开工作区菜单，当前溢出页面在菜单中带勾选，溢出页面激活时按钮使用 accent 色。tabbar wrapper 绑定 `data-theme`，保留 `--la-pluma-tabbar-*` 高度与安全区 token，内容区留白和滚动遮罩继续使用这些 token。移动 tabbar 的 `GlassNav` 固定使用 `tinted` 玻璃：`clear` 会随滚动逐帧重绘并抓取页面背景，`tinted` 是固定磨砂体，滚动时不再重绘。适配器默认仍是 `clear`，由调用处显式选择材质；不要在页面里另写媒体查询切换。
-- 移动 tabbar 的选中态是一块滑动胶囊（`.la-pluma-tabbar-indicator`，320ms ease-out；`prefers-reduced-motion` 下立即跳转），当前 Tab 不再各自绘制底色。重复点击当前 Tab 让页面平滑回到顶部。页面下滚 8px 后 tabbar 收起为屏幕中央的 40px 胶囊（独立安装 44px），上滚 8px、距顶 48px 内、点按胶囊或键盘聚焦时展开；收起后只有胶囊接收点击。折叠逻辑在 `useTabBarFold`，CSS 只读取 `data-folded`，不要在页面里另写滚动监听。
+- 页面和组件不要新增手写玻璃或 Glasswork 类；需要新玻璃面时使用 `GlassCard`、`GlassButton`、`GlassSegmented`、`GlassNav`、`GlassMenu`、`GlassSwitch`。其中 `GlassNav` / `GlassMenu` 是 `client/src/components/LayoutGlassChrome.tsx` 里的应用适配器（基于 kit 的 Tabs / Menu），不是 registry 直接导出的组件；页面仍通过 `Layout` 使用它们，不要另写导航或菜单。
+- 页面内分段控件统一使用 `GlassSegmented` 适配器（作业类型、肉鸽模式、日志内容、数据视图、养成方式、养成状态、配置分区），不再使用 `app-liquid-tab-pill` 胶囊或手写高亮层。预览卡直接使用 registry 的 `GlassTabs`（`client/src/components/liquid-glass/glass-tabs.tsx`，见 `PreviewModeControls`）；不要把这个例外扩散到其他页面。作业类型 wrapper 通过 `data-theme` 继承明暗主题（`system` 时交给媒体查询）；页面级分段控件在平板与桌面默认按选项内容自适应宽度并左对齐，手机端（≤639px）自动铺满整行；仅栏内筛选条（如养成状态）显式传入 `fullWidth` 铺满所在列。
+- 移动端底部导航使用 `GlassNav`（控制台、自动化、作业、配置四个入口）+ 独立圆形 `GlassMenu`（更多）；「更多」不是第五个入口，点击后从按钮向左上展开工作区菜单，当前溢出页面在菜单中带勾选，溢出页面激活时按钮使用 accent 色。`GlassNav` 由 kit 的 `GlassTabs` 承载：轨道是一个分段控件（radiogroup，方向键切换选中，Home/End 与 Enter 由适配器补齐），选中项带 `aria-checked` 和 `aria-current="page"`。选中态由 `GlassLens` 的滑动玻璃镜头表示：静置时只显示轨道内的图标与标签；滑动时镜头边缘会映出 dock 周围的一小片页面（引擎限频快照，滚动不会重新抓取），所以轨道体固定使用 `tinted` 的 `--app-surface` 磨砂体，不要换成 clear 玻璃。tabbar wrapper 绑定 `data-theme`，保留 `--la-pluma-tabbar-*` 高度与安全区 token，内容区留白和滚动遮罩继续使用这些 token。不要在页面里另写媒体查询切换。
+- 移动 tabbar 的选中态由 kit `GlassTabs` 的滑动玻璃镜头表示：选中项内是 `data-glass-highlight` 胶囊（颜色取 `--la-pluma-tabbar-active-bg`），镜头在入口之间滑动；`prefers-reduced-motion` 下镜头直接跳转。折叠时隐藏镜头与选中胶囊，只保留 accent 文本。重复点击当前入口让页面平滑回到顶部。页面下滚 8px 后 tabbar 收起为屏幕中央的 40px 胶囊（独立安装 44px），上滚 8px、距顶 48px 内、点按胶囊或键盘聚焦时展开；收起后只有胶囊接收点击。折叠逻辑在 `useTabBarFold`，CSS 只读取 `data-folded`，不要在页面里另写滚动监听。
 - 独立安装（`display-mode: standalone`）下 tabbar 采用 iOS 标签栏尺度：62px 高、两侧与底部 21px、标签 10/13、图标 24px；普通浏览器里保持 68px 高、20px 边距、11px 标签、20px 图标。这些值全部来自 `--la-pluma-tabbar-*` token，不要在调用处写死。
 - 全局 `Button` / `IconButton` 也由 `GlassButton` 承载：primary → filled + `--app-accent-action`，danger → filled + `--app-danger-action`，success → filled + `--app-success-action`，secondary / outline → glass，ghost → clear；loading 时用内置活动指示器填入 icon 并保留 `loadingText`。尺寸映射为 36 / 44 / 52px，粗指针下小号提升到 44px。明暗主题通过 `applyThemePreference` 在 `html[data-theme]` 统一解析，按钮不再逐个包裹主题属性。
 - 公共 `Switch` 由 `GlassSwitch` 适配器承载：保留 `checked` / `onChange` / `label` / `compact` / `disabled` API，`label` 只作 `aria-label`，开启色使用 `--app-accent`；`id` 落在按钮上，外部 `<label htmlFor>` 仍可正常关联。`compact` 通过 0.8 缩放并补偿触摸区域，粗指针下命中高度保持约 44px。
@@ -124,16 +126,16 @@ iOS / macOS 27 的 Liquid Glass 是 iOS 26 材质的精修，不是换一套语�
 
 macOS 27（Golden Gate）的方向是 edge-to-edge 侧栏、滚动折射和更统一的 toolbar；La Pluma **不采用** 这套桌面壳层方向。浮动圆角侧栏是产品的有意选择，不是待修的差距。
 
-- 保留 0.75rem 内缩的浮动圆角 frame、连续圆角材质边界和现有 toolbar 结构；不要为了对齐 macOS 27 把侧栏贴边、改折射或重做 toolbar。
+- 保留 0.75rem 内缩的浮动圆角侧栏（Glisse 玻璃面板 + 实色 surface）、圆角材质边界和现有 toolbar 结构；不要为了对齐 macOS 27 把侧栏贴边、改实时折射或重做 toolbar。
 - 桌面品牌位在侧栏底部（记号 + wordmark，点击回到控制台）；品牌不在桌面顶栏重复出现，收纳布局的顶栏 44px 圆钮不受影响。
-- 宽桌面侧栏 frame 的顶部与第一行卡片顶边对齐；侧栏上方留出顶栏高度的窗口条，放红绿灯和侧栏收起按钮。桌面壳内真实红绿灯接管该区域，网页版才显示装饰红绿灯；收起按钮始终保留。
-- 侧栏收起按钮带 `aria-expanded` / `aria-controls`；收起后侧栏收成 4.5rem 图标轨（不是隐藏）：玻璃 frame、搜索图标、干员头像、工作区图标和底部品牌记号保留，文字标签、分组标题、词标隐藏；图标按钮保持 44px 并带 `aria-label` / `title`。图标轨里的搜索按钮用于恢复完整侧栏。
+- 宽桌面侧栏面板的顶部与第一行卡片顶边对齐；侧栏上方留出顶栏高度的窗口条，放红绿灯和侧栏收起按钮。桌面壳内真实红绿灯接管该区域，网页版才显示装饰红绿灯；收起按钮始终保留。
+- 侧栏收起按钮带 `aria-expanded` / `aria-controls`；收起后侧栏收成 4.5rem 图标轨（Glisse `collapsible="icon"`，不是隐藏）：玻璃面板、搜索图标、干员头像、工作区图标和底部品牌记号保留，文字标签、分组标题、词标隐藏；图标按钮保持 44px 并带 `aria-label`；收起后悬停或聚焦时由 Glisse 显示 tooltip（此时不再保留原生 `title`，避免重复提示），展开态仍保留 `title`。图标轨里的搜索按钮用于恢复完整侧栏。
 - 宽桌面（≥1280px）的顶栏左列显示当前工作区标题，右侧在明暗切换器旁承载全局状态胶囊；所有页面的 PageHeader 在这一宽度隐藏，标题和状态只由 chrome 承担。1024–1279px 仍由 PageHeader 承担标题与状态胶囊，避免和居中的活动岛及右侧控件重叠。
 - 新手引导入口位于「配置」页的使用引导卡片；Dashboard 不再显示入口，首次使用的自动弹窗仍保留。状态胶囊在宽桌面使用 `FloatingStatusIndicator floating={false}`，不做滚动悬浮副本。
-- Dashboard 在宽桌面且视口高度 ≥780px 时采用单屏布局：内容高度等于视口，卡片行按剩余高度分配，最后一行卡片底边与侧栏 frame 底边对齐，页面不滚动；更矮的窗口回退为正常滚动。执行状态与今日开放关卡两张摘要卡不再显示，今日流程卡内保留开放关卡 chips，底部“最后更新”行在单屏布局中隐藏。
-- 宽桌面所有工作区共享一个间距标准 `--app-workspace-gap: 0.75rem`：在该断点把 `--app-space-card`、`--app-space-section`、`--app-space-page` 统一映射到它，因此页面栈、页面级网格、卡片间距和四周留白都走同一个 token。左侧 0.75rem 由浮动侧栏 frame 提供，内容从列边缘开始；顶栏标题、右侧操作和活动岛也用同一组内缩。不要在单页里再写第二套 gap 或边距。
+- 宽桌面（≥1280px）且视口高度 ≥700px 时，全部工作区采用单屏布局：`.la-pluma-content` 高度锁定为视口高度、外层页面不滚动，卡片行或分栏按剩余高度分配并使底边与侧栏面板底边对齐；数据密集型面板（日志流、干员/仓库网格、长队列等）仅在面板内部使用隐藏滚动条的局部滚动容器，更矮的窗口（<700px）和窄视口（<1280px）回退为正常页面滚动。模拟器画面卡片仅保留在控制台页（`DashboardPreviewEntry`），自动化、作业、肉鸽页不再嵌入设备预览。Dashboard 执行状态与今日开放关卡两张摘要卡不再显示，今日流程卡内保留开放关卡 chips，底部“最后更新”行在单屏布局中隐藏。
+- 宽桌面所有工作区共享一个间距标准 `--app-workspace-gap: 0.75rem`：在该断点把 `--app-space-card`、`--app-space-section`、`--app-space-page` 统一映射到它，因此页面栈、页面级网格、卡片间距和四周留白都走同一个 token。左侧 0.75rem 由浮动侧栏面板提供，内容从列边缘开始；顶栏标题、右侧操作和活动岛也用同一组内缩。不要在单页里再写第二套 gap 或边距。
 - 宽桌面顶栏固定 4.25rem 高（44px 控件 + 上下各 0.75rem），页面内容从顶栏底边开始，不再额外叠加页面顶部间距；首行卡片与明暗切换器等顶栏控件之间正好是 0.75rem。
-- 宽桌面顶栏标题前显示当前工作区的图标（与侧栏导航同一图标，20px），放在 44px 圆角底板（圆角 12px）里，图标四周各 12px；底板距顶栏上下各 12px、距侧栏 frame 左边界 12px，并与标题间距 12px，与参考的 icon-before-title 结构一致。图标是装饰元素（`aria-hidden`），工作区标题仍由 h1 承担。
+- 宽桌面顶栏标题前显示当前工作区的图标（与侧栏导航同一图标，20px），放在 44px 圆角底板（圆角 12px）里，图标四周各 12px；底板距顶栏上下各 12px、距侧栏面板左边界 12px，并与标题间距 12px，与参考的 icon-before-title 结构一致。图标是装饰元素（`aria-hidden`），工作区标题仍由 h1 承担。
 - 宽桌面 Dashboard 的卡片圆角统一为 16px（流程卡、汇总卡和预览卡使用 `smoothRadius={16}` / `cornerSize="compact"`，设备小卡本来就是 16px）；连续圆角引擎保持不变，不要再混用 20px 主卡圆角。
 - 侧栏选中态保留现有的 accent 填充 + 白字/白图标；不要改成 subtle fill + 彩色图标，也不要新增左侧指示条。
 - macOS 27 的 uniform toolbar、窗口圆角收敛只作为未来可选探索，不是当前规范要求；改壳层前先出视觉对比并确认。
@@ -506,7 +508,7 @@ iOS 风格三档 `Button` 高度由 `Button` 的 `size` 统一管理，经 `app-
 规则：
 
 - `pressed` 只做 `scale(0.97)` 或背景压暗，约 100ms，不改变布局；`hover` 约 160ms。
-- `selected/current` 必须同时有表面填充、`aria-selected` / `aria-pressed` 和文字/图标提示，不能只靠颜色。
+- `selected/current` 必须同时有表面填充、按控件角色使用 `aria-selected` / `aria-pressed` / `aria-checked`，以及 `aria-current` 或文字/图标提示，不能只靠颜色。
 - `loading` 必须禁用重复提交，把 `aria-busy` 放在内容区；>1s 才显示骨架/进度，≤100ms 不显示指示器。
 - `read-only` 与 `disabled` 不同：read-only 可聚焦、可复制，不触发校验；disabled 不可聚焦、不可点击。
 - 默认禁止文本选中（`user-select: none`），让标题、标签和布局文字表现得像原生控件；输入框、文本域、日志、`pre`/`code` 和显式 `data-selectable` 区域保留选中与复制。

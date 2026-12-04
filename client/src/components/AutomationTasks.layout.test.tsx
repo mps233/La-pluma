@@ -259,13 +259,13 @@ describe('AutomationTasks layout surfaces', () => {
     }
   })
 
-  it('uses continuous corners only for the four primary workspace panels', async () => {
+  it('uses continuous corners for the five primary workspace panels including recent execution and notifications', async () => {
     await renderTasks()
 
     const page = container.querySelector('[data-automation-tasks]')
     expect(page?.classList.contains('ios-workspace-page')).toBe(true)
     expect(page?.querySelector('.app-page-header')?.classList.contains('is-mobile-inline')).toBe(true)
-    expect(page?.querySelector('[data-testid="screen-monitor"]')?.getAttribute('data-variant')).toBe('compact')
+    expect(page?.querySelector('[data-testid="screen-monitor"]')).toBeNull()
 
     const workspace = page?.querySelector('.automation-workspace-grid')
     expect(workspace).not.toBeNull()
@@ -276,18 +276,30 @@ describe('AutomationTasks layout surfaces', () => {
       return 'unknown'
     })
     expect(workspaceOrder).toEqual(['sequence', 'editor', 'support'])
-    const supportOrder = Array.from(workspace?.querySelector('.automation-support-column')?.children || []).map(child => {
-      if (child.classList.contains('automation-monitor-column')) return 'monitor'
-      if (child.classList.contains('automation-schedule-column')) return 'schedule'
+
+    const sequenceOrder = Array.from(workspace?.querySelector('.automation-sequence-column')?.children || []).map(child => {
+      if (child.classList.contains('automation-sequence-panel')) return 'sequence-panel'
+      if (child.classList.contains('automation-recent-panel')) return 'recent-panel'
       return 'unknown'
     })
-    expect(supportOrder).toEqual(['monitor', 'schedule'])
-    expect(page?.querySelector('.automation-monitor-surface .task-monitor-panel.is-compact')).not.toBeNull()
+    expect(sequenceOrder).toEqual(['sequence-panel', 'recent-panel'])
+    expect(page?.querySelector('.automation-sequence-panel .automation-recent-panel')).toBeNull()
+    expect(page?.querySelector('.automation-recent-panel')?.getAttribute('aria-label')).toBe('最近执行结果')
+    expect(page?.querySelector('.automation-recent-empty')?.textContent).toContain('暂无执行记录')
+
+    const supportOrder = Array.from(workspace?.querySelector('.automation-support-column')?.children || []).map(child => {
+      if (child.classList.contains('automation-schedule-column')) return 'schedule'
+      if (child.classList.contains('automation-notification-column')) return 'notification'
+      return 'unknown'
+    })
+    expect(supportOrder).toEqual(['schedule', 'notification'])
+    expect(page?.querySelector('.automation-monitor-panel')).toBeNull()
 
     const panelClasses = [
-      'automation-monitor-panel',
       'automation-schedule-panel',
+      'automation-notification-card',
       'automation-sequence-panel',
+      'automation-recent-panel',
       'automation-editor-panel',
     ]
     panelClasses.forEach((panelClass) => {

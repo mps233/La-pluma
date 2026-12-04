@@ -776,12 +776,12 @@ export default function MasteryTrainingWorkspace() {
 
   return (
     <>
-      <div className="grid grid-cols-1 items-start gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
-        <section className="min-w-0 space-y-4" aria-labelledby="mastery-operator-title">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 id="mastery-operator-title" className="text-lg font-semibold text-primary"><CjkText>添加专精目标</CjkText></h2>
-              <p className="text-sm text-secondary">选择已精二干员，设置技能和专精等级</p>
+      <div className="mastery-workspace-grid grid grid-cols-1 items-start gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1fr)_minmax(21rem,25rem)]">
+        <section className="mastery-operator-column flex min-w-0 flex-col gap-[var(--app-space-section)]" aria-labelledby="mastery-operator-title">
+          <div className="mastery-operator-header flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 id="mastery-operator-title" className="text-base font-semibold text-primary"><CjkText>添加专精目标</CjkText></h2>
+              <p className="text-xs text-secondary">选择已精二干员，设置技能和专精等级</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -798,7 +798,7 @@ export default function MasteryTrainingWorkspace() {
             </div>
           </div>
 
-          <div ref={catalogTopRef} className="flex flex-col gap-4">
+          <div ref={catalogTopRef} className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_8.5rem_7.5rem]">
             <Input
               type="text"
               aria-label="搜索干员名称"
@@ -806,31 +806,32 @@ export default function MasteryTrainingWorkspace() {
               value={search}
               onChange={(value) => { setSearch(value); setVisibleCount(48) }}
               icon={<Search size={17} strokeWidth={1.9} aria-hidden="true" />}
+              className="col-span-2 min-w-0 sm:col-span-1"
             />
-            <div className="grid grid-cols-2 gap-2">
-              <Select
-                aria-label="稀有度"
-                value={rarity}
-                onChange={(value) => { setRarity(value); setVisibleCount(48) }}
-                options={[
-                  { value: '', label: '全部稀有度' },
-                  { value: '6', label: '6 星' },
-                  { value: '5', label: '5 星' },
-                  { value: '4', label: '4 星' },
-                ]}
-              />
-              <Select
-                aria-label="干员范围"
-                value={statusFilter}
-                onChange={(value) => { setStatusFilter(value as 'eligible' | 'owned' | 'all'); setVisibleCount(48) }}
-                options={[
-                  { value: 'eligible', label: '可专精' },
-                  { value: 'owned', label: '已拥有' },
-                  { value: 'all', label: '全部' },
-                ]}
-              />
-            </div>
+            <Select
+              aria-label="稀有度"
+              value={rarity}
+              onChange={(value) => { setRarity(value); setVisibleCount(48) }}
+              options={[
+                { value: '', label: '全部稀有度' },
+                { value: '6', label: '6 星' },
+                { value: '5', label: '5 星' },
+                { value: '4', label: '4 星' },
+              ]}
+            />
+            <Select
+              aria-label="干员范围"
+              value={statusFilter}
+              onChange={(value) => { setStatusFilter(value as 'eligible' | 'owned' | 'all'); setVisibleCount(48) }}
+              options={[
+                { value: 'eligible', label: '可专精' },
+                { value: 'owned', label: '已拥有' },
+                { value: 'all', label: '全部' },
+              ]}
+            />
           </div>
+
+          <div className="mastery-catalog-scroll app-single-screen-scroll">
 
           {catalogLoading ? (
             <Loading text="正在读取可专精干员..." />
@@ -933,10 +934,11 @@ export default function MasteryTrainingWorkspace() {
               </div>
             </div>
           )}
+          </div>
         </section>
 
-        <aside className={`min-w-0 lg:sticky lg:top-4 ${status?.campaign.status === 'running' ? 'order-first lg:order-none' : ''}`}>
-          <Card smoothCorners className="!p-0">
+        <aside className={`mastery-queue-column min-w-0 ${status?.campaign.status === 'running' ? 'order-first lg:order-none' : ''}`}>
+          <Card smoothCorners className="mastery-queue-card !p-0">
             <div className="flex items-center justify-between border-b border-[var(--app-border)] px-4 py-3">
               <div className="flex items-center gap-2">
                 <Sparkles size={16} className="brand-text" aria-hidden="true" />
@@ -965,8 +967,8 @@ export default function MasteryTrainingWorkspace() {
                 <Button variant="secondary" size="sm" className="mt-3" onClick={() => void loadStatus()}>重新加载</Button>
               </div>
             ) : (
-              <div className="divide-y divide-[var(--app-border)]">
-                <div className="px-4 py-3">
+              <div className="mastery-queue-body divide-y divide-[var(--app-border)]">
+                <div className="shrink-0 px-4 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-tertiary">
                     <span>等待 {waitingCount} · 执行 {runningCount} · 训练 {status?.counts.training || 0} · 需处理 {attentionCount} · 完成 {status?.counts.completed || 0}</span>
                     <span className="flex items-center gap-2">
@@ -977,7 +979,7 @@ export default function MasteryTrainingWorkspace() {
                 </div>
 
                 {queueItems.length === 0 ? (
-                  <div className="px-4 py-8">
+                  <div className="mastery-queue-list flex items-center justify-center px-4 py-6">
                     <EmptyState
                       compact
                       icon={<GraduationCap size={21} strokeWidth={1.8} />}
@@ -995,7 +997,7 @@ export default function MasteryTrainingWorkspace() {
                     />
                   </div>
                 ) : (
-                  <div className="max-h-[50vh] overflow-y-auto">
+                  <div className="mastery-queue-list app-single-screen-scroll max-h-[50vh] overflow-y-auto">
                     <DragDropContext onDragEnd={handleQueueDragEnd}>
                       <Droppable droppableId="mastery-queue">
                         {(provided) => (
@@ -1109,9 +1111,9 @@ export default function MasteryTrainingWorkspace() {
                   </div>
                 )}
 
-                <div className="px-4 py-3">
+                <div className="shrink-0 px-4 py-2.5">
                   <h3 className="text-sm font-semibold text-primary"><CjkText>执行设置</CjkText></h3>
-                  <div className="mt-2 space-y-3">
+                  <div className="mt-2 space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <Select
                         aria-label="检查间隔"
@@ -1135,10 +1137,10 @@ export default function MasteryTrainingWorkspace() {
                         disabled={actionPending !== null}
                       />
                     </div>
-                    <div className="flex min-h-11 items-center justify-between gap-4">
+                    <div className="flex min-h-9 items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-primary">运行前启动游戏</div>
-                        <p className="mt-0.5 text-xs text-tertiary">游戏未运行时按此开关拉起，已运行时只执行任务导航</p>
+                        <div className="text-xs font-medium text-primary">运行前启动游戏</div>
+                        <p className="text-[11px] text-tertiary">游戏未运行时自动拉起</p>
                       </div>
                       <Switch
                         compact
@@ -1147,34 +1149,30 @@ export default function MasteryTrainingWorkspace() {
                         label="运行前启动游戏"
                       />
                     </div>
-                    <div className="flex min-h-11 items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-primary">完成通知</div>
-                        <p className="mt-0.5 text-xs text-tertiary">目标确认完成后发送通知</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="flex min-h-9 items-center justify-between gap-2">
+                        <div className="text-xs font-medium text-primary">完成通知</div>
+                        <Switch
+                          compact
+                          checked={status?.campaign.settings.notifyOnComplete !== false}
+                          onChange={(checked) => void runAction('settings:notify', () => updateMasterySettings({ notifyOnComplete: checked }))}
+                          label="完成通知"
+                        />
                       </div>
-                      <Switch
-                        compact
-                        checked={status?.campaign.settings.notifyOnComplete !== false}
-                        onChange={(checked) => void runAction('settings:notify', () => updateMasterySettings({ notifyOnComplete: checked }))}
-                        label="完成通知"
-                      />
-                    </div>
-                    <div className="flex min-h-11 items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-primary">受阻通知</div>
-                        <p className="mt-0.5 text-xs text-tertiary">目标受阻或需要人工处理时发送通知</p>
+                      <div className="flex min-h-9 items-center justify-between gap-2">
+                        <div className="text-xs font-medium text-primary">受阻通知</div>
+                        <Switch
+                          compact
+                          checked={status?.campaign.settings.notifyOnBlocked !== false}
+                          onChange={(checked) => void runAction('settings:notify-blocked', () => updateMasterySettings({ notifyOnBlocked: checked }))}
+                          label="受阻通知"
+                        />
                       </div>
-                      <Switch
-                        compact
-                        checked={status?.campaign.settings.notifyOnBlocked !== false}
-                        onChange={(checked) => void runAction('settings:notify-blocked', () => updateMasterySettings({ notifyOnBlocked: checked }))}
-                        label="受阻通知"
-                      />
                     </div>
                   </div>
                 </div>
 
-                <div className="px-4 py-3">
+                <div className="shrink-0 px-4 py-2.5">
                   {actionError && <div className="mb-3 rounded-xl px-3 py-2 text-xs status-danger">{actionError}</div>}
                   <div className="flex flex-wrap gap-2">
                     {campaignStatus === 'running' ? (
@@ -1300,14 +1298,22 @@ export default function MasteryTrainingWorkspace() {
 
           {sklandError && <div className="rounded-xl px-3 py-2 text-xs status-danger">{sklandError}</div>}
 
-          <div className="space-y-2 rounded-xl border border-[var(--app-border)] p-3">
+          <form
+            className="space-y-2 rounded-xl border border-[var(--app-border)] p-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (sklandPending === null) void loginSklandAccount()
+            }}
+          >
             <div className="text-sm font-medium text-primary">账号密码登录</div>
             <p className="text-xs leading-5 text-tertiary">
               使用森空岛手机号和密码；登录时会向数美请求设备标识，密码会加密保存，凭证过期时自动重新登录。
             </p>
             <Input
               label="手机号"
+              name="skland-account"
               type="text"
+              autoComplete="username"
               value={sklandAccount}
               onChange={setSklandAccount}
               placeholder="森空岛账号手机号"
@@ -1315,49 +1321,78 @@ export default function MasteryTrainingWorkspace() {
             />
             <Input
               label="密码"
+              name="skland-password"
               type="password"
+              autoComplete="current-password"
               value={sklandPassword}
               onChange={setSklandPassword}
               placeholder="森空岛密码"
               disabled={sklandPending !== null}
             />
             <Button
+              type="submit"
               variant="primary"
               size="sm"
-              onClick={() => void loginSklandAccount()}
               loading={sklandPending === 'login'}
               loadingText="登录中"
               disabled={sklandPending !== null}
             >
               登录并同步
             </Button>
-          </div>
+          </form>
 
-          <div className="text-xs font-medium text-tertiary">或使用已有凭证</div>
-          <Input
-            label="Cred"
-            type="password"
-            value={sklandCred}
-            onChange={setSklandCred}
-            placeholder="森空岛 cred（32 位）"
-            disabled={sklandPending !== null}
-          />
-          <Input
-            label="Token"
-            type="password"
-            value={sklandToken}
-            onChange={setSklandToken}
-            placeholder="森空岛登录 token"
-            disabled={sklandPending !== null}
-          />
-          <Input
-            label="角色 UID（可选）"
-            type="text"
-            value={sklandUid}
-            onChange={setSklandUid}
-            placeholder="多角色绑定时指定，留空使用第一个"
-            disabled={sklandPending !== null}
-          />
+          <form
+            className="space-y-2"
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (sklandPending === null) void saveSkland(true)
+            }}
+          >
+            <div className="text-xs font-medium text-tertiary">或使用已有凭证</div>
+            <Input
+              label="Cred"
+              name="skland-cred"
+              type="password"
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-1p-ignore=""
+              data-lpignore="true"
+              data-form-type="other"
+              value={sklandCred}
+              onChange={setSklandCred}
+              placeholder="森空岛 cred（32 位）"
+              disabled={sklandPending !== null}
+            />
+            <Input
+              label="Token"
+              name="skland-token"
+              type="password"
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-1p-ignore=""
+              data-lpignore="true"
+              data-form-type="other"
+              value={sklandToken}
+              onChange={setSklandToken}
+              placeholder="森空岛登录 token"
+              disabled={sklandPending !== null}
+            />
+            <Input
+              label="角色 UID（可选）"
+              name="skland-uid"
+              type="text"
+              autoComplete="off"
+              value={sklandUid}
+              onChange={setSklandUid}
+              placeholder="多角色绑定时指定，留空使用第一个"
+              disabled={sklandPending !== null}
+            />
+          </form>
 
           {sklandError && <div className="rounded-xl px-3 py-2 text-xs status-danger">{sklandError}</div>}
 

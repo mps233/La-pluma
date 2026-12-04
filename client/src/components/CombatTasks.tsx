@@ -1,20 +1,17 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import '../styles/pages/combat.css'
 import { maaApi, searchCopilot, searchParadoxCopilot, type ManualCopilotSetResult, type ScheduleExecutionResultData } from '../services/api'
-import { motion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { Check, ChevronRight, Eye, FileText, Info, List, Play, Puzzle, Search, Settings2, ShieldCheck, Square, StarFilled } from '@/icons'
+import { Check, ChevronRight, Eye, FileText, Info, List, Play, Puzzle, Search, Settings2, ShieldCheck, Square, StarFilled, X } from '@/icons'
 import Icons from './Icons'
-import { PageHeader, Button, Card, EmptyState, SmoothPanel, TruncatedText, SwipeModePager, Select } from './common'
+import { PageHeader, Button, IconButton, Card, EmptyState, SmoothPanel, TruncatedText, SwipeModePager, Select, Switch } from './common'
 import { ConfirmDialog } from './common/Modal'
 import StatusMark from './common/StatusMark'
-import { CheckboxField } from '@/components/common/fields'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore } from '@/state'
 import { useRunStore } from '@/state'
 import type { RunTaskResult } from '../types/run'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
-import ScreenMonitor from './ScreenMonitor'
 import CombatExecutionProgress from './CombatExecutionProgress'
 import { useCopilotItemFollow } from '../hooks/useCopilotItemFollow'
 import { waitForTaskIdle } from '../utils/taskStatus'
@@ -200,22 +197,13 @@ function CopilotOperatorChips({ operators }: { operators: string[] }) {
     <div className="combat-info-operators">
       <span className="combat-info-metric-label">干员</span>
       <div className="combat-info-operator-chips">
-        {operators.slice(0, 10).map((operator, index) => (
+        {operators.slice(0, 12).map((operator, index) => (
           <span key={`${operator}-${index}`} className="combat-info-operator-chip">{operator}</span>
         ))}
-        {operators.length > 10 && (
-          <span className="combat-info-operator-chip is-more">+{operators.length - 10}</span>
+        {operators.length > 12 && (
+          <span className="combat-info-operator-chip is-more">+{operators.length - 12}</span>
         )}
       </div>
-    </div>
-  )
-}
-
-function CopilotInfoFooter({ meta, onClear }: { meta: ReactNode; onClear: () => void }) {
-  return (
-    <div className="combat-info-footer">
-      <span className="combat-info-footer-meta">{meta}</span>
-      <Button onClick={onClear} variant="ghost" size="sm" className="shrink-0 text-xs">清除预览</Button>
     </div>
   )
 }
@@ -839,7 +827,7 @@ export default function CombatTasks() {
         ]},
         { key: 'supportName', label: '助战干员名称', type: 'text', param: '--support-unit-name', placeholder: '干员名称' },
         { key: 'allowOneMissingOperator', label: '缺 1\u00A0名干员时允许助战补位', type: 'checkbox', param: '', helper: '活动作业会跳过缺 2\u00A0名及以上干员的候选；缺 1\u00A0名时需把上方助战模式设为“缺一个时使用”或指定缺失干员。' },
-        { key: 'userAdditional', label: '追加干员', type: 'text', param: '', placeholder: '干员名:技能，多个用逗号分隔', helper: '仅自动编队生效；技能填 1-3，留空使用默认' },
+        { key: 'userAdditional', label: '追加干员', type: 'text', param: '', placeholder: '干员名:技能，逗号分隔', helper: '仅自动编队生效；技能填 1-3，留空使用默认' },
       ],
       ssscopilot: [
         { key: 'loopTimes', label: '循环次数', type: 'number', param: '--loop-times', placeholder: '1' },
@@ -1744,1044 +1732,1314 @@ export default function CombatTasks() {
     }
   }
 
-  const renderAdvancedOptions = (task: CombatTask) => {
-    const options = getAdvancedOptions(task.id)
-    if (options.length === 0) return null
+  const formatFormationLabel = (mode: FormationMode): string => {
+    switch (mode) {
+      case 'on':
+        return '自动编队'
+      case 'off':
+        return '保留当前'
+      default:
+        return '自动决定'
+    }
+  }
 
+  const formatRaidLabel = (value: unknown): string => {
+    const raid = normalizeRaidValue(value)
+    if (raid === 'raid') return '突袭模式'
+    if (raid === 'both') return '普通+突袭'
+    return '普通模式'
+  }
+
+  const formatSupportUsageLabel = (value: unknown): string => {
+    switch (String(value || '0')) {
+      case '1':
+        return '缺一个时使用'
+      case '2':
+        return '指定助战'
+      case '3':
+        return '随机助战'
+      default:
+        return '不使用助战'
+    }
+  }
+
+  const renderCopilotSettingsPanel = (task: CombatTask) => {
+    const options = getAdvancedOptions(task.id)
     const advanced = advancedParams[task.id] || {}
+    const optionByKey = new Map(options.map(option => [option.key, option]))
+    const loopOption = optionByKey.get('loopTimes')
+    const formationIndexOption = optionByKey.get('formationIndex')
+    const supportUsageOption = optionByKey.get('supportUsage')
+    const supportNameOption = optionByKey.get('supportName')
+    const userAdditionalOption = optionByKey.get('userAdditional')
+    const toggleOptions = options.filter(option => option.type === 'checkbox')
+    const loopDisplay = String(advanced.loopTimes || '1').trim() || '1'
+
+    const renderFieldControl = (option: CombatAdvancedOption | undefined) => {
+      if (!option) return null
+      const controlId = `combat-${task.id}-${option.key}`
+      if (option.type === 'select' && option.options) {
+        return (
+          <div key={option.key} className="combat-field min-w-0">
+            <label htmlFor={controlId} className="combat-field-label">{option.label}</label>
+            <Select
+              id={controlId}
+              name={`maa-${task.id}-${option.key}`}
+              value={(advanced[option.key] as string) || (option.options[0]?.value || '')}
+              onChange={(value) => handleAdvancedChange(task.id, option.key, value)}
+              options={option.options.map(opt => ({ value: opt.value, label: opt.label }))}
+              className="min-w-0"
+            />
+          </div>
+        )
+      }
+      return (
+        <div key={option.key} className="combat-field min-w-0">
+          <label htmlFor={controlId} className="combat-field-label">{option.label}</label>
+          <input
+            id={controlId}
+            type={option.type}
+            name={`maa-${task.id}-${option.key}`}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={(advanced[option.key] as string) || ''}
+            onChange={(e) => handleAdvancedChange(task.id, option.key, e.target.value)}
+            placeholder={option.placeholder}
+            className="app-input app-native-control min-h-11 w-full min-w-0 control-surface"
+          />
+        </div>
+      )
+    }
 
     return (
-      <motion.div
-        className="mt-3 space-y-3 border-t border-[var(--app-border)] pt-3"
-        initial={{ opacity: 0, height: 0 }}
-        animate={{ opacity: 1, height: "auto" }}
-        transition={{ duration: 0.3 }}
-      >
-        {options.map(option => {
-          const controlId = `combat-${task.id}-${option.key}`
-          return (
-          <div key={option.key} className="min-w-0">
-            {option.type === 'checkbox' ? (
-              <label htmlFor={controlId} className="group flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2 py-2 text-sm text-secondary">
-                <CheckboxField
-                  id={controlId}
-                  checked={advanced[option.key] as boolean || false}
-                  onChange={(checked) => handleAdvancedChange(task.id, option.key, checked)}
-                />
-                <span className="min-w-0 truncate transition-colors group-hover:text-[var(--app-accent)]">{option.label}</span>
-              </label>
-            ) : option.type === 'select' && option.options ? (
-              <div className="grid min-w-0 gap-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-                <label htmlFor={controlId} className="text-sm text-secondary">{option.label}</label>
+      <SmoothPanel className="combat-settings-panel" surfaceClassName="combat-panel-surface">
+        <div className="combat-panel-heading">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="combat-info-icon" aria-hidden="true">
+              <Settings2 size={15} strokeWidth={1.9} />
+            </span>
+            <h5 className="combat-info-title">执行设置</h5>
+            <span className="hidden truncate text-xs text-tertiary sm:inline">编队、模式、助战与运行开关</span>
+          </div>
+          <span className="combat-info-kind">
+            {formatRaidLabel(advanced.raid)} · {keepNumberWithUnit(`${loopDisplay} 次`)}
+          </span>
+        </div>
+
+        <div className="combat-settings-body app-single-screen-scroll">
+          {/* 策略与编队参数（3 列网格） */}
+          <section className="combat-settings-group" aria-label="策略与编队">
+            <div className="combat-settings-grid-3">
+              <div className="combat-field min-w-0">
+                <label htmlFor="combat-copilot-formation" className="combat-field-label">编队</label>
                 <Select
-                  id={controlId}
-                  name={`maa-${task.id}-${option.key}`}
-                  value={(advanced[option.key] as string) || (option.options[0]?.value || '')}
-                  onChange={(value) => handleAdvancedChange(task.id, option.key, value)}
-                  options={option.options.map(opt => ({ value: opt.value, label: opt.label }))}
+                  id="combat-copilot-formation"
+                  name="maa-copilot-formation"
+                  value={getFormationMode(task.id)}
+                  onChange={(value) => setAutoFormation({ ...autoFormation, [task.id]: value as FormationMode })}
+                  options={[
+                    { value: 'auto', label: '自动决定' },
+                    { value: 'on', label: '自动编队' },
+                    { value: 'off', label: '保留当前编队' },
+                  ]}
                   className="min-w-0"
                 />
               </div>
-            ) : (
-              <div className="grid min-w-0 gap-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-                <label htmlFor={controlId} className="text-sm text-secondary">{option.label}</label>
-                <input
-                  id={controlId}
-                  type={option.type}
-                  name={`maa-${task.id}-${option.key}`}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={advanced[option.key] as string || ''}
-                  onChange={(e) => handleAdvancedChange(task.id, option.key, e.target.value)}
-                  placeholder={option.placeholder}
-                  className="app-input app-native-control min-h-11 min-w-0 control-surface"
+
+              <div className="combat-field min-w-0">
+                <label htmlFor="combat-copilot-raid" className="combat-field-label">模式</label>
+                <Select
+                  id="combat-copilot-raid"
+                  name="maa-copilot-raid"
+                  value={normalizeRaidValue(advanced.raid)}
+                  onChange={(value) => handleAdvancedChange(task.id, 'raid', value)}
+                  options={[
+                    { value: 'normal', label: '普通模式' },
+                    { value: 'raid', label: '突袭模式' },
+                    { value: 'both', label: '普通+突袭' },
+                  ]}
+                  className="min-w-0"
                 />
               </div>
-            )}
-            {option.helper && (
-              <p className="mt-1 text-xs leading-relaxed text-tertiary">{option.helper}</p>
-            )}
-          </div>
-          )
-        })}
-      </motion.div>
+
+              <div className="combat-field min-w-0">
+                <label htmlFor="combat-copilot-set-mode" className="combat-field-label">作业集</label>
+                <Select
+                  id="combat-copilot-set-mode"
+                  name="maa-copilot-set-mode"
+                  value={copilotSetExecutionMode}
+                  onChange={(value) => setCopilotSetExecutionMode(value as CopilotSetExecutionMode)}
+                  options={[
+                    { value: 'cli', label: '连续执行' },
+                    { value: 'manual', label: '手动逐关' },
+                  ]}
+                  className="min-w-0"
+                />
+              </div>
+
+              {renderFieldControl(loopOption)}
+              {renderFieldControl(formationIndexOption)}
+              {renderFieldControl(supportUsageOption)}
+            </div>
+
+            <div className="combat-settings-grid mt-2.5">
+              {renderFieldControl(supportNameOption)}
+              {renderFieldControl(userAdditionalOption)}
+            </div>
+
+            <p className="combat-settings-hint">
+              {copilotSetExecutionMode === 'manual'
+                ? '每关完成后暂停，请先在游戏中进入下一关界面，再点击“开始下一关”。'
+                : showUnsupportedStageHint
+                  ? '所选关卡属于 EX/特殊关卡，MAA 导航资源不支持自动进入；请先手动进入活动关卡地图，再点“立即执行”。'
+                  : canAutoNavigateActivity
+                    ? `已匹配当前活动${activityNavigationMatch.context?.name ? `「${activityNavigationMatch.context.name}」` : ''}的关卡；执行时会先重启游戏，再自动进入活动并选中关卡。`
+                    : activityNavigationMatch.matched
+                      ? (activityNavigationMatch.context?.reason || '这些关卡属于当前活动，但未找到自动导航资源；执行前请先手动进入活动关卡地图。')
+                      : '作业集拆分执行时“自动决定”会启用自动编队；需要逐关确认时可切换为手动逐关。'}
+            </p>
+          </section>
+
+          {/* 运行开关（2×2 网格） */}
+          {toggleOptions.length > 0 && (
+            <section className="combat-settings-group" aria-label="运行开关">
+              <div className="combat-toggle-grid">
+                {toggleOptions.map(option => {
+                  const controlId = `combat-${task.id}-${option.key}`
+                  const shortHelper = option.key === 'allowOneMissingOperator'
+                    ? '活动缺 1 人时需配合上方助战模式'
+                    : option.key === 'addTrust'
+                      ? '自动补入未满信赖的干员'
+                      : option.key === 'useSanityPotion'
+                        ? '理智不足时自动使用理智药'
+                        : option.helper
+                  return (
+                    <div key={option.key} className="combat-toggle-card">
+                      <div className="min-w-0 flex-1">
+                        <label htmlFor={controlId} className="block cursor-pointer text-xs font-medium text-primary">
+                          {option.label}
+                        </label>
+                        {shortHelper && (
+                          <p className="mt-0.5 truncate text-[11px] leading-4 text-tertiary" title={option.helper || shortHelper}>
+                            {shortHelper}
+                          </p>
+                        )}
+                      </div>
+                      <Switch
+                        id={controlId}
+                        label={option.label}
+                        checked={Boolean(advanced[option.key])}
+                        onChange={(checked) => handleAdvancedChange(task.id, option.key, checked)}
+                        compact
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      </SmoothPanel>
     )
   }
 
+  const renderCopilotInfoPanel = () => {
+    if (activeCombatMode !== 'copilot') return null
+    const advanced = advancedParams.copilot || {}
+    const loopDisplay = String(advanced.loopTimes || '1').trim() || '1'
+    const isSet = copilotSetInfo?.type === 'set' && Boolean(copilotSetInfo.copilots?.length)
+    const setCopilots = isSet ? copilotSetInfo!.copilots! : []
+    const currentIndex = effectiveCurrentIndex
+    const currentSetCopilot = isSet ? (setCopilots[currentIndex] || setCopilots[0]) : null
+    const headerMeta = copilotSetInfo
+      ? (copilotSetInfo.type === 'set'
+        ? `prts://s${copilotSetInfo.id}${copilotSetInfo.note ? ` · ${copilotSetInfo.note}` : ''}`
+        : `prts://${copilotSetInfo.id}`)
+      : null
 
-  const renderCopilotPanel = () => (
-    <div className="app-stack-section">
-      {tasks.filter(task => task.id === 'copilot').map((task) => {
-            return (
-              <Card
-                key={task.id}
-                smoothCorners
-                className="combat-task-card !p-0"
-              >
-                <div className="combat-task-heading flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                  <div className="flex min-w-0 items-center gap-4">
-                    <div className="combat-task-icon">
-                      {task.icon}
-                    </div>
-                    <div className="min-w-0">
-                      <TruncatedText as="h4" tooltip={task.name} className="text-lg font-semibold text-primary">{task.name}</TruncatedText>
-                      <p className="app-prose-zh mt-1 text-sm leading-relaxed text-secondary">{task.description}</p>
-                    </div>
-                  </div>
+    return (
+      <aside className="combat-info-column" aria-label="作业信息">
+        <SmoothPanel
+          className="combat-info-panel"
+          surfaceClassName="combat-info-surface"
+        >
+          <div className="combat-info-header">
+            <span className="combat-info-icon" aria-hidden="true">
+              <Info size={15} strokeWidth={1.9} />
+            </span>
+            <h5 className="combat-info-title">作业信息</h5>
+            {copilotSetInfo ? (
+              <span className={`combat-info-kind${copilotSetInfo.type === 'set' ? ' is-set' : ''}`}>
+                {copilotSetInfo.type === 'set' ? '作业集' : '单个作业'}
+              </span>
+            ) : (
+              <span className="combat-info-kind">等待预览</span>
+            )}
+            {copilotSetInfo ? (
+              <div className="ml-auto flex min-w-0 items-center gap-1.5">
+                {headerMeta && (
+                  <span className="combat-info-footer-meta hidden sm:inline font-mono">{headerMeta}</span>
+                )}
+                {currentSetCopilot && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0 text-xs"
+                    onClick={() => focusCopilotListItem(currentIndex)}
+                  >
+                    定位
+                  </Button>
+                )}
+                <Button
+                  onClick={() => setCopilotSetInfo(null)}
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 text-xs"
+                >
+                  清除预览
+                </Button>
+              </div>
+            ) : (
+              <span className="ml-auto hidden truncate text-xs text-tertiary md:inline">
+                预览作业后展示关卡进度与干员信息
+              </span>
+            )}
+          </div>
 
-                  {isRunning ? (
-                    <Button
-                      onClick={handleStopTask}
-                      disabled={isStopping}
-                      loading={isStopping}
-                      loadingText="正在终止"
-                      variant="danger"
-                      size="md"
-                      icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined}
-                      className="combat-task-run-button min-h-11 px-4 text-sm sm:px-6"
-                    >
-                      终止执行
-                    </Button>
-                  ) : (
-                    <Button
-                      onClick={() => handleExecute(task)}
-                      disabled={!automationAvailable || waitingForNextCopilot}
-                      title={!automationAvailable ? unavailableMessage : waitingForNextCopilot ? '请先继续或取消当前作业集' : undefined}
-                      variant="primary"
-                      size="md"
-                      icon={<Play size={15} fill="currentColor" aria-hidden="true" />}
-                      className="combat-task-run-button min-h-11 px-4 text-sm sm:px-6"
-                    >
-                      立即执行
-                    </Button>
-                  )}
-                </div>
+          <div className="combat-info-body app-single-screen-scroll">
+            {copilotSetInfo ? (
+              isSet ? (
+                (() => {
+                  const total = setCopilots.length
+                  const selectedCount = selectedCopilotIndexes.size
+                  const completed = copilotSetResults.filter(r => r.success && selectedCopilotIndexes.has(r.index)).length
+                  const operators = splitOperatorNames(currentSetCopilot?.operators)
+                  const currentStage = currentSetCopilot?.stage || (currentSetCopilot ? `第 ${currentIndex + 1} 关` : '—')
 
-                {/* 作业配置区 */}
-                <div className="combat-copilot-layout">
-                  {/* 左栏：设置项 */}
-                  <div className="space-y-3 xl:sticky xl:top-24">
-                    <div className="combat-workspace-section">
-                      <h5 className="mb-3 flex items-center space-x-2 text-sm font-semibold text-primary">
-                        <Settings2 className="w-4 h-4 brand-text" aria-hidden="true" />
-                        <span>执行设置</span>
-                      </h5>
+                  return (
+                    <div className="combat-info-stack">
+                      <div className="combat-info-summary-row">
+                        <CopilotMetricGrid items={[
+                          { label: '作业数', value: total },
+                          { label: '已选', value: `${selectedCount}/${total}` },
+                          { label: '已完成', value: completed, tone: completed > 0 ? 'success' : undefined },
+                          { label: '当前关卡', value: currentStage },
+                        ]} />
 
-                      {/* 自动编队 */}
-                      <div className="mb-3 space-y-1.5">
-                        <div className="flex items-center space-x-2">
-                          <label htmlFor="combat-copilot-formation" className="w-12 shrink-0 text-xs text-secondary">编队</label>
-                          <Select
-                            id="combat-copilot-formation"
-                            name="maa-copilot-formation"
-                            value={getFormationMode(task.id)}
-                            onChange={(value) => setAutoFormation({ ...autoFormation, [task.id]: value as FormationMode })}
-                            options={[
-                              { value: 'auto', label: '自动决定' },
-                              { value: 'on', label: '自动编队' },
-                              { value: 'off', label: '保留当前编队' },
-                            ]}
-                            className="min-w-0 flex-1"
-                          />
-                        </div>
-                        <p className="pl-14 text-xs leading-relaxed text-tertiary">
-                          作业集拆分执行时，“自动决定”会启用自动编队；单作业会使用默认设置。
-                        </p>
-                      </div>
-
-                      {/* 突袭模式 */}
-                      <div className="mb-3 flex items-center space-x-2">
-                        <label htmlFor="combat-copilot-raid" className="w-12 shrink-0 text-xs text-secondary">模式</label>
-                        <Select
-                          id="combat-copilot-raid"
-                          name="maa-copilot-raid"
-                          value={normalizeRaidValue(advancedParams[task.id]?.raid)}
-                          onChange={(value) => handleAdvancedChange(task.id, 'raid', value)}
-                          options={[
-                            { value: 'normal', label: '普通模式' },
-                            { value: 'raid', label: '突袭模式' },
-                            { value: 'both', label: '普通+突袭' },
-                          ]}
-                          className="min-w-0 flex-1"
-                        />
-                      </div>
-
-                      {/* 作业集执行方式 */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center space-x-2">
-                          <label htmlFor="combat-copilot-set-mode" className="w-12 shrink-0 text-xs text-secondary">作业集</label>
-                          <Select
-                            id="combat-copilot-set-mode"
-                            name="maa-copilot-set-mode"
-                            value={copilotSetExecutionMode}
-                            onChange={(value) => setCopilotSetExecutionMode(value as CopilotSetExecutionMode)}
-                            options={[
-                              { value: 'cli', label: '连续执行' },
-                              { value: 'manual', label: '手动逐关' },
-                            ]}
-                            className="min-w-0 flex-1"
-                          />
-                        </div>
-                        <p className="pl-14 text-xs leading-relaxed text-tertiary">
-                          {copilotSetExecutionMode === 'manual'
-                            ? '每关完成后暂停，请先在游戏中进入下一关界面，再点击“开始下一关”。'
-                            : showUnsupportedStageHint
-                              ? '所选关卡属于 EX/特殊关卡，MAA 导航资源不支持自动进入；请先手动进入活动关卡地图，再点“立即执行”。'
-                              : canAutoNavigateActivity
-                                ? `已匹配当前活动${activityNavigationMatch.context?.name ? `「${activityNavigationMatch.context.name}」` : ''}的关卡；执行时会先重启游戏，再自动进入活动并选中关卡。`
-                                : activityNavigationMatch.matched
-                                  ? (activityNavigationMatch.context?.reason || '这些关卡属于当前活动，但未找到自动导航资源；执行前请先手动进入活动关卡地图。')
-                                  : '自动完成整个作业集；中途需要逐关确认时，请切换到手动逐关。'}
-                        </p>
-                      </div>
-
-                      {/* 高级选项 */}
-                      {task.hasAdvanced && (
-                        <details className="combat-advanced-disclosure mt-4">
-                          <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-medium text-secondary">
-                            高级设置
-                          </summary>
-                          {renderAdvancedOptions(task)}
-                        </details>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 中栏：输入框 + 作业列表 */}
-                  <div className="flex min-w-0 flex-col space-y-3">
-                    {activityFallback && (
-                      <div role="status" className="status-warning flex min-h-11 items-center rounded-lg px-3 py-2 text-sm leading-5">
-                        当前活动没有匹配的作业集，点击“立即执行”将按活动关卡逐关运行。
-                      </div>
-                    )}
-                    <div className="combat-workspace-section">
-                      <div className="flex gap-2">
-                        <label htmlFor="combat-copilot-uri" className="sr-only">作业链接、本地路径或关卡名</label>
-                        <input
-                          ref={copilotSearchInputRef}
-                          id="combat-copilot-uri"
-                          type="text"
-                          name="maa-copilot-uri"
-                          autoComplete="off"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          inputMode="text"
-                          placeholder="输入作业链接，或输入关卡名搜索"
-                          value={taskInputs[task.id] || ''}
-                          onChange={(e) => handleInputChange(task.id, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
-                            e.preventDefault()
-                            handleCopilotSubmit()
-                          }}
-                          className="app-input app-native-control min-h-11 min-w-0 flex-1 font-mono control-surface"
-                        />
-                        <Button
-                          onClick={handleCopilotSubmit}
-                          disabled={isLoadingSet || isSearchingCopilot || !taskInputs[task.id]?.trim()}
-                          loading={isCopilotLinkInput(taskInputs[task.id] || '') ? isLoadingSet : isSearchingCopilot}
-                          loadingText={isCopilotLinkInput(taskInputs[task.id] || '') ? '预览中' : '搜索中'}
-                          variant="secondary"
-                          size="md"
-                          className="shrink-0 px-3"
-                          aria-label={isCopilotLinkInput(taskInputs[task.id] || '') ? '预览作业' : '搜索关卡作业'}
-                          icon={
-                            !isLoadingSet && !isSearchingCopilot && (
-                              isCopilotLinkInput(taskInputs[task.id] || '') ? (
-                                <Eye className="w-4 h-4" aria-hidden="true" />
-                              ) : (
-                                <Search className="h-4 w-4" strokeWidth={2} />
-                              )
-                            )
-                          }
-                        >
-                          {!isLoadingSet && !isSearchingCopilot && (isCopilotLinkInput(taskInputs[task.id] || '') ? '预览' : '搜索')}
-                        </Button>
-                      </div>
-                      {copilotSearchResult && copilotSearchResult.copilots && (
-                        <div className="mt-3 border-t border-[var(--app-border)] pt-3">
-                          <div className="mb-2 flex items-center justify-between gap-4 px-1">
-                            <h5 id="combat-copilot-search-heading" className="text-xs font-semibold text-secondary">搜索结果</h5>
-                            <span id="combat-copilot-search-count" className="shrink-0 whitespace-nowrap text-xs tabular-nums text-tertiary">
-                              {copilotSearchResult.copilots.length} 个作业 · 点击预览
-                            </span>
-                          </div>
-                          <p id="combat-copilot-search-hint" className="sr-only">选择结果后将预览作业</p>
-                          <div className="combat-search-results-shell">
-                            <div
-                              className="combat-search-results-scroll"
-                              role="group"
-                              aria-labelledby="combat-copilot-search-heading"
-                              aria-describedby="combat-copilot-search-count combat-copilot-search-hint"
-                            >
-                              {copilotSearchResult.copilots.map((copilot, idx) => {
-                                const resultTitle = copilot.title?.trim() || copilot.uri
-                                const isRecommended = copilotSearchResult.recommended
-                                  ? copilot.uri === copilotSearchResult.recommended.uri
-                                  : idx === 0
-                                return (
-                                  <button
-                                    key={copilot.id}
-                                    type="button"
-                                    onClick={(event) => {
-                                      const keyboardActivated = event.detail === 0
-                                      setCopilotSearchResult(null)
-                                      void applyCopilotUri(copilot.uri)
-                                      if (keyboardActivated) {
-                                        copilotSearchInputRef.current?.focus({ preventScroll: true })
-                                      }
-                                    }}
-                                    className="group flex w-full shrink-0 items-start gap-2.5 rounded-[var(--app-radius-md)] px-3 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)] active:bg-[var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] motion-reduce:transition-none"
-                                  >
-                                    <span className="flex min-w-0 flex-1 flex-col">
-                                      <span className="break-words text-sm font-semibold leading-5 text-primary">{resultTitle}</span>
-                                      <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                        <span className="break-all font-mono text-[11px] leading-4 text-tertiary">{copilot.uri}</span>
-                                        {isRecommended && (
-                                          <span className="whitespace-nowrap rounded-full px-2 text-[11px] font-semibold leading-4 brand-chip">推荐</span>
-                                        )}
-                                      </span>
-                                    </span>
-                                    <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-tertiary transition-colors group-hover:text-secondary motion-reduce:transition-none" aria-hidden="true" />
-                                  </button>
-                                )
-                              })}
+                        {currentSetCopilot && (
+                          <div className="combat-info-next-inline">
+                            <span className="combat-info-metric-label">{isRunning ? '当前作业' : '下一作业'}</span>
+                            <div className="combat-info-next-inline-value">
+                              <span className="truncate font-semibold text-primary">
+                                {currentSetCopilot.name || `作业 #${currentSetCopilot.id}`}
+                              </span>
+                              <span className="combat-info-uri shrink-0 text-[11px] text-tertiary">
+                                prts://{currentSetCopilot.id}
+                              </span>
                             </div>
                           </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 作业列表 - 占据剩余空间 */}
-                    <div className="combat-workspace-section combat-job-list-section flex flex-1 flex-col">
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-4">
-                        <h5 className="flex items-center space-x-2 text-sm font-semibold text-primary">
-                          <List className="w-4 h-4 brand-text" aria-hidden="true" />
-                          <span>作业列表</span>
-                        </h5>
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                        {copilotSetInfo?.type === 'set' && copilotSetInfo.copilots && !isRunning && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => setResetProgressDialogOpen(true)}
-                              disabled={isResettingProgress}
-                              className="min-h-11 px-1 text-xs text-secondary transition-colors hover:text-[var(--app-accent)] disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {isResettingProgress ? '重置中...' : '重置进度'}
-                            </button>
-                            <span className="h-3 w-px bg-[var(--app-border)]" />
-                            <button
-                              onClick={() => {
-                                if (selectedCopilotIndexes.size === copilotSetInfo.copilots!.length) {
-                                  applySelectedCopilotIndexes(new Set(), copilotSetInfo.id)
-                                } else {
-                                  applySelectedCopilotIndexes(new Set(copilotSetInfo.copilots!.map((_, idx) => idx)), copilotSetInfo.id)
-                                }
-                              }}
-                              className="min-h-11 px-1 text-xs brand-text transition-colors hover:underline"
-                            >
-                              {selectedCopilotIndexes.size === copilotSetInfo.copilots.length ? '清空待执行' : '全选待执行'}
-                            </button>
-                          </div>
                         )}
-                        </div>
                       </div>
 
-                      {/* 作业集预览 */}
-                      {copilotSetInfo?.type === 'set' && copilotSetInfo.copilots && copilotSetInfo.copilots.length > 0 ? (
-                        <>
-                          {(() => {
-                            const total = copilotSetInfo.copilots.length
-                            const pendingCount = selectedCopilotIndexes.size
-                            const completedCount = total - pendingCount
-                            const failedCount = copilotSetResults.filter(result => !result.success).length
-                            const nextIndex = copilotSetInfo.copilots.findIndex((_, idx) => selectedCopilotIndexes.has(idx))
-                            const nextCopilot = nextIndex >= 0 ? copilotSetInfo.copilots[nextIndex] : null
-                            return (
-                              <div className="mb-3 border-y border-[var(--app-border)] py-3">
-                                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-medium text-tertiary">续跑进度</div>
-                                    <div className="mt-1 text-sm font-semibold text-primary">
-                                      {nextCopilot ? keepNumberWithUnit(`下次从第 ${nextIndex + 1} 关继续`) : '作业集已完成'}
-                                    </div>
-                                    <div className="mt-1 truncate text-xs text-tertiary">
-                                      {copilotSetResults.length > 0 ? keepNumberWithUnit(`本次已执行 ${copilotSetResults.length} 个`) : keepNumberWithUnit(`共 ${total} 个作业`)}
-                                    </div>
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-1.5">
-                                    <span className="rounded-md px-2 py-1 text-[11px] brand-chip">待 {pendingCount}</span>
-                                    <span className="rounded-md border border-[var(--app-border)] px-2 py-1 text-[11px] text-secondary">完成 {completedCount}</span>
-                                    <span className={`rounded-md border px-2 py-1 text-[11px] ${failedCount > 0 ? 'status-danger border-transparent' : 'border-[var(--app-border)] text-secondary'}`}>失败 {failedCount}</span>
-                                  </div>
-                                </div>
-                                <div className="mt-3">
-                                  <div className="h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-                                    <div
-                                      className="h-full bg-[var(--app-accent)] transition-all duration-300"
-                                      style={{ width: `${total > 0 ? (completedCount / total) * 100 : 0}%` }}
-                                    />
-                                  </div>
-                                  {nextCopilot ? (
-                                    <div className="mt-2 flex min-w-0 items-center gap-2 border-t border-[var(--app-border)] pt-2 text-xs">
-                                      <span className="shrink-0 text-tertiary">续跑目标</span>
-                                      <span className="font-mono brand-text">prts://{nextCopilot.id}</span>
-                                      <TruncatedText
-                                        as="span"
-                                        className="min-w-0 text-secondary"
-                                        triggerClassName="flex-1 min-w-0"
-                                        tooltip={nextCopilot.stage || nextCopilot.name || `第 ${nextIndex + 1} 关`}
-                                      >
-                                        {nextCopilot.stage || nextCopilot.name || `第 ${nextIndex + 1} 关`}
-                                      </TruncatedText>
-                                    </div>
-                                  ) : (
-                                    <div className="mt-2 border-t border-[var(--app-border)] pt-2 text-xs text-tertiary">
-                                      需要重打时点击“重置进度”。
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )
-                          })()}
+                      <CopilotOperatorChips operators={operators} />
+                    </div>
+                  )
+                })()
+              ) : (
+                (() => {
+                  const operators = splitOperatorNames(copilotSetInfo.operators)
 
-                          <CombatExecutionProgress run={runBelongsToSet ? currentRun : null} visible={runBelongsToSet} />
+                  return (
+                    <div className="combat-info-stack">
+                      <div className="combat-info-copilot-name truncate" title={copilotSetInfo.name}>{copilotSetInfo.name}</div>
+                      <CopilotMetricGrid items={[
+                        { label: '关卡', value: copilotSetInfo.stage || '—' },
+                        { label: '干员', value: operators.length },
+                        { label: '作业编号', value: `#${copilotSetInfo.id}` },
+                        { label: '状态', value: '已加载' },
+                      ]} />
 
-                          {/* 当前作业卡片 */}
-                          {(() => {
-                            const currentCopilot = copilotSetInfo.copilots[effectiveCurrentIndex] ?? null
-                            return waitingForNextCopilot && currentCopilot && (
-                              <div className="mb-3 rounded-lg border border-[var(--app-accent)] bg-[var(--app-accent-soft)] p-3">
-                                <div className="flex items-center justify-between mb-2">
-                                  <div className="flex items-center space-x-2">
-                                    <span className="px-2 py-0.5 brand-action text-xs font-medium rounded">下一关</span>
-                                    <span className="text-xs brand-text">第 {effectiveCurrentIndex + 1} / {copilotSetInfo.copilots.length} 关</span>
-                                  </div>
-                                  <span className="font-mono text-xs brand-text">prts://{currentCopilot.id}</span>
-                                </div>
-                                <p className="text-sm font-medium text-primary">{currentCopilot.name || `作业 #${currentCopilot.id}`}</p>
-                                {currentCopilot.stage && <p className="text-xs text-secondary">{currentCopilot.stage}</p>}
+                      <CopilotOperatorChips operators={operators} />
+                    </div>
+                  )
+                })()
+              )
+            ) : (
+              <div className="combat-info-idle-metrics">
+                <div className="combat-overview-tile">
+                  <span className="combat-info-metric-label">编队策略</span>
+                  <span className="combat-info-metric-value">{formatFormationLabel(getFormationMode('copilot'))}</span>
+                </div>
+                <div className="combat-overview-tile">
+                  <span className="combat-info-metric-label">作战模式</span>
+                  <span className="combat-info-metric-value">{formatRaidLabel(advanced.raid)}</span>
+                </div>
+                <div className="combat-overview-tile">
+                  <span className="combat-info-metric-label">循环次数</span>
+                  <span className="combat-info-metric-value">{keepNumberWithUnit(`${loopDisplay} 次`)}</span>
+                </div>
+                <div className="combat-overview-tile">
+                  <span className="combat-info-metric-label">助战策略</span>
+                  <span className="combat-info-metric-value">{formatSupportUsageLabel(advanced.supportUsage)}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </SmoothPanel>
+      </aside>
+    )
+  }
 
-                                <div className="mt-3 pt-3 border-t border-[var(--app-border)]">
-                                  <p className="text-xs brand-text mb-2">请在游戏中进入下一关界面后点击继续</p>
-                                  <div className="flex space-x-2">
-                                    <Button
-                                      onClick={handleStartNextCopilot}
-                                      disabled={!automationAvailable}
-                                      title={!automationAvailable ? unavailableMessage : undefined}
-                                      variant="primary"
-                                      size="md"
-                                      fullWidth
-                                    >
-                                      开始下一关
-                                    </Button>
-                                    <Button onClick={handleCancelCopilotSet} variant="secondary" size="md">取消</Button>
-                                  </div>
-                                </div>
-                              </div>
-                            )
-                          })()}
+  const renderCopilotPanel = () => (
+    <div className="combat-mode-shell-body">
+      {tasks.filter(task => task.id === 'copilot').map((task) => {
+        const hasSet = copilotSetInfo?.type === 'set' && Boolean(copilotSetInfo.copilots?.length)
+        const setList = hasSet ? copilotSetInfo!.copilots! : []
+        const total = setList.length
+        const pendingCount = selectedCopilotIndexes.size
+        const completedCount = total - pendingCount
+        const failedCount = copilotSetResults.filter(result => !result.success).length
+        const nextIndex = hasSet ? setList.findIndex((_, idx) => selectedCopilotIndexes.has(idx)) : -1
 
-                          {/* 作业列表 */}
-                          <div ref={copilotListRef} className="flex-1 divide-y divide-[var(--app-border)] overflow-hidden overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
-                            {copilotSetInfo.copilots.map((copilot, idx) => {
-                              const runEntry = runResultByItem.get(idx)
-                              const runEntryStatus = runEntry?.status
-                              const hasRunEntry = Boolean(runEntry)
-                              const isRunCurrent = runEntryStatus === 'running'
-                              const isRunSuccess = runEntryStatus === 'success'
-                              const isRunFailed = runEntryStatus === 'failed'
-                              const isRunStopped = runEntryStatus === 'stopped'
-                              const isRunSkipped = runEntryStatus === 'skipped'
-                              const localCompleted = copilotSetResults.some(r => r.index === idx)
-                              const localSuccess = copilotSetResults.find(r => r.index === idx)?.success
-                              const isCompleted = hasRunEntry
-                                ? (isRunSuccess || isRunFailed || isRunStopped || isRunSkipped)
-                                : localCompleted
-                              const isSuccess = hasRunEntry ? isRunSuccess : localSuccess
-                              const isCurrent = hasRunEntry
-                                ? isRunCurrent
-                                : (effectiveCurrentIndex === idx && isRunning)
-                              const isSelected = selectedCopilotIndexes.has(idx)
-                              const isPersistedDone = !isSelected && !isCompleted
-                              const isPastCurrent = !hasRunEntry
-                                && isRunning
-                                && copilotSetExecutionMode !== 'manual'
-                                && isSelected
-                                && effectiveCurrentIndex > idx
-                              const isRunQuiet = isRunSkipped || isRunStopped
-                              const battle = isRunCurrent ? validRunBattle : null
-                              const statusLabel = hasRunEntry
-                                ? (isRunCurrent
-                                  ? '执行中'
-                                  : isRunSuccess
-                                    ? '已完成'
-                                    : isRunFailed
-                                      ? '待重试'
-                                      : isRunStopped
-                                        ? '已终止'
-                                        : isRunSkipped
-                                          ? '已完成/跳过'
-                                          : '待执行')
-                                : isCurrent
-                                  ? '执行中'
-                                  : isCompleted
-                                    ? (isSuccess ? '已完成' : '待重试')
-                                    : isPastCurrent
-                                      ? '已完成'
-                                      : isPersistedDone
-                                        ? '已完成/跳过'
-                                        : '待执行'
-                              const statusMarkStatus = hasRunEntry
-                                ? (isRunCurrent
-                                  ? 'running'
-                                  : isRunSuccess
-                                    ? 'done'
-                                    : isRunFailed
-                                      ? 'failed'
-                                      : isRunStopped
-                                        ? 'cancelled'
-                                        : isRunSkipped
-                                          ? 'done'
-                                          : 'pending')
-                                : isCurrent
-                                  ? 'running'
-                                  : isCompleted
-                                    ? (isSuccess ? 'done' : 'failed')
-                                    : isPastCurrent
-                                      ? 'done'
-                                      : isPersistedDone
-                                        ? 'done'
-                                        : 'pending'
-                              const statusMarkColor = hasRunEntry
-                                ? (isRunCurrent
-                                  ? 'var(--app-accent)'
-                                  : isRunFailed
-                                    ? 'var(--app-danger)'
-                                    : isRunStopped
-                                      ? 'var(--app-warning-text)'
-                                      : isRunSuccess || isRunSkipped
-                                        ? 'var(--app-text-soft)'
-                                        : isSelected
-                                          ? 'var(--app-accent)'
-                                          : 'var(--app-text-muted)')
-                                : isCurrent
-                                  ? 'var(--app-accent)'
-                                  : isCompleted && !isSuccess
-                                    ? 'var(--app-danger)'
-                                    : isPastCurrent
-                                      ? 'var(--app-text-soft)'
-                                      : isSelected
-                                        ? 'var(--app-accent)'
-                                        : isPersistedDone
-                                          ? 'var(--app-text-soft)'
-                                          : 'var(--app-text-muted)'
+        return (
+          <div key={task.id} className="combat-mode-frame">
+            {/* 顶部统一命令栏：标题 + 搜索/链接输入 + 立即执行 */}
+            <Card smoothCorners className="combat-task-card combat-command-card !p-0">
+              <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center">
+                <div className="flex min-w-0 shrink-0 items-center gap-3">
+                  <div className="combat-task-icon">
+                    {task.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <TruncatedText as="h4" tooltip={task.name} className="text-base font-semibold text-primary">{task.name}</TruncatedText>
+                    <p className="truncate text-xs text-tertiary">单作业 · 作业集 · 关卡搜索</p>
+                  </div>
+                </div>
 
-                              const handleToggleSelect = () => {
-                                const newSet = new Set(selectedCopilotIndexes)
-                                if (newSet.has(idx)) {
-                                  newSet.delete(idx)
-                                } else {
-                                  newSet.add(idx)
-                                }
-                                applySelectedCopilotIndexes(newSet, copilotSetInfo.id)
-                              }
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <label htmlFor="combat-copilot-uri" className="sr-only">作业链接、本地路径或关卡名</label>
+                  <input
+                    ref={copilotSearchInputRef}
+                    id="combat-copilot-uri"
+                    type="text"
+                    name="maa-copilot-uri"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    inputMode="text"
+                    placeholder="输入作业链接，或输入关卡名搜索"
+                    value={taskInputs[task.id] || ''}
+                    onChange={(e) => handleInputChange(task.id, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
+                      e.preventDefault()
+                      handleCopilotSubmit()
+                    }}
+                    className="app-input app-native-control min-h-11 min-w-0 flex-1 font-mono control-surface"
+                  />
+                  <Button
+                    onClick={handleCopilotSubmit}
+                    disabled={isLoadingSet || isSearchingCopilot || !taskInputs[task.id]?.trim()}
+                    loading={isCopilotLinkInput(taskInputs[task.id] || '') ? isLoadingSet : isSearchingCopilot}
+                    loadingText={isCopilotLinkInput(taskInputs[task.id] || '') ? '预览中' : '搜索中'}
+                    variant="secondary"
+                    size="md"
+                    className="shrink-0 px-3.5"
+                    aria-label={isCopilotLinkInput(taskInputs[task.id] || '') ? '预览作业' : '搜索关卡作业'}
+                    icon={
+                      !isLoadingSet && !isSearchingCopilot && (
+                        isCopilotLinkInput(taskInputs[task.id] || '') ? (
+                          <Eye className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Search className="h-4 w-4" strokeWidth={2} />
+                        )
+                      )
+                    }
+                  >
+                    {!isLoadingSet && !isSearchingCopilot && (isCopilotLinkInput(taskInputs[task.id] || '') ? '预览' : '搜索')}
+                  </Button>
+                </div>
 
+                {isRunning ? (
+                  <Button
+                    onClick={handleStopTask}
+                    disabled={isStopping}
+                    loading={isStopping}
+                    loadingText="正在终止"
+                    variant="danger"
+                    size="md"
+                    icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined}
+                    className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5"
+                  >
+                    终止执行
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() => handleExecute(task)}
+                    disabled={!automationAvailable || waitingForNextCopilot}
+                    title={!automationAvailable ? unavailableMessage : waitingForNextCopilot ? '请先继续或取消当前作业集' : undefined}
+                    variant="primary"
+                    size="md"
+                    icon={<Play size={15} fill="currentColor" aria-hidden="true" />}
+                    className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5"
+                  >
+                    立即执行
+                  </Button>
+                )}
+              </div>
+
+              {activityFallback && (
+                <div role="status" className="status-warning mx-4 mb-3 flex min-h-11 items-center rounded-lg px-3 py-2 text-sm leading-5">
+                  当前活动没有匹配的作业集，点击“立即执行”将按活动关卡逐关运行。
+                </div>
+              )}
+            </Card>
+
+            {/* 下方双列：左窄高作业队列轨 + 右宽信息与设置区 */}
+            <div className="combat-mode-panels">
+              {/* 左列：紧凑全高作业列表 / 搜索结果 / 单作业详情 */}
+              <div className="combat-rail-column">
+                <SmoothPanel className="combat-queue-panel" surfaceClassName="combat-panel-surface">
+                  <div className="combat-panel-heading">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="combat-info-icon" aria-hidden="true">
+                        <List size={15} strokeWidth={1.9} />
+                      </span>
+                      <div className="min-w-0">
+                        <h5 className="combat-info-title">
+                          {copilotSearchResult?.copilots ? '搜索结果' : '作业列表'}
+                        </h5>
+                        {hasSet && !copilotSearchResult?.copilots && (
+                          <p className="combat-panel-subtitle truncate">
+                            {copilotSetResults.length > 0
+                              ? keepNumberWithUnit(`本次已执行 ${copilotSetResults.length} 个`)
+                              : keepNumberWithUnit(`共 ${total} 个作业`)}
+                            {' · '}
+                            {nextIndex >= 0 ? keepNumberWithUnit(`下次第 ${nextIndex + 1} 关`) : '已完成'}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {copilotSearchResult?.copilots ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0 text-xs"
+                        onClick={() => setCopilotSearchResult(null)}
+                      >
+                        关闭
+                      </Button>
+                    ) : hasSet && !isRunning ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setResetProgressDialogOpen(true)}
+                          disabled={isResettingProgress}
+                          className="combat-list-action-btn text-xs text-secondary transition-colors hover:text-[var(--app-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isResettingProgress ? '重置中' : '重置进度'}
+                        </button>
+                        <span className="h-3 w-px bg-[var(--app-border)]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (selectedCopilotIndexes.size === total) {
+                              applySelectedCopilotIndexes(new Set(), copilotSetInfo!.id)
+                            } else {
+                              applySelectedCopilotIndexes(new Set(setList.map((_, idx) => idx)), copilotSetInfo!.id)
+                            }
+                          }}
+                          className="combat-list-action-btn text-xs brand-text transition-colors hover:underline"
+                        >
+                          {selectedCopilotIndexes.size === total ? '清空待执行' : '全选待执行'}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="combat-job-list-section flex min-h-0 flex-1 flex-col">
+                    {/* 搜索结果视图 */}
+                    {copilotSearchResult && copilotSearchResult.copilots ? (
+                      <div className="flex min-h-0 flex-1 flex-col">
+                        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+                          <h6 id="combat-copilot-search-heading" className="text-xs font-semibold text-secondary">搜索结果</h6>
+                          <span id="combat-copilot-search-count" className="shrink-0 whitespace-nowrap text-xs tabular-nums text-tertiary">
+                            {copilotSearchResult.copilots.length} 个作业 · 点击预览
+                          </span>
+                        </div>
+                        <p id="combat-copilot-search-hint" className="sr-only">选择结果后将预览作业</p>
+                        <div className="combat-search-results-shell flex min-h-0 flex-1 flex-col">
+                          <div
+                            className="combat-search-results-scroll min-h-0 flex-1"
+                            role="group"
+                            aria-labelledby="combat-copilot-search-heading"
+                            aria-describedby="combat-copilot-search-count combat-copilot-search-hint"
+                          >
+                            {copilotSearchResult.copilots.map((copilot, idx) => {
+                              const resultTitle = copilot.title?.trim() || copilot.uri
+                              const isRecommended = copilotSearchResult.recommended
+                                ? copilot.uri === copilotSearchResult.recommended.uri
+                                : idx === 0
                               return (
-                                <div key={`${copilot.id}-${idx}`} data-copilot-index={idx} data-copilot-item-index={idx} className={`flex items-center justify-between gap-4 px-2.5 py-2 text-xs transition-colors ${
-                                  isCurrent ? 'bg-[var(--app-accent-soft)]' :
-                                  isCompleted && !isRunQuiet ? (isSuccess ? 'bg-[color-mix(in_srgb,var(--app-success)_10%,transparent)]' : 'bg-[color-mix(in_srgb,var(--app-danger)_10%,transparent)]') :
-                                  isPersistedDone || isRunQuiet ? 'bg-black/[0.025] opacity-70 dark:bg-white/[0.035]' :
-                                  'hover:bg-[var(--app-surface-muted)]'
-                                }`}>
-                                  <div className="flex min-w-0 items-center space-x-2">
-                                    {/* 勾选框 */}
-                                    <button
-                                      type="button"
-                                      onClick={handleToggleSelect}
-                                      disabled={isRunning}
-                                      aria-pressed={isSelected}
-                                      aria-label={`${isSelected ? '取消选择' : '选择'}第 ${idx + 1} 个作业`}
-                                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors ${isRunning ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--app-accent-soft)]'}`}
-                                    >
-                                      <span className={`flex h-4 w-4 items-center justify-center rounded border ${
-                                          isSelected
-                                            ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-white'
-                                            : 'border-[var(--app-border-strong)] bg-[var(--app-surface-solid)]'
-                                        }`}>
-                                        {isSelected && (
-                                          <Check className="w-3 h-3" aria-hidden="true" />
-                                        )}
-                                      </span>
-                                    </button>
-                                    <div className="min-w-0">
-                                      <div className="flex min-w-0 items-center gap-1.5">
-                                        <TruncatedText
-                                          as="span"
-                                          className="text-primary"
-                                          triggerClassName="flex-1 min-w-0"
-                                          tooltip={copilot.name || `作业 #${copilot.id}`}
-                                        >
-                                          {copilot.name || `作业 #${copilot.id}`}
-                                        </TruncatedText>
-                                        {copilot.presetFormation && (
-                                          <span className="shrink-0 rounded px-1.5 py-0.5 text-[11px] brand-chip">预设编队 · 仅普通</span>
-                                        )}
-                                        {copilot.completedModes?.map(mode => (
-                                          <span key={mode} className="shrink-0 rounded px-1.5 py-0.5 text-[11px] status-success">
-                                            {mode === 'raid' ? '突袭已完成' : '普通已完成'}
-                                          </span>
-                                        ))}
-                                      </div>
-                                      {copilot.stage && <TruncatedText as="div" tooltip={copilot.stage} className="mt-0.5 text-xs text-tertiary">{copilot.stage}</TruncatedText>}
-                                    </div>
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-2">
-                                    <StatusMark
-                                      status={statusMarkStatus}
-                                      label={battle ? `执行中 · ${battle.kills}/${battle.total}` : statusLabel}
-                                      progress={battle ? battle.kills / battle.total : undefined}
-                                      size={16}
-                                      fontSize={11}
-                                      strokeWidth={2}
-                                      color={statusMarkColor}
-                                      doneColor={isRunSkipped || isRunStopped || (isPersistedDone && !hasRunEntry)
-                                        ? 'var(--app-text-soft)'
-                                        : 'var(--app-success)'}
-                                      errorColor="var(--app-danger)"
-                                      className="shrink-0"
-                                    />
-                                    <span className="hidden font-mono text-tertiary 2xl:inline">prts://{copilot.id}</span>
-                                  </div>
-                                </div>
+                                <button
+                                  key={copilot.id}
+                                  type="button"
+                                  onClick={(event) => {
+                                    const keyboardActivated = event.detail === 0
+                                    setCopilotSearchResult(null)
+                                    void applyCopilotUri(copilot.uri)
+                                    if (keyboardActivated) {
+                                      copilotSearchInputRef.current?.focus({ preventScroll: true })
+                                    }
+                                  }}
+                                  className="group flex w-full shrink-0 items-start gap-2.5 rounded-[var(--app-radius-md)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)] active:bg-[var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] motion-reduce:transition-none"
+                                >
+                                  <span className="flex min-w-0 flex-1 flex-col">
+                                    <span className="break-words text-sm font-semibold leading-5 text-primary">{resultTitle}</span>
+                                    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                      <span className="break-all font-mono text-[11px] leading-4 text-tertiary">{copilot.uri}</span>
+                                      {isRecommended && (
+                                        <span className="whitespace-nowrap rounded-full px-2 text-[11px] font-semibold leading-4 brand-chip">推荐</span>
+                                      )}
+                                    </span>
+                                  </span>
+                                  <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-tertiary transition-colors group-hover:text-secondary motion-reduce:transition-none" aria-hidden="true" />
+                                </button>
                               )
                             })}
                           </div>
-                        </>
-                      ) : copilotSetInfo?.type === 'single' ? (
-                        <div className="flex-1 py-3">
-                          <SingleCopilotSummary info={copilotSetInfo} />
                         </div>
-                      ) : (
+                      </div>
+                    ) : hasSet ? (
+                      <>
+                        {/* 紧凑进度条 */}
+                        <div className="mb-2.5 flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded-md px-1.5 py-0.5 brand-chip">待 {pendingCount}</span>
+                              <span className="rounded-md border border-[var(--app-border)] px-1.5 py-0.5 text-secondary">完成 {completedCount}</span>
+                              {failedCount > 0 && (
+                                <span className="rounded-md px-1.5 py-0.5 status-danger">失败 {failedCount}</span>
+                              )}
+                            </div>
+                            <span className="tabular-nums text-tertiary">
+                              {total > 0 ? Math.round((completedCount / total) * 100) : 0}%
+                            </span>
+                          </div>
+                          <div className="h-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+                            <div
+                              className="h-full bg-[var(--app-accent)] transition-all duration-300"
+                              style={{ width: `${total > 0 ? (completedCount / total) * 100 : 0}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <CombatExecutionProgress run={runBelongsToSet ? currentRun : null} visible={runBelongsToSet} />
+
+                        {/* 手动逐关提示卡 */}
+                        {(() => {
+                          const currentCopilot = setList[effectiveCurrentIndex] ?? null
+                          return waitingForNextCopilot && currentCopilot && (
+                            <div className="mb-2.5 rounded-lg border border-[var(--app-accent)] bg-[var(--app-accent-soft)] p-3">
+                              <div className="mb-1.5 flex items-center justify-between">
+                                <div className="flex items-center space-x-2">
+                                  <span className="rounded px-2 py-0.5 text-xs font-medium brand-action">下一关</span>
+                                  <span className="text-xs brand-text">第 {effectiveCurrentIndex + 1} / {total} 关</span>
+                                </div>
+                                <span className="font-mono text-xs brand-text">prts://{currentCopilot.id}</span>
+                              </div>
+                              <p className="text-sm font-medium text-primary">{currentCopilot.name || `作业 #${currentCopilot.id}`}</p>
+                              <div className="mt-2.5 border-t border-[var(--app-border)] pt-2.5">
+                                <p className="mb-2 text-xs brand-text">请在游戏中进入下一关界面后点击继续</p>
+                                <div className="flex space-x-2">
+                                  <Button
+                                    onClick={handleStartNextCopilot}
+                                    disabled={!automationAvailable}
+                                    title={!automationAvailable ? unavailableMessage : undefined}
+                                    variant="primary"
+                                    size="md"
+                                    fullWidth
+                                  >
+                                    开始下一关
+                                  </Button>
+                                  <Button onClick={handleCancelCopilotSet} variant="secondary" size="md">取消</Button>
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })()}
+
+                        {/* 紧凑纵向作业清单 */}
+                        <div ref={copilotListRef} className="combat-job-list-scroll app-single-screen-scroll min-h-0 flex-1 divide-y divide-[var(--app-border)] overflow-hidden overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
+                          {setList.map((copilot, idx) => {
+                            const runEntry = runResultByItem.get(idx)
+                            const runEntryStatus = runEntry?.status
+                            const hasRunEntry = Boolean(runEntry)
+                            const isRunCurrent = runEntryStatus === 'running'
+                            const isRunSuccess = runEntryStatus === 'success'
+                            const isRunFailed = runEntryStatus === 'failed'
+                            const isRunStopped = runEntryStatus === 'stopped'
+                            const isRunSkipped = runEntryStatus === 'skipped'
+                            const localCompleted = copilotSetResults.some(r => r.index === idx)
+                            const localSuccess = copilotSetResults.find(r => r.index === idx)?.success
+                            const isCompleted = hasRunEntry
+                              ? (isRunSuccess || isRunFailed || isRunStopped || isRunSkipped)
+                              : localCompleted
+                            const isSuccess = hasRunEntry ? isRunSuccess : localSuccess
+                            const isCurrent = hasRunEntry
+                              ? isRunCurrent
+                              : (effectiveCurrentIndex === idx && isRunning)
+                            const isSelected = selectedCopilotIndexes.has(idx)
+                            const isPersistedDone = !isSelected && !isCompleted
+                            const isPastCurrent = !hasRunEntry
+                              && isRunning
+                              && copilotSetExecutionMode !== 'manual'
+                              && isSelected
+                              && effectiveCurrentIndex > idx
+                            const isRunQuiet = isRunSkipped || isRunStopped
+                            const battle = isRunCurrent ? validRunBattle : null
+                            const statusLabel = hasRunEntry
+                              ? (isRunCurrent
+                                ? '执行中'
+                                : isRunSuccess
+                                  ? '已完成'
+                                  : isRunFailed
+                                    ? '待重试'
+                                    : isRunStopped
+                                      ? '已终止'
+                                      : isRunSkipped
+                                        ? '已完成/跳过'
+                                        : '待执行')
+                              : isCurrent
+                                ? '执行中'
+                                : isCompleted
+                                  ? (isSuccess ? '已完成' : '待重试')
+                                  : isPastCurrent
+                                    ? '已完成'
+                                    : isPersistedDone
+                                      ? '已完成/跳过'
+                                      : '待执行'
+                            const statusMarkStatus = hasRunEntry
+                              ? (isRunCurrent
+                                ? 'running'
+                                : isRunSuccess
+                                  ? 'done'
+                                  : isRunFailed
+                                    ? 'failed'
+                                    : isRunStopped
+                                      ? 'cancelled'
+                                      : isRunSkipped
+                                        ? 'done'
+                                        : 'pending')
+                              : isCurrent
+                                ? 'running'
+                                : isCompleted
+                                  ? (isSuccess ? 'done' : 'failed')
+                                  : isPastCurrent
+                                    ? 'done'
+                                    : isPersistedDone
+                                      ? 'done'
+                                      : 'pending'
+                            const statusMarkColor = hasRunEntry
+                              ? (isRunCurrent
+                                ? 'var(--app-accent)'
+                                : isRunFailed
+                                  ? 'var(--app-danger)'
+                                  : isRunStopped
+                                    ? 'var(--app-warning-text)'
+                                    : isRunSuccess || isRunSkipped
+                                      ? 'var(--app-text-soft)'
+                                      : isSelected
+                                        ? 'var(--app-accent)'
+                                        : 'var(--app-text-muted)')
+                              : isCurrent
+                                ? 'var(--app-accent)'
+                                : isCompleted && !isSuccess
+                                  ? 'var(--app-danger)'
+                                  : isPastCurrent
+                                    ? 'var(--app-text-soft)'
+                                    : isSelected
+                                      ? 'var(--app-accent)'
+                                      : isPersistedDone
+                                        ? 'var(--app-text-soft)'
+                                        : 'var(--app-text-muted)'
+
+                            const displayTitle = copilot.name?.trim() || copilot.stage?.trim() || `作业 #${copilot.id}`
+                            const distinctStage = copilot.stage?.trim() && copilot.stage.trim() !== displayTitle
+                              ? copilot.stage.trim()
+                              : null
+
+                            const handleToggleSelect = () => {
+                              const newSet = new Set(selectedCopilotIndexes)
+                              if (newSet.has(idx)) {
+                                newSet.delete(idx)
+                              } else {
+                                newSet.add(idx)
+                              }
+                              applySelectedCopilotIndexes(newSet, copilotSetInfo!.id)
+                            }
+
+                            return (
+                              <div key={`${copilot.id}-${idx}`} data-copilot-index={idx} data-copilot-item-index={idx} className={`combat-job-row flex items-center justify-between gap-2 px-1.5 text-xs transition-colors ${
+                                isCurrent ? 'bg-[var(--app-accent-soft)]' :
+                                isCompleted && !isRunQuiet ? (isSuccess ? 'bg-[color-mix(in_srgb,var(--app-success)_10%,transparent)]' : 'bg-[color-mix(in_srgb,var(--app-danger)_10%,transparent)]') :
+                                isPersistedDone || isRunQuiet ? 'bg-black/[0.025] opacity-70 dark:bg-white/[0.035]' :
+                                'hover:bg-[var(--app-surface-muted)]'
+                              }`}>
+                                <div className="flex min-w-0 flex-1 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={handleToggleSelect}
+                                    disabled={isRunning}
+                                    aria-pressed={isSelected}
+                                    aria-label={`${isSelected ? '取消选择' : '选择'}第 ${idx + 1} 个作业`}
+                                    className={`combat-job-check flex shrink-0 items-center justify-center rounded-lg transition-colors ${isRunning ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--app-accent-soft)]'}`}
+                                  >
+                                    <span className={`flex h-4 w-4 items-center justify-center rounded border ${
+                                        isSelected
+                                          ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-white'
+                                          : 'border-[var(--app-border-strong)] bg-[var(--app-surface-solid)]'
+                                      }`}>
+                                      {isSelected && (
+                                        <Check className="w-3 h-3" aria-hidden="true" />
+                                      )}
+                                    </span>
+                                  </button>
+                                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                    {distinctStage && (
+                                      <span className="shrink-0 rounded bg-[var(--app-surface-muted)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-secondary">
+                                        {distinctStage}
+                                      </span>
+                                    )}
+                                    <TruncatedText
+                                      as="span"
+                                      className="font-medium text-primary"
+                                      triggerClassName="flex-1 min-w-0"
+                                      tooltip={displayTitle}
+                                    >
+                                      {displayTitle}
+                                    </TruncatedText>
+                                    {copilot.presetFormation && (
+                                      <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] brand-chip">预设编队</span>
+                                    )}
+                                    {copilot.completedModes?.map(mode => (
+                                      <span key={mode} className="shrink-0 rounded px-1.5 py-0.5 text-[10px] status-success">
+                                        {mode === 'raid' ? '突袭完成' : '普通完成'}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2 pr-1">
+                                  <StatusMark
+                                    status={statusMarkStatus}
+                                    label={battle ? `执行中 · ${battle.kills}/${battle.total}` : statusLabel}
+                                    progress={battle ? battle.kills / battle.total : undefined}
+                                    size={14}
+                                    fontSize={11}
+                                    strokeWidth={2}
+                                    color={statusMarkColor}
+                                    doneColor={isRunSkipped || isRunStopped || (isPersistedDone && !hasRunEntry)
+                                      ? 'var(--app-text-soft)'
+                                      : 'var(--app-success)'}
+                                    errorColor="var(--app-danger)"
+                                    className="shrink-0"
+                                  />
+                                  <span className="hidden font-mono text-[11px] text-tertiary xl:inline">prts://{copilot.id}</span>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </>
+                    ) : copilotSetInfo?.type === 'single' ? (
+                      <div className="app-single-screen-scroll flex flex-1 flex-col justify-between gap-4 py-1">
+                        <SingleCopilotSummary info={copilotSetInfo} />
+                        <div className="combat-format-list" aria-label="快速切换方式">
+                          <div className="combat-format-row">
+                            <span className="combat-format-title">切换作业集</span>
+                            <span className="combat-format-desc font-mono">prts://s编号</span>
+                          </div>
+                          <div className="combat-format-row">
+                            <span className="combat-format-title">按关卡搜索</span>
+                            <span className="combat-format-desc">顶部输入关卡名</span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="combat-empty-guide flex flex-1 flex-col justify-between gap-4 py-2">
                         <EmptyState
                           compact
                           className="combat-job-empty flex-1"
                           icon={<FileText size={24} strokeWidth={1.7} />}
                           title="等待作业"
-                          description="输入作业链接即可预览，本地作业可直接执行。"
+                          description="在顶部输入链接即可预览，本地作业可直接执行。"
                         />
-                      )}
-                    </div>
+                        <div className="combat-format-list" aria-label="支持的输入方式">
+                          <div className="combat-format-row">
+                            <span className="combat-format-title">单作业链接</span>
+                            <span className="combat-format-desc font-mono">maa:// · prts://</span>
+                          </div>
+                          <div className="combat-format-row">
+                            <span className="combat-format-title">作业集链接</span>
+                            <span className="combat-format-desc font-mono">prts://s编号</span>
+                          </div>
+                          <div className="combat-format-row">
+                            <span className="combat-format-title">关卡名搜索</span>
+                            <span className="combat-format-desc">1-7 · EX-8</span>
+                          </div>
+                          <div className="combat-format-row">
+                            <span className="combat-format-title">本地 JSON</span>
+                            <span className="combat-format-desc">填绝对路径</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
+                </SmoothPanel>
+              </div>
 
-                </div>
-              </Card>
-            )
-          })}
+              {/* 右列：宽版作业信息 + 宽版 3 列执行设置 */}
+              <div className="combat-workspace-column">
+                {renderCopilotInfoPanel()}
+                {renderCopilotSettingsPanel(task)}
+              </div>
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 
   const renderSpecialPanel = (mode: CombatMode) => (
-<div className="app-stack-section">
-            {tasks.filter(task => task.id === mode && task.id !== 'copilot').map((task) => {
-              const taskUris = splitCopilotInputToArgs(taskInputs[task.id] || '')
-              const isParadox = task.id === 'paradoxcopilot'
-              const isSss = task.id === 'ssscopilot'
-              const recommendedParadox = paradoxSearchResult?.copilots?.[0]
+    <div className="combat-mode-shell-body">
+      {tasks.filter(task => task.id === mode && task.id !== 'copilot').map((task) => {
+        const taskUris = splitCopilotInputToArgs(taskInputs[task.id] || '')
+        const isParadox = task.id === 'paradoxcopilot'
+        const isSss = task.id === 'ssscopilot'
+        const recommendedParadox = paradoxSearchResult?.copilots?.[0]
+        const sssLoopOption = isSss ? getAdvancedOptions(task.id).find(option => option.key === 'loopTimes') : undefined
+        const sssLoopValue = String(advancedParams.ssscopilot?.loopTimes || '1').trim() || '1'
+        const sssReadyState = taskUris.length === 0
+          ? { label: '待填写', tone: undefined as 'success' | 'danger' | undefined }
+          : taskUris.length === 1
+            ? { label: '已就绪', tone: 'success' as const }
+            : { label: '超出上限', tone: 'danger' as const }
 
-              return (
-                <Card
-                  key={task.id}
-                  smoothCorners
-                  className="combat-task-card !p-0"
-                >
-                  <div className="combat-task-heading flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                    <div className="flex min-w-0 items-center gap-4">
-                      <div className="combat-task-icon">
-                        {task.icon}
-                      </div>
-                      <div className="min-w-0">
-                        <TruncatedText as="h4" tooltip={task.name} className="text-lg font-semibold text-primary">{task.name}</TruncatedText>
-                        <p className="app-prose-zh mt-1 text-sm leading-relaxed text-secondary">{task.description}</p>
-                      </div>
-                    </div>
+        const handleRemoveParadoxUri = (removeIndex: number) => {
+          const next = taskUris.filter((_, idx) => idx !== removeIndex).join('\n')
+          handleInputChange(task.id, next)
+        }
 
-                    {isRunning ? (
-                      <Button
-                        onClick={handleStopTask}
-                        disabled={isStopping}
-                        loading={isStopping}
-                        loadingText="正在终止"
-                        variant="danger"
-                        size="md"
-                        icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined}
-                        className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5"
-                      >
-                        终止执行
-                      </Button>
-                    ) : (
-                      <Button
-                        onClick={() => handleExecute(task)}
-                        disabled={!automationAvailable || waitingForNextCopilot}
-                        title={!automationAvailable ? unavailableMessage : waitingForNextCopilot ? '请先继续或取消当前作业集' : undefined}
-                        variant="primary"
-                        size="md"
-                        icon={<Play size={15} fill="currentColor" aria-hidden="true" />}
-                        className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5"
-                      >
-                        立即执行
-                      </Button>
-                    )}
+        return (
+          <div key={task.id} className="combat-mode-frame">
+            {/* 顶部统一命令栏 */}
+            <Card smoothCorners className="combat-task-card combat-command-card !p-0">
+              <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex min-w-0 shrink-0 items-center gap-3">
+                  <div className="combat-task-icon">
+                    {task.icon}
                   </div>
+                  <div className="min-w-0">
+                    <TruncatedText as="h4" tooltip={task.name} className="text-base font-semibold text-primary">{task.name}</TruncatedText>
+                    <p className="truncate text-xs text-tertiary">{task.description}</p>
+                  </div>
+                </div>
 
-                  <div className="combat-special-layout">
-                    <div className="min-w-0 space-y-4">
-                      <div className="combat-workspace-section">
-                        <div className="mb-3 flex items-center justify-between gap-4">
-                          <h5 className="flex items-center gap-2 text-sm font-semibold text-primary">
-                            <FileText className="h-4 w-4 brand-text" aria-hidden="true" />
-                            <span>作业输入</span>
-                          </h5>
-                          <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] ${isSss && taskUris.length > 1 ? 'status-danger' : 'brand-chip'}`}>
-                            {isSss ? `${taskUris.length}/1 URI` : `${taskUris.length} 个 URI`}
-                          </span>
-                        </div>
-                        <label htmlFor={`combat-${task.id}-uris`} className="sr-only">
-                          {task.name}作业链接或本地路径
-                        </label>
-                        <textarea
-                          id={`combat-${task.id}-uris`}
-                          name={`maa-${task.id}-uris`}
-                          autoComplete="off"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          placeholder={
-                            isSss
-                              ? `${task.placeholder}\n一次只支持一个 SSS 作业 URI`
-                              : `${task.placeholder}\n支持多行，每行一个作业 URI`
-                          }
-                          value={taskInputs[task.id] || ''}
-                          onChange={(e) => handleInputChange(task.id, e.target.value)}
-                          rows={isSss ? 4 : 5}
-                          className="app-native-control w-full resize-none rounded-lg px-4 py-3 font-mono text-sm font-medium text-primary control-surface focus:outline-none focus:ring-2 focus:ring-[var(--app-accent-soft)]"
-                        />
-                        {isSss && taskUris.length > 1 && (
-                          <div className="mt-2 rounded-lg border border-transparent px-3 py-2 text-xs status-danger">
-                            保全派驻当前只会执行一个 SSS 作业 URI。
-                          </div>
-                        )}
+                {isParadox && (
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <label htmlFor="combat-paradox-operator" className="sr-only">搜索悖论模拟干员</label>
+                    <input
+                      id="combat-paradox-operator"
+                      type="text"
+                      name="maa-paradox-operator"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="输入干员名搜索（如古米、能天使）"
+                      value={paradoxSearchName}
+                      onChange={(e) => handleParadoxSearchNameChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || isSearchingParadox || !paradoxSearchName.trim()) return
+                        e.preventDefault()
+                        void handleSearchParadox()
+                      }}
+                      className="app-input app-native-control min-h-11 min-w-0 flex-1 control-surface"
+                    />
+                    <Button
+                      onClick={handleSearchParadox}
+                      disabled={isSearchingParadox || !paradoxSearchName.trim()}
+                      loading={isSearchingParadox}
+                      variant="secondary"
+                      size="md"
+                      className="shrink-0 px-3.5"
+                      icon={!isSearchingParadox ? <Search className="h-4 w-4" strokeWidth={2} /> : undefined}
+                    >
+                      {!isSearchingParadox && '搜索'}
+                    </Button>
+                  </div>
+                )}
+
+                {isRunning ? (
+                  <Button
+                    onClick={handleStopTask}
+                    disabled={isStopping}
+                    loading={isStopping}
+                    loadingText="正在终止"
+                    variant="danger"
+                    size="md"
+                    icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined}
+                    className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5"
+                  >
+                    终止执行
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() => handleExecute(task)}
+                    disabled={!automationAvailable || waitingForNextCopilot}
+                    title={!automationAvailable ? unavailableMessage : waitingForNextCopilot ? '请先继续或取消当前作业集' : undefined}
+                    variant="primary"
+                    size="md"
+                    icon={<Play size={15} fill="currentColor" aria-hidden="true" />}
+                    className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5"
+                  >
+                    立即执行
+                  </Button>
+                )}
+              </div>
+            </Card>
+
+            {/* 下方双列：左窄轨（概览 / 干员搜索结果）+ 右宽区（作业输入与配置） */}
+            <div className="combat-mode-panels">
+              <div className="combat-rail-column">
+                {isParadox ? (
+                  <SmoothPanel className="combat-queue-panel" surfaceClassName="combat-panel-surface">
+                    <div className="combat-panel-heading">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="combat-info-icon" aria-hidden="true">
+                          <Search size={15} strokeWidth={1.9} />
+                        </span>
+                        <h5 className="combat-info-title">干员搜索结果</h5>
                       </div>
-
-                      {task.hasAdvanced && (
-                        <div className="combat-workspace-section">
-                          <h5 className="mb-2 text-sm font-semibold text-primary">高级设置</h5>
-                          {renderAdvancedOptions(task)}
-                        </div>
-                      )}
+                      <span className="combat-info-kind">
+                        {paradoxSearchResult?.copilots
+                          ? keepNumberWithUnit(`${paradoxSearchResult.copilots.length} 个`)
+                          : task.command}
+                      </span>
                     </div>
 
-                    <div className="space-y-3 xl:sticky xl:top-24">
-                      {isParadox ? (
-                        <div className="combat-workspace-section">
-                          <h5 className="mb-3 flex items-center space-x-2 text-sm font-semibold text-primary">
-                            <Search className="h-4 w-4 brand-text" aria-hidden="true" />
-                            <span>干员搜索</span>
-                          </h5>
-                          <div className="flex space-x-2">
-                            <label htmlFor="combat-paradox-operator" className="sr-only">搜索悖论模拟干员</label>
-                            <input
-                              id="combat-paradox-operator"
-                              type="text"
-                              name="maa-paradox-operator"
-                              autoComplete="off"
-                              autoCorrect="off"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              placeholder="古米、能天使"
-                              value={paradoxSearchName}
-                              onChange={(e) => handleParadoxSearchNameChange(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || isSearchingParadox || !paradoxSearchName.trim()) return
-                                e.preventDefault()
-                                void handleSearchParadox()
-                              }}
-                              className="app-input app-native-control min-h-11 min-w-0 flex-1 control-surface"
-                            />
-                            <Button
-                              onClick={handleSearchParadox}
-                              disabled={isSearchingParadox || !paradoxSearchName.trim()}
-                              loading={isSearchingParadox}
-                              variant="secondary"
-                              size="md"
-                              className="shrink-0 px-3"
-                            >
-                              {!isSearchingParadox && '搜索'}
-                            </Button>
+                    <div className="combat-settings-body app-single-screen-scroll flex flex-1 flex-col">
+                      {paradoxSearchResult && paradoxSearchResult.copilots ? (
+                        <div className="flex min-h-0 flex-1 flex-col gap-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium brand-text">{paradoxSearchResult.operator}</span>
+                            <span className="text-tertiary">{paradoxSearchResult.copilots.length} 个作业 · 点击填入</span>
                           </div>
-
-                          {paradoxSearchResult && paradoxSearchResult.copilots && (
-                            <div className="mt-3 space-y-2">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-medium brand-text">{paradoxSearchResult.operator}</span>
-                                <span className="text-tertiary">{paradoxSearchResult.copilots.length} 个作业</span>
-                              </div>
-                              <div className="max-h-56 divide-y divide-[var(--app-border)] overflow-hidden overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
-                                {paradoxSearchResult.copilots.slice(0, 6).map((copilot, idx) => {
-                                  const stars = Math.min(5, Math.max(1, Math.ceil(copilot.hotScore)))
-
-                                  return (
-                                    <button
-                                      key={copilot.id}
-                                      onClick={() => {
-                                        setTaskInputs({ ...taskInputs, paradoxcopilot: copilot.uri })
-                                      }}
-                                      className="min-h-11 w-full px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)]"
-                                    >
-                                      <div className="flex min-w-0 items-center justify-between gap-2">
-                                        <span className="truncate font-mono brand-text">{copilot.uri}</span>
-                                        {idx === 0 && (
-                                          <span className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium brand-chip">推荐</span>
-                                        )}
-                                      </div>
-                                      <div className="mt-1 flex items-center space-x-2 text-secondary">
-                                        <span>浏览 {copilot.views.toLocaleString()}</span>
-                                        <span>/</span>
-                                        <div className="flex items-center">
-                                          {[...Array(stars)].map((_, i) => (
-                                            <StarFilled key={i} className="h-3 w-3 brand-text" aria-hidden="true" />
-                                          ))}
-                                        </div>
-                                      </div>
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                            </div>
-                          )}
+                          <div className="divide-y divide-[var(--app-border)] overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
+                            {paradoxSearchResult.copilots.slice(0, 14).map((copilot, idx) => {
+                              const stars = Math.min(5, Math.max(1, Math.ceil(copilot.hotScore)))
+                              return (
+                                <button
+                                  key={copilot.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setTaskInputs({ ...taskInputs, paradoxcopilot: copilot.uri })
+                                  }}
+                                  className="min-h-11 w-full px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)]"
+                                >
+                                  <div className="flex min-w-0 items-center justify-between gap-2">
+                                    <span className="truncate font-mono brand-text">{copilot.uri}</span>
+                                    {idx === 0 && (
+                                      <span className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium brand-chip">推荐</span>
+                                    )}
+                                  </div>
+                                  <div className="mt-1 flex items-center space-x-2 text-secondary">
+                                    <span>浏览 {copilot.views.toLocaleString()}</span>
+                                    <span>/</span>
+                                    <div className="flex items-center">
+                                      {[...Array(stars)].map((_, i) => (
+                                        <StarFilled key={i} className="h-3 w-3 brand-text" aria-hidden="true" />
+                                      ))}
+                                    </div>
+                                  </div>
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
                       ) : (
-                        <div className="combat-workspace-section">
-                          <h5 className="mb-3 text-sm font-semibold text-primary">执行概览</h5>
-                          <div className="divide-y divide-[var(--app-border)] overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)] text-xs">
-                            <div className="flex items-center justify-between px-3 py-2">
-                              <span className="text-tertiary">作业数量</span>
-                              <span className={taskUris.length > 1 ? 'text-[var(--app-danger-text)]' : 'text-primary'}>{taskUris.length || 0}</span>
-                            </div>
-                            <div className="flex items-center justify-between px-3 py-2">
-                              <span className="text-tertiary">循环次数</span>
-                              <span className="text-primary">{advancedParams.ssscopilot?.loopTimes || '1'}</span>
-                            </div>
-                          </div>
-                        </div>
+                        <EmptyState
+                          compact
+                          className="flex-1"
+                          icon={<Search size={22} strokeWidth={1.7} />}
+                          title="搜索干员作业"
+                          description="在顶部输入干员名即可检索热门悖论模拟作业并一键填入。"
+                        />
                       )}
+                    </div>
 
-                      <div className="combat-workspace-section">
-                        <h5 className="mb-3 text-sm font-semibold text-primary">参数概览</h5>
-                        <div className="space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="text-tertiary">命令</span>
-                            <span className="font-mono brand-text">{task.command}</span>
+                    <div className="combat-panel-footer-meta">
+                      <span className="text-tertiary">命令 <span className="font-mono brand-text">{task.command}</span></span>
+                      <span className="truncate text-secondary">
+                        {recommendedParadox
+                          ? `推荐 ${recommendedParadox.uri}`
+                          : `输入 ${taskUris.length ? `${taskUris.length} 项` : '待填写'}`}
+                      </span>
+                    </div>
+                  </SmoothPanel>
+                ) : (
+                  <SmoothPanel className="combat-queue-panel" surfaceClassName="combat-panel-surface">
+                    <div className="combat-panel-heading">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="combat-info-icon" aria-hidden="true">
+                          <Info size={15} strokeWidth={1.9} />
+                        </span>
+                        <h5 className="combat-info-title">执行概览</h5>
+                      </div>
+                      <span className="combat-info-kind font-mono">{task.command}</span>
+                    </div>
+
+                    <div className="combat-settings-body app-single-screen-scroll">
+                      <div className="combat-overview-grid">
+                        <div className="combat-overview-tile">
+                          <span className="combat-info-metric-label">作业数量</span>
+                          <span className={`combat-info-metric-value${taskUris.length > 1 ? ' is-danger' : ''}`}>
+                            {taskUris.length} / 1
+                          </span>
+                        </div>
+                        <div className="combat-overview-tile">
+                          <span className="combat-info-metric-label">循环次数</span>
+                          <span className="combat-info-metric-value">{keepNumberWithUnit(`${sssLoopValue} 次`)}</span>
+                        </div>
+                        <div className="combat-overview-tile">
+                          <span className="combat-info-metric-label">当前状态</span>
+                          <span className={`combat-info-metric-value${sssReadyState.tone === 'success' ? ' is-success' : sssReadyState.tone === 'danger' ? ' is-danger' : ''}`}>
+                            {sssReadyState.label}
+                          </span>
+                        </div>
+                        <div className="combat-overview-tile">
+                          <span className="combat-info-metric-label">执行命令</span>
+                          <span className="combat-info-metric-value font-mono">{task.command}</span>
+                        </div>
+                      </div>
+
+                      <div className="combat-settings-group">
+                        <h6 className="mb-2 text-xs font-semibold text-secondary">使用说明</h6>
+                        <div className="combat-toggle-list">
+                          <div className="combat-guide-row">
+                            <span className="text-xs font-medium text-primary">单次仅支持一个 URI</span>
+                            <p className="mt-0.5 text-xs leading-5 text-tertiary">保全派驻每次执行 1 份 SSS 作业，输入多行时会自动提示校验。</p>
                           </div>
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="text-tertiary">输入</span>
-                            <span className="text-primary">{taskUris.length ? `${taskUris.length} 项` : '待填写'}</span>
+                          <div className="combat-guide-row">
+                            <span className="text-xs font-medium text-primary">支持多种作业来源</span>
+                            <p className="mt-0.5 text-xs leading-5 text-tertiary">支持 maa://、prts:// 链接、作业站网址或本机 JSON 文件路径。</p>
                           </div>
-                          {isParadox && recommendedParadox && (
-                            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2">
-                              <div className="mb-1 text-tertiary">当前推荐</div>
-                              <div className="truncate font-mono brand-text">{recommendedParadox.uri}</div>
-                            </div>
-                          )}
+                          <div className="combat-guide-row">
+                            <span className="text-xs font-medium text-primary">支持多轮连续刷取</span>
+                            <p className="mt-0.5 text-xs leading-5 text-tertiary">在右侧底部填写循环次数即可自动连续执行多轮保全派驻。</p>
+                          </div>
                         </div>
                       </div>
                     </div>
+                  </SmoothPanel>
+                )}
+              </div>
+
+              {/* 右列：作业输入与设置 / 已识别队列 */}
+              <div className="combat-workspace-column">
+                <SmoothPanel className="combat-settings-panel" surfaceClassName="combat-panel-surface">
+                  <div className="combat-panel-heading">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="combat-info-icon" aria-hidden="true">
+                        <FileText size={15} strokeWidth={1.9} />
+                      </span>
+                      <h5 className="combat-info-title">作业输入</h5>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {taskUris.length > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleInputChange(task.id, '')}
+                          className="text-xs"
+                        >
+                          清空
+                        </Button>
+                      )}
+                      <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] ${isSss && taskUris.length > 1 ? 'status-danger' : 'brand-chip'}`}>
+                        {isSss ? `${taskUris.length}/1 URI` : `${taskUris.length} 个 URI`}
+                      </span>
+                    </div>
                   </div>
-                </Card>
-              )
-            })}
+
+                  <div className="combat-special-body flex min-h-0 flex-1 flex-col">
+                    <div className={`combat-special-editor flex flex-col ${isSss ? 'min-h-0 flex-1' : 'shrink-0'}`}>
+                      <label htmlFor={`combat-${task.id}-uris`} className="sr-only">
+                        {task.name}作业链接或本地路径
+                      </label>
+                      <textarea
+                        id={`combat-${task.id}-uris`}
+                        name={`maa-${task.id}-uris`}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder={
+                          isSss
+                            ? `${task.placeholder}\n一次只支持一个 SSS 作业 URI`
+                            : `${task.placeholder}\n支持多行，每行一个作业 URI`
+                        }
+                        value={taskInputs[task.id] || ''}
+                        onChange={(e) => handleInputChange(task.id, e.target.value)}
+                        rows={isSss ? 6 : 4}
+                        className={`app-native-control w-full resize-none rounded-lg px-4 py-3 font-mono text-sm font-medium text-primary control-surface focus:outline-none focus:ring-2 focus:ring-[var(--app-accent-soft)] ${isSss ? 'min-h-36 flex-1' : ''}`}
+                      />
+                      {isSss && taskUris.length > 1 && (
+                        <div className="mt-2.5 rounded-lg border border-transparent px-3 py-2 text-xs status-danger">
+                          保全派驻当前只会执行一个 SSS 作业 URI。
+                        </div>
+                      )}
+                    </div>
+
+                    {isSss && sssLoopOption && (
+                      <div className="combat-special-footer-bar">
+                        <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-center">
+                          <div className="min-w-0">
+                            <label htmlFor={`combat-${task.id}-${sssLoopOption.key}`} className="block text-sm font-medium text-primary">
+                              {sssLoopOption.label}
+                            </label>
+                            <p className="mt-0.5 text-xs text-tertiary">连续刷取轮数，默认执行 1 轮。</p>
+                          </div>
+                          <input
+                            id={`combat-${task.id}-${sssLoopOption.key}`}
+                            type="number"
+                            name={`maa-${task.id}-${sssLoopOption.key}`}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            value={(advancedParams[task.id]?.loopTimes as string) || ''}
+                            onChange={(e) => handleAdvancedChange(task.id, 'loopTimes', e.target.value)}
+                            placeholder={sssLoopOption.placeholder}
+                            className="app-input app-native-control min-h-11 w-full min-w-0 control-surface"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {isParadox && (
+                      <div className="combat-paradox-queue flex min-h-0 flex-1 flex-col">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <h5 className="flex items-center gap-2 text-sm font-semibold text-primary">
+                            <List className="h-4 w-4 brand-text" aria-hidden="true" />
+                            <span>已识别队列</span>
+                          </h5>
+                          <span className="text-xs tabular-nums text-tertiary">{keepNumberWithUnit(`${taskUris.length} 项`)}</span>
+                        </div>
+                        {taskUris.length > 0 ? (
+                          <div className="app-single-screen-scroll min-h-0 flex-1 divide-y divide-[var(--app-border)] overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
+                            {taskUris.map((uri, idx) => (
+                              <div key={`${uri}-${idx}`} className="flex items-center justify-between gap-3 px-3 py-1.5 text-xs">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span className="shrink-0 font-mono text-tertiary">#{idx + 1}</span>
+                                  <span className="truncate font-mono text-primary" title={uri}>{uri}</span>
+                                </div>
+                                <IconButton
+                                  icon={<X className="h-3.5 w-3.5" aria-hidden="true" />}
+                                  onClick={() => handleRemoveParadoxUri(idx)}
+                                  variant="ghost"
+                                  size="sm"
+                                  title="移除此作业"
+                                  aria-label={`移除第 ${idx + 1} 个作业`}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <EmptyState
+                            compact
+                            className="flex-1"
+                            icon={<Puzzle size={22} strokeWidth={1.7} />}
+                            title="等待作业输入"
+                            description="每行填写一个作业 URI，或在顶部搜索干员后从左侧结果一键填入。"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </SmoothPanel>
+              </div>
+            </div>
           </div>
+        )
+      })}
+    </div>
   )
 
   return (
     <>
       <div className="app-page combat-page ios-workspace-page" data-workbench-tasks {...combatTrack.handlers}>
         <div className="app-stack-section">
-        <PageHeader
-          title="自动战斗"
-          subtitle="支持单作业、作业集、保全派驻、悖论模拟与链接识别"
-          mobileLayout="inline"
-          actions={<FloatingStatusIndicator />}
-        />
-
-        {configSyncError && (
-          <div
-            role="alert"
-            className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5"
-          >
-            <span className="min-w-0 flex-1">{configSyncError}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              loading={isRetryingConfigSave}
-              loadingText="同步中"
-              onClick={() => void handleRetryConfigSave()}
-              className="min-h-11 shrink-0"
-            >
-              重新同步
-            </Button>
-          </div>
-        )}
-
-        <div className="task-monitor-layout">
-          <div className="task-monitor-main">
-        <div
-          className="combat-mode-shell"
-          data-theme={theme === 'system' ? undefined : theme}
-        >
-          <GlassSegmented
-            options={combatModeOptions.map(({ title, icon }) => ({ label: title, icon }))}
-            value={activeCombatModeIndex}
-            onChange={(index) => {
-              if (combatTrack.isAnimating()) return
-              const nextMode = combatModeOptions[index]?.id
-              if (nextMode) setActiveCombatMode(nextMode)
-            }}
-            aria-label="作业类型"
-            className="combat-mode-segmented"
+          <PageHeader
+            title="自动战斗"
+            subtitle="支持单作业、作业集、保全派驻、悖论模拟与链接识别"
+            mobileLayout="inline"
+            actions={<FloatingStatusIndicator />}
           />
-        </div>
 
-        {/* 任务列表 */}
-        
-        <SwipeModePager track={combatTrack} index={activeCombatModeIndex}>
-          {combatModeOptions.map(option => (
-            <div key={option.id}>
-              {option.id === 'copilot' ? renderCopilotPanel() : renderSpecialPanel(option.id)}
+          {configSyncError && (
+            <div
+              role="alert"
+              className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5"
+            >
+              <span className="min-w-0 flex-1">{configSyncError}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                loading={isRetryingConfigSave}
+                loadingText="同步中"
+                onClick={() => void handleRetryConfigSave()}
+                className="min-h-11 shrink-0"
+              >
+                重新同步
+              </Button>
             </div>
-          ))}
-        </SwipeModePager>
+          )}
+
+          <div
+            className="combat-mode-shell"
+            data-theme={theme === 'system' ? undefined : theme}
+          >
+            <GlassSegmented
+              options={combatModeOptions.map(({ title, icon }) => ({ label: title, icon }))}
+              value={activeCombatModeIndex}
+              onChange={(index) => {
+                if (combatTrack.isAnimating()) return
+                const nextMode = combatModeOptions[index]?.id
+                if (nextMode) setActiveCombatMode(nextMode)
+              }}
+              aria-label="作业类型"
+              className="combat-mode-segmented"
+            />
           </div>
 
-          <aside className="task-monitor-column" aria-label="模拟器实时预览">
-            <SmoothPanel
-              className="combat-monitor-panel"
-              surfaceClassName="automation-monitor-surface combat-monitor-surface"
-            >
-              <div className="task-monitor-panel is-compact">
-                <ScreenMonitor variant="compact" />
-              </div>
-            </SmoothPanel>
-
-            {/* 作业介绍 */}
-            <SmoothPanel
-              className="combat-info-panel"
-              surfaceClassName="combat-info-surface"
-            >
-              <div className="combat-info-header">
-                <span className="combat-info-icon" aria-hidden="true">
-                  <Info size={16} strokeWidth={1.9} />
-                </span>
-                <h5 className="combat-info-title">作业信息</h5>
-                {copilotSetInfo && (
-                  <span className={`combat-info-kind${copilotSetInfo.type === 'set' ? ' is-set' : ''}`}>
-                    {copilotSetInfo.type === 'set' ? '作业集' : '单个作业'}
-                  </span>
-                )}
-              </div>
-              <div className="combat-info-body">
-                {copilotSetInfo ? (
-                  copilotSetInfo.type === 'set' && copilotSetInfo.copilots ? (
-                    (() => {
-                      const currentIndex = effectiveCurrentIndex
-                      const currentCopilot = copilotSetInfo.copilots[currentIndex] || copilotSetInfo.copilots[0]
-                      const total = copilotSetInfo.copilots.length
-                      const selectedCount = selectedCopilotIndexes.size
-                      const completed = copilotSetResults.filter(r => r.success && selectedCopilotIndexes.has(r.index)).length
-                      const operators = splitOperatorNames(currentCopilot?.operators)
-                      const currentStage = currentCopilot?.stage || (currentCopilot ? `第 ${currentIndex + 1} 关` : '—')
-
-                      return (
-                        <div className="combat-info-stack">
-                          <CopilotMetricGrid items={[
-                            { label: '作业数', value: total },
-                            { label: '已选', value: `${selectedCount}/${total}` },
-                            { label: '已完成', value: completed, tone: completed > 0 ? 'success' : undefined },
-                            { label: '当前关卡', value: currentStage },
-                          ]} />
-
-                          {currentCopilot && (
-                            <div className="combat-info-next">
-                              <div className="min-w-0 flex-1">
-                                <span className="combat-info-metric-label">{isRunning ? '当前作业' : '下一作业'}</span>
-                                <div className="combat-info-next-name">
-                                  {currentCopilot.name || `作业 #${currentCopilot.id}`}
-                                </div>
-                                <div className="combat-info-next-meta">
-                                  关卡 {currentStage} · <span className="combat-info-uri">prts://{currentCopilot.id}</span>
-                                </div>
-                              </div>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="shrink-0 text-xs"
-                                onClick={() => focusCopilotListItem(currentIndex)}
-                              >
-                                定位
-                              </Button>
-                            </div>
-                          )}
-
-                          <CopilotOperatorChips operators={operators} />
-
-                          <CopilotInfoFooter
-                            meta={`prts://s${copilotSetInfo.id}${copilotSetInfo.note ? ` · ${copilotSetInfo.note}` : ''}`}
-                            onClear={() => setCopilotSetInfo(null)}
-                          />
-                        </div>
-                      )
-                    })()
-                  ) : (
-                    (() => {
-                      const operators = splitOperatorNames(copilotSetInfo.operators)
-
-                      return (
-                        <div className="combat-info-stack">
-                          <div className="combat-info-copilot-name">{copilotSetInfo.name}</div>
-                          <CopilotMetricGrid items={[
-                            { label: '关卡', value: copilotSetInfo.stage || '—' },
-                            { label: '干员', value: operators.length },
-                            { label: '作业编号', value: `#${copilotSetInfo.id}` },
-                            { label: '状态', value: '已加载' },
-                          ]} />
-
-                          <CopilotOperatorChips operators={operators} />
-
-                          <CopilotInfoFooter
-                            meta={`prts://${copilotSetInfo.id}`}
-                            onClear={() => setCopilotSetInfo(null)}
-                          />
-                        </div>
-                      )
-                    })()
-                  )
-                ) : (
-                  <EmptyState
-                    compact
-                    icon={<Info size={22} strokeWidth={1.7} />}
-                    title="等待预览"
-                    description="预览作业后会在这里显示详情。"
-                  />
-                )}
-              </div>
-            </SmoothPanel>
-          </aside>
+          <div className="combat-workspace-layout" data-combat-mode={activeCombatMode}>
+            <div className="combat-workspace-main">
+              <SwipeModePager track={combatTrack} index={activeCombatModeIndex} className="combat-mode-pager">
+                {combatModeOptions.map(option => (
+                  <div key={option.id} className="combat-mode-slide-body">
+                    {option.id === 'copilot' ? renderCopilotPanel() : renderSpecialPanel(option.id)}
+                  </div>
+                ))}
+              </SwipeModePager>
+            </div>
+          </div>
         </div>
-      </div>
       </div>
       <ConfirmDialog
         isOpen={resetProgressDialogOpen}

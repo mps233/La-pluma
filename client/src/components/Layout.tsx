@@ -514,15 +514,21 @@ export default function Layout({ children }: LayoutProps) {
 
             <SidebarHeader className="la-pluma-sidebar-header">
               <search ref={sidebarSearchRef} className="la-pluma-sidebar-search" role="search">
-                <GlassSearch
-                  label="搜索工作区"
-                  placeholder="搜索工作区"
+                <form
                   className="w-full"
-                  layers={[workspaceSearchLayer]}
-                  onAction={(item) => {
-                    if (isAppTab(item.value)) navigateToTab(item.value)
-                  }}
-                />
+                  autoComplete="off"
+                  onSubmit={(event) => event.preventDefault()}
+                >
+                  <GlassSearch
+                    label="搜索工作区"
+                    placeholder="搜索工作区"
+                    className="w-full"
+                    layers={[workspaceSearchLayer]}
+                    onAction={(item) => {
+                      if (isAppTab(item.value)) navigateToTab(item.value)
+                    }}
+                  />
+                </form>
               </search>
 
               <div

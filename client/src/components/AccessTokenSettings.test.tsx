@@ -34,6 +34,8 @@ describe('AccessTokenSettings', () => {
     const user = userEvent.setup()
 
     const input = screen.getByLabelText('访问令牌') as HTMLInputElement
+    expect(input.closest('form')).not.toBeNull()
+    expect(input.getAttribute('autocomplete')).toBe('new-password')
     await user.type(input, 'phone-token')
     await user.click(screen.getByRole('button', { name: '保存令牌' }))
 

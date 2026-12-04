@@ -1,6 +1,6 @@
 import type { SVGProps } from 'react'
 
-import { sfSymbolGlyphs, type SfSymbolName } from './sfSymbolData'
+import type { SfSymbolGlyph } from './glyphs/types'
 
 /**
  * Props every La Pluma icon accepts.
@@ -18,8 +18,13 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
 }
 
 export interface SFSymbolProps extends IconProps {
-  /** The SF Symbols name to draw. */
-  name: SfSymbolName
+  /**
+   * The glyph to draw. Callers import one symbol module rather than the whole
+   * catalog, so a bundle only carries the outlines it renders.
+   */
+  glyph: SfSymbolGlyph
+  /** The catalog name, kept on the element for tests and debugging. */
+  symbolName?: string
 }
 
 /**
@@ -30,15 +35,14 @@ export interface SFSymbolProps extends IconProps {
  * system uses on Apple platforms carries over instead of being normalised away.
  */
 export function SFSymbol({
-  name,
+  glyph,
+  symbolName,
   size = 24,
   strokeWidth: _strokeWidth,
   absoluteStrokeWidth: _absoluteStrokeWidth,
   className,
   ...rest
 }: SFSymbolProps) {
-  const glyph = sfSymbolGlyphs[name]
-
   return (
     <svg
       viewBox={glyph.viewBox}
@@ -46,7 +50,7 @@ export function SFSymbol({
       height={size}
       className={className}
       fill="currentColor"
-      data-sf-symbol={name}
+      data-sf-symbol={symbolName}
       {...rest}
     >
       <g transform={`translate(${glyph.x} ${glyph.y})`}>

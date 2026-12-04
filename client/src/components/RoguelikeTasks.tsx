@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import '../styles/pages/roguelike.css'
 import { GlassSegmented } from '@/components/glass'
-import { Check, Play, Square } from '@/icons'
+import { Check, Dices, Globe, Play, Square } from '@/icons'
 import { maaApi } from '../services/api'
 import { PageHeader, Input, Select, Button, SmoothPanel, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { CheckboxField } from '@/components/common/fields'
@@ -9,7 +9,6 @@ import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore } from '@/state'
 import { useRunStore } from '@/state'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
-import ScreenMonitor from './ScreenMonitor'
 import { waitForTaskIdle } from '../utils/taskStatus'
 import type {
   RoguelikeTask,
@@ -344,7 +343,7 @@ export default function RoguelikeTasks() {
         { key: 'investmentsCount', label: '投资次数', type: 'number', placeholder: '无限' },
         { key: 'stopWhenInvestmentFull', label: '投资满后停止', type: 'checkbox' },
         { key: 'investmentWithMoreScore', label: '投资后购物', type: 'checkbox', helper: '仅模式 1', modes: ['1'] },
-        { key: 'collectibleModeStartList', label: '凹开局奖励（模式 4）', type: 'collectible-start-list', helper: '仅模式 4；勾选希望凹到的开局奖励' },
+        { key: 'collectibleModeStartList', label: '凹开局奖励（模式 4）', type: 'collectible-start-list', helper: '仅模式 4；勾选希望凹到的开局奖励', modes: ['4'] },
         { key: 'startWithEliteTwo', label: '凹精二直升', type: 'checkbox', helper: '仅模式 4', modes: ['4'] },
         { key: 'onlyStartWithEliteTwo', label: '只凹精二直升', type: 'checkbox', helper: '仅模式 4 且开启精二直升', modes: ['4'], requires: { key: 'startWithEliteTwo' } },
         { key: 'refreshTraderWithDice', label: '骰子刷新商店', type: 'checkbox', helper: '仅水月主题', themes: ['Mizuki'] },
@@ -730,9 +729,9 @@ export default function RoguelikeTasks() {
         <fieldset>
           <legend className="roguelike-field-label mb-1 block">{option.label}</legend>
           <p className="mb-2 text-xs leading-5 text-secondary">{option.helper}</p>
-          <div className="space-y-2">
+          <div className="roguelike-core-char-grid">
             {rows.map((row, index) => (
-              <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+              <div key={index} className="roguelike-core-char-row grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
                 <Input
                   id={`roguelike-${task.id}-${fieldSlug}-${index}`}
                   name={`maa-${task.id}-${fieldSlug}-${index}`}
@@ -740,7 +739,7 @@ export default function RoguelikeTasks() {
                   label={`第 ${index + 1} 顺位`}
                   value={row.name}
                   onChange={(value: string) => updateCoreChar(option.key, index, { name: value })}
-                  placeholder="留空则自动选择"
+                  placeholder="留空自动选择"
                 />
                 <label
                   htmlFor={`roguelike-${task.id}-${fieldSlug}-${index}-support`}
@@ -764,7 +763,7 @@ export default function RoguelikeTasks() {
       <fieldset>
         <legend className="roguelike-field-label mb-1 block">{option.label}</legend>
         <p className="mb-2 text-xs leading-5 text-secondary">{option.helper}</p>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="roguelike-reward-grid grid grid-cols-2 gap-2">
           {BLACKFLOW_REWARDS.map(reward => (
             <label
               key={reward.value}
@@ -797,7 +796,7 @@ export default function RoguelikeTasks() {
         <fieldset>
           <legend className="roguelike-field-label mb-1 block">{option.label}</legend>
           <p className="mb-2 text-xs leading-5 text-secondary">{option.helper}</p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="roguelike-reward-grid grid grid-cols-2 gap-2">
             {COLLECTIBLE_START_REWARDS.map(reward => (
               <label
                 key={reward.key}
@@ -823,8 +822,9 @@ export default function RoguelikeTasks() {
     const fieldOptions = options.filter(option => option.type !== 'checkbox')
     const toggleOptions = options.filter(option => option.type === 'checkbox')
 
-    return (
-      <>
+    return {
+      fieldCount: fieldOptions.length,
+      fields: (
         <div className="roguelike-field-grid">
           {fieldOptions.map(option => {
             const isCustom = option.type === 'core-char-list' || option.type === 'blackflow-rewards' || option.type === 'collectible-start-list'
@@ -874,31 +874,32 @@ export default function RoguelikeTasks() {
             )
           })}
         </div>
-        {toggleOptions.length > 0 && (
-          <div className="roguelike-toggle-list">
-            {toggleOptions.map(option => (
-              <div key={option.key} className="roguelike-toggle-row">
-                <label
-                  htmlFor={`roguelike-${task.id}-${option.key}`}
-                  className="roguelike-toggle-label min-h-11"
-                >
-                  {option.label}
-                </label>
-                <Switch
-                  id={`roguelike-${task.id}-${option.key}`}
-                  name={`maa-${task.id}-${option.key}`}
-                  checked={option.key === 'investmentEnabled'
-                    ? advanced[option.key] !== false
-                    : Boolean(advanced[option.key])}
-                  onChange={(checked: boolean) => handleAdvancedChange(task.id, option.key, checked)}
-                  label={option.label}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </>
-    )
+      ),
+      toggles: toggleOptions.length > 0 ? (
+        <div className="roguelike-toggle-list">
+          {toggleOptions.map(option => (
+            <div key={option.key} className="roguelike-toggle-row">
+              <label
+                htmlFor={`roguelike-${task.id}-${option.key}`}
+                className="roguelike-toggle-label min-h-11"
+              >
+                {option.label}
+              </label>
+              <Switch
+                compact
+                id={`roguelike-${task.id}-${option.key}`}
+                name={`maa-${task.id}-${option.key}`}
+                checked={option.key === 'investmentEnabled'
+                  ? advanced[option.key] !== false
+                  : Boolean(advanced[option.key])}
+                onChange={(checked: boolean) => handleAdvancedChange(task.id, option.key, checked)}
+                label={option.label}
+              />
+            </div>
+          ))}
+        </div>
+      ) : null,
+    }
   }
 
   const activeTask = tasks.find(task => task.id === activeMode) ?? tasks[0]
@@ -910,7 +911,7 @@ export default function RoguelikeTasks() {
       const task = tasks[index]
       if (task) setActiveMode(task.id as RoguelikeMode)
     },
-    extraIgnoreSelector: '.roguelike-mode-shell, .roguelike-monitor-column',
+    extraIgnoreSelector: '.roguelike-mode-shell',
   })
   if (!activeTask) return null
 
@@ -957,7 +958,13 @@ export default function RoguelikeTasks() {
           <div className="roguelike-mode-area">
             <div className="roguelike-mode-shell">
               <GlassSegmented
-                options={tasks.map(task => ({ label: task.name }))}
+                options={tasks.map(task => {
+                  const ModeIcon = task.id === 'roguelike' ? Dices : Globe
+                  return {
+                    label: task.name,
+                    icon: <ModeIcon className="h-4 w-4" aria-hidden="true" />,
+                  }
+                })}
                 value={Math.max(0, tasks.findIndex(task => task.id === activeMode))}
                 onChange={(index) => {
                   if (modeTrack.isAnimating()) return
@@ -978,17 +985,18 @@ export default function RoguelikeTasks() {
             {tasks.map((task) => {
               const themeId = task.id as RoguelikeMode
               const taskTheme = taskInputs[task.id] || ''
+              const advancedSections = renderAdvancedOptions(task)
               return (
                 <div key={task.id} className="roguelike-mode-panels">
-                  <SmoothPanel className="roguelike-panel roguelike-theme-panel">
+                  <SmoothPanel className="roguelike-panel roguelike-theme-panel" surfaceClassName="roguelike-panel-surface">
                     <div className="roguelike-panel-heading">
                       <div>
                         <h3><CjkText>主题</CjkText></h3>
-                        <p>选择本次运行内容</p>
+                        <p>选择本次运行内容与常用开关</p>
                       </div>
                       <span>{keepNumberWithUnit(`${THEME_PRESETS[themeId].length} 个可用`)}</span>
                     </div>
-                    <div className="roguelike-panel-body">
+                    <div className="roguelike-panel-body app-single-screen-scroll">
                       <div className="roguelike-theme-grid">
                         {THEME_PRESETS[themeId].map(themeOption => {
                           const selected = taskTheme === themeOption.value
@@ -1019,19 +1027,7 @@ export default function RoguelikeTasks() {
                         onChange={(value: string) => handleInputChange(task.id, value)}
                         className="roguelike-custom-theme"
                       />
-                    </div>
-                  </SmoothPanel>
-
-                  <SmoothPanel className="roguelike-panel roguelike-settings-panel">
-                    <div className="roguelike-panel-heading">
-                      <div>
-                        <h3><CjkText>策略设置</CjkText></h3>
-                        <TruncatedText as="p" tooltip={task.name}>{task.name}</TruncatedText>
-                      </div>
-                      <span>{keepNumberWithUnit(`${getVisibleAdvancedOptions(task.id).length} 项`)}</span>
-                    </div>
-                    <div className="roguelike-panel-body roguelike-settings-body">
-                      {renderAdvancedOptions(task)}
+                      {advancedSections?.toggles}
                     </div>
                     <div className="roguelike-panel-footer">
                       {isRunning ? (
@@ -1062,21 +1058,23 @@ export default function RoguelikeTasks() {
                       )}
                     </div>
                   </SmoothPanel>
+
+                  <SmoothPanel className="roguelike-panel roguelike-settings-panel" surfaceClassName="roguelike-panel-surface">
+                    <div className="roguelike-panel-heading">
+                      <div>
+                        <h3><CjkText>策略设置</CjkText></h3>
+                        <TruncatedText as="p" tooltip={task.name}>{task.name}</TruncatedText>
+                      </div>
+                      <span>{keepNumberWithUnit(`${advancedSections?.fieldCount ?? 0} 项`)}</span>
+                    </div>
+                    <div className="roguelike-panel-body roguelike-settings-body app-single-screen-scroll">
+                      {advancedSections?.fields}
+                    </div>
+                  </SmoothPanel>
                 </div>
               )
             })}
           </SwipeModePager>
-
-          <aside className="roguelike-monitor-column" aria-label="模拟器实时预览">
-            <SmoothPanel
-              className="roguelike-monitor-panel"
-              surfaceClassName="automation-monitor-surface roguelike-monitor-surface"
-            >
-              <div className="task-monitor-panel is-compact">
-                <ScreenMonitor variant="compact" />
-              </div>
-            </SmoothPanel>
-          </aside>
         </div>
       </div>
     </div>

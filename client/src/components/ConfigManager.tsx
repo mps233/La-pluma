@@ -10,12 +10,10 @@ import {
   FolderOpen,
   LockKeyhole,
   MonitorSmartphone,
-  PackageOpen,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
-  SlidersHorizontal,
 } from '@/icons'
 import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Checkbox, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { keepNumberWithUnit } from '../utils/typography'
@@ -97,8 +95,14 @@ const DEFAULT_AUTO_UPDATE_CONFIG: AutoUpdateConfig = {
   updateCli: true
 }
 
-const CONFIG_SECTION_IDS = ['connection', 'resource', 'instance'] as const
+const CONFIG_SECTION_IDS = ['connection', 'updates', 'system'] as const
 type ConfigSectionId = typeof CONFIG_SECTION_IDS[number]
+
+const normalizeConfigSection = (value: string | null): ConfigSectionId => {
+  if (value === 'connection' || value === 'updates' || value === 'system') return value
+  if (value === 'resource' || value === 'instance') return 'system'
+  return 'connection'
+}
 
 const normalizeAutoUpdateConfig = (value: unknown): AutoUpdateConfig | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -121,12 +125,9 @@ const isValidUpdateTime = (value: string) => {
 export default function ConfigManager() {
   const setStatusMessage = useStatusStore(state => state.setMessage)
   const shouldReduceMotion = useReducedMotion()
-  const [configType, setConfigType] = useState<ConfigSectionId>(() => {
-    const saved = localStorage.getItem('laPlumaConfigSection')
-    return CONFIG_SECTION_IDS.includes(saved as ConfigSectionId)
-      ? saved as ConfigSectionId
-      : 'connection'
-  })
+  const [configType, setConfigType] = useState<ConfigSectionId>(() => (
+    normalizeConfigSection(localStorage.getItem('laPlumaConfigSection'))
+  ))
   const [configData, setConfigData] = useState<MaaConnectionConfig>({
     adb_path: '/opt/homebrew/bin/adb',
     address: '127.0.0.1:16384',
@@ -176,8 +177,8 @@ export default function ConfigManager() {
   useEffect(() => {
     const handleSectionChange = (event: Event) => {
       const section = (event as CustomEvent).detail
-      if (['connection', 'resource', 'instance'].includes(section)) {
-        handleConfigTypeChange(section as ConfigSectionId)
+      if (typeof section === 'string' && ['connection', 'updates', 'system', 'resource', 'instance'].includes(section)) {
+        handleConfigTypeChange(normalizeConfigSection(section))
       }
     }
 
@@ -647,21 +648,21 @@ export default function ConfigManager() {
   const configSections = [
     {
       id: 'connection',
-      name: '连接',
-      description: 'ADB 与模拟器',
+      name: '连接配置',
+      description: 'ADB、模拟器与目录',
       icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" />,
     },
     {
-      id: 'resource',
-      name: '资源',
-      description: '资源来源与目录',
-      icon: <PackageOpen className="h-4 w-4" aria-hidden="true" />,
+      id: 'updates',
+      name: '组件更新',
+      description: 'MaaCore、CLI 与自动更新',
+      icon: <Download className="h-4 w-4" aria-hidden="true" />,
     },
     {
-      id: 'instance',
-      name: '实例',
-      description: '运行与触控选项',
-      icon: <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />,
+      id: 'system',
+      name: '系统与安全',
+      description: '访问令牌、桌面与托管配置',
+      icon: <LockKeyhole className="h-4 w-4" aria-hidden="true" />,
     },
   ] satisfies Array<ConfigSection & { description: string }>
 
@@ -673,12 +674,12 @@ export default function ConfigManager() {
       const section = CONFIG_SECTION_IDS[index]
       if (section) handleConfigTypeChange(section)
     },
-    extraIgnoreSelector: '[data-config-sections], .config-workspace-secondary',
+    extraIgnoreSelector: '[data-config-sections]',
   })
 
   return (
     <div
-      className="app-page app-stack-section ios-workspace-page ios-borderless-cards app-swipe-surface"
+      className="app-page app-stack-section ios-workspace-page ios-borderless-cards app-swipe-surface config-page"
       data-page="config"
       {...configTrack.handlers}
     >
@@ -700,7 +701,7 @@ export default function ConfigManager() {
         </Suspense>
       )}
 
-      <div className="w-full" data-config-sections>
+      <div className="config-sections-bar" data-config-sections>
         <GlassSegmented
           options={configSections.map(section => ({ label: section.name, icon: section.icon }))}
           value={Math.max(0, CONFIG_SECTION_IDS.indexOf(configType))}
@@ -714,54 +715,42 @@ export default function ConfigManager() {
         />
       </div>
 
-      <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)] xl:items-start">
-        <div className="config-workspace-primary app-stack-section min-w-0">
       <SwipeModePager
         track={configTrack}
         index={configSectionIndex}
         className="config-editor-pager"
       >
-        {CONFIG_SECTION_IDS.map((section) => (
-          <Card key={section} smoothCorners className="config-editor-card !p-0">
-            <CardHeader
-              title={configSections.find(option => option.id === section)?.name || '配置'}
-              actions={section === 'connection' ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    onClick={handleReset}
-                    disabled={loading}
-                    variant="outline"
-                    size="sm"
-                    icon={<RotateCcw size={16} aria-hidden="true" />}
-                  >
-                    重置
-                  </Button>
-                  <Button
-                    onClick={handleSave}
-                    loading={loading}
-                    loadingText="保存中"
-                    variant="primary"
-                    size="sm"
-                    icon={<Save size={16} aria-hidden="true" />}
-                  >
-                    保存
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={handleOpenConfigDir}
-                  variant="outline"
-                  size="sm"
-                  disabled={configDirStatus !== 'ready' || !configDir}
-                  icon={<FolderOpen size={16} aria-hidden="true" />}
-                >
-                  打开目录
-                </Button>
-              )}
-            />
-            <CardContent>
-              {section === 'connection' && (
+        {/* 分区 1：连接配置 */}
+        <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1.2fr)_minmax(21rem,0.8fr)] xl:items-stretch">
+          <div className="config-workspace-primary app-stack-section min-w-0">
+            <Card smoothCorners className="config-editor-card !p-0">
+              <CardHeader
+                title="连接配置"
+                actions={(
+                  <div className="flex items-center gap-2">
+                    <Button
+                      onClick={handleReset}
+                      disabled={loading}
+                      variant="outline"
+                      size="sm"
+                      icon={<RotateCcw size={16} aria-hidden="true" />}
+                    >
+                      重置
+                    </Button>
+                    <Button
+                      onClick={handleSave}
+                      loading={loading}
+                      loadingText="保存中"
+                      variant="primary"
+                      size="sm"
+                      icon={<Save size={16} aria-hidden="true" />}
+                    >
+                      保存
+                    </Button>
+                  </div>
+                )}
+              />
+              <CardContent className="config-card-scroll app-single-screen-scroll">
                 <div className="app-stack-card">
                   {configFeedback && (
                     <div
@@ -805,93 +794,6 @@ export default function ConfigManager() {
                       spellCheck={false}
                     />
                   </div>
-
-                  <section className="surface-soft rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-label="模拟器查找与连接测试">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="flex min-w-0 items-start gap-4">
-                        <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
-                          <Cable size={18} aria-hidden="true" />
-                        </span>
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold text-primary"><CjkText>模拟器连接</CjkText></h3>
-                          <p className="mt-1 text-xs leading-5 text-tertiary">查找本机模拟器，或测试当前连接地址。</p>
-                        </div>
-                      </div>
-                      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          loading={discoveringDevices}
-                          loadingText="查找中"
-                          onClick={() => void handleDiscoverDevices()}
-                          className="flex-1 sm:flex-none"
-                          icon={<Search size={16} aria-hidden="true" />}
-                        >
-                          查找模拟器
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          loading={testingConnection}
-                          loadingText="测试中"
-                          onClick={() => void handleTestConnection()}
-                          className="flex-1 sm:flex-none"
-                          icon={<Cable size={16} aria-hidden="true" />}
-                        >
-                          测试连接
-                        </Button>
-                      </div>
-                    </div>
-
-                    {discoveryMessage && (
-                      <p className="mt-3 text-xs text-secondary" role="status">{discoveryMessage}</p>
-                    )}
-
-                    {discoveredDevices.length > 0 && (
-                      <div className="config-device-list mt-3 divide-y divide-[var(--app-border)] overflow-hidden rounded-[var(--app-radius-md)] bg-[var(--app-surface)] shadow-[inset_0_0_0_1px_var(--app-border)]">
-                        {discoveredDevices.map(device => {
-                          const selectable = device.state === 'device' || device.state === 'candidate'
-                          const stateLabel = device.state === 'device'
-                            ? '已连接'
-                            : device.state === 'candidate'
-                              ? '可尝试连接'
-                              : device.state === 'offline'
-                                ? '设备离线'
-                                : device.state === 'unauthorized'
-                                  ? '等待授权'
-                                  : '状态未知'
-                          const deviceDetails = device.details || (device.source === 'adb' ? 'ADB 已识别设备' : device.source === 'emulator-adb' ? '模拟器内置 ADB' : '本机端口')
-                          return (
-                            <button
-                              key={`${device.source}-${device.address}`}
-                              type="button"
-                              disabled={!selectable || testingConnection}
-                              onClick={() => void handleUseDiscoveredDevice(device)}
-                              className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2.5 text-left transition-colors hover:bg-[var(--app-accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <span className="min-w-0">
-                                <TruncatedText as="span" className="block text-sm font-medium text-primary" tooltip={device.address}>{device.address}</TruncatedText>
-                                <TruncatedText as="span" className="mt-0.5 block text-xs text-tertiary" tooltip={deviceDetails}>{deviceDetails}</TruncatedText>
-                              </span>
-                              <span className="shrink-0 rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)] px-2 py-1 text-xs text-secondary">{stateLabel}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
-
-                    {hasSearchedDevices && !discoveredDevices.length && (
-                      <p className="mt-3 text-xs leading-5 text-tertiary">未找到已连接设备。启动模拟器后重新查找，或手动填写连接地址。</p>
-                    )}
-
-                    {connectionFeedback && (
-                      <div className={`mt-3 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs ${connectionFeedback.success ? 'status-success' : 'status-danger'}`} role={connectionFeedback.success ? 'status' : 'alert'}>
-                        {connectionFeedback.message}
-                      </div>
-                    )}
-                  </section>
 
                   <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2 md:items-end">
                     <Select
@@ -958,10 +860,10 @@ export default function ConfigManager() {
                       ]}
                       hint="对应 instance_options.touch_mode；自动时不写入"
                     />
-                    <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 py-1 md:col-span-2">
+                    <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-primary">自动重连</div>
-                        <div className="mt-1 text-xs leading-5 text-tertiary">连接中断后自动尝试恢复</div>
+                        <div className="mt-0.5 text-xs leading-5 text-tertiary">连接中断后自动尝试恢复</div>
                       </div>
                       <Switch
                         label="启用自动重连"
@@ -973,9 +875,403 @@ export default function ConfigManager() {
                     </div>
                   </div>
                 </div>
-              )}
+              </CardContent>
+            </Card>
+          </div>
 
-              {section === 'resource' && (
+          <div className="config-workspace-secondary app-stack-section min-w-0">
+            <Card smoothCorners className="config-discovery-card !p-0">
+              <CardHeader
+                title="模拟器连接"
+                actions={(
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={discoveringDevices}
+                      loadingText="查找中"
+                      onClick={() => void handleDiscoverDevices()}
+                      icon={<Search size={16} aria-hidden="true" />}
+                    >
+                      查找模拟器
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={testingConnection}
+                      loadingText="测试中"
+                      onClick={() => void handleTestConnection()}
+                      icon={<Cable size={16} aria-hidden="true" />}
+                    >
+                      测试连接
+                    </Button>
+                  </div>
+                )}
+              />
+              <CardContent className="config-card-scroll app-single-screen-scroll">
+                <section aria-label="模拟器查找与连接测试">
+                  <p className="text-xs leading-5 text-tertiary">查找本机模拟器，或测试当前连接地址。</p>
+
+                  {discoveryMessage && (
+                    <p className="mt-3 text-xs text-secondary" role="status">{discoveryMessage}</p>
+                  )}
+
+                  {discoveredDevices.length > 0 && (
+                    <div className="config-device-list mt-3 divide-y divide-[var(--app-border)] overflow-hidden rounded-[var(--app-radius-md)] bg-[var(--app-surface)] shadow-[inset_0_0_0_1px_var(--app-border)]">
+                      {discoveredDevices.map(device => {
+                        const selectable = device.state === 'device' || device.state === 'candidate'
+                        const stateLabel = device.state === 'device'
+                          ? '已连接'
+                          : device.state === 'candidate'
+                            ? '可尝试连接'
+                            : device.state === 'offline'
+                              ? '设备离线'
+                              : device.state === 'unauthorized'
+                                ? '等待授权'
+                                : '状态未知'
+                        const deviceDetails = device.details || (device.source === 'adb' ? 'ADB 已识别设备' : device.source === 'emulator-adb' ? '模拟器内置 ADB' : '本机端口')
+                        return (
+                          <button
+                            key={`${device.source}-${device.address}`}
+                            type="button"
+                            disabled={!selectable || testingConnection}
+                            onClick={() => void handleUseDiscoveredDevice(device)}
+                            className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2.5 text-left transition-colors hover:bg-[var(--app-accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="min-w-0">
+                              <TruncatedText as="span" className="block text-sm font-medium text-primary" tooltip={device.address}>{device.address}</TruncatedText>
+                              <TruncatedText as="span" className="mt-0.5 block text-xs text-tertiary" tooltip={deviceDetails}>{deviceDetails}</TruncatedText>
+                            </span>
+                            <span className="shrink-0 rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)] px-2 py-1 text-xs text-secondary">{stateLabel}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {hasSearchedDevices && !discoveredDevices.length && (
+                    <p className="mt-3 text-xs leading-5 text-tertiary">未找到已连接设备。启动模拟器后重新查找，或手动填写连接地址。</p>
+                  )}
+
+                  {connectionFeedback && (
+                    <div className={`mt-3 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs ${connectionFeedback.success ? 'status-success' : 'status-danger'}`} role={connectionFeedback.success ? 'status' : 'alert'}>
+                      {connectionFeedback.message}
+                    </div>
+                  )}
+                </section>
+              </CardContent>
+            </Card>
+
+            <Card smoothCorners className="config-directory-card !p-0">
+              <CardContent>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
+                      <FolderOpen size={18} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-semibold text-primary"><CjkText>配置目录</CjkText></h2>
+                      {configDirStatus === 'error' ? (
+                        <p className="mt-1 break-words text-xs text-danger [overflow-wrap:anywhere]" role="alert">{configDirError}</p>
+                      ) : (
+                        <p className="mt-1 break-words font-mono text-xs leading-5 text-secondary [overflow-wrap:anywhere]" aria-live="polite">
+                          {configDirStatus === 'loading' ? '正在读取目录...' : configDir}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    {configDirStatus === 'error' && (
+                      <Button
+                        onClick={() => void loadConfigDir()}
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 sm:flex-none"
+                        icon={<RefreshCw size={16} aria-hidden="true" />}
+                      >
+                        重试
+                      </Button>
+                    )}
+                    <Button
+                      onClick={handleOpenConfigDir}
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 sm:flex-none"
+                      disabled={configDirStatus !== 'ready' || !configDir}
+                      icon={<FolderOpen size={16} aria-hidden="true" />}
+                    >
+                      打开目录
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card smoothCorners className="config-onboarding-card !p-0">
+              <CardContent>
+                <section aria-label="新手引导">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
+                        <Compass size={18} aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-primary"><CjkText>新手引导</CjkText></h3>
+                        <p className="mt-0.5 text-xs leading-5 text-tertiary">访问令牌、第一个自动化任务与安装步骤。</p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={openOnboarding}
+                      icon={<Compass size={16} aria-hidden="true" />}
+                    >
+                      打开引导
+                    </Button>
+                  </div>
+                </section>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+
+        {/* 分区 2：组件更新 */}
+        <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.15fr)] xl:items-stretch">
+          <div className="config-workspace-primary app-stack-section min-w-0">
+            <Card smoothCorners className="config-auto-update-card !p-0">
+              <CardHeader
+                title="自动更新"
+                actions={(
+                  <Switch
+                    checked={autoUpdate.enabled}
+                    onChange={checked => handleAutoUpdateChange('enabled', checked)}
+                    label="启用自动更新"
+                  />
+                )}
+              />
+              <CardContent className="config-card-scroll app-single-screen-scroll app-stack-card">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
+                    <Clock3 size={18} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-primary"><CjkText>定时检查与更新</CjkText></h3>
+                    <p className="mt-1 text-xs leading-5 text-tertiary">每天按设定时间更新所选组件</p>
+                  </div>
+                </div>
+
+                <AnimatePresence initial={false}>
+                  {autoUpdate.enabled && (
+                    <motion.div
+                      initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                      transition={{ duration: shouldReduceMotion ? 0.12 : 0.2 }}
+                      className="grid gap-4 border-t border-[var(--app-border)] pt-4"
+                    >
+                      <Input
+                        type="text"
+                        label="更新时间"
+                        value={autoUpdate.time}
+                        onChange={(value: string) => handleAutoUpdateChange('time', value)}
+                        placeholder="HH:MM"
+                        className="max-w-48"
+                      />
+                      <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2">
+                        <Checkbox
+                          checked={autoUpdate.updateCore}
+                          onChange={(checked: boolean) => handleAutoUpdateChange('updateCore', checked)}
+                          label="更新 MaaCore"
+                        />
+                        <Checkbox
+                          checked={autoUpdate.updateCli}
+                          onChange={(checked: boolean) => handleAutoUpdateChange('updateCli', checked)}
+                          label="更新 MAA CLI"
+                        />
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {autoUpdateFeedback && (
+                  <div
+                    className={`rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs leading-5 ${
+                      autoUpdateFeedback.type === 'success'
+                        ? 'status-success'
+                        : autoUpdateFeedback.type === 'warning'
+                          ? 'status-warning'
+                          : 'status-danger'
+                    }`}
+                    role={autoUpdateFeedback.type === 'error' ? 'alert' : 'status'}
+                  >
+                    {autoUpdateFeedback.message}
+                  </div>
+                )}
+
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t border-[var(--app-border)] pt-4">
+                  <p className="text-xs text-tertiary">{autoUpdateDirty ? '有尚未保存的更改' : '设置会在保存后生效'}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={autoUpdateSaving}
+                    loadingText="保存中"
+                    disabled={!autoUpdateDirty || autoUpdateSaving}
+                    onClick={() => void saveAutoUpdateConfig(autoUpdate)}
+                    icon={<Save size={16} aria-hidden="true" />}
+                  >
+                    保存自动更新
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="config-workspace-secondary app-stack-section min-w-0">
+            <Card smoothCorners className="config-update-card !p-0">
+              <CardHeader title="组件更新" />
+              <CardContent className="config-card-scroll app-single-screen-scroll app-stack-card">
+                <div className="grid gap-[var(--app-space-card)] md:grid-cols-2">
+                  <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-primary">MaaCore</h3>
+                      {versionInfo && <span className="text-sm brand-text">{versionInfo.core}</span>}
+                      {versionInfo && (
+                        <span className={`rounded-[var(--app-radius-pill)] px-2 py-1 text-xs ${versionInfo.core.includes('beta') || versionInfo.core.includes('alpha') ? 'status-warning' : 'status-success'}`}>
+                          {versionInfo.core.includes('beta') || versionInfo.core.includes('alpha') ? '测试版' : '正式版'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-secondary">核心组件与游戏资源</p>
+                    {versionInfo?.resource && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="text-tertiary">
+                          资源更新：{versionInfo.resource.lastUpdated
+                            ? new Date(versionInfo.resource.lastUpdated.replace(' ', 'T')).toLocaleString('zh-CN', { hour12: false })
+                            : '未知'}
+                        </span>
+                        <span className={`rounded-[var(--app-radius-pill)] px-2 py-1 font-medium ${versionInfo.resource.status === 'current' ? 'status-success' : 'status-warning'}`}>
+                          {versionInfo.resource.status === 'current' ? '资源正常' : '需要同步'}
+                        </span>
+                      </div>
+                    )}
+                    {versionInfo?.resource && versionInfo.resource.status !== 'current' && (
+                      <p className="mt-2 text-xs leading-5 text-[var(--app-warning-text)]">{versionInfo.resource.message}</p>
+                    )}
+                    <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
+                      <Button
+                        onClick={handleUpdateCore}
+                        disabled={updateBusy}
+                        loading={updating.core}
+                        loadingText="更新中"
+                        variant="primary"
+                        className="w-full"
+                        icon={<Download size={16} aria-hidden="true" />}
+                      >
+                        更新 MaaCore
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={handleToggleCoreVersion}
+                        disabled={updateBusy}
+                        variant="secondary"
+                        className="w-full"
+                        icon={<RefreshCw size={16} aria-hidden="true" />}
+                      >
+                        {versionInfo?.core.includes('beta') || versionInfo?.core.includes('alpha') ? '切换正式版' : '切换测试版'}
+                      </Button>
+                      <Button
+                        onClick={handleHotUpdate}
+                        disabled={updateBusy}
+                        loading={hotUpdating}
+                        loadingText="同步中"
+                        variant="outline"
+                        className="w-full sm:col-span-2"
+                        icon={<RefreshCw size={16} aria-hidden="true" />}
+                      >
+                        仅同步游戏资源
+                      </Button>
+                    </div>
+                  </section>
+
+                  <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-primary">MAA CLI</h3>
+                      {versionInfo && <span className="text-sm brand-text">{versionInfo.cli}</span>}
+                      <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">正式版</span>
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-secondary">命令行工具与任务运行入口</p>
+                    <div className="mt-auto pt-4">
+                      <Button
+                        onClick={handleUpdateCli}
+                        disabled={updateBusy}
+                        loading={updating.cli}
+                        loadingText="更新中"
+                        variant="primary"
+                        fullWidth
+                        icon={<Download size={16} aria-hidden="true" />}
+                      >
+                        更新 MAA CLI
+                      </Button>
+                    </div>
+                  </section>
+                </div>
+
+                {updateFeedback && (
+                  <div className={`mt-4 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs leading-5 ${updateFeedback.type === 'success' ? 'status-success' : 'status-warning'}`} role={updateFeedback.type === 'error' ? 'alert' : 'status'}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p>{updateFeedback.message}</p>
+                      {updateFeedback.resourceRetry && (
+                        <Button
+                          type="button"
+                          onClick={handleHotUpdate}
+                          disabled={updateBusy}
+                          variant="ghost"
+                          size="sm"
+                          className="!min-h-11 lg:!min-h-0"
+                          icon={<RefreshCw size={16} aria-hidden="true" />}
+                        >
+                          重试资源同步
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+
+        {/* 分区 3：系统与安全 */}
+        <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1.1fr)_minmax(21rem,0.9fr)] xl:items-stretch">
+          <div className="config-workspace-primary app-stack-section min-w-0">
+            <div className="config-access-token">
+              <AccessTokenSettings />
+            </div>
+            <DesktopSettings />
+          </div>
+
+          <div className="config-workspace-secondary app-stack-section min-w-0">
+            <Card smoothCorners className="config-managed-card !p-0">
+              <CardHeader
+                title="MAA 托管配置"
+                actions={(
+                  <Button
+                    type="button"
+                    onClick={handleOpenConfigDir}
+                    variant="outline"
+                    size="sm"
+                    disabled={configDirStatus !== 'ready' || !configDir}
+                    icon={<FolderOpen size={16} aria-hidden="true" />}
+                  >
+                    打开目录
+                  </Button>
+                )}
+              />
+              <CardContent className="config-card-scroll app-single-screen-scroll app-stack-card">
                 <section className="surface-soft flex items-start gap-4 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-labelledby="resource-config-readonly-title">
                   <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
                     <LockKeyhole size={18} aria-hidden="true" />
@@ -985,9 +1281,7 @@ export default function ConfigManager() {
                     <p className="mt-1 text-sm leading-6 text-secondary">当前资源来源保持不变。需要调整时，可打开配置目录编辑对应文件。</p>
                   </div>
                 </section>
-              )}
 
-              {section === 'instance' && (
                 <section className="surface-soft flex items-start gap-4 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-labelledby="instance-config-readonly-title">
                   <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
                     <LockKeyhole size={18} aria-hidden="true" />
@@ -997,287 +1291,11 @@ export default function ConfigManager() {
                     <p className="mt-1 text-sm leading-6 text-secondary">触摸模式等实例选项保持当前设置。需要调整时，可打开配置目录编辑对应文件。</p>
                   </div>
                 </section>
-              )}
-            </CardContent>
-          </Card>
-        ))}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
       </SwipeModePager>
-
-      <Card smoothCorners className="config-directory-card !p-0">
-        <CardContent>
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex min-w-0 items-start gap-4">
-              <span className="icon-well flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
-                <FolderOpen size={20} aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-base font-semibold text-primary"><CjkText>配置目录</CjkText></h2>
-                {configDirStatus === 'error' ? (
-                  <p className="mt-1 break-words text-sm text-danger [overflow-wrap:anywhere]" role="alert">{configDirError}</p>
-                ) : (
-                  <p className="mt-1 break-words font-mono text-xs leading-5 text-secondary [overflow-wrap:anywhere]" aria-live="polite">
-                    {configDirStatus === 'loading' ? '正在读取目录...' : configDir}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {configDirStatus === 'error' && (
-                <Button
-                  onClick={() => void loadConfigDir()}
-                  variant="outline"
-                  size="sm"
-                  className="flex-1 sm:flex-none"
-                  icon={<RefreshCw size={16} aria-hidden="true" />}
-                >
-                  重试
-                </Button>
-              )}
-              <Button
-                onClick={handleOpenConfigDir}
-                variant="outline"
-                size="sm"
-                className="flex-1 sm:flex-none"
-                disabled={configDirStatus !== 'ready' || !configDir}
-                icon={<FolderOpen size={16} aria-hidden="true" />}
-              >
-                打开目录
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-        </div>
-
-        <div className="config-workspace-secondary app-stack-section min-w-0">
-      <Card smoothCorners className="config-onboarding-card !p-0">
-        <CardHeader title="新手引导" />
-        <CardContent className="app-stack-card">
-          <section className="surface-soft rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-label="新手引导">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex min-w-0 items-start gap-4">
-                <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
-                  <Compass size={18} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-primary"><CjkText>重新查看准备步骤</CjkText></h3>
-                  <p className="mt-1 text-xs leading-5 text-tertiary">访问令牌、第一个自动化任务与安装步骤。</p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={openOnboarding}
-                icon={<Compass size={16} aria-hidden="true" />}
-              >
-                打开引导
-              </Button>
-            </div>
-          </section>
-        </CardContent>
-      </Card>
-
-      <Card smoothCorners className="config-update-card !p-0">
-        <CardHeader title="组件更新" />
-        <CardContent className="app-stack-card">
-          <section className="surface-soft rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex min-w-0 items-start gap-4">
-                <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
-                  <Clock3 size={18} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-primary"><CjkText>自动更新</CjkText></h3>
-                  <p className="mt-1 text-xs leading-5 text-tertiary">每天按设定时间更新所选组件</p>
-                </div>
-              </div>
-              <Switch
-                checked={autoUpdate.enabled}
-                onChange={checked => handleAutoUpdateChange('enabled', checked)}
-                label="启用自动更新"
-              />
-            </div>
-
-            <AnimatePresence initial={false}>
-              {autoUpdate.enabled && (
-                <motion.div
-                  initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                  transition={{ duration: shouldReduceMotion ? 0.12 : 0.2 }}
-                  className="mt-4 grid gap-4 border-t border-[var(--app-border)] pt-4 md:grid-cols-[12rem_minmax(0,1fr)] md:items-end xl:grid-cols-1 xl:items-stretch"
-                >
-                  <Input
-                    type="text"
-                    label="更新时间"
-                    value={autoUpdate.time}
-                    onChange={(value: string) => handleAutoUpdateChange('time', value)}
-                    placeholder="HH:MM"
-                    className="max-w-48"
-                  />
-                  <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2">
-                    <Checkbox
-                      checked={autoUpdate.updateCore}
-                      onChange={(checked: boolean) => handleAutoUpdateChange('updateCore', checked)}
-                      label="更新 MaaCore"
-                    />
-                    <Checkbox
-                      checked={autoUpdate.updateCli}
-                      onChange={(checked: boolean) => handleAutoUpdateChange('updateCli', checked)}
-                      label="更新 MAA CLI"
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {autoUpdateFeedback && (
-              <div
-                className={`mt-4 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs leading-5 ${
-                  autoUpdateFeedback.type === 'success'
-                    ? 'status-success'
-                    : autoUpdateFeedback.type === 'warning'
-                      ? 'status-warning'
-                      : 'status-danger'
-                }`}
-                role={autoUpdateFeedback.type === 'error' ? 'alert' : 'status'}
-              >
-                {autoUpdateFeedback.message}
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--app-border)] pt-4">
-              <p className="text-xs text-tertiary">{autoUpdateDirty ? '有尚未保存的更改' : '设置会在保存后生效'}</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                loading={autoUpdateSaving}
-                loadingText="保存中"
-                disabled={!autoUpdateDirty || autoUpdateSaving}
-                onClick={() => void saveAutoUpdateConfig(autoUpdate)}
-                icon={<Save size={16} aria-hidden="true" />}
-              >
-                保存自动更新
-              </Button>
-            </div>
-          </section>
-
-          <div className="grid gap-[var(--app-space-card)] md:grid-cols-2 xl:grid-cols-1">
-            <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold text-primary">MaaCore</h3>
-                {versionInfo && <span className="text-sm brand-text">{versionInfo.core}</span>}
-                {versionInfo && (
-                  <span className={`rounded-[var(--app-radius-pill)] px-2 py-1 text-xs ${versionInfo.core.includes('beta') || versionInfo.core.includes('alpha') ? 'status-warning' : 'status-success'}`}>
-                    {versionInfo.core.includes('beta') || versionInfo.core.includes('alpha') ? '测试版' : '正式版'}
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 text-xs leading-5 text-secondary">核心组件与游戏资源</p>
-              {versionInfo?.resource && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-tertiary">
-                    资源更新：{versionInfo.resource.lastUpdated
-                      ? new Date(versionInfo.resource.lastUpdated.replace(' ', 'T')).toLocaleString('zh-CN', { hour12: false })
-                      : '未知'}
-                  </span>
-                  <span className={`rounded-[var(--app-radius-pill)] px-2 py-1 font-medium ${versionInfo.resource.status === 'current' ? 'status-success' : 'status-warning'}`}>
-                    {versionInfo.resource.status === 'current' ? '资源正常' : '需要同步'}
-                  </span>
-                </div>
-              )}
-              {versionInfo?.resource && versionInfo.resource.status !== 'current' && (
-                <p className="mt-2 text-xs leading-5 text-[var(--app-warning-text)]">{versionInfo.resource.message}</p>
-              )}
-              <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
-                <Button
-                  onClick={handleUpdateCore}
-                  disabled={updateBusy}
-                  loading={updating.core}
-                  loadingText="更新中"
-                  variant="primary"
-                  className="w-full"
-                  icon={<Download size={16} aria-hidden="true" />}
-                >
-                  更新 MaaCore
-                </Button>
-                <Button
-                  type="button"
-                  onClick={handleToggleCoreVersion}
-                  disabled={updateBusy}
-                  variant="secondary"
-                  className="w-full"
-                  icon={<RefreshCw size={16} aria-hidden="true" />}
-                >
-                  {versionInfo?.core.includes('beta') || versionInfo?.core.includes('alpha') ? '切换正式版' : '切换测试版'}
-                </Button>
-                <Button
-                  onClick={handleHotUpdate}
-                  disabled={updateBusy}
-                  loading={hotUpdating}
-                  loadingText="同步中"
-                  variant="outline"
-                  className="w-full sm:col-span-2"
-                  icon={<RefreshCw size={16} aria-hidden="true" />}
-                >
-                  仅同步游戏资源
-                </Button>
-              </div>
-            </section>
-
-            <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold text-primary">MAA CLI</h3>
-                {versionInfo && <span className="text-sm brand-text">{versionInfo.cli}</span>}
-                <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">正式版</span>
-              </div>
-              <p className="mt-1 text-xs leading-5 text-secondary">命令行工具与任务运行入口</p>
-              <div className="mt-auto pt-4">
-                <Button
-                  onClick={handleUpdateCli}
-                  disabled={updateBusy}
-                  loading={updating.cli}
-                  loadingText="更新中"
-                  variant="primary"
-                  fullWidth
-                  icon={<Download size={16} aria-hidden="true" />}
-                >
-                  更新 MAA CLI
-                </Button>
-              </div>
-            </section>
-          </div>
-
-          {updateFeedback && (
-            <div className={`rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs leading-5 ${updateFeedback.type === 'success' ? 'status-success' : 'status-warning'}`} role={updateFeedback.type === 'error' ? 'alert' : 'status'}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p>{updateFeedback.message}</p>
-                {updateFeedback.resourceRetry && (
-                  <Button
-                    type="button"
-                    onClick={handleHotUpdate}
-                    disabled={updateBusy}
-                    variant="ghost"
-                    size="sm"
-                    className="!min-h-11 lg:!min-h-0"
-                    icon={<RefreshCw size={16} aria-hidden="true" />}
-                  >
-                    重试资源同步
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-        </div>
-      </div>
-      <DesktopSettings />
-      <div className="config-access-token">
-        <AccessTokenSettings />
-      </div>
     </div>
   )
 }

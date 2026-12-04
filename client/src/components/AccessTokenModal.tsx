@@ -49,13 +49,28 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
         </div>
       )}
     >
-      <div className="space-y-4">
+      <form
+        className="space-y-4"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault()
+          save()
+        }}
+      >
         <p className="text-sm text-secondary">
           此服务要求访问令牌。输入管理员提供的令牌后，即可加载数据并连接实时预览。
         </p>
         <Input
           label="访问令牌"
+          name="la-pluma-access-token"
           type="password"
+          autoComplete="new-password"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          data-1p-ignore=""
+          data-lpignore="true"
+          data-form-type="other"
           value={value}
           onChange={(next) => {
             setValue(next)
@@ -65,11 +80,8 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
           hint="令牌只保存在本机浏览器。"
           error={error}
           autoFocus
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') save()
-          }}
         />
-      </div>
+      </form>
     </Modal>
   )
 }

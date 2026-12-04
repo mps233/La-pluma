@@ -748,3 +748,63 @@ func TestStartGameAction(t *testing.T) {
 		t.Fatal("missing run header")
 	}
 }
+
+// The sanity poller reads the newest reading from /tasks/status, which the
+// dashboard already polls, so it never has to fetch the raw MAA callback log.
+func TestTaskStatusCarriesTheNewestSanityReading(t *testing.T) {
+	root := t.TempDir()
+	paths := config.Paths{
+		DataDir:      filepath.Join(root, "data"),
+		MaaConfigDir: filepath.Join(root, "maa-config"),
+		MaaStateDir:  filepath.Join(root, "maa-state"),
+	}
+	application, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	_ = application
+
+	logDir := filepath.Join(paths.MaaStateDir, "debug")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := `[2026-12-01 08:25:27.215][INF][Px1][Tx1] Assistant::append_callback | SubTaskExtraInfo ` +
+		`{"class":"asst::FightTimesTaskPlugin","details":{"current_sanity":4,"max_sanity":210,` +
+		`"report_time":"2026-12-01 08:25:27.215"},"subtask":"FightTimesTask","taskchain":"Fight",` +
+		`"what":"SanityBeforeStage"}`
+	if err := os.WriteFile(filepath.Join(logDir, "asst.log"), []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	status := doRequest(t, handler, http.MethodGet, "/tasks/status")
+	if status.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", status.Code, status.Body.String())
+	}
+	data := envelopeData(t, status)
+	sanity, ok := data["sanity"].(map[string]any)
+	if !ok {
+		t.Fatalf("task status carries no sanity reading: %#v", data)
+	}
+	if current, _ := sanity["current"].(float64); current != 4 {
+		t.Fatalf("sanity current = %#v", sanity["current"])
+	}
+	if max, _ := sanity["max"].(float64); max != 210 {
+		t.Fatalf("sanity max = %#v", sanity["max"])
+	}
+}
+
+// Without a fight in the log the field is simply absent, not a zeroed reading.
+func TestTaskStatusOmitsSanityWithoutACallback(t *testing.T) {
+	root := t.TempDir()
+	paths := config.Paths{
+		DataDir:      filepath.Join(root, "data"),
+		MaaConfigDir: filepath.Join(root, "maa-config"),
+		MaaStateDir:  filepath.Join(root, "maa-state"),
+	}
+	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+
+	status := doRequest(t, handler, http.MethodGet, "/tasks/status")
+	if status.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", status.Code, status.Body.String())
+	}
+	if data := envelopeData(t, status); data["sanity"] != nil {
+		t.Fatalf("expected no sanity reading, got %#v", data["sanity"])
+	}
+}

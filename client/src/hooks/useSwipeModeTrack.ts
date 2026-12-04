@@ -234,7 +234,9 @@ export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>({
     viewportRef,
     trackRef,
     activeSlideRef,
-    viewportStyle: activeSlideHeight ? { height: `${activeSlideHeight}px` } : undefined,
+    viewportStyle: activeSlideHeight
+      ? ({ '--swipe-mode-height': `${activeSlideHeight}px` } as CSSProperties)
+      : undefined,
     isAnimating,
   }
 }

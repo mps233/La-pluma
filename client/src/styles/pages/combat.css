@@ -1,150 +1,422 @@
 /* Split from index.css / ios-theme.css; imported by the lazy combat route. */
 
-
-
-
 .combat-task-icon {
-    display: flex;
-    width: 2.25rem;
-    height: 2.25rem;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    border-radius: 0.75rem;
-    background: var(--app-accent-soft);
-    color: var(--app-accent-strong);
-    box-shadow: none;
-  }
-
-
-
-
+  display: flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  background: var(--app-accent-soft);
+  color: var(--app-accent-strong);
+  box-shadow: none;
+}
 
 .combat-task-icon svg {
-    width: 1.125rem;
-    height: 1.125rem;
-  }
+  width: 1.125rem;
+  height: 1.125rem;
+}
 
-
-
+.combat-command-bar {
+  min-height: 4rem;
+  border-bottom: 0;
+  padding: 0.625rem var(--app-space-panel);
+}
 
 .combat-search-results-shell {
-    overflow: hidden;
-    border: 1px solid var(--app-border);
-    border-radius: var(--app-radius-lg);
-    padding: var(--app-space-1);
-    background: color-mix(in srgb, var(--app-surface-solid) 34%, transparent);
-  }
-
-
-
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-lg);
+  padding: var(--app-space-1);
+  background: color-mix(in srgb, var(--app-surface-solid) 34%, transparent);
+}
 
 .combat-search-results-scroll {
-    display: flex;
-    max-height: 15rem;
-    flex-direction: column;
-    gap: 2px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: var(--app-space-1) var(--app-space-2) var(--app-space-1) var(--app-space-1);
-    scrollbar-gutter: stable;
-    scroll-padding-block: var(--app-space-1);
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--app-text-soft) 60%, transparent) transparent;
-  }
-
-
-
+  display: flex;
+  max-height: 20rem;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--app-space-1) var(--app-space-2) var(--app-space-1) var(--app-space-1);
+  scrollbar-gutter: stable;
+  scroll-padding-block: var(--app-space-1);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--app-text-soft) 60%, transparent) transparent;
+}
 
 @supports selector(::-webkit-scrollbar) {
-    .combat-search-results-scroll {
-      scrollbar-width: auto;
-      scrollbar-color: auto;
-    }
-
-    .combat-search-results-scroll::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-
-    .combat-search-results-scroll::-webkit-scrollbar-track {
-      margin-block: var(--app-space-1);
-      background: transparent;
-    }
-
-    .combat-search-results-scroll::-webkit-scrollbar-thumb {
-      border-radius: var(--app-radius-pill);
-      background: color-mix(in srgb, var(--app-text-soft) 60%, transparent);
-    }
-
-    @media (hover: hover) {
-      .combat-search-results-scroll::-webkit-scrollbar-thumb:hover {
-        background: color-mix(in srgb, var(--app-text-soft) 80%, transparent);
-      }
-    }
+  .combat-search-results-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
   }
 
-
-
-
-.combat-advanced-disclosure {
-    overflow: hidden;
-    border-radius: 0.875rem;
-    background: color-mix(in srgb, var(--app-surface-solid) 58%, transparent);
+  .combat-search-results-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
   }
 
-
-
-
-.combat-advanced-disclosure > :not(summary) {
-    margin-right: var(--app-space-3);
-    margin-left: var(--app-space-3);
+  .combat-search-results-scroll::-webkit-scrollbar-track {
+    margin-block: var(--app-space-1);
+    background: transparent;
   }
 
+  .combat-search-results-scroll::-webkit-scrollbar-thumb {
+    border-radius: var(--app-radius-pill);
+    background: color-mix(in srgb, var(--app-text-soft) 60%, transparent);
+  }
 
-
-
-@container (min-width: 40rem) {
-
-    .combat-special-layout {
-      grid-template-columns: minmax(0, 1fr) minmax(18rem, 21.25rem);
+  @media (hover: hover) {
+    .combat-search-results-scroll::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--app-text-soft) 80%, transparent);
     }
+  }
+}
 
-    .combat-special-layout > :first-child {
-      align-self: stretch;
-    }
+.combat-workspace-layout {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
 
+.combat-workspace-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+.combat-mode-slide-body,
+.combat-mode-shell-body,
+.combat-mode-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.combat-mode-frame {
+  gap: var(--app-space-section);
+}
+
+/* Unified bottom 2-column split: narrow tall queue/rail + wide workspace */
+.combat-mode-panels {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--app-space-section);
+}
+
+.combat-rail-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.combat-workspace-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--app-space-section);
+}
+
+.combat-info-column {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (min-width: 1024px) {
+  .combat-mode-panels {
+    grid-template-columns: minmax(19.5rem, 22.5rem) minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1400px) {
+  .combat-mode-panels {
+    grid-template-columns: minmax(21.5rem, 24.5rem) minmax(0, 1fr);
+  }
+}
+
+.combat-job-list-section {
+  min-height: 16rem;
+  padding: 0.75rem var(--app-space-panel);
+}
+
+.combat-list-action-btn {
+  display: inline-flex;
+  min-height: 2rem;
+  align-items: center;
+  padding-inline: 0.25rem;
+}
+
+.combat-job-row {
+  min-height: 2.75rem;
+}
+
+.combat-job-check {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+@media (pointer: fine) and (min-width: 1280px) {
+  .combat-job-row {
+    min-height: 2.375rem;
   }
 
-/* The right-rail summary is a standalone raised card, so it keeps the shared
-   card surface instead of the translucent in-card section fill. */
+  .combat-job-check {
+    width: 2.125rem;
+    height: 2.125rem;
+  }
+}
 
+@media (pointer: coarse), (max-width: 1023px) {
+  .combat-list-action-btn {
+    min-height: 2.75rem;
+  }
+}
+
+.combat-format-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: var(--app-continuous-radius-compact);
+  background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent);
+}
+
+.combat-format-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.combat-format-row + .combat-format-row {
+  border-top: 1px solid var(--app-border);
+}
+
+.combat-format-title {
+  color: var(--app-text);
+  font-size: var(--app-font-caption);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.combat-format-desc {
+  color: var(--app-text-soft);
+  font-size: var(--app-font-meta);
+  line-height: 1.4;
+}
+
+/* Peer surface panels */
+.combat-queue-panel,
+.combat-settings-panel,
 .combat-info-panel {
   padding: 0;
 }
 
-.la-pluma-app .task-monitor-column .combat-info-panel {
-  margin-top: var(--app-space-section);
-}
-
+.combat-panel-surface,
 .combat-info-surface {
   display: flex;
   flex-direction: column;
 }
 
-.combat-info-header {
+.combat-panel-heading {
   display: flex;
+  min-height: 3.125rem;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  padding: 0.5rem var(--app-space-panel);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.combat-panel-subtitle {
+  margin-top: 0.0625rem;
+  color: var(--app-text-soft);
+  font-size: var(--app-font-meta);
+  line-height: 1.3;
+}
+
+.combat-settings-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 0.875rem var(--app-space-panel);
+}
+
+.combat-settings-group {
+  min-width: 0;
+}
+
+.combat-settings-group + .combat-settings-group,
+.combat-overview-grid + .combat-settings-group {
+  border-top: 1px solid var(--app-border);
+  padding-top: 0.875rem;
+}
+
+.combat-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem 0.75rem;
+}
+
+.combat-settings-grid-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem 0.75rem;
+}
+
+@media (min-width: 480px) {
+  .combat-settings-grid,
+  .combat-settings-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .combat-settings-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.combat-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.combat-field-label {
+  color: var(--app-text-muted);
+  font-size: var(--app-font-caption);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.combat-settings-hint {
+  margin-top: 0.625rem;
+  color: var(--app-text-soft);
+  font-size: var(--app-font-caption);
+  line-height: 1.45;
+}
+
+.combat-toggle-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .combat-toggle-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.combat-toggle-card {
+  display: flex;
+  min-width: 0;
   min-height: 3.25rem;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-radius: var(--app-radius-md);
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent);
+}
+
+.combat-toggle-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: var(--app-continuous-radius-compact);
+  background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent);
+}
+
+.combat-guide-row {
+  padding: 0.625rem 0.75rem;
+}
+
+.combat-guide-row + .combat-guide-row {
+  border-top: 1px solid var(--app-border);
+}
+
+/* Special modes (SSS / Paradox) inner sections */
+.combat-special-editor {
+  padding: 0.875rem var(--app-space-panel);
+}
+
+.combat-special-footer-bar {
+  flex: none;
+  border-top: 1px solid var(--app-border);
+  padding: 0.875rem var(--app-space-panel);
+}
+
+.combat-paradox-queue {
+  border-top: 1px solid var(--app-border);
+  padding: 0.875rem var(--app-space-panel);
+}
+
+.combat-panel-footer-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-top: 1px solid var(--app-border);
+  padding: 0.625rem var(--app-space-panel);
+  font-size: var(--app-font-caption);
+}
+
+.combat-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.combat-info-idle-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .combat-info-idle-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.combat-overview-tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1875rem;
+  border-radius: var(--app-radius-md);
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent);
+}
+
+/* Compact info panel */
+.combat-info-header {
+  display: flex;
+  min-height: 2.75rem;
+  flex: none;
+  align-items: center;
   gap: var(--app-space-2);
-  padding: 0 var(--app-space-panel);
+  padding: 0.375rem var(--app-space-panel);
   border-bottom: 1px solid var(--app-border);
 }
 
 .combat-info-icon {
   display: inline-flex;
-  width: 2rem;
-  height: 2rem;
+  width: 1.75rem;
+  height: 1.75rem;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -154,30 +426,62 @@
 }
 
 .combat-info-title {
+  flex: none;
+  color: var(--app-text);
   font-size: var(--app-font-card-title);
   font-weight: 600;
   line-height: 1.4;
-  color: var(--app-text);
+  white-space: nowrap;
 }
 
 .combat-info-body {
-  padding: var(--app-space-panel);
-}
-
-.combat-info-body .app-empty-state.is-compact {
-  min-height: 8rem;
-  padding: var(--app-space-2) 0;
+  padding: 0.625rem var(--app-space-panel);
 }
 
 .combat-info-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-3);
+  gap: 0.5rem;
+}
+
+.combat-info-summary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .combat-info-summary-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+.combat-info-next-inline {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+@media (min-width: 640px) {
+  .combat-info-next-inline {
+    border-left: 1px solid var(--app-border);
+    padding-left: 1rem;
+  }
+}
+
+.combat-info-next-inline-value {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: var(--app-font-body);
+  line-height: 1.35;
 }
 
 .combat-info-kind {
   flex: none;
-  margin-left: auto;
   border-radius: var(--app-radius-pill);
   padding: 0.125rem 0.5rem;
   background: var(--app-surface-muted);
@@ -197,7 +501,14 @@
 .combat-info-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--app-space-2) var(--app-space-3);
+  gap: 0.375rem 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .combat-info-metrics {
+    grid-template-columns: repeat(4, minmax(3.5rem, auto));
+    gap: 0.25rem 1.25rem;
+  }
 }
 
 .combat-info-metric {
@@ -228,41 +539,16 @@
   color: var(--app-success-text);
 }
 
+.combat-info-metric-value.is-danger {
+  color: var(--app-danger-text);
+}
+
 .combat-info-copilot-name {
   color: var(--app-text);
   font-size: var(--app-font-body);
   font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-.combat-info-next {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-2);
-  border-top: 1px solid var(--app-border);
-  padding-top: var(--app-space-3);
-}
-
-.combat-info-next-name {
-  overflow: hidden;
-  margin-top: 0.125rem;
-  color: var(--app-text);
-  font-size: var(--app-font-body);
-  font-weight: 600;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.combat-info-next-meta {
-  overflow: hidden;
-  margin-top: 0.125rem;
-  color: var(--app-text-soft);
-  font-size: var(--app-font-meta);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .combat-info-uri {
@@ -283,7 +569,7 @@
 
 .combat-info-operator-chip {
   border-radius: var(--app-radius-xs);
-  padding: 0.125rem 0.375rem;
+  padding: 0.125rem 0.4375rem;
   background: var(--app-surface-muted);
   color: var(--app-text-muted);
   font-size: var(--app-font-caption);
@@ -297,15 +583,6 @@
   color: var(--app-text-soft);
 }
 
-.combat-info-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-2);
-  border-top: 1px solid var(--app-border);
-  padding-top: var(--app-space-3);
-}
-
 .combat-info-footer-meta {
   min-width: 0;
   overflow: hidden;
@@ -316,8 +593,9 @@
 }
 
 @media (min-width: 640px) {
-  .la-pluma-app .task-monitor-column .combat-info-panel .combat-info-surface {
+  .la-pluma-app .combat-info-column .combat-info-panel .combat-info-surface,
+  .la-pluma-app .combat-rail-column .combat-queue-panel .combat-panel-surface,
+  .la-pluma-app .combat-workspace-column .combat-settings-panel .combat-panel-surface {
     border: 1px solid var(--app-border);
   }
 }
-

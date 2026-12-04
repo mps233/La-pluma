@@ -54,6 +54,12 @@ export interface TaskStatusData {
   totalSteps?: number | null
   stopRequested: boolean
   logs: unknown[]
+  /**
+   * The newest sanity MaaCore reported, when a fight has run recently. Carried
+   * on this already-polled payload so the sanity widget does not fetch the raw
+   * MAA callback log.
+   */
+  sanity?: MaaSanityReadingData
 }
 
 export interface ScheduleExecutionStatusData {
@@ -71,7 +77,7 @@ export interface ScheduleExecutionStatusData {
   lastResultRevision?: number
 }
 
-interface MaaSanityReadingData {
+export interface MaaSanityReadingData {
   current: number
   max: number
   reportAt: string

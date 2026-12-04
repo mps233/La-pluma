@@ -159,91 +159,93 @@ export default function NotificationSettings() {
         />
       </div>
 
-      {loadError && (
-        <div className="automation-notification-notice is-error flex min-h-11 flex-wrap items-center justify-between gap-2" role="alert">
-          <span>{loadError}</span>
-          <button type="button" className="min-h-11 rounded-lg px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]" onClick={() => void loadConfig(true)} disabled={loading}>
-            重新加载
-          </button>
-        </div>
-      )}
-
-      {notice && !loadError && (
-        <div className={`automation-notification-notice is-${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}</div>
-      )}
-
-      <div className="automation-notification-channel">
-        <div className="automation-notification-channel-heading">
-          <div>
-            <strong>Telegram</strong>
-            <small>机器人通知</small>
-          </div>
-          <Switch
-            checked={telegram.enabled}
-            onChange={(enabled) => updateTelegram({ enabled })}
-            disabled={loading || saving || Boolean(loadError)}
-            label="Telegram 通知"
-            className="automation-section-switch"
-          />
-        </div>
-
-        {telegram.enabled && (
-          <div className="automation-notification-details">
-            <label className="automation-notification-field">
-              <span>Bot Token</span>
-              <input
-                type="text"
-                value={telegram.botToken}
-                onChange={(event) => updateTelegram({ botToken: event.target.value })}
-                placeholder="Telegram Bot Token"
-                disabled={loading || saving || Boolean(loadError)}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="app-native-control"
-              />
-            </label>
-
-            <label className="automation-notification-field">
-              <span>Chat ID</span>
-              <input
-                type="text"
-                value={telegram.chatId}
-                onChange={(event) => updateTelegram({ chatId: event.target.value })}
-                placeholder="Telegram Chat ID"
-                disabled={loading || saving || Boolean(loadError)}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="app-native-control"
-              />
-            </label>
+      <div className="automation-notification-scroll app-single-screen-scroll">
+        {loadError && (
+          <div className="automation-notification-notice is-error flex min-h-11 flex-wrap items-center justify-between gap-2" role="alert">
+            <span>{loadError}</span>
+            <button type="button" className="min-h-11 rounded-lg px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]" onClick={() => void loadConfig(true)} disabled={loading}>
+              重新加载
+            </button>
           </div>
         )}
 
-        <div className="automation-notification-buttons">
-          <Button
-            variant="secondary"
-            icon={<Send size={14} aria-hidden="true" />}
-            onClick={testNotification}
-            disabled={loading || saving || testing || Boolean(loadError) || !canTest}
-            loading={loading || testing}
-            loadingText={loading ? '加载中' : '发送中'}
-          >
-            测试
-          </Button>
-          <Button
-            variant="primary"
-            icon={<Save size={14} aria-hidden="true" />}
-            onClick={saveConfig}
-            disabled={loading || saving || testing || Boolean(loadError)}
-            loading={loading || saving}
-            loadingText={loading ? '加载中' : '保存中'}
-          >
-            保存
-          </Button>
+        {notice && !loadError && (
+          <div className={`automation-notification-notice is-${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}</div>
+        )}
+
+        <div className="automation-notification-channel">
+          <div className="automation-notification-channel-heading">
+            <div>
+              <strong>Telegram</strong>
+              <small>机器人通知</small>
+            </div>
+            <Switch
+              checked={telegram.enabled}
+              onChange={(enabled) => updateTelegram({ enabled })}
+              disabled={loading || saving || Boolean(loadError)}
+              label="Telegram 通知"
+              className="automation-section-switch"
+            />
+          </div>
+
+          {telegram.enabled && (
+            <div className="automation-notification-details">
+              <label className="automation-notification-field">
+                <span>Bot Token</span>
+                <input
+                  type="text"
+                  value={telegram.botToken}
+                  onChange={(event) => updateTelegram({ botToken: event.target.value })}
+                  placeholder="Telegram Bot Token"
+                  disabled={loading || saving || Boolean(loadError)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="app-native-control"
+                />
+              </label>
+
+              <label className="automation-notification-field">
+                <span>Chat ID</span>
+                <input
+                  type="text"
+                  value={telegram.chatId}
+                  onChange={(event) => updateTelegram({ chatId: event.target.value })}
+                  placeholder="Telegram Chat ID"
+                  disabled={loading || saving || Boolean(loadError)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="app-native-control"
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="automation-notification-buttons">
+            <Button
+              variant="secondary"
+              icon={<Send size={14} aria-hidden="true" />}
+              onClick={testNotification}
+              disabled={loading || saving || testing || Boolean(loadError) || !canTest}
+              loading={loading || testing}
+              loadingText={loading ? '加载中' : '发送中'}
+            >
+              测试
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Save size={14} aria-hidden="true" />}
+              onClick={saveConfig}
+              disabled={loading || saving || testing || Boolean(loadError)}
+              loading={loading || saving}
+              loadingText={loading ? '加载中' : '保存中'}
+            >
+              保存
+            </Button>
+          </div>
         </div>
       </div>
     </section>

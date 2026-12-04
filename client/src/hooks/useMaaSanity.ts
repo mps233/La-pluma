@@ -38,7 +38,7 @@ export function useMaaSanity(running: boolean, enabled = true): SanityProjection
       controller = new AbortController()
       try {
         const [maaResult, sklandResult] = await Promise.all([
-          maaApi.getMaaCallbacks(500, controller.signal),
+          maaApi.getTaskStatus(controller.signal),
           getSklandStatus().catch(() => null),
         ])
         if (disposed) return

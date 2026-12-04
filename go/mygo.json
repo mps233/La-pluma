@@ -6,7 +6,6 @@
   "main": ".",
   "out": "build",
   "buildCommand": "./scripts/build-web.sh",
-  "frontendDist": "web/dist",
   "resources": [
     "web/dist"
   ],

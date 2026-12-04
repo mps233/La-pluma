@@ -277,6 +277,16 @@ describe('CombatTasks execution recovery', () => {
     expect(Array.from(copilotCard?.querySelectorAll('summary') ?? [])
       .some(summary => summary.textContent?.trim() === '说明')).toBe(false)
 
+    expect(page?.querySelector('.combat-monitor-panel')).toBeNull()
+    expect(page?.querySelector('[data-testid="screen-monitor"]')).toBeNull()
+
+    // ArrowDown moved to 保全派驻 above; confirm info rail is omitted there and shown on 普通作业.
+    expect(page?.querySelector('.combat-info-panel')).toBeNull()
+
+    click(firstModeButton)
+    const copilotInfo = page?.querySelector('.combat-info-panel')
+    expect(copilotInfo?.getAttribute('data-smooth-corners')).toBe('true')
+
     const sssModeButton = Array.from(container.querySelectorAll<HTMLButtonElement>('.combat-mode-shell [role="radio"]'))
       .find(button => button.textContent?.includes('保全派驻'))
     expect(sssModeButton).toBeDefined()
@@ -285,10 +295,7 @@ describe('CombatTasks execution recovery', () => {
     const sssCard = page?.querySelector('.combat-task-card')
     expect(sssCard?.getAttribute('data-smooth-corners')).toBe('true')
     expect(sssCard?.querySelector(':scope > .app-card-smooth-surface')).not.toBeNull()
-
-    const monitor = page?.querySelector('.combat-monitor-panel')
-    expect(monitor?.getAttribute('data-smooth-corners')).toBe('true')
-    expect(monitor?.querySelector('.task-monitor-panel.is-compact')).not.toBeNull()
+    expect(page?.querySelector('.combat-info-panel')).toBeNull()
   })
 
   it('keeps an unsynced local draft across remounts and retries the save', async () => {
@@ -693,9 +700,10 @@ describe('CombatTasks execution recovery', () => {
     await renderComponent()
 
     const controls = Array.from(container.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea'))
-      // The segmented control renders its own hidden radio inputs; they are
+      // Segmented controls and switches render hidden form mirrors; they are
       // not page form controls and carry no app label.
-      .filter(control => !control.closest('[role="radiogroup"]'))
+      .filter(control => control.getAttribute('aria-hidden') !== 'true')
+      .filter(control => !control.closest('[role="radiogroup"], [role="switch"], .app-switch'))
     expect(controls.length).toBeGreaterThan(0)
     controls.forEach(control => {
       expect(control.id).not.toBe('')
@@ -707,6 +715,15 @@ describe('CombatTasks execution recovery', () => {
       } else if (!(control instanceof HTMLTextAreaElement)) {
         expect(control.classList.contains('min-h-11')).toBe(true)
       }
+    })
+
+    const switches = Array.from(container.querySelectorAll<HTMLElement>('[role="switch"]'))
+    expect(switches.length).toBeGreaterThan(0)
+    switches.forEach(switchEl => {
+      expect(switchEl.id).not.toBe('')
+      const label = Array.from(container.querySelectorAll<HTMLLabelElement>('label'))
+        .find(candidate => candidate.htmlFor === switchEl.id)
+      expect(label).toBeDefined()
     })
   })
 

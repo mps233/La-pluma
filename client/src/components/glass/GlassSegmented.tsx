@@ -12,6 +12,8 @@ export interface GlassSegmentedProps {
   value: number
   onChange?: (index: number) => void
   size?: 'sm' | 'md'
+  /** Stretch across the container on tablet/desktop (e.g. in-column filter strips). Mobile always fills width. */
+  fullWidth?: boolean
   className?: string
   style?: CSSProperties
   'aria-label'?: string
@@ -23,6 +25,7 @@ export function GlassSegmented({
   value,
   onChange,
   size = 'md',
+  fullWidth = false,
   className = '',
   style,
   'aria-label': ariaLabel,
@@ -43,6 +46,7 @@ export function GlassSegmented({
   return (
     <span
       ref={hostRef}
+      data-full-width={fullWidth ? 'true' : undefined}
       className={`lg-host lg-segmented ${className}`.trim()}
       style={style}
       onKeyDownCapture={(event) => {

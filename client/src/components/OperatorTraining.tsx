@@ -20,6 +20,7 @@ import {
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { PageHeader, Card, SmoothPanel, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
+import { Modal } from './common/Modal'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore } from '@/state'
 import { useUIStore } from '@/state'
@@ -342,6 +343,7 @@ export default function OperatorTraining() {
     notifyOnComplete: true
   });
   const [plan, setPlan] = useState<TrainingPlan | null>(null);
+  const [planDetailsOpen, setPlanDetailsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [operatorsLoading, setOperatorsLoading] = useState(false);
   const [operatorsError, setOperatorsError] = useState<string | null>(null);
@@ -948,8 +950,8 @@ export default function OperatorTraining() {
     const hiddenStatusCount = Math.max(statusOperators.length - visibleStatusOperators.length, 0);
 
     return (
-      <div className="min-h-[260px]">
-        <div className="training-operator-grid grid grid-cols-3 overflow-hidden rounded-xl surface-soft sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-5 xl:grid-cols-4 2xl:grid-cols-6">
+      <div className="training-operator-scroll app-single-screen-scroll min-h-[260px]">
+        <div className="training-operator-grid grid grid-cols-3 overflow-hidden rounded-xl surface-soft sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-5 xl:grid-cols-3 2xl:grid-cols-5">
           {visibleStatusOperators.map((operator, idx) => {
             const isInQueue = queue.some(q => q.operatorId === operator.id);
             const imageLoaded = loadedImages[operator.id] || false;
@@ -1070,8 +1072,7 @@ export default function OperatorTraining() {
           actions={<FloatingStatusIndicator />}
         />
 
-        <div className="training-mode-row">
-          <span className="training-mode-label text-xs font-medium text-tertiary">养成方式</span>
+        <div className="training-mode-row flex flex-wrap items-center justify-between gap-3">
           <div className="training-mode-shell">
             <GlassSegmented
               options={[
@@ -1086,28 +1087,31 @@ export default function OperatorTraining() {
               aria-label="养成方式"
             />
           </div>
+          {trainingMode === 'elite' && (
+            <div className="rounded-full px-3 py-1 text-xs font-medium text-tertiary surface-soft">
+              {keepNumberWithUnit(`队列 ${queue.length} · 今日计划 ${openStageCount} 个关卡`)}
+            </div>
+          )}
         </div>
 
         {trainingMode === 'elite' && (
-        <div className="grid grid-cols-1 items-start gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
+        <div className="training-elite-grid grid grid-cols-1 items-start gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)_minmax(18rem,0.88fr)]">
           <section
-            className={`training-operator-column min-w-0 space-y-4 app-swipe-surface ${currentTarget ? 'order-2 xl:order-1' : 'order-1'}`}
+            className={`training-operator-column flex min-w-0 flex-col gap-[var(--app-space-section)] app-swipe-surface ${currentTarget ? 'order-2 xl:order-1' : 'order-1'}`}
             {...trainingTrack.handlers}
           >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div className="training-operator-heading flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between xl:hidden">
               <div>
                 <h2 className="text-lg font-semibold text-primary"><CjkText>添加干员</CjkText></h2>
                 <p className="text-sm text-secondary">筛选并加入养成队列</p>
               </div>
-              <div className="rounded-full px-3 py-1 text-xs font-medium text-tertiary surface-soft">
-                {keepNumberWithUnit(`队列 ${queue.length} · 今日计划 ${openStageCount} 个关卡`)}
-              </div>
             </div>
-        <div className="space-y-4">
+        <div className="training-operator-body flex min-h-0 flex-1 flex-col gap-3">
           {/* 搜索和过滤 */}
-          <div className="flex flex-col gap-4">
+          <div className="training-operator-filters flex shrink-0 flex-col gap-3">
             <div className="training-status-shell" ref={trainingStatusShellRef}>
               <GlassSegmented
+                fullWidth
                 options={TRAINING_STATUS_OPTIONS.map((option) => {
                   const count = statusCountsLoading && trainingStatusCounts[option.value] === 0
                     ? '-'
@@ -1174,20 +1178,19 @@ export default function OperatorTraining() {
         </div>
           </section>
 
-          <aside className={`training-support-column min-w-0 space-y-4 xl:sticky xl:top-4 ${currentTarget ? 'order-1 xl:order-2' : 'order-2'}`}>
-        <div className="space-y-4">
+          <aside className={`training-support-column flex min-w-0 flex-col gap-[var(--app-space-section)] ${currentTarget ? 'order-1 xl:order-2' : 'order-2'}`}>
           {currentTarget && (
             <Card smoothCorners className="training-current-card !p-0">
-              <div className="px-4 py-4">
+              <div className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full px-2.5 py-1 text-xs font-semibold brand-chip">当前目标</span>
-                  <TruncatedText as="h3" className="min-w-0 flex-1 text-xl font-semibold text-primary" tooltip={currentTarget.operator.name} triggerClassName="flex-1 min-w-0">{currentTarget.operator.name}</TruncatedText>
+                  <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold brand-chip">当前目标</span>
+                  <TruncatedText as="h3" className="min-w-0 flex-1 text-lg font-semibold text-primary" tooltip={currentTarget.operator.name} triggerClassName="flex-1 min-w-0">{currentTarget.operator.name}</TruncatedText>
                   <span className="rounded-full px-2 py-0.5 text-xs font-semibold surface-soft brand-text">
                     {currentTarget.operator.rarity}★
                   </span>
                 </div>
 
-                <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                   <div className="h-2 overflow-hidden rounded-full surface-soft">
                     <motion.div
                       className="h-full rounded-full bg-[var(--app-accent)]"
@@ -1199,30 +1202,30 @@ export default function OperatorTraining() {
                   <div className="text-sm font-bold brand-text">{currentProgress}%</div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-3 border-y border-[var(--app-border)]">
-                  <div className="min-w-0 px-2 py-3 text-center">
+                <div className="mt-3 grid grid-cols-3 border-y border-[var(--app-border)]">
+                  <div className="min-w-0 px-2 py-2 text-center">
                     <div className="text-xs font-medium text-tertiary">阶段</div>
-                    <div className="mt-1 text-sm font-semibold text-primary">精{currentTarget.currentElite} → 精{currentTarget.targetElite}</div>
+                    <div className="mt-0.5 text-sm font-semibold text-primary">精{currentTarget.currentElite} → 精{currentTarget.targetElite}</div>
                   </div>
-                  <div className="min-w-0 border-l border-[var(--app-border)] px-2 py-3 text-center">
+                  <div className="min-w-0 border-l border-[var(--app-border)] px-2 py-2 text-center">
                     <div className="text-xs font-medium text-tertiary">缺口</div>
-                    <div className="mt-1 text-sm font-semibold text-primary">{keepNumberWithUnit(`${currentMissingMaterials.length} 种`)}</div>
+                    <div className="mt-0.5 text-sm font-semibold text-primary">{keepNumberWithUnit(`${currentMissingMaterials.length} 种`)}</div>
                   </div>
-                  <div className="min-w-0 border-l border-[var(--app-border)] px-2 py-3 text-center">
+                  <div className="min-w-0 border-l border-[var(--app-border)] px-2 py-2 text-center">
                     <div className="text-xs font-medium text-tertiary">后续</div>
-                    <div className="mt-1 text-sm font-semibold text-primary">{keepNumberWithUnit(`${backlogCount} 个`)}</div>
+                    <div className="mt-0.5 text-sm font-semibold text-primary">{keepNumberWithUnit(`${backlogCount} 个`)}</div>
                   </div>
                 </div>
 
-                <div className="mt-3 text-sm leading-6 text-secondary">
+                <div className="mt-2.5 text-xs leading-5 text-secondary">
                   {currentMissingPreview ? `优先补：${currentMissingPreview}` : '当前目标材料已接近完成'}
                 </div>
 
-                <div className="mt-4">
+                <div className="mt-2.5">
                   <MaterialGapList materials={currentMissingMaterials} limit={3} emptyText="当前目标材料已集齐" />
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                   <Select
                     aria-label="计划范围"
                     value={planMode}
@@ -1251,15 +1254,15 @@ export default function OperatorTraining() {
 
           {/* 设置 */}
           <SmoothPanel cornerSize="compact" className="training-settings-panel">
-            <section className="w-full px-4 py-3" aria-labelledby="training-automation-settings-title">
+            <section className="w-full px-4 py-2.5" aria-labelledby="training-automation-settings-title">
               <h3
                 id="training-automation-settings-title"
                 className="flex min-h-11 items-center text-sm font-semibold text-primary"
               >
                 <CjkText>自动化设置</CjkText>
               </h3>
-              <div className="mt-2 divide-y divide-[var(--app-border)]">
-                <div className="flex min-h-14 items-center justify-between gap-4 py-2.5">
+              <div className="divide-y divide-[var(--app-border)]">
+                <div className="flex min-h-12 items-center justify-between gap-4 py-2">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-primary">自动切换</div>
                     <p className="mt-0.5 text-xs text-tertiary">当前目标完成后继续下一个</p>
@@ -1271,7 +1274,7 @@ export default function OperatorTraining() {
                     label="自动切换"
                   />
                 </div>
-                <div className="flex min-h-14 items-center justify-between gap-4 py-2.5">
+                <div className="flex min-h-12 items-center justify-between gap-4 py-2">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-primary">完成通知</div>
                     <p className="mt-0.5 text-xs text-tertiary">养成目标完成后发送通知</p>
@@ -1309,20 +1312,20 @@ export default function OperatorTraining() {
             </SmoothPanel>
           ) : (
             <Card smoothCorners className="training-queue-card !p-0">
-              <div className="flex items-center justify-between border-b border-[var(--app-border)] px-4 py-3">
+              <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-2.5">
                 <h3 className="text-sm font-bold text-primary"><CjkText>后续队列</CjkText></h3>
                 <span className="text-xs text-tertiary">{keepNumberWithUnit(`${upcomingQueue.length} 个待处理`)}</span>
               </div>
               {upcomingQueue.length === 0 ? (
-                <div className="px-4 py-5 text-sm text-secondary">当前只有一个养成目标。</div>
+                <div className="px-4 py-4 text-sm text-secondary">当前只有一个养成目标。</div>
               ) : (
-                <div className="divide-y divide-[var(--app-border)]">
+                <div className="training-queue-scroll app-single-screen-scroll divide-y divide-[var(--app-border)]">
                   {upcomingQueue.map((item, index) => (
                     <div
                       key={item.operatorId}
-                      className="px-4 py-3 transition-colors hover:bg-[var(--app-surface-muted)]"
+                      className="px-4 py-2.5 transition-colors hover:bg-[var(--app-surface-muted)]"
                     >
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-3">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold surface-soft text-secondary">
                           #{index + 2}
                         </div>
@@ -1335,7 +1338,7 @@ export default function OperatorTraining() {
                               {item.operator.rarity}★
                             </span>
                           </div>
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full surface-soft">
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
                             <motion.div
                               className="h-full rounded-full bg-[var(--app-accent)]"
                               initial={shouldReduceMotion ? false : { width: 0 }}
@@ -1368,10 +1371,11 @@ export default function OperatorTraining() {
               )}
             </Card>
           )}
-        </div>
-        <div className="space-y-4">
+          </aside>
+
+          <aside className="training-plan-column order-3 flex min-w-0 flex-col gap-[var(--app-space-section)]" aria-label="今日刷取计划">
           {!plan ? (
-            <SmoothPanel className="training-plan-empty" surfaceClassName="px-4 py-6">
+            <SmoothPanel className="training-plan-empty" surfaceClassName="flex h-full items-center justify-center px-4 py-6">
               <EmptyState
                 compact
                 icon={<Sparkles size={20} strokeWidth={1.8} />}
@@ -1382,26 +1386,34 @@ export default function OperatorTraining() {
           ) : (
             <>
               <Card smoothCorners className="training-plan-summary-card !p-0">
-                <div className="px-4 py-4">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="px-4 py-3.5">
+                  <div className="flex flex-col gap-3">
                     <div>
                       <div className="text-xs font-semibold uppercase brand-text">今日流程</div>
-                      <h3 className="mt-1 text-lg font-semibold text-primary"><CjkText>{planFocusName}</CjkText></h3>
-                      <div className="mt-1 text-sm leading-6 text-secondary">
+                      <h3 className="mt-1 text-base font-semibold text-primary"><CjkText>{planFocusName}</CjkText></h3>
+                      <div className="mt-1 text-xs leading-5 text-secondary">
                         {keepNumberWithUnit(`可刷 ${openStageCount} 个关卡 · 预计 ${todayRunCount} 次 · 完整计划约 ${plan.totalSanity || 0} 理智`)}
                       </div>
                     </div>
-                    <div className="shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         onClick={handleApplyPlan}
                         disabled={loading || openStageCount === 0}
                         loading={loading}
                         loadingText="应用中"
                         variant="success"
-                        size="md"
+                        size="sm"
                         icon={<Check size={15} strokeWidth={2.2} aria-hidden="true" />}
                       >
                         加入今日流程
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPlanDetailsOpen(true)}
+                      >
+                        材料与完整详情
                       </Button>
                     </div>
                   </div>
@@ -1409,37 +1421,40 @@ export default function OperatorTraining() {
               </Card>
 
               <Card smoothCorners className="training-stage-preview-card !p-0">
-                <div className="flex items-center justify-between border-b border-[var(--app-border)] px-4 py-3">
-                  <h3 className="text-base font-semibold text-primary"><CjkText>今日推荐刷图</CjkText></h3>
-                  <span className="rounded-full px-2.5 py-1 text-xs font-semibold brand-chip">
+                <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-2.5">
+                  <h3 className="text-sm font-semibold text-primary"><CjkText>今日推荐刷图</CjkText></h3>
+                  <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold brand-chip">
                     {keepNumberWithUnit(`${previewStages.length} 个优先`)}
                   </span>
                 </div>
                 {previewStages.length > 0 ? (
-                  <div className="divide-y divide-[var(--app-border)]">
+                  <div className="training-stage-scroll app-single-screen-scroll divide-y divide-[var(--app-border)]">
                     {previewStages.map((stage, idx) => (
-                      <div key={`${stage.stage}-${idx}`} className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-[var(--app-surface-muted)]">
-                        <div className="flex min-w-0 items-center gap-4">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold surface-soft text-secondary">
+                      <div key={`${stage.stage}-${idx}`} className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-[var(--app-surface-muted)]">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-semibold surface-soft text-secondary">
                             {idx + 1}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold text-primary">{stage.stage}</div>
+                            <div className="text-sm font-semibold text-primary">{stage.stage}</div>
                             <TruncatedText
                               as="div"
-                              className="mt-1 text-sm text-secondary"
+                              className="mt-0.5 text-xs text-secondary"
                               tooltip={stage.materials?.slice(0, 2).map(mat => `${mat.name}×${mat.count}`).join('、') || '今日可直接推进'}
                             >
                               {stage.materials?.slice(0, 2).map(mat => `${mat.name}×${mat.count}`).join('、') || '今日可直接推进'}
                             </TruncatedText>
                           </div>
                         </div>
-                        <div className="shrink-0 rounded-full px-2.5 py-1 text-sm font-bold brand-chip">×{stage.totalTimes || 0}</div>
+                        <div className="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold brand-chip">×{stage.totalTimes || 0}</div>
                       </div>
                     ))}
                     {hiddenStageCount > 0 && (
-                      <div className="px-4 py-3 text-sm text-secondary">
-                        {keepNumberWithUnit(`还有 ${hiddenStageCount} 个关卡，展开详情查看完整列表。`)}
+                      <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-secondary">
+                        <span>{keepNumberWithUnit(`还有 ${hiddenStageCount} 个关卡`)}</span>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setPlanDetailsOpen(true)}>
+                          查看全部
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1447,108 +1462,111 @@ export default function OperatorTraining() {
                   <div className="px-4 py-6 text-sm text-secondary">今天没有可直接推进的养成关卡。</div>
                 )}
               </Card>
-
-              <SmoothPanel className="training-plan-details-panel">
-                <details className="w-full p-4">
-                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary marker:text-tertiary">查看材料、未开放关卡和计算详情</summary>
-                  <div className="mt-5 space-y-5">
-                  {plan.warnings && plan.warnings.length > 0 && (
-                    <div className="rounded-2xl p-4 status-warning">
-                      <h4 className="text-sm font-semibold mb-2"><CjkText>注意事项</CjkText></h4>
-                      <ul className="space-y-1 text-sm">
-                        {plan.warnings.map((warning, index) => (
-                          <li key={index}>• {warning}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {plan.closedStages && plan.closedStages.length > 0 && (
-                    <div className="space-y-3">
-                      <h3 className="text-sm font-bold text-primary"><CjkText>今日未开放</CjkText></h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                        {plan.closedStages.map((stage, idx) => (
-                          <div key={`${stage.stage}-${idx}`} className="rounded-xl px-3 py-2.5 surface-soft">
-                            <div className="flex items-center justify-between gap-4">
-                              <div>
-                                <div className="text-sm font-bold text-primary">{stage.stage}</div>
-                                <div className="mt-1 text-xs text-tertiary">
-                                  {stage.materials?.slice(0, 2).map(mat => `${mat.name}×${mat.count}`).join('、') || '等待开放后再推进'}
-                                </div>
-                              </div>
-                              <div className="text-xs font-semibold text-[var(--app-danger-text)]">未开放</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {plan.materialHierarchy && plan.materialHierarchy.length > 0 && (
-                    <div className="space-y-3">
-                      <h3 className="text-sm font-bold text-primary"><CjkText>材料缺口</CjkText></h3>
-                      <MaterialGapList materials={plan.materialHierarchy} limit={8} emptyText="计划内材料已集齐" />
-                    </div>
-                  )}
-
-                  {plan.materialHierarchy && plan.materialHierarchy.length > 0 && (
-                    <div className="space-y-4">
-                      <h3 className="text-lg font-bold text-primary"><CjkText>材料需求</CjkText></h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {plan.materialHierarchy.map((hierarchy, index) => (
-                          <MaterialHierarchyNode key={`${hierarchy.id}-${index}`} node={hierarchy} />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {plan.stages && plan.stages.length > 0 && (
-                    <div className="space-y-4">
-                      <h3 className="text-lg font-bold text-primary"><CjkText>完整关卡列表</CjkText></h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {plan.stages.map((stage, idx) => (
-                          <div
-                            key={`${stage.stage}-${idx}`}
-                            className="relative overflow-hidden rounded-xl p-4 surface-soft"
-                          >
-                            <div className="relative">
-                              <div className="flex items-center justify-between mb-3">
-                                <div className="flex items-center gap-4">
-                                  <div className={`rounded-full px-3 py-1.5 text-sm font-semibold ${
-                                    stage.isOpen !== false
-                                      ? 'brand-chip'
-                                      : 'status-danger'
-                                  }`}>
-                                    {stage.stage}
-                                  </div>
-                                  {stage.isOpen === false && <div className="text-xs font-medium text-[var(--app-danger-text)]">未开放</div>}
-                                </div>
-                                <div className="rounded-full px-3 py-1.5 text-sm font-semibold brand-chip">×{stage.totalTimes || 0}</div>
-                              </div>
-                              {stage.materials && stage.materials.length > 0 && (
-                                <div className="flex flex-wrap gap-2">
-                                  {stage.materials.map((mat, matIdx) => (
-                                    <div key={matIdx} className="rounded-full px-3 py-1.5 text-xs font-medium surface-panel text-secondary">
-                                      {mat.name} ×{mat.count}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  </div>
-                </details>
-              </SmoothPanel>
             </>
           )}
-        </div>
           </aside>
         </div>
         )}
+
+        <Modal
+          isOpen={Boolean(plan) && planDetailsOpen}
+          onClose={() => setPlanDetailsOpen(false)}
+          title="材料、未开放关卡与计算详情"
+          size="xl"
+        >
+          {plan && (
+            <div className="space-y-5">
+              {plan.warnings && plan.warnings.length > 0 && (
+                <div className="rounded-2xl p-4 status-warning">
+                  <h4 className="mb-2 text-sm font-semibold"><CjkText>注意事项</CjkText></h4>
+                  <ul className="space-y-1 text-sm">
+                    {plan.warnings.map((warning, index) => (
+                      <li key={index}>• {warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {plan.closedStages && plan.closedStages.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-primary"><CjkText>今日未开放</CjkText></h3>
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                    {plan.closedStages.map((stage, idx) => (
+                      <div key={`${stage.stage}-${idx}`} className="rounded-xl px-3 py-2.5 surface-soft">
+                        <div className="flex items-center justify-between gap-4">
+                          <div>
+                            <div className="text-sm font-bold text-primary">{stage.stage}</div>
+                            <div className="mt-1 text-xs text-tertiary">
+                              {stage.materials?.slice(0, 2).map(mat => `${mat.name}×${mat.count}`).join('、') || '等待开放后再推进'}
+                            </div>
+                          </div>
+                          <div className="text-xs font-semibold text-[var(--app-danger-text)]">未开放</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {plan.materialHierarchy && plan.materialHierarchy.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-primary"><CjkText>材料缺口</CjkText></h3>
+                  <MaterialGapList materials={plan.materialHierarchy} limit={8} emptyText="计划内材料已集齐" />
+                </div>
+              )}
+
+              {plan.materialHierarchy && plan.materialHierarchy.length > 0 && (
+                <div className="space-y-4">
+                  <h3 className="text-base font-bold text-primary"><CjkText>材料需求</CjkText></h3>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {plan.materialHierarchy.map((hierarchy, index) => (
+                      <MaterialHierarchyNode key={`${hierarchy.id}-${index}`} node={hierarchy} />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {plan.stages && plan.stages.length > 0 && (
+                <div className="space-y-4">
+                  <h3 className="text-base font-bold text-primary"><CjkText>完整关卡列表</CjkText></h3>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {plan.stages.map((stage, idx) => (
+                      <div
+                        key={`${stage.stage}-${idx}`}
+                        className="relative overflow-hidden rounded-xl p-4 surface-soft"
+                      >
+                        <div className="relative">
+                          <div className="mb-3 flex items-center justify-between">
+                            <div className="flex items-center gap-4">
+                              <div className={`rounded-full px-3 py-1.5 text-sm font-semibold ${
+                                stage.isOpen !== false
+                                  ? 'brand-chip'
+                                  : 'status-danger'
+                              }`}>
+                                {stage.stage}
+                              </div>
+                              {stage.isOpen === false && <div className="text-xs font-medium text-[var(--app-danger-text)]">未开放</div>}
+                            </div>
+                            <div className="rounded-full px-3 py-1.5 text-sm font-semibold brand-chip">×{stage.totalTimes || 0}</div>
+                          </div>
+                          {stage.materials && stage.materials.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {stage.materials.map((mat, matIdx) => (
+                                <div key={matIdx} className="rounded-full px-3 py-1.5 text-xs font-medium surface-panel text-secondary">
+                                  {mat.name} ×{mat.count}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </Modal>
 
         {trainingMode === 'mastery' && <MasteryTrainingWorkspace />}
       </div>

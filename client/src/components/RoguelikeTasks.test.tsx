@@ -139,7 +139,7 @@ describe('RoguelikeTasks execution recovery', () => {
     vi.restoreAllMocks()
   })
 
-  it('uses the shared iOS workspace surfaces for configuration and preview', async () => {
+  it('uses the shared iOS workspace surfaces without an embedded device preview', async () => {
     renderView()
     await flush()
 
@@ -151,16 +151,15 @@ describe('RoguelikeTasks execution recovery', () => {
     const modeShell = page?.querySelector('.roguelike-mode-shell')
     expect(modeShell?.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('肉鸽模式')
 
-    const panels = page?.querySelectorAll('.roguelike-theme-panel, .roguelike-settings-panel, .roguelike-monitor-panel')
-    expect(panels).toHaveLength(5)
+    const panels = page?.querySelectorAll('.roguelike-theme-panel, .roguelike-settings-panel')
+    expect(panels).toHaveLength(4)
     panels?.forEach(panel => {
       expect(panel.getAttribute('data-smooth-corners')).toBe('true')
       expect(panel.querySelector(':scope > .smooth-panel-surface')).not.toBeNull()
     })
 
-    const monitor = page?.querySelector('.task-monitor-panel.is-compact')
-    expect(monitor?.closest('.roguelike-monitor-surface')).not.toBeNull()
-    expect(monitor?.closest('.roguelike-monitor-panel')).not.toBeNull()
+    expect(page?.querySelector('.roguelike-monitor-panel')).toBeNull()
+    expect(page?.querySelector('[data-testid="screen-monitor"]')).toBeNull()
 
     expect(modeShell?.querySelector('[role="radiogroup"]')).not.toBeNull()
     const selectedModes = page?.querySelectorAll('.roguelike-mode-shell [role="radio"][aria-checked="true"]')

@@ -19,6 +19,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
+	"github.com/mps233/la-pluma/go/internal/infra/maa/results"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
@@ -47,6 +48,16 @@ type Service struct {
 
 	mu     sync.Mutex
 	onLine func(stream, line string)
+
+	// sanityCache holds the last sanity scan. /tasks/status carries the reading and is polled every
+	// 2 s while a task runs, so without a cache each poll would read up to 16 MiB of asst.log. The
+	// file's size and mtime decide whether the previous scan is still current.
+	sanityMu      sync.Mutex
+	sanitySize    int64
+	sanityModTime time.Time
+	sanityReading results.SanityReading
+	sanityOK      bool
+	sanityValid   bool
 }
 
 type RunRequest struct {

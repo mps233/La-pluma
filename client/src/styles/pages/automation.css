@@ -286,7 +286,7 @@ html.dark button.automation-schedule-add {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--la-base-rose-600) 20%, transparent);
 }
 
-.automation-param-field:is(.is-checkbox, .is-star-select, .is-facility-select) .automation-field-helper {
+.automation-param-field:is(.is-checkbox, .is-star-select, .is-facility-select, .is-multi-stages) .automation-field-helper {
   padding-left: 0;
 }
 
@@ -1116,6 +1116,48 @@ button.automation-schedule-add:disabled {
   gap: 0.75rem;
 }
 
+@container (min-width: 23rem) {
+  .automation-param-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.875rem;
+    row-gap: 0.75rem;
+    align-items: start;
+  }
+
+  .automation-param-field.is-full {
+    grid-column: 1 / -1;
+  }
+
+  .automation-param-field .automation-field-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.375rem;
+    align-items: stretch;
+  }
+
+  .automation-param-field .automation-field-helper {
+    padding-left: 0;
+    margin-top: 0.375rem;
+  }
+
+  .automation-param-field.is-checkbox.is-half {
+    padding-top: 0.125rem;
+  }
+
+  .automation-param-field.is-half:not(.is-checkbox) + .automation-param-field.is-checkbox.is-half {
+    padding-top: 1.625rem;
+  }
+
+  .automation-facility-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 36rem) {
+  .automation-facility-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .automation-param-field,
 .automation-field-row {
   min-width: 0;
@@ -1629,6 +1671,33 @@ input.automation-stage-name-input:disabled,
 
 .automation-recruitment-time-row + .automation-recruitment-time-row {
   border-top: 1px solid var(--automation-hairline);
+}
+
+.automation-recent-toggle:focus-visible {
+  outline: 2px solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+
+@container (max-width: 24rem) {
+  .automation-schedule-time-row {
+    gap: 0.375rem;
+  }
+
+  .automation-schedule-time-fields {
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+  }
+
+  .automation-schedule-time-enable {
+    gap: 0.25rem;
+  }
+}
+
+@media (hover: hover) {
+  .automation-recent-toggle:hover {
+    background: var(--app-surface-muted);
+    color: var(--app-text);
+  }
 }
 
 

@@ -988,198 +988,202 @@ export default function LogViewer() {
           </SmoothPanel>
         )}
 
-        <div className="log-mode-shell" ref={logModeRef}>
-          <GlassSegmented
-            options={CONTENT_MODE_OPTIONS.map(option => {
-              const ModeIcon = option.id === 'summary' ? List : FileText
-              return {
-                label: option.label,
-                icon: <ModeIcon className="h-4 w-4" aria-hidden="true" />,
-              }
-            })}
-            value={Math.max(0, CONTENT_MODE_OPTIONS.findIndex(option => option.id === contentMode))}
-            onChange={(index) => {
-              if (logTrack.isAnimating()) return
-              const option = CONTENT_MODE_OPTIONS[index]
-              if (option) setContentMode(option.id)
-            }}
-            aria-label="日志内容模式"
-            className="log-mode-segmented"
-          />
+        <div className="log-controls-bar">
+          <div className="log-mode-shell" ref={logModeRef}>
+            <GlassSegmented
+              options={CONTENT_MODE_OPTIONS.map(option => {
+                const ModeIcon = option.id === 'summary' ? List : FileText
+                return {
+                  label: option.label,
+                  icon: <ModeIcon className="h-4 w-4" aria-hidden="true" />,
+                }
+              })}
+              value={Math.max(0, CONTENT_MODE_OPTIONS.findIndex(option => option.id === contentMode))}
+              onChange={(index) => {
+                if (logTrack.isAnimating()) return
+                const option = CONTENT_MODE_OPTIONS[index]
+                if (option) setContentMode(option.id)
+              }}
+              aria-label="日志内容模式"
+              className="log-mode-segmented"
+            />
+          </div>
+
+          <Card className="log-card log-toolbar-card !p-0" smoothCorners>
+            <CardContent className="log-toolbar">
+              <div className="log-toolbar-controls">
+                <div className={`log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4 ${viewingHistory ? 'opacity-50' : ''}`}>
+                  <span className="truncate text-xs font-medium text-secondary">自动滚动</span>
+                  <Switch
+                    compact
+                    checked={autoScroll}
+                    onChange={setAutoScroll}
+                    label="自动滚动"
+                    disabled={viewingHistory}
+                  />
+                </div>
+                <div className={`log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4 ${currentRunId ? '' : 'opacity-50'}`}>
+                  <span className="truncate text-xs font-medium text-secondary">仅本次运行</span>
+                  <Switch
+                    compact
+                    checked={runOnly && Boolean(currentRunId)}
+                    onChange={setRunOnly}
+                    label="仅显示本次运行日志"
+                    disabled={!currentRunId}
+                  />
+                </div>
+                <div className="log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4">
+                  <span className="truncate text-xs font-medium text-secondary">折叠重复</span>
+                  <Switch
+                    compact
+                    checked={collapseRepeats}
+                    onChange={setCollapseRepeats}
+                    label="折叠重复日志"
+                  />
+                </div>
+                <Select
+                  value={filter}
+                  onChange={value => setFilter(value as LogFilter)}
+                  aria-label="日志级别"
+                  className="log-level-select col-span-2 w-full sm:col-auto sm:w-36"
+                  options={[
+                    { value: 'all', label: '全部级别' },
+                    { value: 'ERROR', label: '错误' },
+                    { value: 'WARN', label: '警告' },
+                    { value: 'INFO', label: '信息' },
+                    { value: 'DEBUG', label: '调试' },
+                  ]}
+                />
+                <Input
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="搜索日志内容"
+                  aria-label="搜索日志内容"
+                  icon={<Search className="h-4 w-4" aria-hidden="true" />}
+                  className="log-search-input col-span-2 w-full sm:col-auto sm:min-w-44 sm:flex-1"
+                />
+              </div>
+              <div className="log-toolbar-actions">
+                {!viewingHistory && (
+                  <Button
+                    onClick={() => setConfirmAction('clear')}
+                    variant="outline"
+                    size="sm"
+                    icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                    disabled={actionBusy}
+                  >
+                    清空
+                  </Button>
+                )}
+                <Button
+                  onClick={exportLogs}
+                  variant="primary"
+                  size="sm"
+                  icon={<Download className="h-4 w-4" aria-hidden="true" />}
+                  disabled={filteredLogs.length === 0}
+                >
+                  导出
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
-        <Card className="log-card log-toolbar-card !p-0" smoothCorners>
-          <CardContent className="log-toolbar">
-            <div className="log-toolbar-controls">
-              <div className={`log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4 ${viewingHistory ? 'opacity-50' : ''}`}>
-                <span className="truncate text-xs font-medium text-secondary">自动滚动</span>
-                <Switch
-                  compact
-                  checked={autoScroll}
-                  onChange={setAutoScroll}
-                  label="自动滚动"
-                  disabled={viewingHistory}
+        <div className="log-workspace-grid">
+          <SwipeModePager track={logTrack} index={contentModeIndex} className="log-console-pager">
+            {CONTENT_MODE_OPTIONS.map(option => {
+              const mode = option.id
+              const modeReadable = readableLogsByMode[mode]
+              const modeLogs = visibleLogsByMode[mode]
+              return (
+                <LogModeCard
+                  key={mode}
+                  active={mode === contentMode}
+                  title={viewingHistory ? '历史日志' : '实时日志'}
+                  count={modeLogs.length}
+                  viewingHistory={viewingHistory}
+                  onBackToRealtime={backToRealtime}
+                  selectedFile={selectedFile}
+                  loading={loading}
+                  activeError={activeError}
+                  logsCount={logs.length}
+                  visibleLogs={modeLogs}
+                  summaryEmpty={logs.length > 0 && modeReadable.length === 0}
+                  filteredEmpty={modeReadable.length > 0 && modeLogs.length === 0}
+                  autoScroll={autoScroll}
+                  atLogTop={atLogTop}
+                  atLogBottom={atLogBottom}
+                  newLogCount={newLogCount}
+                  collapseRepeats={collapseRepeats}
+                  containerRef={logContainerRef}
+                  onScroll={updateLogScrollState}
+                  onRetry={retryActiveLogs}
+                  onJumpToLatest={scrollToLatest}
                 />
-              </div>
-              <div className={`log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4 ${currentRunId ? '' : 'opacity-50'}`}>
-                <span className="truncate text-xs font-medium text-secondary">仅本次运行</span>
-                <Switch
-                  compact
-                  checked={runOnly && Boolean(currentRunId)}
-                  onChange={setRunOnly}
-                  label="仅显示本次运行日志"
-                  disabled={!currentRunId}
-                />
-              </div>
-              <div className="log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4">
-                <span className="truncate text-xs font-medium text-secondary">折叠重复</span>
-                <Switch
-                  compact
-                  checked={collapseRepeats}
-                  onChange={setCollapseRepeats}
-                  label="折叠重复日志"
-                />
-              </div>
-              <Select
-                value={filter}
-                onChange={value => setFilter(value as LogFilter)}
-                aria-label="日志级别"
-                className="col-span-2 w-full sm:col-auto sm:w-36"
-                options={[
-                  { value: 'all', label: '全部级别' },
-                  { value: 'ERROR', label: '错误' },
-                  { value: 'WARN', label: '警告' },
-                  { value: 'INFO', label: '信息' },
-                  { value: 'DEBUG', label: '调试' },
-                ]}
-              />
-              <Input
-                value={search}
-                onChange={setSearch}
-                placeholder="搜索日志内容"
-                aria-label="搜索日志内容"
-                icon={<Search className="h-4 w-4" aria-hidden="true" />}
-                className="col-span-2 w-full sm:col-auto sm:min-w-56 sm:flex-1"
-              />
-            </div>
-            <div className="log-toolbar-actions">
-              {!viewingHistory && (
-                <Button
-                  onClick={() => setConfirmAction('clear')}
-                  variant="outline"
-                  size="sm"
-                  icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                  disabled={actionBusy}
-                >
-                  清空
-                </Button>
-              )}
-              <Button
-                onClick={exportLogs}
-                variant="primary"
-                size="sm"
-                icon={<Download className="h-4 w-4" aria-hidden="true" />}
-                disabled={filteredLogs.length === 0}
-              >
-                导出
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+              )
+            })}
+          </SwipeModePager>
 
-        <SwipeModePager track={logTrack} index={contentModeIndex}>
-          {CONTENT_MODE_OPTIONS.map(option => {
-            const mode = option.id
-            const modeReadable = readableLogsByMode[mode]
-            const modeLogs = visibleLogsByMode[mode]
-            return (
-              <LogModeCard
-                key={mode}
-                active={mode === contentMode}
-                title={viewingHistory ? '历史日志' : '实时日志'}
-                count={modeLogs.length}
-                viewingHistory={viewingHistory}
-                onBackToRealtime={backToRealtime}
-                selectedFile={selectedFile}
-                loading={loading}
-                activeError={activeError}
-                logsCount={logs.length}
-                visibleLogs={modeLogs}
-                summaryEmpty={logs.length > 0 && modeReadable.length === 0}
-                filteredEmpty={modeReadable.length > 0 && modeLogs.length === 0}
-                autoScroll={autoScroll}
-                atLogTop={atLogTop}
-                atLogBottom={atLogBottom}
-                newLogCount={newLogCount}
-                collapseRepeats={collapseRepeats}
-                containerRef={logContainerRef}
-                onScroll={updateLogScrollState}
-                onRetry={retryActiveLogs}
-                onJumpToLatest={scrollToLatest}
-              />
-            )
-          })}
-        </SwipeModePager>
-
-        <Card className="log-card log-history-card min-w-0 !p-0" smoothCorners>
-          <CardHeader
-            title="历史日志文件"
-            actions={
-              <div className="log-console-heading-actions">
-                <span className="log-count hidden sm:inline-flex">{keepNumberWithUnit(`${historyFiles.length} 个`)}</span>
-                <Button
-                  onClick={() => setConfirmAction('cleanup')}
-                  variant="outline"
-                  size="sm"
-                  icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                  disabled={actionBusy || historyFiles.length === 0 || viewingHistory}
-                >
-                  清理旧日志
-                </Button>
-              </div>
-            }
-          />
-          <CardContent className="log-history-content">
-            {historyError && !viewingHistory && (
-              <div className="log-history-state is-error flex-wrap px-4 py-6" role="alert">
-                <AlertCircle className="h-5 w-5" aria-hidden="true" />
-                <span>{historyError}</span>
-                <Button type="button" variant="outline" size="sm" onClick={() => void loadHistoryFiles()}>
-                  重新加载
-                </Button>
-              </div>
-            )}
-            {!historyError && historyFiles.length === 0 && (
-              <div className="log-history-state">
-                <FileText className="h-5 w-5" aria-hidden="true" />
-                <div>
-                  <p>暂无历史日志文件</p>
-                  <span>执行任务后会自动生成</span>
-                </div>
-              </div>
-            )}
-            {!historyError && historyFiles.length > 0 && (
-              <div className="log-history-list">
-                {historyFiles.map(file => (
-                  <button
-                    type="button"
-                    key={file.path}
-                    onClick={() => void viewHistoryFile(file)}
-                    className={`log-history-row ${selectedFile?.path === file.path ? 'is-active' : ''}`}
-                    aria-current={selectedFile?.path === file.path ? 'true' : undefined}
+          <Card className="log-card log-history-card min-w-0 !p-0" smoothCorners>
+            <CardHeader
+              title="历史日志文件"
+              actions={
+                <div className="log-console-heading-actions">
+                  <span className="log-count hidden sm:inline-flex">{keepNumberWithUnit(`${historyFiles.length} 个`)}</span>
+                  <Button
+                    onClick={() => setConfirmAction('cleanup')}
+                    variant="outline"
+                    size="sm"
+                    icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                    disabled={actionBusy || historyFiles.length === 0 || viewingHistory}
                   >
-                    <span className="log-history-icon"><FileText className="h-4 w-4" aria-hidden="true" /></span>
-                    <span className="log-history-copy">
-                      <strong title={file.name}>{file.name}</strong>
-                      <small>{new Date(file.modified).toLocaleString('zh-CN')} · {keepNumberWithUnit(`${(file.size / 1024).toFixed(2)} KB`)}</small>
-                    </span>
-                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                    清理旧日志
+                  </Button>
+                </div>
+              }
+            />
+            <CardContent className="log-history-content app-single-screen-scroll">
+              {historyError && !viewingHistory && (
+                <div className="log-history-state is-error flex-wrap px-4 py-6" role="alert">
+                  <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                  <span>{historyError}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void loadHistoryFiles()}>
+                    重新加载
+                  </Button>
+                </div>
+              )}
+              {!historyError && historyFiles.length === 0 && (
+                <div className="log-history-state">
+                  <FileText className="h-5 w-5" aria-hidden="true" />
+                  <div>
+                    <p>暂无历史日志文件</p>
+                    <span>执行任务后会自动生成</span>
+                  </div>
+                </div>
+              )}
+              {!historyError && historyFiles.length > 0 && (
+                <div className="log-history-list">
+                  {historyFiles.map(file => (
+                    <button
+                      type="button"
+                      key={file.path}
+                      onClick={() => void viewHistoryFile(file)}
+                      className={`log-history-row ${selectedFile?.path === file.path ? 'is-active' : ''}`}
+                      aria-current={selectedFile?.path === file.path ? 'true' : undefined}
+                    >
+                      <span className="log-history-icon"><FileText className="h-4 w-4" aria-hidden="true" /></span>
+                      <span className="log-history-copy">
+                        <strong title={file.name}>{file.name}</strong>
+                        <small>{new Date(file.modified).toLocaleString('zh-CN')} · {keepNumberWithUnit(`${(file.size / 1024).toFixed(2)} KB`)}</small>
+                      </span>
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
 
         <ConfirmDialog
           isOpen={confirmAction !== null}

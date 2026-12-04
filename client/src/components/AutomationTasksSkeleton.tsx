@@ -1,4 +1,4 @@
-import { MonitorSkeleton, PanelHeadingSkeleton, Skeleton } from './common/Skeleton'
+import { PanelHeadingSkeleton, Skeleton } from './common/Skeleton'
 import SmoothPanel from './common/SmoothPanel'
 
 function AutomationSequenceSkeleton() {
@@ -33,6 +33,22 @@ function AutomationSequenceSkeleton() {
   )
 }
 
+function AutomationRecentSkeleton() {
+  return (
+    <SmoothPanel
+      className="automation-recent-panel automation-recent-skeleton"
+      surfaceClassName="automation-recent-surface"
+      aria-hidden="true"
+    >
+      <PanelHeadingSkeleton className="automation-recent-heading" />
+      <div className="automation-recent-body space-y-2.5">
+        <Skeleton variant="text" className="h-3.5 w-3/4" />
+        <Skeleton variant="text" className="h-3 w-1/2" />
+      </div>
+    </SmoothPanel>
+  )
+}
+
 function AutomationEditorSkeleton() {
   return (
     <SmoothPanel className="automation-editor-panel automation-editor-skeleton" aria-hidden="true">
@@ -53,12 +69,27 @@ function AutomationEditorSkeleton() {
 
 function AutomationScheduleSkeleton() {
   return (
-    <SmoothPanel className="automation-schedule-panel automation-schedule-skeleton" aria-hidden="true">
+    <SmoothPanel
+      className="automation-schedule-panel automation-schedule-skeleton"
+      surfaceClassName="automation-schedule-surface"
+      aria-hidden="true"
+    >
       <PanelHeadingSkeleton className="automation-schedule-heading" />
       <div className="automation-schedule-empty">
         <Skeleton variant="text" className="h-4 w-28" />
         <Skeleton variant="text" className="h-2.5 w-44 max-w-full" />
       </div>
+    </SmoothPanel>
+  )
+}
+
+function AutomationNotificationSkeleton() {
+  return (
+    <SmoothPanel
+      className="automation-notification-card automation-notification-skeleton"
+      surfaceClassName="automation-notification-surface"
+      aria-hidden="true"
+    >
       <div className="automation-notification-panel">
         <div className="automation-notification-heading">
           <div className="space-y-2">
@@ -84,11 +115,14 @@ function AutomationScheduleSkeleton() {
 export function AutomationSkeleton() {
   return (
     <div className="automation-workspace-grid" aria-hidden="true">
-      <div className="automation-sequence-column"><AutomationSequenceSkeleton /></div>
+      <div className="automation-sequence-column">
+        <AutomationSequenceSkeleton />
+        <AutomationRecentSkeleton />
+      </div>
       <div className="automation-editor-column"><AutomationEditorSkeleton /></div>
       <div className="automation-support-column">
-        <div className="automation-monitor-column"><MonitorSkeleton variant="automation" /></div>
         <div className="automation-schedule-column"><AutomationScheduleSkeleton /></div>
+        <div className="automation-notification-column"><AutomationNotificationSkeleton /></div>
       </div>
     </div>
   )

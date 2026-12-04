@@ -1,9 +1,33 @@
 import { Monitor, Moon, Sun, type IconComponent } from '@/icons'
-import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/glass'
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  sweepThemeChange,
+  type ResolvedTheme,
+} from '@/components/glass'
 import { GlassMenu } from './LayoutGlassChrome'
 import { useUIStore } from '@/state'
 
 type ThemeMode = 'light' | 'dark' | 'system'
+
+function resolveThemeAppearance(mode: ThemeMode): ResolvedTheme {
+  if (mode === 'dark' || mode === 'light') return mode
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light'
+}
+
+function getCurrentThemeAppearance(fallback: ThemeMode): ResolvedTheme {
+  if (typeof document !== 'undefined') {
+    if (document.documentElement.dataset.theme === 'dark' || document.documentElement.classList.contains('dark')) {
+      return 'dark'
+    }
+    if (document.documentElement.dataset.theme === 'light') {
+      return 'light'
+    }
+  }
+  return resolveThemeAppearance(fallback)
+}
 
 const systemThemeOption: { value: ThemeMode; label: string; icon: IconComponent } = {
   value: 'system',
@@ -25,11 +49,26 @@ export default function ThemeToggle() {
   const currentTheme = themeOptions.find(option => option.value === theme) ?? systemThemeOption
   const CurrentThemeIcon = currentTheme.icon
 
+  const handleSelectTheme = (nextMode: ThemeMode, control: Element | null) => {
+    const currentAppearance = getCurrentThemeAppearance(theme)
+    const nextAppearance = resolveThemeAppearance(nextMode)
+    if (currentAppearance === nextAppearance) {
+      setTheme(nextMode)
+      return
+    }
+    sweepThemeChange({
+      nextAppearance,
+      control,
+      apply: () => setTheme(nextMode),
+    })
+  }
+
   return (
     <>
       <GlassButtonGroup
         className="la-pluma-theme-desktop bg-[var(--app-surface-muted)] text-[var(--app-text)]"
         data-pill
+        data-sweep-keep=""
         aria-label="界面主题"
         data-theme={theme}
         material="tinted"
@@ -42,7 +81,7 @@ export default function ThemeToggle() {
             <GlassButtonGroupItem
               key={option.value}
               type="button"
-              onClick={() => setTheme(option.value)}
+              onClick={event => handleSelectTheme(option.value, event.currentTarget)}
               className={`theme-toggle-btn motion-safe:active:scale-[0.94] transition-transform ${selected ? 'is-active' : ''}`}
               title={option.label}
               aria-label={option.label}
@@ -62,7 +101,7 @@ export default function ThemeToggle() {
             label: option.label,
             icon: <ThemeIcon className="!h-[1rem] !w-[1rem] shrink-0" strokeWidth={1.8} aria-hidden="true" />,
             checked: theme === option.value,
-            onSelect: () => setTheme(option.value),
+            onSelect: () => handleSelectTheme(option.value, document.querySelector('.la-pluma-theme-trigger')),
           }
         })}
         aria-label={`切换界面主题，当前${currentTheme.label}`}

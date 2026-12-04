@@ -104,37 +104,56 @@ export default function AccessTokenSettings() {
               访问令牌由环境变量 LA_PLUMA_TOKEN 设置，应用内修改不会生效。
             </p>
           )}
-          <Input
-            label="访问令牌"
-            type="password"
-            value={value}
-            onChange={(next) => {
-              setValue(next)
-              setMessage('')
+          <form
+            className="space-y-4"
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!desktopLoading && !desktopLocked && !saving && value.trim()) {
+                void saveDesktopToken()
+              }
             }}
-            placeholder="6–128 个可见 ASCII 字符"
-            hint="只能使用可见 ASCII 字符，不能包含空格。保存后立即生效。"
-            disabled={desktopLoading || desktopLocked}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={() => void saveDesktopToken()}
-              disabled={desktopLoading || desktopLocked || saving || !value.trim()}
-              loading={saving}
-              loadingText="保存中"
-              icon={<KeyRound size={16} aria-hidden="true" />}
-            >
-              保存令牌
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => void copyToken()}
-              disabled={!value}
-              icon={<Copy size={16} aria-hidden="true" />}
-            >
-              复制令牌
-            </Button>
-          </div>
+          >
+            <Input
+              label="访问令牌"
+              name="la-pluma-access-token"
+              type="password"
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-1p-ignore=""
+              data-lpignore="true"
+              data-form-type="other"
+              value={value}
+              onChange={(next) => {
+                setValue(next)
+                setMessage('')
+              }}
+              placeholder="6–128 个可见 ASCII 字符"
+              hint="只能使用可见 ASCII 字符，不能包含空格。保存后立即生效。"
+              disabled={desktopLoading || desktopLocked}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="submit"
+                disabled={desktopLoading || desktopLocked || saving || !value.trim()}
+                loading={saving}
+                loadingText="保存中"
+                icon={<KeyRound size={16} aria-hidden="true" />}
+              >
+                保存令牌
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => void copyToken()}
+                disabled={!value}
+                icon={<Copy size={16} aria-hidden="true" />}
+              >
+                复制令牌
+              </Button>
+            </div>
+          </form>
           {message && <p className="text-xs text-secondary" role="status">{message}</p>}
         </CardContent>
       </Card>
@@ -176,29 +195,46 @@ export default function AccessTokenSettings() {
         <p className="text-sm text-secondary">
           手机 PWA 或远程访问要求令牌时，在这里输入一次即可。令牌只保存在当前浏览器。
         </p>
-        <Input
-          label="访问令牌"
-          type="password"
-          value={value}
-          onChange={(next) => {
-            setValue(next)
-            setMessage('')
+        <form
+          className="space-y-4"
+          autoComplete="off"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (value.trim()) save()
           }}
-          placeholder="请输入访问令牌"
-          hint="保存后令牌会用于 API 与实时预览连接。"
-        />
-        <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={save}
-            disabled={!value.trim()}
-            icon={<KeyRound size={16} aria-hidden="true" />}
-          >
-            保存令牌
-          </Button>
-          <Button variant="ghost" onClick={clear} disabled={!saved && !value}>
-            清除令牌
-          </Button>
-        </div>
+        >
+          <Input
+            label="访问令牌"
+            name="la-pluma-access-token"
+            type="password"
+            autoComplete="new-password"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            data-1p-ignore=""
+            data-lpignore="true"
+            data-form-type="other"
+            value={value}
+            onChange={(next) => {
+              setValue(next)
+              setMessage('')
+            }}
+            placeholder="请输入访问令牌"
+            hint="保存后令牌会用于 API 与实时预览连接。"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              disabled={!value.trim()}
+              icon={<KeyRound size={16} aria-hidden="true" />}
+            >
+              保存令牌
+            </Button>
+            <Button variant="ghost" onClick={clear} disabled={!saved && !value}>
+              清除令牌
+            </Button>
+          </div>
+        </form>
         {message && <p className="text-xs text-secondary" role="status">{message}</p>}
       </CardContent>
     </Card>

@@ -38,6 +38,27 @@ describe('local MaaResource assets', () => {
   })
 })
 
+describe('maaApi sanity poll', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('reads sanity from the already-polled task status payload', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      success: true,
+      data: { isRunning: false, taskName: null, startTime: null, taskType: null, stopRequested: false, logs: [], sanity: { current: 13, max: 210, reportAt: '2026-12-01 08:25:27.215' } }
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    }))
+
+    const result = await maaApi.getTaskStatus()
+
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/agent/tasks/status`, expect.anything())
+    expect(result.data?.sanity?.current).toBe(13)
+  })
+})
+
 describe('fetchWithAuth connectivity errors', () => {
   beforeEach(() => {
     vi.restoreAllMocks()

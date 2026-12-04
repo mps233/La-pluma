@@ -182,7 +182,18 @@ func (h *Handler) taskStatus(w http.ResponseWriter, r *http.Request) {
 	task := h.app.TaskStatus()
 	schedule := h.app.Scheduler.ExecutionStatus()
 	current, ok := h.app.CurrentRun()
-	httpx.Success(w, http.StatusOK, taskStatusPayload(h.app, task, schedule, current, ok), "", nil)
+	payload := taskStatusPayload(h.app, task, schedule, current, ok)
+	// The sanity poller needs one small number every 15-30 s, and the dashboard already polls this
+	// endpoint. Carrying it here means the client no longer fetches `/logs/maa-callbacks`, which
+	// reads a 4 MiB log tail and returns a ~300 KB payload for a value it never reads.
+	if reading, hasReading, err := h.app.MAAService.LatestSanity(r.Context()); err == nil && hasReading {
+		payload["sanity"] = map[string]any{
+			"current":  reading.Current,
+			"max":      reading.Max,
+			"reportAt": reading.ReportAt,
+		}
+	}
+	httpx.Success(w, http.StatusOK, payload, "", nil)
 }
 
 func runStatusTaskName(task app.TaskStatus, schedule scheduler.ExecutionStatus, run agentrun.DTO, hasRun bool) string {

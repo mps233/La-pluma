@@ -104,3 +104,9 @@ export {
   type GlassDialogProps,
   type GlassDialogCloseProps,
 } from '@/components/liquid-glass/glass-dialog'
+
+export {
+  sweepThemeChange,
+  type ResolvedTheme,
+  type SweepThemeChangeOptions,
+} from './themeSweep'

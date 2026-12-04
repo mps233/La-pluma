@@ -2,11 +2,13 @@
 <html lang="zh-CN" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <!-- Pin Tailwind's cascade-layer order before any component style mounts.
+    <!-- Pin the cascade-layer order before any component style mounts.
          Liquid Glass renders its own <style> with `@layer components`; without
-         this statement that style can establish `components` before `base`,
-         which lets the reset wipe component-layer spacing across the app. -->
-    <style>@layer properties, theme, base, components, utilities;</style>
+         this statement it can establish `components` before `base`, which lets
+         the reset wipe component-layer spacing across the app. `glisse` sits
+         between the reset and the app's layers so its shared `lg-*` class
+         names never outrank the app's own component and utility rules. -->
+    <style>@layer properties, theme, base, glisse, components, utilities;</style>
     <link
       rel="icon"
       type="image/png"

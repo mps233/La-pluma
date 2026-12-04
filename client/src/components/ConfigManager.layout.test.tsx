@@ -124,6 +124,12 @@ describe('ConfigManager layout surfaces', () => {
     vi.restoreAllMocks()
   })
 
+  const openSection = async (label: '连接配置' | '组件更新' | '系统与安全') => {
+    const radio = screen.getByRole('radio', { name: label })
+    fireEvent.click(radio)
+    await flush()
+  }
+
   it('uses the shared liquid segments and continuous corners for the configuration workspace', async () => {
     const { container } = render(<ConfigManager />)
     await flush()
@@ -135,26 +141,28 @@ describe('ConfigManager layout surfaces', () => {
     expect(page?.querySelector('.app-page-header-icon')).toBeNull()
 
     const cards = page?.querySelectorAll('.app-card[data-smooth-corners="true"]') ?? []
-    expect(cards).toHaveLength(7)
+    expect(cards).toHaveLength(8)
     cards.forEach((card) => {
       expect(card.classList.contains('!p-0')).toBe(true)
       expect(card.querySelector(':scope > .app-card-smooth-surface')).not.toBeNull()
     })
-    const workspace = page?.querySelector(':scope > .config-workspace-grid')
+    const activeSlide = page?.querySelector('.swipe-mode-slide:not([aria-hidden="true"])')
+    const workspace = activeSlide?.querySelector(':scope > .config-workspace-grid')
     const primaryColumn = workspace?.querySelector(':scope > .config-workspace-primary')
     const secondaryColumn = workspace?.querySelector(':scope > .config-workspace-secondary')
     expect(workspace).not.toBeNull()
     expect(workspace?.children).toHaveLength(2)
     expect(primaryColumn?.classList.contains('min-w-0')).toBe(true)
     expect(secondaryColumn?.classList.contains('min-w-0')).toBe(true)
-    expect(Array.from(primaryColumn?.querySelectorAll(':scope > .app-card') ?? [])).toEqual([cards[3]])
-    expect(Array.from(secondaryColumn?.querySelectorAll(':scope > .app-card') ?? [])).toEqual([cards[4], cards[5]])
-    expect(cards[0]?.classList.contains('config-editor-card')).toBe(true)
-    expect(cards[3]?.classList.contains('config-directory-card')).toBe(true)
-    expect(cards[4]?.classList.contains('config-onboarding-card')).toBe(true)
-    expect(cards[5]?.classList.contains('config-update-card')).toBe(true)
+    expect(Array.from(primaryColumn?.querySelectorAll(':scope > .app-card') ?? []).map(card => card.className)).toEqual([
+      expect.stringContaining('config-editor-card'),
+    ])
+    expect(Array.from(secondaryColumn?.querySelectorAll(':scope > .app-card') ?? []).map(card => card.className)).toEqual([
+      expect.stringContaining('config-discovery-card'),
+      expect.stringContaining('config-directory-card'),
+      expect.stringContaining('config-onboarding-card'),
+    ])
     expect(page?.querySelectorAll(':scope > .app-card')).toHaveLength(0)
-    expect(cards[0]?.querySelector(':scope > .app-card-smooth-surface > .app-card-content')).not.toBeNull()
 
     const navigation = page?.querySelector('[data-config-sections]')
     const navigationTrack = navigation?.querySelector('[role="radiogroup"]')
@@ -164,15 +172,12 @@ describe('ConfigManager layout surfaces', () => {
     )
     expect(navigationItems).toHaveLength(3)
     expect(navigationItems[0]?.getAttribute('aria-checked')).toBe('true')
-    expect(navigationItems[0]?.textContent).toContain('连接')
+    expect(navigationItems[0]?.textContent).toContain('连接配置')
+    expect(navigationItems[1]?.textContent).toContain('组件更新')
+    expect(navigationItems[2]?.textContent).toContain('系统与安全')
     expect(page?.querySelector('.smooth-panel-shell')).toBeNull()
     expect(page?.querySelector('.app-card .app-info-card')).toBeNull()
 
-    const autoUpdateToggle = screen.getByRole('switch', { name: '启用自动更新' }) as HTMLButtonElement
-    expect(autoUpdateToggle.getAttribute('role')).toBe('switch')
-    expect(autoUpdateToggle.getAttribute('aria-checked')).toBe('false')
-    expect(autoUpdateToggle.closest('.lg-switch')).not.toBeNull()
-    expect(autoUpdateToggle.querySelector('canvas')).not.toBeNull()
     const reconnectRow = page?.querySelector('.config-reconnect-row')
     expect(reconnectRow).not.toBeNull()
     expect(reconnectRow?.classList.contains('surface-soft')).toBe(false)
@@ -180,6 +185,13 @@ describe('ConfigManager layout surfaces', () => {
     const configPath = Array.from(page?.querySelectorAll('p') ?? []).find(element => element.textContent === '/tmp/la-pluma')
     expect(configPath?.classList.contains('break-all')).toBe(false)
     expect(configPath?.classList.contains('break-words')).toBe(true)
+
+    await openSection('组件更新')
+    const autoUpdateToggle = screen.getByRole('switch', { name: '启用自动更新' }) as HTMLButtonElement
+    expect(autoUpdateToggle.getAttribute('role')).toBe('switch')
+    expect(autoUpdateToggle.getAttribute('aria-checked')).toBe('false')
+    expect(autoUpdateToggle.closest('.lg-switch')).not.toBeNull()
+    expect(autoUpdateToggle.querySelector('canvas')).not.toBeNull()
   })
 
   it('opens the onboarding guide from the configuration entry', async () => {
@@ -207,7 +219,7 @@ describe('ConfigManager layout surfaces', () => {
     await flush()
 
     expect(navigationItems[1]?.getAttribute('aria-checked')).toBe('true')
-    expect(localStorage.getItem('laPlumaConfigSection')).toBe('resource')
+    expect(localStorage.getItem('laPlumaConfigSection')).toBe('updates')
   })
 
   it('shows a retryable config-directory error instead of an endless loading label', async () => {
@@ -240,6 +252,7 @@ describe('ConfigManager layout surfaces', () => {
 
     const { container } = render(<ConfigManager />)
     await flush()
+    await openSection('组件更新')
 
     expect(mocks.setupAutoUpdate).not.toHaveBeenCalled()
 
@@ -290,6 +303,7 @@ describe('ConfigManager layout surfaces', () => {
 
     const { container } = render(<ConfigManager />)
     await flush()
+    await openSection('组件更新')
 
     const timeInput = screen.getByPlaceholderText<HTMLInputElement>('HH:MM')
     await user.clear(timeInput)
@@ -316,6 +330,7 @@ describe('ConfigManager layout surfaces', () => {
 
     const { container } = render(<ConfigManager />)
     await flush()
+    await openSection('组件更新')
 
     const timeInput = screen.getByPlaceholderText<HTMLInputElement>('HH:MM')!
     const setTime = async (value: string) => {
@@ -366,6 +381,7 @@ describe('ConfigManager layout surfaces', () => {
     mocks.updateMaaCore.mockReturnValueOnce(pendingCoreUpdate.promise)
     render(<ConfigManager />)
     await flush()
+    await openSection('组件更新')
 
     const coreButton = screen.getByRole('button', { name: '更新 MaaCore' }) as HTMLButtonElement
     const cliButton = screen.getByRole('button', { name: '更新 MAA CLI' }) as HTMLButtonElement
@@ -389,6 +405,7 @@ describe('ConfigManager layout surfaces', () => {
     })
     render(<ConfigManager />)
     await flush()
+    await openSection('组件更新')
 
     const coreButton = screen.getByRole('button', { name: '更新 MaaCore' }) as HTMLButtonElement
     await user.click(coreButton)
@@ -412,6 +429,7 @@ describe('ConfigManager layout surfaces', () => {
 
     const { container } = render(<ConfigManager />)
     await flush()
+    await openSection('组件更新')
 
     const coreCheckbox = screen.getByRole('checkbox', { name: '更新 MaaCore' }) as HTMLInputElement
     await user.click(coreCheckbox)
@@ -425,26 +443,17 @@ describe('ConfigManager layout surfaces', () => {
     expect(mocks.setMessage).toHaveBeenCalledWith('自动更新设置应用失败: 无法创建定时任务', 'error')
   })
 
-  it('renders unsupported resource and instance settings as honest read-only guidance', async () => {
+  it('renders unsupported resource and instance settings as honest read-only guidance in system section', async () => {
     localStorage.setItem('laPlumaConfigSection', 'resource')
 
     const { container } = render(<ConfigManager />)
     await flush()
 
-    const activeEditor = () => container.querySelector('.swipe-mode-slide:not([aria-hidden="true"]) .config-editor-card')
-    const editor = activeEditor()
-    expect(editor?.textContent).toContain('当前资源来源保持不变')
-    expect(editor?.querySelector('select')).toBeNull()
-    expect(Array.from(editor?.querySelectorAll('button') ?? []).some(button => button.textContent?.trim() === '保存')).toBe(false)
-
-    const instanceButton = screen.getByRole('radio', { name: '实例' })
-    // GlassSegmented derives the pointer-up index from layout geometry, which is
-    // zero-sized in jsdom; a direct click exercises the same onChange path.
-    fireEvent.click(instanceButton)
-    await flush()
-
-    const instanceEditor = activeEditor()
-    expect(instanceEditor?.textContent).toContain('触摸模式等实例选项保持当前设置')
-    expect(instanceEditor?.querySelector('select')).toBeNull()
+    const activeSlide = container.querySelector('.swipe-mode-slide:not([aria-hidden="true"])')
+    const managedCard = activeSlide?.querySelector('.config-managed-card')
+    expect(managedCard?.textContent).toContain('当前资源来源保持不变')
+    expect(managedCard?.textContent).toContain('触摸模式等实例选项保持当前设置')
+    expect(managedCard?.querySelector('select')).toBeNull()
+    expect(Array.from(managedCard?.querySelectorAll('button') ?? []).some(button => button.textContent?.trim() === '保存')).toBe(false)
   })
 })

@@ -214,6 +214,31 @@ describe('ThemeToggle mobile menu', () => {
     expect(buttons.filter(button => button.getAttribute('aria-pressed') === 'true')).toEqual([buttons[0]])
   })
 
+  it('skips the sweep and switches synchronously when resolved appearance does not change', async () => {
+    const originalStartViewTransition = document.startViewTransition
+    document.startViewTransition = vi.fn() as unknown as typeof document.startViewTransition
+    try {
+      const user = userEvent.setup({ delay: null })
+      render(<ThemeToggle />)
+
+      const group = screen.getByRole('toolbar', { name: '界面主题' })
+      const buttons = within(group).getAllByRole('button')
+      // Store starts in `system` while matchMedia resolves to dark, so clicking
+      // `暗色模式` keeps dark appearance and must update synchronously without sweep.
+      await user.click(buttons[1]!)
+
+      expect(useUIStore.getState().theme).toBe('dark')
+      expect(group.dataset.theme).toBe('dark')
+      expect(document.startViewTransition).not.toHaveBeenCalled()
+    } finally {
+      if (originalStartViewTransition) {
+        document.startViewTransition = originalStartViewTransition
+      } else {
+        Reflect.deleteProperty(document, 'startViewTransition')
+      }
+    }
+  })
+
   it('moves focus through the theme toolbar with the arrow keys', async () => {
     const user = userEvent.setup({ delay: null })
     render(<ThemeToggle />)
