@@ -35,4 +35,24 @@ describe('AccessTokenGate', () => {
 
     expect(localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY)).toBe('phone-token')
   })
+
+  it('ignores repeat 401 signals while already open so typing is not interrupted', async () => {
+    render(<AccessTokenGate />)
+
+    fireEvent(window, new Event(AUTH_REQUIRED_EVENT))
+
+    const input = await screen.findByLabelText('访问令牌') as HTMLInputElement
+    const user = userEvent.setup()
+    await user.type(input, 'half-')
+
+    fireEvent(window, new Event(AUTH_REQUIRED_EVENT))
+    fireEvent(window, new Event(AUTH_REQUIRED_EVENT))
+
+    expect(screen.getByLabelText('访问令牌')).toBe(input)
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('half-')
+
+    await user.type(input, 'done')
+    expect(input.value).toBe('half-done')
+  })
 })

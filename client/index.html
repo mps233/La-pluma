@@ -365,8 +365,12 @@
           || window.navigator.standalone === true
         if (standalone) {
           // Claim the full iOS standalone viewport while keeping status icons
-          // readable in both color schemes.
+          // readable in both color schemes, and prevent iOS WebKit from
+          // auto-zooming the fixed-scale PWA when a dialog input takes focus.
           document.documentElement.classList.add('la-pluma-standalone')
+          document
+            .querySelector('meta[name="viewport"]')
+            ?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover')
         }
 
         const applyTheme = (theme) => {

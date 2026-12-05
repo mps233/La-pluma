@@ -12,6 +12,7 @@ export default function AccessTokenGate() {
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [instance, setInstance] = useState(0)
+  const openRef = useRef(false)
   const closeTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -21,6 +22,11 @@ export default function AccessTokenGate() {
         window.clearTimeout(closeTimer.current)
         closeTimer.current = null
       }
+      // Background monitors keep polling and emitting 401s while the user is
+      // typing a token. Ignore repeat signals while the dialog is already open
+      // so the modal never remounts and interrupts input.
+      if (openRef.current) return
+      openRef.current = true
       setInstance(value => value + 1)
       setMounted(true)
       setOpen(true)
@@ -35,6 +41,7 @@ export default function AccessTokenGate() {
   if (isDesktopRuntime() || !mounted) return null
 
   const close = () => {
+    openRef.current = false
     setOpen(false)
     closeTimer.current = window.setTimeout(() => {
       closeTimer.current = null

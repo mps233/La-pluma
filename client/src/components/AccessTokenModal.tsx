@@ -16,6 +16,8 @@ interface AccessTokenModalProps {
 export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalProps) {
   const [value, setValue] = useState(readAccessToken)
   const [error, setError] = useState('')
+  const shouldAutoFocus = typeof window === 'undefined'
+    || window.matchMedia?.('(pointer: coarse)').matches !== true
 
   const save = () => {
     if (!value.trim()) {
@@ -79,7 +81,7 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
           placeholder="请输入访问令牌"
           hint="令牌只保存在本机浏览器。"
           error={error}
-          autoFocus
+          autoFocus={shouldAutoFocus}
         />
       </form>
     </Modal>

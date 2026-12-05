@@ -69,6 +69,8 @@ export function Modal({
   const descriptionId = useId()
   const bodyRef = useRef<HTMLDivElement>(null)
   const alert = role === 'alertdialog'
+  const isTouchPrimary = typeof window !== 'undefined'
+    && window.matchMedia?.('(pointer: coarse)').matches === true
 
   return (
     <GlassDialog
@@ -81,7 +83,7 @@ export function Modal({
       closeOnOutsidePress={closeOnOverlay && dismissible}
     >
       <GlassDialogContent
-        initialFocus="auto"
+        initialFocus={isTouchPrimary ? 'content' : 'auto'}
         aria-labelledby={title ? titleId : undefined}
         // Also carry the title as a label: the SDK presents the pane in the top
         // layer, and some assistive tooling resolves that id reference to an

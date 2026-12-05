@@ -2575,6 +2575,20 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   }
 }
 
+@media (pointer: coarse), (max-width: 768px) {
+  /* iOS WebKit auto-zooms the page when focusing any text field or select
+     whose visual (post-transform) font size is smaller than 16 px. Keep form
+     inputs slightly above 16 px so even dialog spring settling (~0.99 scale)
+     never drops below the 16 px threshold. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select,
+  .app-input,
+  .la-pluma-app .la-pluma-content .app-native-control {
+    font-size: max(1rem, 16.5px);
+  }
+}
+
 /* Input: the adapter renders GlassCard > label > input, so draw one 44 px
    pill. The card itself paints the material; focus is an outline because the
    glass layer suppresses box-shadow once it is ready. */
