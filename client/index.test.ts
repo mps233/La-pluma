@@ -73,15 +73,21 @@ describe('PWA document boot shell', () => {
 
   it('matches the live PWA viewport and safe-area rules', () => {
     const bootCss = sourceDocument.querySelector('#la-pluma-boot-style')?.textContent ?? ''
+    const themeCss = readFileSync(resolve(cwd(), 'src/ios-theme.css'), 'utf8')
 
     expect(bootCss).toMatch(/--boot-viewport-height:\s*100dvh/)
-    expect(bootCss).toMatch(/display-mode:\s*standalone[\s\S]*--boot-viewport-height:\s*100lvh/)
-    expect(bootCss).toMatch(/html\.la-pluma-standalone\s*{[^}]*--boot-viewport-height:\s*100lvh/s)
-    expect(bootCss).toMatch(/@supports not \(height:\s*100lvh\)/)
+    expect(bootCss).not.toMatch(/100lvh/)
+    expect(bootCss).toMatch(/@supports not \(height:\s*100dvh\)/)
     expect(bootCss).toMatch(/--boot-bottom-clearance:\s*clamp\([\s\S]*?0\.5rem,[\s\S]*?safe-area-inset-bottom[\s\S]*?1\.25rem[\s\S]*?\)/)
-    expect(bootCss).toMatch(/right:\s*max\(0\.875rem,\s*env\(safe-area-inset-right/)
-    expect(bootCss).toMatch(/left:\s*max\(0\.875rem,\s*env\(safe-area-inset-left/)
+    expect(bootCss).toMatch(/right:\s*max\(var\(--boot-tabbar-side\),\s*env\(safe-area-inset-right/)
+    expect(bootCss).toMatch(/left:\s*max\(var\(--boot-tabbar-side\),\s*env\(safe-area-inset-left/)
     expect(bootCss).toMatch(/bottom:\s*var\(--boot-bottom-clearance\)/)
+    expect(bootCss).toMatch(/@keyframes la-pluma-boot-sweep/)
+    expect(bootCss).toMatch(/prefers-reduced-motion:\s*reduce/)
+
+    expect(themeCss).not.toMatch(/--la-pluma-viewport-height:\s*100lvh/)
+    expect(themeCss).not.toMatch(/html\.la-pluma-standalone\s+\.la-pluma-app\s+\.la-pluma-tabbar\s*{[^}]*position:\s*absolute/s)
+    expect(themeCss).toMatch(/html\.la-pluma-standalone[\s\S]*?height:\s*100%/)
   })
 
   it('is replaced by the first React commit', async () => {
