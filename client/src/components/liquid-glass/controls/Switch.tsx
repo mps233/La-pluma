@@ -1,7 +1,7 @@
 'use client'
 
 // Behaviour (role, keyboard, the hidden input a form reads) comes from UI SDK's switch.
-// Needs @ui-sdk/core and @ui-sdk/react, and `three` for the glass.
+// Needs @ui-sdk/core and @ui-sdk/react.
 
 import { Switch as SwitchControl } from '@ui-sdk/react/switch'
 import { useId, useRef, type PointerEvent } from 'react'

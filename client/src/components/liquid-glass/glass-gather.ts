@@ -156,6 +156,22 @@ void main() {
 
   move *= within;
   blur *= within;
+
+  // The picture shows only where it differs from the page under it.
+  float shown = smoothstep(0.2, 1.2, length(move) + blur);
+  // What was pressed is left as it is, live: the page leans in around it.
+  if (uKeep.z > 0.0) {
+    vec2 q = abs(px - uKeep.xy) - uKeep.zw + uKeepR;
+    shown *= smoothstep(-0.5, 0.5, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uKeepR);
+  }
+  // Where it does not show, the picture is not read at all. (Only this: the lines above stay as
+  // they are written. Keeping the ripple's own lines for when a ripple runs would spare three
+  // exponentials a pixel, and the compiler then rounds one value in two million another way.)
+  if (shown <= 0.0) {
+    outColor = vec4(0.0);
+    return;
+  }
+
   vec2 sp = px + move;
   vec4 col = soft(sp, blur);
 
@@ -167,15 +183,35 @@ void main() {
     col.b = page(sp - dir * split, lod).b;
   }
 
-  // The picture shows only where it differs from the page under it.
-  float shown = smoothstep(0.2, 1.2, length(move) + blur);
-  // What was pressed is left as it is, live: the page leans in around it.
-  if (uKeep.z > 0.0) {
-    vec2 q = abs(px - uKeep.xy) - uKeep.zw + uKeepR;
-    shown *= smoothstep(-0.5, 0.5, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uKeepR);
-  }
   outColor = vec4(col.rgb * shown, shown);
 }`
+
+/**
+ * How far from the point a lean can show at all (CSS px): 0 when it shows nowhere, `reach` when
+ * that is not known to be less. The picture is drawn only where it moves the page by a fifth of
+ * a pixel or more (`shown` in FRAGMENT), and without a ripple a place `dist` from the point is
+ * moved by `dist × a × e^(−dist / l)` and softened by `b × e^(−2 dist / l)` at most, and not
+ * softened at all within 48 px of the point (`a`: the gather times its pull, `b`: the haze in px,
+ * `l`: the length the lean fades over). Both fall from `l` on, so past the distance where their
+ * sum is under a fifth of a pixel nothing shows, and the GPU is not asked for it: a lean that has
+ * only begun (a slide that has just been taken) costs no frame of the whole field.
+ */
+const SHOWS = 0.19
+function shownWithin(a: number, b: number, l: number, reach: number): number {
+  const most = (dist: number) => dist * a * Math.exp(-dist / l) + b * Math.exp((-2 * dist) / l)
+  // Nowhere: the pull is strongest `l` from the point, the haze where it begins.
+  if ((a * l) / Math.E + b * Math.exp(-96 / l) < SHOWS) return 0
+  if (most(reach) >= SHOWS) return reach
+  let lo = Math.min(l, reach)
+  if (most(lo) < SHOWS) return lo
+  let hi = reach
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2
+    if (most(mid) >= SHOWS) lo = mid
+    else hi = mid
+  }
+  return hi
+}
 
 type Field = {
   canvas: HTMLCanvasElement
@@ -356,7 +392,11 @@ function play(
   gl.uniform1f(at.uReach, reach)
   gl.uniform1f(at.uScale, scale)
   gl.uniform1f(at.uWidth, width)
-  gl.uniform2f(at.uLean, GATHER.pull, GATHER.falloff)
+  // (Kept as they were sent: what the field can show is worked out from them, see `shownWithin`.)
+  const pull = GATHER.pull
+  const fades = GATHER.falloff * span
+  const hazePx = (options.haze ?? GATHER.haze) * scale
+  gl.uniform2f(at.uLean, pull, GATHER.falloff)
   gl.uniform4f(at.uWave, options.haze ?? GATHER.haze, GATHER.crest, GATHER.trough, GATHER.wake)
   gl.uniform1f(at.uSplit, GATHER.split)
   // What is left as it is, is followed for as long as the picture is taken: a button that was
@@ -395,6 +435,8 @@ function play(
   }
   const run: Run = { end, gather: from }
   running = run
+  /** The canvas is clear: nothing has been drawn into it since it was cleared. */
+  let blank = true
 
   const step = () => {
     if (ended) return false
@@ -415,13 +457,36 @@ function play(
       return false
     }
     run.gather = page.gather
+    // How far out of the point this frame can show anything: all of the field while a ripple runs.
+    const far = page.ring > 0 ? reach : shownWithin(Math.abs(page.gather) * pull, Math.abs(page.haze) * hazePx, fades, reach)
+    if (far <= 0) {
+      // Nothing of it shows: the canvas is cleared once, and left alone until something does.
+      if (!blank) {
+        blank = true
+        gl.clearColor(0, 0, 0, 0)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+      }
+      return true
+    }
+    blank = false
     gl.uniform1f(at.uGather, page.gather)
     gl.uniform1f(at.uHaze, page.haze)
     gl.uniform1f(at.uFront, page.front)
     gl.uniform1f(at.uRing, page.ring)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
+    // Only as far as it shows (a px to spare): past that every pixel would come out empty.
+    const x0 = Math.max(0, Math.floor((point.x - left - far - 1) * dpr))
+    const x1 = Math.min(canvas.width, Math.ceil((point.x - left + far + 1) * dpr))
+    const y0 = Math.max(0, Math.floor((point.y - top - far - 1) * dpr))
+    const y1 = Math.min(canvas.height, Math.ceil((point.y - top + far + 1) * dpr))
+    const part = x1 - x0 < canvas.width || y1 - y0 < canvas.height
+    if (part) {
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(x0, canvas.height - y1, Math.max(0, x1 - x0), Math.max(0, y1 - y0))
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (part) gl.disable(gl.SCISSOR_TEST)
     return true
   }
   // The picture is of the page where it was: a scroll or a new size ends it.
@@ -464,6 +529,18 @@ export function gatherPage(point: { x: number; y: number }, options: GatherOptio
     return { gather, haze: gather, front, ring }
   })
   return run && run.end
+}
+
+/**
+ * What a lean makes the first time it is asked for, made ahead of it while nothing moves: the
+ * field's context and program, the storage of its picture, and one picture of the page (which
+ * also reads the page's fonts and icons for the first time). Nothing is put on the page: the
+ * field is taken away again in the same task. A lean that begins later takes its own picture as
+ * always: this one is thrown away. Nothing happens while a gather is on the page.
+ */
+export function warmLean(point: { x: number; y: number }, options: GatherOptions = {}): void {
+  if (running) return
+  play(point, options, () => null)?.end()
 }
 
 /** The furthest a lean goes: twice the gather's own. Past 1 the page is drawn in harder than a gather draws it (a blow, before it is let go). */

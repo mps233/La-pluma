@@ -20,7 +20,7 @@
 //     Deploy
 //   </GlassActionButton>
 //
-// If the action throws, the droplet splits off again and `onActionError` is called.
+// If the action throws, the droplet splits off again, `errorLabel` takes the label's place until the next press and `onActionError` is called.
 // `resetAfter` (ms) splits it off again after a success; by default it stays merged.
 // Change `resetKey` to split it off yourself ("Start over"): the button stays mounted, so
 // the droplet springs out and the label morphs back instead of snapping.
@@ -86,6 +86,8 @@ export type GlassActionButtonProps = {
   pendingLabel?: ReactNode
   /** Label after `onAction` succeeds. Default: the idle label. */
   successLabel?: ReactNode
+  /** Replaces the idle label after a failure, until the next press: say what went wrong and that a press tries again. Default: the idle label. */
+  errorLabel?: ReactNode
   /** Milliseconds after a success before the droplet splits off again. 0 (default) stays merged. */
   resetAfter?: number
   /** Change it to return to idle: the droplet splits off again, and a running action's result is dropped. */
@@ -184,6 +186,7 @@ export function GlassActionButton({
   onActionError,
   pendingLabel,
   successLabel,
+  errorLabel,
   resetAfter = 0,
   resetKey,
   icon,
@@ -198,6 +201,8 @@ export function GlassActionButton({
 }: GlassActionButtonProps) {
   const s = sizes[size]
   const [state, setState] = useState<GlassActionState>('idle')
+  // The last action failed: the idle label gives way to `errorLabel` until the next press.
+  const [failed, setFailed] = useState(false)
   // Swaps animate only after the first press, never on page load.
   const [touched, setTouched] = useState(false)
   const [labelWidth, setLabelWidth] = useState<number>()
@@ -206,7 +211,7 @@ export function GlassActionButton({
   const sizer = useRef<HTMLSpanElement>(null)
   const alive = useRef(true)
 
-  const label = state === 'pending' ? (pendingLabel ?? children) : state === 'success' ? (successLabel ?? children) : children
+  const label = state === 'pending' ? (pendingLabel ?? children) : state === 'success' ? (successLabel ?? children) : failed ? (errorLabel ?? children) : children
 
   // The label's width springs to fit the new text (the sizer holds it, unclipped).
   useEffect(() => {
@@ -239,6 +244,7 @@ export function GlassActionButton({
     lastKey.current = resetKey
     runId.current++
     setState('idle')
+    setFailed(false)
   }, [resetKey])
 
   const run = (host: HTMLButtonElement) => {
@@ -246,6 +252,7 @@ export function GlassActionButton({
     const id = ++runId.current
     const current = () => alive.current && id === runId.current
     setTouched(true)
+    setFailed(false)
     setState('pending')
     // (An action that throws at once fails as one whose promise rejects does.)
     const work = new Promise<unknown>((done) => done(onAction()))
@@ -255,7 +262,10 @@ export function GlassActionButton({
       setLanded((n) => n + 1)
     }
     const fail = (error: unknown) => {
-      if (current()) setState('idle')
+      if (current()) {
+        setState('idle')
+        setFailed(true)
+      }
       onActionError?.(error)
     }
     const turn = sweep === true ? {} : sweep || null
@@ -272,7 +282,11 @@ export function GlassActionButton({
       return turned
     }
     // A failed action lets the page go by itself (`sweepPage` does that); the button is told here.
-    if (sweepPage({ ...sweepFrom(host, turn.from), colors: turn.colors, look: turn.look, tune: turn.tune, work, change })) work.catch(fail)
+    // Clear glass shows the page, so the ring crosses it as it crosses the page: kept clear of the
+    // ring, as a filled button is, it would be a hole of the page's colour in the band.
+    const from = sweepFrom(host, turn.from)
+    if (material === 'clear') from.under = null
+    if (sweepPage({ ...from, colors: turn.colors, look: turn.look, tune: turn.tune, work, change })) work.catch(fail)
     else work.then(change, fail)
   }
 
@@ -333,7 +347,7 @@ export function GlassActionButton({
       </span>
       <span className="sr-only">{children}</span>
       <span role="status" className="sr-only">
-        {state === 'pending' ? (pendingLabel ?? '') : state === 'success' ? (successLabel ?? '') : ''}
+        {state === 'pending' ? (pendingLabel ?? '') : state === 'success' ? (successLabel ?? '') : failed ? (errorLabel ?? '') : ''}
       </span>
     </button>
   )

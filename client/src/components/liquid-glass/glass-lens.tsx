@@ -263,6 +263,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         if (!active && el) selectedColor = getComputedStyle(el).color
       }, 400)
     }
+    let wasTraveling = false
     const start = () => {
       if (active || !target) return
       place(target)
@@ -297,6 +298,9 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
         // The lens stays clear until it is within 6 % of an option's width from its target.
         const traveling = dragX === null && Math.hypot(mx.x - goal.x, my.x - goal.y) > target.w * 0.06
+        // A lens that arrives by itself is lit softly as it lands (the engine's rule, above GLOW).
+        if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view)
+        wasTraveling = traveling
         // Glass apart from the selection stays clear, on its way out too.
         const open = pressed || traveling || apart
         if (!open || leaving) delete root.dataset.glassTraveling
@@ -308,7 +312,9 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
           return false
         }
         const moving = a || b || c || d || e || f || g
-        if (!moving && !pressed && !apart) stop()
+        // The lens has landed, and stays for as long as its light does: handed back to the flat
+        // highlight sooner, the rest of the light would go out in one frame.
+        if (!moving && !pressed && !apart && !engine.lit(view)) stop()
         return moving
       },
       lens: () => {

@@ -89,7 +89,7 @@ transport → app → infra / domain
   chrome keeps the snapshot refresh, so the shared glass engine can idle
   instead of waking every frame.
 - The glass registry is vendored verbatim from upstream
-  `bilalgursen/liquid-glass` at `a0df5df` (3.0.13); app imports go through `components/glass`. The desktop sidebar search
+  `bilalgursen/liquid-glass` at `a8f7f36` (3.0.20); app imports go through `components/glass`. The desktop sidebar search
   is the official `GlassSearch` with one workspace layer; selecting a result
   navigates the tabs, and the sidebar nav is not filtered in place.
 - The Dynamic Island subsystem (provider, surface, activity adapters,

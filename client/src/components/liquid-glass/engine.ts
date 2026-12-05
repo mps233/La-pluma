@@ -276,6 +276,22 @@ export type GlassEngine = {
    * that rests is let go of; the function returned lets go of it sooner.
    */
   drive: (step: (dt: number) => boolean) => () => void
+  /**
+   * Lights a glass at its centre with no press behind it, for one that answers what has ended by
+   * itself (see the rule above GLOW). A button takes the light of a press (GLOW: it comes up,
+   * holds a moment and fades as it spreads): GlassLayer calls it with the swell of a `pulse`. A
+   * surface takes the soft light of a choice made in it (GLOW's `select` values). `on`: the
+   * element the light is measured on when it is not the canvas's parent (a thumb in its track);
+   * `press: true` gives a surface the button's light, spilling past its edge as an open
+   * surface's does (a thumb that has ended a slide: white glass shows a light only around itself).
+   */
+  light: (view: GlassView, how?: { on?: HTMLElement; press?: boolean }) => void
+  /**
+   * Whether a light is still on this glass (a press's, or one `light` gave it). Glass that is only
+   * drawn while it moves (a lens that has landed) stays until this is false: taken away sooner,
+   * what is left of the light would go out in one frame.
+   */
+  lit: (view: GlassView) => boolean
   /** Any CSS colour (oklch, var(), color-mix…) → 0..1 RGBA. */
   resolveColor: (css: string) => Rgba
 }
@@ -328,6 +344,12 @@ export function stepSpring(s: Spring, target: number, { omega, zeta }: { omega: 
  *   `choices: false`.
  * - A button takes LIGHT too, beneath its GLOW. No light follows the pointer, and a pointer that
  *   only rests on the glass lights nothing.
+ * - A button that swells by itself at the end of something (GlassLayer's `pulse`: an action that
+ *   has succeeded) takes the same GLOW at its centre, as if pressed there once: the swell is a
+ *   press nobody made, and it is lit as one. So is the thumb of a slide that has ended in a
+ *   success. A surface that lands by itself (a lens arriving on an option, an accordion's item
+ *   that opens) takes the soft light of a choice at its centre. The engine does all of it
+ *   (`light`); a component says when it has landed, and never draws the light.
  *
  * A new component follows the rule by saying what it is: it never draws a light of its own.
  *
@@ -1946,7 +1968,7 @@ function createEngine(): GlassEngine | null {
   // small the glass is (which set of values it takes), its height, and what holds it.
   // A surface keeps one too, for a choice pressed in it (`choice`): the same light with GLOW's
   // `select` values, measured in the choice's own height.
-  type Flash = { glow: Spring; spread: Spring; x: number; y: number; hold: number; level: number; small: number; height: number; by: number; key: boolean; choice: boolean }
+  type Flash = { glow: Spring; spread: Spring; x: number; y: number; hold: number; level: number; small: number; height: number; by: number; key: boolean; choice: boolean; halo: boolean }
   /** What counts as a choice inside a surface. */
   const CHOICES = ':is([role=option],[role=menuitem],[data-glass-item],[data-glass-pick])'
   const flashes = new Map<GlassView, Flash>()
@@ -1961,20 +1983,22 @@ function createEngine(): GlassEngine | null {
    * Light on this glass at this point (viewport px), or at its centre. Presses that land before
    * the last has faded add up. `choice`: the element chosen inside a surface, whose light it is.
    */
-  const flash = (v: GlassView, x?: number, y?: number, choice?: HTMLElement) => {
+  const flash = (v: GlassView, x?: number, y?: number, choice?: HTMLElement, on?: HTMLElement, halo = false) => {
     const host = hostOf(v)
     if (!host) return null
     let f = flashes.get(v)
-    if (!f) flashes.set(v, (f = { glow: { x: 0, v: 0 }, spread: { x: 0, v: 0 }, x: 0, y: 0, hold: 0, level: 0, small: 0, height: 0, by: -1, key: false, choice: false }))
+    if (!f) flashes.set(v, (f = { glow: { x: 0, v: 0 }, spread: { x: 0, v: 0 }, x: 0, y: 0, hold: 0, level: 0, small: 0, height: 0, by: -1, key: false, choice: false, halo: false }))
     const r = host.getBoundingClientRect()
     // A light that is still bright keeps spreading from where it is: only a fresh one starts small.
     if (f.glow.x < 0.08) f.spread.x = f.spread.v = 0
     f.x = x === undefined ? 0 : clamp(x - (r.left + r.width / 2), -r.width / 2, r.width / 2)
     f.y = y === undefined ? 0 : clamp(y - (r.top + r.height / 2), -r.height / 2, r.height / 2)
     f.choice = !!choice
-    f.height = (choice ?? host).offsetHeight
+    f.halo = halo
+    // (`on`: what the light is measured on, when that is not the host: a thumb in its track.)
+    f.height = (choice ?? on ?? host).offsetHeight
     // (A surface takes the wide set of values, whatever its own shape.)
-    f.small = choice ? 0 : 1 - smooth(2, 2.4, host.offsetWidth / Math.max(f.height, 1))
+    f.small = choice ? 0 : 1 - smooth(2, 2.4, (on ?? host).offsetWidth / Math.max(f.height, 1))
     const tune = flashTune(f.small)
     f.level = Math.min(Math.max(f.glow.x, 0) + (choice ? tune.select : 1), tune.stack)
     f.hold = tune.hold
@@ -2007,7 +2031,8 @@ function createEngine(): GlassEngine | null {
     const k = Math.max(0.5, v.grow ?? 1)
     const far = clamp(f.spread.x)
     const reach = f.choice ? tune.selectReach + tune.selectSpread * far : tune.reach + tune.spread * far
-    return { x: f.x / k, y: f.y / k, r: f.height * reach, amount: Math.max(0, f.glow.x) * tune.amount, blob: 1 }
+    // (A thumb's light spills past its edge, as an open surface's does: white glass has nothing left to brighten in itself.)
+    return { x: f.x / k, y: f.y / k, r: f.height * reach, amount: Math.max(0, f.glow.x) * tune.amount, blob: 1, halo: f.halo ? { around: 'body', amount: tune.halo } : undefined }
   }
 
   // Pull (PULL): glass a held pointer drags after itself, where the view asks for it (buttons).
@@ -2329,6 +2354,49 @@ function createEngine(): GlassEngine | null {
   /** The texture holds all of what the glass reads (a part of the picture, or all of it). */
   const holds = (held: Part | null, part: Part | null) =>
     !held || (!!part && held.x <= part.x && held.y <= part.y && held.x + held.w >= part.x + part.w && held.y + held.h >= part.y + part.h)
+
+  /**
+   * Where a frame of the glass is anything but empty, in device px of its canvas (the top row
+   * first): the body and the shadow it casts. Null: all of the canvas, or most of it anyway.
+   * Past the body's edge (under two device px of it, where the edge is smoothed) the shader writes
+   * the shadow alone, and the shadow is nothing where the body is further off than it reaches: its
+   * near part ends `shadowSoftness` design units from the body moved down by `shadowOffset`, its
+   * far part 1.5 × that from the body moved down by 1.6 × that (`near` and `far` in FRAGMENT; a
+   * rounded box is never nearer than the box around it). So only that much of the canvas is asked
+   * of the GPU and copied out: on a canvas much larger than its glass (a thumb that travels along
+   * a track) the rest was worked out pixel by pixel to come out empty.
+   * Not bounded this way: a halo (light past the edge), a blob or droplets (more than the body),
+   * glass melted into another.
+   */
+  const SHOWN = { pad: 3, most: 0.85 }
+  type Shown = { x: number; y: number; w: number; h: number }
+  const shownOf = (m: GlassLens, dpr: number, devW: number, devH: number, melted: number, halo: boolean): Shown | null => {
+    if (melted || halo || m.blob || (m.droplet && m.droplet.r > 0) || m.droplets?.length) return null
+    const unit = m.unit
+    // (Design units, as the shader has them: uHalf, uShadowSoft, uShadowOffset.)
+    const hx = Math.max(m.hx / unit, 0.5)
+    const hy = Math.max(m.hy / unit, 0.5)
+    let side = hx
+    let up = hy
+    let down = hy
+    if (m.shadow * m.strength > 0) {
+      const soft = m.shadowSoftness
+      const off = m.shadowOffset
+      if (!(soft > 0) || !Number.isFinite(off)) return null
+      side = hx + 1.5 * soft
+      up = hy + Math.max(0, soft - off, 1.5 * soft - 1.6 * off)
+      down = hy + Math.max(0, soft + off, 1.5 * soft + 1.6 * off)
+    }
+    const k = unit * dpr
+    const cx = (m.cx + m.bodyX) / unit
+    const cy = m.cy / unit
+    const x0 = Math.max(0, Math.floor((cx - side) * k) - SHOWN.pad)
+    const x1 = Math.min(devW, Math.ceil((cx + side) * k) + SHOWN.pad)
+    const y0 = Math.max(0, Math.floor((cy - up) * k) - SHOWN.pad)
+    const y1 = Math.min(devH, Math.ceil((cy + down) * k) + SHOWN.pad)
+    if (!(x1 > x0 && y1 > y0)) return null
+    return (x1 - x0) * (y1 - y0) < SHOWN.most * devW * devH ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+  }
 
   const draw = (v: GlassView, refresh: boolean, repaint: boolean, read?: GlassLens | null) => {
     const m = read !== undefined ? read : v.lens(refresh)
@@ -2673,9 +2741,18 @@ function createEngine(): GlassEngine | null {
       gl.uniform4f(frostPassAt, 0, 1, 0, 0)
       frostPassHeld = 0
     }
+    // Only where this frame is anything but empty (see `shownOf`): the rest of the canvas is cleared.
+    const only = shownOf(m, dpr, devW, devH, count, !!glow?.halo)
+    if (only) {
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(only.x, devH - only.y - only.h, only.w, only.h)
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     v.ctx.clearRect(0, 0, devW, devH)
-    v.ctx.drawImage(glCanvas, 0, glCanvas.height - devH, devW, devH, 0, 0, devW, devH)
+    if (only) {
+      gl.disable(gl.SCISSOR_TEST)
+      v.ctx.drawImage(glCanvas, only.x, glCanvas.height - devH + only.y, only.w, only.h, only.x, only.y, only.w, only.h)
+    } else v.ctx.drawImage(glCanvas, 0, glCanvas.height - devH, devW, devH, 0, 0, devW, devH)
     v.drawn?.()
   }
 
@@ -3082,6 +3159,12 @@ function createEngine(): GlassEngine | null {
       gl.deleteTexture(p.front.tex)
     },
     wake,
+    light: (v, how) => {
+      // (Not asked whether it takes presses: a button that has just finished its action takes none, and is the one this is for.)
+      if (v.button === true || how?.press) flash(v, undefined, undefined, undefined, how?.on, how?.press === true && v.button !== true)
+      else flash(v, undefined, undefined, how?.on ?? hostOf(v) ?? undefined)
+    },
+    lit: (v) => (flashes.get(v)?.glow.x ?? 0) > 0.004 || (lights.get(v)?.glow.x ?? 0) > 0.004,
     drive: (step) => {
       drivers.add(step)
       if (dead) startCoast()
