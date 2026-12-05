@@ -95,7 +95,7 @@
   border-radius: 0.875rem;
   background: color-mix(in srgb, var(--app-surface-solid) 90%, var(--app-accent-soft));
   box-shadow:
-    inset 0 0 0 0.5px color-mix(in srgb, var(--app-border) 65%, transparent),
+    inset 0 0 0 1px var(--app-border-subtle),
     0 2px 7px color-mix(in srgb, var(--la-base-slate-800) 8%, transparent);
 }
 
@@ -295,7 +295,7 @@ html.dark button.automation-schedule-add {
   overflow: hidden;
   border-radius: var(--app-radius-lg);
   background: var(--app-surface-muted);
-  box-shadow: inset 0 0 0 0.5px var(--automation-hairline);
+  box-shadow: inset 0 0 0 1px var(--automation-hairline);
 }
 
 .automation-param-fields.is-grouped .automation-param-field {
@@ -309,7 +309,7 @@ html.dark button.automation-schedule-add {
   top: 0;
   right: 0;
   left: 0.875rem;
-  height: 0.5px;
+  height: 1px;
   background: var(--automation-hairline);
 }
 
@@ -399,11 +399,7 @@ html.dark button.automation-schedule-add {
 }
 
 [data-automation-tasks] {
-  --automation-hairline: color-mix(in srgb, var(--la-base-slate-800) 10%, transparent);
-}
-
-.dark [data-automation-tasks] {
-  --automation-hairline: color-mix(in srgb, var(--la-base-gray-150) 12%, transparent);
+  --automation-hairline: var(--app-border-subtle);
 }
 
 .automation-stage-row:active {
@@ -489,7 +485,7 @@ html.dark button.automation-schedule-add {
   align-items: center;
   justify-content: center;
   min-height: 1.75rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   padding: 0 0.625rem;
   background: color-mix(in srgb, var(--app-surface-muted) 88%, transparent);
   color: var(--app-text-muted);
@@ -560,7 +556,7 @@ html.dark button.automation-schedule-add {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 1200;
+  z-index: var(--app-z-modal);
   display: flex;
   box-sizing: border-box;
   align-items: center;
@@ -593,7 +589,7 @@ html.dark button.automation-schedule-add {
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   background: var(--app-accent-soft);
   color: var(--app-accent-strong);
   font-size: 0.6875rem;
@@ -632,7 +628,7 @@ html.dark button.automation-schedule-add {
 .automation-sequence-delete {
   width: 1.75rem;
   height: 1.75rem;
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -666,14 +662,14 @@ html.dark button.automation-schedule-add {
   height: 1.5rem;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   background: var(--app-surface);
   color: var(--app-accent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: var(--app-font-meta);
   font-weight: 700;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 30%, var(--app-border));
-  transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+  transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
 }
 
 .automation-sequence-node > span {
@@ -781,7 +777,7 @@ html.dark button.automation-schedule-add {
   height: 1.75rem;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   padding: 0 0.625rem;
   background: rgba(118, 118, 128, 0.16);
   color: var(--app-text-muted);
@@ -806,7 +802,7 @@ html.dark button.automation-schedule-add {
   align-items: center;
   gap: 0.625rem;
   padding: 0.5rem 0.125rem;
-  transition: opacity 160ms ease;
+  transition: opacity var(--app-duration-base) var(--app-ease-standard);
 }
 
 .automation-schedule-time-row + .automation-schedule-time-row::before {
@@ -849,7 +845,7 @@ html.dark button.automation-schedule-add {
   border-radius: 0.55rem;
   padding: 0 0.2rem 0 0.55rem;
   background: color-mix(in srgb, var(--app-surface-muted) 88%, var(--app-text) 12%);
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--app-border) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--app-border-subtle);
 }
 
 .automation-schedule-stepper input.automation-schedule-stepper-input[type="text"] {
@@ -962,7 +958,7 @@ html.dark button.automation-schedule-add {
   background: transparent;
   color: var(--app-danger-text);
   box-shadow: none;
-  transition: background 120ms ease, color 120ms ease, transform 100ms ease;
+  transition: background var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -994,7 +990,7 @@ button.automation-schedule-add {
   gap: 0.2rem;
   margin: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   padding: 0 0.625rem;
   color: var(--app-text-muted);
   background: rgba(118, 118, 128, 0.16);
@@ -1007,7 +1003,7 @@ button.automation-schedule-add {
   white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background 160ms ease, color 160ms ease, transform 100ms ease, opacity 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard), opacity var(--app-duration-base) var(--app-ease-standard);
 }
 
 button.automation-schedule-add .automation-schedule-add-plus,
@@ -1087,7 +1083,7 @@ button.automation-schedule-add:disabled {
   box-shadow: inset 0 0 0 1px var(--app-border);
   font-size: var(--app-font-body);
   outline: 0;
-  transition: box-shadow 160ms ease, opacity 160ms ease;
+  transition: box-shadow var(--app-duration-base) var(--app-ease-standard), opacity var(--app-duration-base) var(--app-ease-standard);
 }
 
 .automation-notification-field input:focus {
@@ -1275,7 +1271,7 @@ button.automation-schedule-add:disabled {
   top: 0;
   right: 0.75rem;
   left: 3.25rem;
-  height: 0.5px;
+  height: 1px;
   background: var(--automation-hairline);
   pointer-events: none;
 }
@@ -1285,7 +1281,7 @@ button.automation-schedule-add:disabled {
   min-width: 0;
   min-height: 3.25rem;
   align-items: center;
-  transition: background 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -1323,7 +1319,7 @@ button.automation-schedule-add:disabled {
   background: transparent;
   padding: 0;
   color: var(--app-text-soft);
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -1432,7 +1428,7 @@ input.automation-stage-name-input:disabled,
   border-radius: 0;
   background: transparent;
   color: var(--app-text-soft);
-  transition: background 160ms ease, color 160ms ease, opacity 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), opacity var(--app-duration-base) var(--app-ease-standard);
 }
 
 .automation-stage-stepper button + button {
@@ -1470,7 +1466,7 @@ input.automation-stage-name-input:disabled,
   background: transparent;
   padding: 0;
   color: var(--app-danger-text);
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -1526,7 +1522,7 @@ input.automation-stage-name-input:disabled,
   border-radius: var(--app-radius-lg);
   background: var(--app-surface-muted);
   box-shadow: inset 0 0 0 1px var(--automation-hairline);
-  transition: background 160ms ease, box-shadow 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
 }
 
 .automation-smart-stage-icon {
@@ -1630,7 +1626,7 @@ input.automation-stage-name-input:disabled,
 [data-automation-tasks] .automation-schedule-list-heading-actions > button.automation-schedule-add {
   min-height: 1.75rem;
   height: 1.75rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   padding: 0 0.625rem;
   font-size: 0.8125rem;
 }
@@ -1642,7 +1638,7 @@ input.automation-stage-name-input:disabled,
   .automation-schedule-add
 ):active:not(:disabled) {
   transform: scale(0.98);
-  transition-duration: 100ms;
+  transition-duration: var(--app-duration-fast);
 }
 
 [data-automation-tasks] :is(

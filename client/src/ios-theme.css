@@ -73,7 +73,7 @@
   --app-chrome-page-bg: var(--la-gray-50);
   --app-chrome-bg: color-mix(in srgb, var(--la-white) 72%, transparent);
   --app-glass-bg: color-mix(in srgb, var(--la-white) 68%, transparent);
-  --app-glass-border: color-mix(in srgb, var(--la-gray-800) 18%, transparent);
+  --app-glass-border: var(--app-border);
   --app-glass-shadow: 0 12px 32px color-mix(in srgb, var(--la-gray-800) 12%, transparent);
   /* The simulator viewport's empty surface, shared with content cards. */
   --app-preview-frame-bg: color-mix(
@@ -86,8 +86,10 @@
   --app-surface: color-mix(in srgb, var(--la-white) 72%, transparent);
   --app-surface-solid: var(--la-white);
   --app-surface-muted: color-mix(in srgb, var(--la-gray-500) 12%, transparent);
-  --app-border: color-mix(in srgb, var(--la-gray-800) 18%, transparent);
-  --app-border-strong: color-mix(in srgb, var(--la-gray-800) 28%, transparent);
+  /* 3-tier semantic border scale: subtle hairlines -> default surfaces -> strong controls. */
+  --app-border-subtle: color-mix(in srgb, var(--app-border) 68%, transparent);
+  --app-border: color-mix(in srgb, var(--la-gray-800) 12%, transparent);
+  --app-border-strong: color-mix(in srgb, var(--la-gray-800) 22%, transparent);
   --app-text: var(--la-gray-900);
   --app-text-muted: var(--la-gray-600);
   --app-text-soft: var(--la-gray-650);
@@ -95,6 +97,26 @@
   --app-accent-strong: var(--la-blue-600);
   --app-accent-action: var(--la-blue-550);
   --app-accent-soft: color-mix(in srgb, var(--la-blue-500) 12%, transparent);
+  /* Unified focus, elevation, motion, and stacking scales. */
+  --app-focus-ring: var(--app-accent);
+  --app-focus-ring-soft: color-mix(in srgb, var(--app-accent) 72%, transparent);
+  --app-focus-glow: 0 0 0 3px var(--app-accent-soft);
+  --app-shadow-sm: 0 1px 3px color-mix(in srgb, var(--la-navy-950) 8%, transparent);
+  --app-shadow-card: 0 12px 30px color-mix(in srgb, var(--la-navy-950) 10%, transparent);
+  --app-shadow-floating: 0 8px 24px color-mix(in srgb, var(--la-navy-950) 14%, transparent);
+  --app-duration-fast: 120ms;
+  --app-duration-base: 180ms;
+  --app-duration-slow: 260ms;
+  --app-ease-standard: ease;
+  --app-ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --app-z-sticky: 40;
+  --app-z-chrome: 60;
+  --app-z-window-controls: 65;
+  --app-z-tabbar: 70;
+  --app-z-titlebar-drag: 80;
+  --app-z-toast: 90;
+  --app-z-popover: 1120;
+  --app-z-modal: 1200;
   /* Sort strip: the bar behind the operator filter/sort terms. Light theme keeps
      the same layout as the game but on a raised surface rather than a black bar,
      so it sits on the light canvas without looking pasted in. */
@@ -223,15 +245,16 @@ html.dark,
   --app-chrome-page-bg: var(--la-slate-950);
   --app-chrome-bg: color-mix(in srgb, var(--la-slate-900) 74%, transparent);
   --app-glass-bg: color-mix(in srgb, var(--la-slate-900) 72%, transparent);
-  --app-glass-border: color-mix(in srgb, var(--la-slate-100) 12%, transparent);
+  --app-glass-border: var(--app-border);
   --app-glass-shadow: 0 14px 34px color-mix(in srgb, var(--la-black) 34%, transparent);
   --app-bg: var(--la-slate-950);
   --app-bg-soft: var(--la-slate-900);
   --app-surface: color-mix(in srgb, var(--la-slate-900) 78%, transparent);
   --app-surface-solid: var(--la-slate-900);
   --app-surface-muted: color-mix(in srgb, var(--la-slate-400) 10%, transparent);
-  --app-border: color-mix(in srgb, var(--la-slate-100) 9%, transparent);
-  --app-border-strong: color-mix(in srgb, var(--la-slate-100) 16%, transparent);
+  --app-border-subtle: color-mix(in srgb, var(--app-border) 68%, transparent);
+  --app-border: color-mix(in srgb, var(--la-slate-100) 11%, transparent);
+  --app-border-strong: color-mix(in srgb, var(--la-slate-100) 18%, transparent);
   --app-text: var(--la-slate-25);
   --app-text-muted: var(--la-slate-400);
   --app-text-soft: var(--la-slate-500);
@@ -239,6 +262,12 @@ html.dark,
   --app-accent-strong: var(--la-blue-400);
   --app-accent-action: var(--la-blue-550);
   --app-accent-soft: color-mix(in srgb, var(--la-blue-450) 20%, transparent);
+  --app-focus-ring: var(--app-accent);
+  --app-focus-ring-soft: color-mix(in srgb, var(--app-accent) 72%, transparent);
+  --app-focus-glow: 0 0 0 3px var(--app-accent-soft);
+  --app-shadow-sm: 0 1px 3px color-mix(in srgb, var(--la-black) 24%, transparent);
+  --app-shadow-card: 0 16px 36px color-mix(in srgb, var(--la-black) 28%, transparent);
+  --app-shadow-floating: 0 12px 28px color-mix(in srgb, var(--la-black) 36%, transparent);
   /* Sort strip: the game's own bar, measured from the reference at #262627 with
      a #4FA8F0 active term. */
   --app-sortbar-bg: var(--la-slate-900);
@@ -270,6 +299,7 @@ html.dark,
   :root {
     --app-border: color-mix(in srgb, var(--la-gray-800) 32%, transparent);
     --app-border-strong: color-mix(in srgb, var(--la-gray-800) 46%, transparent);
+    --app-focus-ring-soft: var(--app-focus-ring);
     --app-text-muted: var(--la-gray-700);
     --app-text-soft: var(--la-gray-700);
   }
@@ -278,6 +308,7 @@ html.dark,
   #app-root.dark {
     --app-border: color-mix(in srgb, var(--la-slate-100) 30%, transparent);
     --app-border-strong: color-mix(in srgb, var(--la-slate-100) 46%, transparent);
+    --app-focus-ring-soft: var(--app-focus-ring);
     --app-text-muted: var(--la-gray-200);
     --app-text-soft: var(--la-gray-200);
   }
@@ -397,7 +428,7 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-app .la-pluma-navbar {
   position: sticky;
   top: 0;
-  z-index: 60;
+  z-index: var(--app-z-chrome);
   color: var(--app-text);
   background: var(--app-chrome-bg);
   border: 0;
@@ -465,7 +496,7 @@ html.la-pluma-standalone #app-root .page {
   flex: none;
   align-items: center;
   justify-content: center;
-  border-radius: 0.75rem;
+  border-radius: var(--app-radius-md);
   background: var(--app-surface-muted);
   color: var(--app-text);
   box-shadow: inset 0 0 0 1px var(--app-border);
@@ -553,7 +584,7 @@ html.la-pluma-standalone #app-root .page {
   min-height: var(--lg-h) !important;
   padding: 0;
   border: 0;
-  border-radius: 9999px;
+  border-radius: var(--app-radius-pill);
 }
 
 .la-pluma-github-link.lg-button {
@@ -763,7 +794,7 @@ html.la-pluma-standalone #app-root .page {
     align-items: center;
     gap: var(--theme-toggle-gap);
     padding: var(--theme-toggle-pad);
-    border-radius: 999px;
+    border-radius: var(--app-radius-pill);
   }
 
   .la-pluma-app .la-pluma-theme-desktop::after {
@@ -788,7 +819,7 @@ html.la-pluma-standalone #app-root .page {
       0 2px 6px color-mix(in srgb, var(--la-black) 24%, transparent);
     content: '';
     transform: translateX(0);
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--app-duration-slow) var(--app-ease-emphasized);
     pointer-events: none;
   }
 
@@ -833,7 +864,7 @@ html.la-pluma-standalone #app-root .page {
   }
 
   .la-pluma-app .theme-toggle-btn:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, white);
+    outline: 2px solid var(--app-focus-ring-soft);
     outline-offset: -2px;
   }
 
@@ -880,7 +911,7 @@ html.la-pluma-standalone #app-root .page {
 }
 
 .la-pluma-app .la-pluma-github-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+  outline: 2px solid var(--app-focus-ring-soft);
   outline-offset: 2px;
 }
 
@@ -996,11 +1027,11 @@ html.la-pluma-standalone #app-root .page {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 0.875rem;
+  border-radius: var(--app-radius-md);
   background: var(--app-surface-muted);
   color: var(--app-text-muted);
   cursor: pointer;
-  transition: background 180ms ease, color 180ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -1011,7 +1042,7 @@ html.la-pluma-standalone #app-root .page {
 }
 
 .la-pluma-sidebar-rail-search:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+  outline: 2px solid var(--app-focus-ring-soft);
   outline-offset: 2px;
 }
 
@@ -1098,7 +1129,7 @@ html.la-pluma-standalone #app-root .page {
   gap: 0.75rem;
   padding: 0 0.625rem;
   border: 0;
-  border-radius: 0.875rem;
+  border-radius: var(--app-radius-md);
   background: transparent;
   color: var(--app-text);
   font-family: inherit;
@@ -1106,7 +1137,7 @@ html.la-pluma-standalone #app-root .page {
   font-weight: 700;
   letter-spacing: 0;
   cursor: pointer;
-  transition: background 180ms ease, color 180ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -1116,7 +1147,7 @@ html.la-pluma-standalone #app-root .page {
 }
 
 .la-pluma-brand-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+  outline: 2px solid var(--app-focus-ring-soft);
   outline-offset: 2px;
 }
 
@@ -1128,7 +1159,7 @@ html.la-pluma-standalone #app-root .page {
   cursor: pointer;
   padding: 0 0.75rem;
   gap: 0.625rem;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   color: var(--app-text);
   font-size: 0.9375rem;
   font-weight: 600;
@@ -1157,7 +1188,7 @@ html.la-pluma-standalone #app-root .page {
 }
 
 .la-pluma-app .la-pluma-sidebar-item:focus-visible {
-  outline: 2px solid var(--app-accent);
+  outline: 2px solid var(--app-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1175,7 +1206,7 @@ html.la-pluma-standalone #app-root .page {
   flex: 0 0 1.5rem;
   align-items: center;
   justify-content: center;
-  border-radius: 0.45rem;
+  border-radius: var(--app-radius-xs);
   background: transparent;
   color: var(--app-text-muted);
   box-shadow: none;
@@ -1226,7 +1257,7 @@ html.la-pluma-standalone #app-root .page {
 
 .la-pluma-tabbar {
   display: none;
-  z-index: 70;
+  z-index: var(--app-z-tabbar);
   pointer-events: none;
 }
 
@@ -1239,7 +1270,7 @@ html.la-pluma-standalone #app-root .page {
   margin: 0 auto;
   pointer-events: auto;
   position: relative;
-  transition: gap 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: gap var(--app-duration-slow) var(--app-ease-emphasized);
 }
 
 .la-pluma-tabbar-nav {
@@ -1248,7 +1279,7 @@ html.la-pluma-standalone #app-root .page {
   /* Definite unfolded max-width matching the real rendered nav width so
      folding interpolates from frame 1 (max-width: none cannot animate). */
   max-width: calc(100% - var(--la-pluma-tabbar-floating-height) - 0.5rem);
-  transition: max-width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: max-width var(--app-duration-slow) var(--app-ease-emphasized);
 }
 
 .la-pluma-tabbar-more-anchor {
@@ -1295,7 +1326,7 @@ html.la-pluma-standalone #app-root .page {
 
 .la-pluma-tabbar [data-glass-highlight],
 .la-pluma-tabbar .lg-track > canvas {
-  transition: opacity 160ms ease 60ms;
+  transition: opacity var(--app-duration-base) var(--app-ease-standard) 60ms;
 }
 
 .la-pluma-tabbar[data-folded='true'] .la-pluma-tabbar-inner {
@@ -1320,7 +1351,7 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-tabbar[data-folded='true'] [data-glass-highlight],
 .la-pluma-tabbar[data-folded='true'] .lg-track > canvas {
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--app-duration-fast) var(--app-ease-standard);
 }
 
 /* Inactive tabs smoothly collapse their flex share and fade out as the capsule
@@ -1364,7 +1395,7 @@ html.la-pluma-standalone #app-root .page {
   width: var(--la-pluma-tabbar-fold-height, 2.5rem);
   height: var(--la-pluma-tabbar-fold-height, 2.5rem);
   min-width: var(--la-pluma-tabbar-fold-height, 2.5rem);
-  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width var(--app-duration-slow) var(--app-ease-emphasized), height var(--app-duration-slow) var(--app-ease-emphasized);
 }
 
 .la-pluma-plain-menu-content {
@@ -1373,7 +1404,7 @@ html.la-pluma-standalone #app-root .page {
   box-shadow: var(--app-glass-shadow);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
-  transition: opacity 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-emphasized);
 }
 
 .la-pluma-plain-menu-content[data-starting-style],
@@ -1522,7 +1553,7 @@ html.la-pluma-standalone #app-root .page {
 
 .la-pluma-app .app-info-card {
   border: 1px solid var(--app-border);
-  border-radius: 0.875rem;
+  border-radius: var(--app-radius-lg);
 }
 
 .la-pluma-app .app-empty-state-icon {
@@ -1690,7 +1721,7 @@ html.la-pluma-standalone #app-root .page {
     align-items: center;
     justify-content: center;
     padding: 0.25rem !important;
-    border-radius: 999px;
+    border-radius: var(--app-radius-pill);
     overflow: hidden;
     pointer-events: auto;
   }
@@ -1939,17 +1970,12 @@ html.la-pluma-standalone #app-root .page {
   .la-pluma-app .ios-workspace-page .app-card[data-smooth-corners='true'],
   .la-pluma-app .ios-workspace-page .smooth-panel-shell[data-smooth-corners='true'] {
     border: 0 !important;
-    box-shadow: 0 12px 30px color-mix(in srgb, var(--la-navy-950) 10%, transparent);
+    box-shadow: var(--app-shadow-card);
   }
 
   .la-pluma-app .ios-workspace-page .app-card-smooth-surface,
   .la-pluma-app .ios-workspace-page .smooth-panel-surface {
     border: 0;
-  }
-
-  .dark .la-pluma-app .ios-workspace-page .app-card[data-smooth-corners='true'],
-  .dark .la-pluma-app .ios-workspace-page .smooth-panel-shell[data-smooth-corners='true'] {
-    box-shadow: 0 16px 36px color-mix(in srgb, var(--la-black) 28%, transparent);
   }
 
 }
@@ -1962,7 +1988,7 @@ html.la-pluma-standalone #app-root .page {
   .smooth-panel-shell[data-smooth-corners='true']
 ) {
   border: 0 !important;
-  box-shadow: 0 12px 30px color-mix(in srgb, var(--la-navy-950) 10%, transparent);
+  box-shadow: var(--app-shadow-card);
 }
 
 .la-pluma-app .ios-borderless-cards :is(
@@ -1992,13 +2018,6 @@ html.la-pluma-standalone #app-root .page {
   box-shadow: none;
 }
 
-.dark .la-pluma-app .ios-borderless-cards :is(
-  .app-card[data-smooth-corners='true'],
-  .smooth-panel-shell[data-smooth-corners='true']
-) {
-  box-shadow: 0 16px 36px color-mix(in srgb, var(--la-black) 28%, transparent);
-}
-
 /* Dashboard cards use one continuous, softly lifted material at every width.
    Remove only the outer strokes; internal row and control separators remain. */
 
@@ -2013,7 +2032,7 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-app .dashboard-page .surface-panel,
 .la-pluma-app .dashboard-page .app-info-card {
   border: 0 !important;
-  box-shadow: 0 12px 30px color-mix(in srgb, var(--la-navy-950) 10%, transparent);
+  box-shadow: var(--app-shadow-card);
 }
 
 .la-pluma-app .dashboard-page .app-card-smooth-surface,
@@ -2031,13 +2050,13 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-app .dashboard-page .app-info-card.status-warning {
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--app-warning) 30%, transparent),
-    0 12px 30px color-mix(in srgb, var(--la-navy-950) 10%, transparent);
+    var(--app-shadow-card);
 }
 
 .la-pluma-app .dashboard-page .app-info-card.status-danger {
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--app-danger) 34%, transparent),
-    0 12px 30px color-mix(in srgb, var(--la-navy-950) 10%, transparent);
+    var(--app-shadow-card);
 }
 
 .la-pluma-app .dashboard-page .status-border-beam::after {
@@ -2048,12 +2067,6 @@ html.la-pluma-standalone #app-root .page {
   .la-pluma-app .dashboard-page .surface-panel-hover:hover:not(:disabled) {
     transform: none;
   }
-}
-
-.dark .la-pluma-app .dashboard-page .app-card,
-.dark .la-pluma-app .dashboard-page .surface-panel,
-.dark .la-pluma-app .dashboard-page .app-info-card {
-  box-shadow: 0 16px 36px color-mix(in srgb, var(--la-black) 28%, transparent);
 }
 
 /* In dark mode every card uses one cool raised surface with a hairline and a
@@ -2291,7 +2304,7 @@ html.dark .la-pluma-app .dashboard-page .dashboard-summary-card .surface-soft {
   border-radius: 50%;
   color: var(--app-text-soft);
   transform: translateY(-50%);
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: color var(--app-duration-base) var(--app-ease-standard), background-color var(--app-duration-base) var(--app-ease-standard);
   pointer-events: none;
 }
 
@@ -2301,8 +2314,8 @@ html.dark .la-pluma-app .dashboard-page .dashboard-summary-card .surface-soft {
 
 .la-pluma-app .la-pluma-content .app-native-control:focus-visible {
   outline: none;
-  border-color: var(--app-accent);
-  box-shadow: 0 0 0 3px var(--app-accent-soft);
+  border-color: var(--app-focus-ring);
+  box-shadow: var(--app-focus-glow);
 }
 
 .la-pluma-app .la-pluma-content .app-native-control:disabled {
@@ -2364,7 +2377,7 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
 ) .app-native-control:not(.form-error-surface):focus-visible {
   border: 0;
   background-color: color-mix(in srgb, var(--app-accent-soft) 22%, var(--app-surface-muted));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 16%, transparent);
+  box-shadow: var(--app-focus-glow);
 }
 
 .la-pluma-app .la-pluma-content :is(
@@ -2455,18 +2468,24 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
 .la-pluma-app [data-automation-tasks] .automation-task-editor .automation-text-control:focus,
 .la-pluma-app [data-automation-tasks] .automation-task-editor .number-input-wrapper:has(input:focus),
 .la-pluma-app [data-automation-tasks] .automation-composite-control:has(input:focus) {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 16%, transparent);
+  box-shadow: var(--app-focus-glow);
 }
 
-/* Automation and workbench panels share the workspace card material. */
+/* Automation and workbench panels share the exact same borderless workspace
+   card material as dashboard and ios-borderless-cards pages. */
 
-.la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .smooth-panel-shell[data-smooth-corners='true'] {
-  box-shadow:
-    0 1px 3px color-mix(in srgb, var(--la-black) 5%, transparent),
-    0 14px 40px color-mix(in srgb, var(--la-black) 5%, transparent);
+.la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) :is(
+  .app-card[data-smooth-corners='true'],
+  .smooth-panel-shell[data-smooth-corners='true']
+) {
+  border: 0 !important;
+  box-shadow: var(--app-shadow-card);
 }
 
-.la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .smooth-panel-surface {
+.la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) :is(
+  .app-card-smooth-surface,
+  .smooth-panel-surface
+) {
   border: 0;
 }
 
@@ -2476,17 +2495,34 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   background: var(--app-surface-solid);
 }
 
-html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .smooth-panel-shell[data-smooth-corners='true'],
-.la-pluma-app.dark :is([data-automation-tasks], [data-workbench-tasks]) .smooth-panel-shell[data-smooth-corners='true'] {
-  box-shadow:
-    0 1px 3px color-mix(in srgb, var(--la-black) 24%, transparent),
-    0 14px 40px color-mix(in srgb, var(--la-black) 30%, transparent);
+@media (hover: hover) {
+  /* Keep hover emphasis on a single crisp border instead of double-stroking
+     with an outer box-shadow ring on top of the 1px border. */
+  .la-pluma-app .surface-panel.surface-panel-hover:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--app-accent) 28%, var(--app-border));
+    box-shadow:
+      0 1px 3px color-mix(in srgb, var(--la-gray-800) 6%, transparent),
+      0 16px 38px color-mix(in srgb, var(--app-accent) 9%, color-mix(in srgb, var(--la-gray-800) 7%, transparent));
+  }
+
+  .dark .la-pluma-app .surface-panel.surface-panel-hover:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--app-accent) 32%, var(--app-border));
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--la-white) 8%, transparent),
+      0 18px 44px color-mix(in srgb, var(--la-black) 34%, transparent);
+  }
 }
 
 @media (prefers-contrast: more) {
-  .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .smooth-panel-surface,
-  .la-pluma-app [data-workbench-tasks] .app-card-smooth-surface {
+  .la-pluma-app :is(.dashboard-page, .ios-borderless-cards, [data-automation-tasks], [data-workbench-tasks]) :is(
+    .app-card-smooth-surface,
+    .smooth-panel-surface
+  ) {
     border: 1px solid var(--app-border-strong);
+  }
+
+  .la-pluma-app :is(.dashboard-page, .ios-borderless-cards) .app-card:not([data-smooth-corners='true']) {
+    border: 1px solid var(--app-border-strong) !important;
   }
 }
 
@@ -2501,7 +2537,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   top: 0;
   right: 0;
   left: 0;
-  z-index: 80;
+  z-index: var(--app-z-titlebar-drag);
   display: block;
   /* Keep the drag surface to the title-bar strip. The reported title-bar
      height includes the traffic lights' offset, and using it here would
@@ -2718,7 +2754,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
 }
 
 .lg-input .lg-input-clear:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 62%, transparent);
+  outline: 2px solid var(--app-focus-ring-soft);
   outline-offset: 2px;
 }
 
@@ -4212,7 +4248,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   .la-pluma-app .la-pluma-window-controls {
     display: flex;
     position: fixed;
-    z-index: 65;
+    z-index: var(--app-z-window-controls);
     top: 0;
     left: 0;
     height: var(--app-navbar-height);
@@ -4224,7 +4260,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   /* Collapsed, the sidebar toggle keeps its own slot in the window strip and
      stays above the navbar title so it can always be clicked. */
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-window-controls {
-    z-index: 66;
+    z-index: calc(var(--app-z-window-controls) + 1);
   }
 
   .la-pluma-window-lights {
@@ -4262,11 +4298,11 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
     justify-content: center;
     padding: 0;
     border: 0;
-    border-radius: 0.625rem;
+    border-radius: var(--app-radius-sm);
     background: transparent;
     color: var(--app-text-muted);
     cursor: pointer;
-    transition: background 180ms ease, color 180ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
   }
 
   .la-pluma-sidebar-toggle svg {
@@ -4282,7 +4318,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   }
 
   .la-pluma-sidebar-toggle:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--app-accent) 72%, transparent);
+    outline: 2px solid var(--app-focus-ring-soft);
     outline-offset: 2px;
   }
 
@@ -4307,7 +4343,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
      padding animate together. `display` still switches instantly for labels,
      so only geometry moves. */
   .la-pluma-app .la-pluma-page-body {
-    transition: grid-template-columns 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: grid-template-columns var(--app-duration-slow) var(--app-ease-emphasized);
   }
 
   .la-pluma-app :is(
@@ -4325,7 +4361,7 @@ html.dark .la-pluma-app :is([data-automation-tasks], [data-workbench-tasks]) .sm
   }
 
   .la-pluma-app .la-pluma-sidebar-identity {
-    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width var(--app-duration-slow) var(--app-ease-emphasized);
   }
 
   .la-pluma-app .la-pluma-sidebar-item {

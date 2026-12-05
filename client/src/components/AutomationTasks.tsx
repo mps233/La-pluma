@@ -3210,7 +3210,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                                       disabled={isRunning || !task.enabled}
                                       className="flex-1 px-3 py-2 bg-transparent text-sm text-primary focus:outline-none min-w-0"
                                     />
-                                    <div className="w-px h-6 bg-white/20"></div>
+                                    <div className="w-px h-6 bg-[var(--app-border)]"></div>
                                     <input
                                       id={`${fieldId}-times`}
                                       type="number"
@@ -3222,7 +3222,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                                       className="w-16 px-2 py-2 bg-transparent text-sm text-primary text-center focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                       min="0"
                                     />
-                                    <div className="hidden flex-col self-stretch overflow-hidden border-l border-white/10 min-[900px]:flex">
+                                    <div className="hidden flex-col self-stretch overflow-hidden border-l border-[var(--app-border)] min-[900px]:flex">
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -3230,12 +3230,12 @@ const appliedExecutionRevisionRef = useRef(-1)
                                           updateTaskParam(index, 'times', (currentValue + 1).toString());
                                         }}
                                         disabled={isRunning || !task.enabled}
-                                        className="flex-1 px-1.5 bg-white/5 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center rounded-tr-xl"
+                                        className="flex-1 px-1.5 bg-[var(--app-surface-muted)] hover:bg-[var(--app-border-subtle)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center rounded-tr-xl"
                                         aria-label={`增加${field.label}执行次数`}
                                       >
                                         <ChevronUp className="w-3 h-3 text-tertiary" aria-hidden="true" />
                                       </button>
-                                      <div className="w-full h-px bg-white/10"></div>
+                                      <div className="w-full h-px bg-[var(--app-border)]"></div>
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -3245,7 +3245,7 @@ const appliedExecutionRevisionRef = useRef(-1)
                                           }
                                         }}
                                         disabled={isRunning || !task.enabled}
-                                        className="flex-1 px-1.5 bg-white/5 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center rounded-br-xl"
+                                        className="flex-1 px-1.5 bg-[var(--app-surface-muted)] hover:bg-[var(--app-border-subtle)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center rounded-br-xl"
                                         aria-label={`减少${field.label}执行次数`}
                                       >
                                         <ChevronDown className="w-3 h-3 text-tertiary" aria-hidden="true" />

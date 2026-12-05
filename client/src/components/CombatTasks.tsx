@@ -2330,7 +2330,7 @@ export default function CombatTasks() {
                               {total > 0 ? Math.round((completedCount / total) * 100) : 0}%
                             </span>
                           </div>
-                          <div className="h-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+                          <div className="h-1 overflow-hidden rounded-full bg-[var(--app-surface-muted)]">
                             <div
                               className="h-full bg-[var(--app-accent)] transition-all duration-300"
                               style={{ width: `${total > 0 ? (completedCount / total) * 100 : 0}%` }}
@@ -2487,7 +2487,7 @@ export default function CombatTasks() {
                               <div key={`${copilot.id}-${idx}`} data-copilot-index={idx} data-copilot-item-index={idx} className={`combat-job-row flex items-center justify-between gap-2 px-1.5 text-xs transition-colors ${
                                 isCurrent ? 'bg-[var(--app-accent-soft)]' :
                                 isCompleted && !isRunQuiet ? (isSuccess ? 'bg-[color-mix(in_srgb,var(--app-success)_10%,transparent)]' : 'bg-[color-mix(in_srgb,var(--app-danger)_10%,transparent)]') :
-                                isPersistedDone || isRunQuiet ? 'bg-black/[0.025] opacity-70 dark:bg-white/[0.035]' :
+                                isPersistedDone || isRunQuiet ? 'bg-[var(--app-surface-muted)] opacity-70' :
                                 'hover:bg-[var(--app-surface-muted)]'
                               }`}>
                                 <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -2896,7 +2896,7 @@ export default function CombatTasks() {
                         value={taskInputs[task.id] || ''}
                         onChange={(e) => handleInputChange(task.id, e.target.value)}
                         rows={isSss ? 6 : 4}
-                        className={`app-native-control w-full resize-none rounded-lg px-4 py-3 font-mono text-sm font-medium text-primary control-surface focus:outline-none focus:ring-2 focus:ring-[var(--app-accent-soft)] ${isSss ? 'min-h-36 flex-1' : ''}`}
+                        className={`app-native-control w-full resize-none rounded-lg px-4 py-3 font-mono text-sm font-medium text-primary control-surface focus-visible:outline-none ${isSss ? 'min-h-36 flex-1' : ''}`}
                       />
                       {isSss && taskUris.length > 1 && (
                         <div className="mt-2.5 rounded-lg border border-transparent px-3 py-2 text-xs status-danger">

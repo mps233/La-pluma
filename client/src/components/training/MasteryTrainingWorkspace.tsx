@@ -872,7 +872,7 @@ export default function MasteryTrainingWorkspace() {
                 <button
                   key={candidate.id}
                   type="button"
-                  className={`group flex min-h-44 flex-col items-center rounded-2xl p-3 text-center transition-colors ${candidate.eligible ? 'surface-panel hover:bg-[var(--app-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]' : 'surface-soft opacity-70'}`}
+                  className={`group flex min-h-44 flex-col items-center rounded-2xl p-3 text-center transition-colors ${candidate.eligible ? 'surface-panel hover:bg-[var(--app-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)]' : 'surface-soft opacity-70'}`}
                   onClick={() => void openCandidate(candidate)}
                   disabled={!candidate.eligible}
                   aria-label={`${candidate.name}${candidate.eligible ? '，添加专精目标' : `，${DISABLED_REASON_LABELS[candidate.disabledReason || ''] || '不可专精'}`}`}

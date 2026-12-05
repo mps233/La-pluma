@@ -353,7 +353,7 @@
     padding-inline: 0;
     border-radius: 0;
     color: var(--app-sortbar-text);
-    transition: background 160ms ease, color 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
   }
 
   .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-text-face {
@@ -425,7 +425,7 @@
     font-weight: 400;
     line-height: 1.2;
     white-space: nowrap;
-    transition: color 160ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -461,7 +461,7 @@
     align-items: center;
     justify-content: center;
     color: var(--app-sortbar-text);
-    transition: color 160ms ease, background 160ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -615,7 +615,7 @@
     font-size: var(--app-font-caption);
     font-weight: 600;
     cursor: pointer;
-    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
 
@@ -724,7 +724,7 @@
   line-height: 1.3;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
 }
 
 @media (hover: hover) {
@@ -860,7 +860,7 @@
   border-radius: var(--app-radius-pill);
   padding: 0 0.125rem;
   background: color-mix(in srgb, var(--app-surface-solid) 90%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--app-border) 72%, transparent);
+  box-shadow: 0 0 0 1px var(--app-border-subtle);
   color: var(--app-text);
   font-size: var(--app-font-meta);
   font-variant-numeric: tabular-nums;

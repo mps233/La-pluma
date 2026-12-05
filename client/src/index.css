@@ -19,6 +19,10 @@
      app's panel radius. Only the four liquid-glass surfaces use this step. */
   --radius-3xl: 1.5rem;
   --radius-full: var(--app-radius-pill);
+  --shadow-xs: var(--app-shadow-sm);
+  --shadow-sm: var(--app-shadow-sm);
+  --shadow-md: var(--app-shadow-card);
+  --shadow-lg: var(--app-shadow-floating);
   --spacing-4: var(--app-space-card);
   --spacing-5: var(--app-space-section);
   --spacing-6: var(--app-space-section);
@@ -30,13 +34,14 @@
   initial-value: 0deg;
 }
 @layer base {
-  /* Tailwind v3 used gray-200 as the default border color; v4 inherits currentColor. */
+  /* Default every Tailwind border/divide utility to the semantic hairline token
+     so uncolored borders stay consistent across light, dark, and high contrast. */
   *,
   ::after,
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--la-base-slate-200);
+    border-color: var(--app-border);
   }
 
   /* iOS draws a translucent box over the whole tap area, which is larger than
@@ -91,8 +96,9 @@
     --app-surface: color-mix(in srgb, var(--la-base-white) 78%, transparent);
     --app-surface-solid: var(--la-base-white);
     --app-surface-muted: color-mix(in srgb, var(--la-base-slate-150) 76%, transparent);
-    --app-border: color-mix(in srgb, var(--la-base-slate-800) 7.5%, transparent);
-    --app-border-strong: color-mix(in srgb, var(--la-base-slate-800) 12%, transparent);
+    --app-border-subtle: color-mix(in srgb, var(--app-border) 68%, transparent);
+    --app-border: color-mix(in srgb, var(--la-base-slate-800) 10%, transparent);
+    --app-border-strong: color-mix(in srgb, var(--la-base-slate-800) 18%, transparent);
     --app-text: var(--la-base-slate-800);
     --app-text-muted: var(--la-base-slate-500);
     --app-text-soft: var(--la-base-slate-550);
@@ -100,6 +106,25 @@
     --app-accent-strong: var(--la-base-teal-700);
     --app-accent-action: var(--la-base-teal-700);
     --app-accent-soft: color-mix(in srgb, var(--la-base-teal-600) 10%, transparent);
+    --app-focus-ring: var(--app-accent);
+    --app-focus-ring-soft: color-mix(in srgb, var(--app-accent) 72%, transparent);
+    --app-focus-glow: 0 0 0 3px var(--app-accent-soft);
+    --app-shadow-sm: 0 1px 3px color-mix(in srgb, var(--la-base-slate-800) 8%, transparent);
+    --app-shadow-card: 0 12px 30px color-mix(in srgb, var(--la-base-slate-800) 10%, transparent);
+    --app-shadow-floating: 0 8px 24px color-mix(in srgb, var(--la-base-slate-800) 14%, transparent);
+    --app-duration-fast: 120ms;
+    --app-duration-base: 180ms;
+    --app-duration-slow: 260ms;
+    --app-ease-standard: ease;
+    --app-ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+    --app-z-sticky: 40;
+    --app-z-chrome: 60;
+    --app-z-window-controls: 65;
+    --app-z-tabbar: 70;
+    --app-z-titlebar-drag: 80;
+    --app-z-toast: 90;
+    --app-z-popover: 1120;
+    --app-z-modal: 1200;
     --app-preview-empty-bg: color-mix(in srgb, var(--app-border) 52%, transparent);
     --app-success: var(--la-base-emerald-600);
     --app-success-text: var(--la-base-emerald-700);
@@ -156,8 +181,9 @@
     --app-surface: color-mix(in srgb, var(--la-base-night-900) 74%, transparent);
     --app-surface-solid: var(--la-base-night-900);
     --app-surface-muted: color-mix(in srgb, var(--la-base-white) 4.5%, transparent);
-    --app-border: color-mix(in srgb, var(--la-base-white) 7.5%, transparent);
-    --app-border-strong: color-mix(in srgb, var(--la-base-white) 12%, transparent);
+    --app-border-subtle: color-mix(in srgb, var(--app-border) 68%, transparent);
+    --app-border: color-mix(in srgb, var(--la-base-white) 11%, transparent);
+    --app-border-strong: color-mix(in srgb, var(--la-base-white) 18%, transparent);
     --app-text: var(--la-base-night-50);
     --app-text-muted: var(--la-base-night-300);
     --app-text-soft: var(--la-base-night-350);
@@ -165,6 +191,12 @@
     --app-accent-strong: var(--la-base-cyan-300);
     --app-accent-action: var(--la-base-teal-600);
     --app-accent-soft: color-mix(in srgb, var(--la-base-teal-600) 20%, transparent);
+    --app-focus-ring: var(--app-accent);
+    --app-focus-ring-soft: color-mix(in srgb, var(--app-accent) 72%, transparent);
+    --app-focus-glow: 0 0 0 3px var(--app-accent-soft);
+    --app-shadow-sm: 0 1px 3px color-mix(in srgb, var(--la-base-black) 24%, transparent);
+    --app-shadow-card: 0 16px 36px color-mix(in srgb, var(--la-base-black) 28%, transparent);
+    --app-shadow-floating: 0 12px 28px color-mix(in srgb, var(--la-base-black) 36%, transparent);
     --app-preview-empty-bg: color-mix(in srgb, var(--app-bg) 94%, var(--app-accent) 6%);
     --app-success: var(--la-base-emerald-400);
     --app-success-text: var(--la-base-emerald-400);
@@ -249,7 +281,7 @@
     background-color: var(--app-surface-solid);
     border-color: var(--app-border-strong);
     color: var(--app-text);
-    transition: all 0.2s;
+    transition: all var(--app-duration-base);
   }
   
   .dark input[type="text"],
@@ -327,7 +359,7 @@
     background: var(--app-accent-soft);
     border: none;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--app-duration-base);
     color: var(--app-accent);
   }
   
@@ -827,7 +859,7 @@
   color: var(--app-text-muted);
   box-shadow: none;
   isolation: isolate;
-  transition: color 160ms ease, opacity 160ms ease, transform 160ms ease;
+  transition: color var(--app-duration-base) var(--app-ease-standard), opacity var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-standard);
 }
 .automation-sequence-item::before {
   position: absolute;
@@ -838,7 +870,7 @@
   box-shadow: none;
   content: '';
   pointer-events: none;
-  transition: background 160ms ease, box-shadow 160ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
 }
 .automation-sequence-item:not(:last-child)::after {
   position: absolute;
@@ -864,7 +896,7 @@
   inset: 0.125rem 0;
   border-radius: var(--app-continuous-radius-compact);
   background: color-mix(in srgb, var(--app-text) 5%, transparent);
-  box-shadow: 0 1px 3px color-mix(in srgb, black 6%, transparent);
+  box-shadow: var(--app-shadow-sm);
 }
 .automation-sequence-item.is-current:not(.is-selected) {
   color: var(--app-text);
@@ -873,7 +905,7 @@
   inset: 0.125rem 0;
   border-radius: var(--app-continuous-radius-compact);
   background: color-mix(in srgb, var(--app-accent) 7%, transparent);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--la-base-black) 8%, transparent);
+  box-shadow: var(--app-shadow-sm);
 }
 .automation-sequence-item.is-completed {
   color: var(--app-text);
@@ -907,7 +939,7 @@
   background: var(--app-border);
   content: '';
   transform: translateX(-50%);
-  transition: background 180ms ease;
+  transition: background var(--app-duration-base) var(--app-ease-standard);
 }
 .automation-sequence-item.is-current .automation-sequence-node {
   background: var(--app-accent);
@@ -1177,8 +1209,8 @@
   min-height: 2.75rem;
   border-radius: var(--app-radius-md);
   background: var(--app-surface-muted);
-  box-shadow: inset 0 0 0 0.5px var(--automation-hairline);
-  transition: background 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  box-shadow: inset 0 0 0 1px var(--automation-hairline);
+  transition: background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
 }
 .automation-task-editor .automation-text-control {
   width: 100%;
@@ -1188,7 +1220,7 @@
   padding: 0 0.875rem;
   background: var(--app-surface-muted);
   color: var(--app-text);
-  box-shadow: inset 0 0 0 0.5px var(--automation-hairline);
+  box-shadow: inset 0 0 0 1px var(--automation-hairline);
   font-size: 1rem;
   font-weight: 500;
   line-height: 1.25;
@@ -1204,7 +1236,7 @@
   .automation-task-editor .number-input-wrapper:hover,
   .automation-composite-control:hover {
     background: color-mix(in srgb, var(--app-surface-muted) 86%, var(--app-surface-solid));
-    box-shadow: inset 0 0 0 0.5px var(--app-border-strong);
+    box-shadow: inset 0 0 0 1px var(--app-border-strong);
   }
 }
 .automation-task-editor .automation-text-control:focus-visible,
@@ -1426,7 +1458,7 @@
   background-color: var(--app-surface-solid);
   cursor: pointer;
   position: relative;
-  transition: all 0.2s;
+  transition: all var(--app-duration-base);
   flex-shrink: 0;
 }
 .dark .custom-checkbox {
@@ -1573,7 +1605,7 @@ svg.w-5.h-5 {
     mask-composite: exclude;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 180ms ease;
+    transition: opacity var(--app-duration-base) var(--app-ease-standard);
   }
 
   .status-border-beam.is-active::after {
@@ -1847,7 +1879,7 @@ svg.w-5.h-5 {
     justify-content: center;
     border-radius: var(--app-radius-pill);
     color: var(--app-text-soft);
-    transition: color 160ms ease, background 160ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
   }
 
   .dashboard-preview-reconnect::before {
@@ -1889,7 +1921,7 @@ svg.w-5.h-5 {
     width: 3rem;
     height: 3rem;
     margin-bottom: 0.75rem;
-    border-radius: 1rem;
+    border-radius: var(--app-radius-lg);
   }
 
   .dashboard-preview-surface .device-preview-empty-icon svg {
@@ -2101,12 +2133,12 @@ svg.w-5.h-5 {
     border-radius: var(--app-radius-lg);
     background: var(--app-accent);
     color: white;
-    box-shadow: 0 10px 24px color-mix(in srgb, var(--la-base-black) 18%, transparent);
+    box-shadow: var(--app-shadow-floating);
   }
 
   .dashboard-flow-command-icon.is-running {
     background: var(--app-success);
-    box-shadow: 0 10px 24px color-mix(in srgb, var(--la-base-black) 18%, transparent);
+    box-shadow: var(--app-shadow-floating);
   }
 
   .dashboard-flow-primary-action {
@@ -2139,7 +2171,7 @@ svg.w-5.h-5 {
 
   .dashboard-flow-activity-action:active:not(:disabled) {
     transform: scale(0.98);
-    transition-duration: 100ms;
+    transition-duration: var(--app-duration-fast);
   }
 
   /* Experiment: the vendored WebGL buttons own their press animation through `scale`. */
@@ -2290,7 +2322,7 @@ svg.w-5.h-5 {
     height: 100%;
     border-radius: inherit;
     background: var(--app-accent);
-    transition: width 180ms ease;
+    transition: width var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -2325,7 +2357,7 @@ svg.w-5.h-5 {
     /* The shortcuts are a footer row inside the rounded card, not a second
        panel: no filled rectangle, only the top divider and the separators. */
     background: transparent;
-    transition: background 180ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard);
   }
 
   .dashboard-flow-shortcut {
@@ -2341,7 +2373,7 @@ svg.w-5.h-5 {
     font-size: 0.6875rem;
     font-weight: 600;
     text-align: left;
-    transition: color 180ms ease, background 180ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
   }
 
   .dashboard-flow-shortcut + .dashboard-flow-shortcut {
@@ -2378,7 +2410,7 @@ svg.w-5.h-5 {
     background: var(--app-surface-muted);
     color: var(--app-accent-strong);
     box-shadow: inset 0 0 0 1px var(--app-border);
-    transition: color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -2393,7 +2425,7 @@ svg.w-5.h-5 {
     width: 0.75rem;
     height: 0.75rem;
     color: var(--app-text-soft);
-    transition: color 180ms ease, transform 180ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -2690,7 +2722,7 @@ svg.w-5.h-5 {
     color: color-mix(in srgb, var(--summary-accent) 76%, var(--app-text));
     font-size: var(--app-font-caption);
     font-weight: 700;
-    transition: color 180ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -2952,7 +2984,7 @@ svg.w-5.h-5 {
   }
 
   .data-statistics-task-card > .app-card-smooth-surface {
-    transition: background 180ms ease, border-color 180ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), border-color var(--app-duration-base) var(--app-ease-standard);
   }
 
   .data-statistics-task-card.is-active > .app-card-smooth-surface {
@@ -2985,7 +3017,7 @@ svg.w-5.h-5 {
   .data-statistics-filter-trigger {
     background: transparent;
     color: var(--app-text-muted);
-    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -3007,7 +3039,7 @@ svg.w-5.h-5 {
 
   .data-statistics-filter-trigger:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--app-accent);
+    box-shadow: 0 0 0 2px var(--app-focus-ring);
   }
 
   /* The inner scroll area keeps its thin scrollbar clipped by the rounded
@@ -3021,7 +3053,7 @@ svg.w-5.h-5 {
   .drop-records-period-button.is-selected {
     background: var(--app-surface-solid);
     color: var(--app-text);
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--la-base-black) 14%, transparent);
+    box-shadow: var(--app-shadow-sm);
   }
 
   .dark .drop-records-period-button.is-selected {
@@ -3047,7 +3079,7 @@ svg.w-5.h-5 {
   .app-card {
     border-radius: var(--app-radius-lg);
     padding: var(--app-space-panel);
-    transition: background 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-standard);
   }
 
   .app-card-header {
@@ -3162,7 +3194,7 @@ svg.w-5.h-5 {
      default position. */
   .floating-status-overlay {
     position: fixed;
-    z-index: 40;
+    z-index: var(--app-z-sticky);
     top: calc(
       var(--app-safe-area-top) + var(--app-navbar-height) + var(--app-space-3)
     );
@@ -3174,7 +3206,7 @@ svg.w-5.h-5 {
     /* The copy floats over video, artwork and log wells, so it needs the
        tooltip's opaque base instead of the docked pill's bare status tint. */
     background: var(--app-surface-solid);
-    box-shadow: 0 5px 14px color-mix(in srgb, var(--la-base-black) 16%, transparent);
+    box-shadow: var(--app-shadow-floating);
     pointer-events: none;
     animation: app-floating-status-dock 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -3251,7 +3283,7 @@ svg.w-5.h-5 {
 
   .app-tooltip {
     position: fixed;
-    z-index: 1120;
+    z-index: var(--app-z-popover);
     max-width: min(16rem, calc(100vw - 1rem));
     padding: 0.375rem 0.625rem;
     border: 1px solid var(--app-border-strong);
@@ -3262,11 +3294,11 @@ svg.w-5.h-5 {
     font-weight: 500;
     line-height: 1.4;
     text-align: center;
-    box-shadow: 0 5px 14px color-mix(in srgb, var(--la-base-black) 16%, transparent);
+    box-shadow: var(--app-shadow-floating);
     pointer-events: none;
     opacity: 0;
     transform: translateY(2px);
-    transition: opacity 150ms ease, transform 150ms ease;
+    transition: opacity var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-standard);
   }
 
   .app-tooltip.is-visible {
@@ -3338,7 +3370,7 @@ svg.w-5.h-5 {
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.25;
-    transition: color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
   .app-input:focus,
@@ -3463,7 +3495,7 @@ svg.w-5.h-5 {
   }
 
   .surface-panel-hover {
-    transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
+    transition: transform var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -3601,7 +3633,7 @@ svg.w-5.h-5 {
   }
 
   .log-viewer {
-    --log-row-divider: color-mix(in srgb, var(--app-border) 72%, transparent);
+    --log-row-divider: var(--app-border-subtle);
   }
 
   .log-card {
@@ -3771,7 +3803,7 @@ svg.w-5.h-5 {
     border-bottom: 1px solid var(--app-border);
     color: var(--app-text-muted);
     text-align: left;
-    transition: color 180ms ease, background 180ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
   }
 
   .log-history-row:last-child {
@@ -3861,7 +3893,7 @@ svg.w-5.h-5 {
     box-sizing: border-box;
     height: 2.75rem;
     padding: 0.25rem;
-    border-radius: 999px;
+    border-radius: var(--app-radius-pill);
     background: color-mix(in srgb, var(--app-surface-muted) 72%, transparent);
     box-shadow: inset 0 0 0 1px var(--app-border);
   }
@@ -3881,12 +3913,12 @@ svg.w-5.h-5 {
     justify-content: center;
     gap: 0.5rem;
     padding-inline: 0.75rem;
-    border-radius: 999px;
+    border-radius: var(--app-radius-pill);
   }
 
   .glass-mode-skeleton-item.is-selected {
     background: var(--app-surface-muted);
-    box-shadow: inset 0 0 0 0.5px var(--app-border);
+    box-shadow: inset 0 0 0 1px var(--app-border-subtle);
   }
 
   @media (pointer: coarse) {
@@ -4021,7 +4053,7 @@ svg.w-5.h-5 {
     color: var(--app-text-muted);
     font-size: 0.6875rem;
     font-weight: 600;
-    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
   .scrcpy-service-action span,
@@ -4062,7 +4094,7 @@ svg.w-5.h-5 {
     color: var(--app-text-muted);
     font-size: 0.6875rem;
     font-weight: 600;
-    transition: background 160ms ease, color 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -4077,7 +4109,7 @@ svg.w-5.h-5 {
   .scrcpy-preset-option:focus-visible,
   .scrcpy-fps-segment button:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 40%, transparent);
+    box-shadow: 0 0 0 2px var(--app-focus-ring);
   }
 
   .scrcpy-quality-current {
@@ -4117,7 +4149,7 @@ svg.w-5.h-5 {
     padding: 0.1875rem;
     border-radius: var(--app-radius-md);
     background: var(--scrcpy-control-well-bg);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-border-strong) 72%, transparent);
+    box-shadow: inset 0 0 0 1px var(--app-border);
   }
 
   .scrcpy-preset-grid {
@@ -4136,7 +4168,7 @@ svg.w-5.h-5 {
     border-radius: calc(var(--app-radius-md) - 0.125rem);
     color: var(--app-text-muted);
     text-align: left;
-    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -4182,7 +4214,7 @@ svg.w-5.h-5 {
     color: var(--app-text-muted);
     font-size: 0.6875rem;
     font-weight: 600;
-    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -4255,7 +4287,7 @@ svg.w-5.h-5 {
     left: 0;
     height: 0.1875rem;
     overflow: visible;
-    border-radius: 999px;
+    border-radius: var(--app-radius-pill);
     background: color-mix(in srgb, var(--app-border-strong) 62%, transparent);
     transform: translateY(-50%);
   }
@@ -4274,7 +4306,7 @@ svg.w-5.h-5 {
     left: var(--scrcpy-range-progress);
     width: 0.3125rem;
     height: 0.8125rem;
-    border-radius: 999px;
+    border-radius: var(--app-radius-pill);
     background: var(--app-accent);
     box-shadow: 0 0 0 2px var(--app-surface-solid);
     transform: translate(-50%, -50%);
@@ -4645,7 +4677,7 @@ svg.w-5.h-5 {
     color: var(--app-text-muted);
     box-shadow: none;
     text-align: left;
-    transition: color 160ms ease, background 160ms ease;
+    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
   }
 
   @media (hover: hover) {
@@ -4916,7 +4948,7 @@ svg.w-5.h-5 {
   padding-inline: var(--swipe-mode-overshoot-bleed);
   overflow: hidden;
   touch-action: pan-y;
-  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height var(--app-duration-slow) var(--app-ease-emphasized);
 }
 
 .swipe-mode-track {

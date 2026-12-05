@@ -152,7 +152,7 @@ export default function CustomTools() {
   }
 
   return (
-    <div className="app-page ios-workspace-page tools-page" data-page="tools">
+    <div className="app-page ios-workspace-page ios-borderless-cards tools-page" data-page="tools">
       <div className="app-stack-section">
         <PageHeader
           title="小工具"
@@ -190,7 +190,7 @@ export default function CustomTools() {
                       type="button"
                       onClick={() => { setSelectedId(tool.id); setLastResult(null) }}
                       aria-pressed={selected}
-                      className={`app-card surface-panel flex min-w-0 items-start gap-3 p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] ${selected ? 'ring-1 ring-[var(--app-accent)]' : 'hover:bg-[var(--app-surface-muted)]'}`}
+                      className={`app-card surface-panel flex min-w-0 items-start gap-3 p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] ${selected ? '!border-[var(--app-accent)]' : 'hover:bg-[var(--app-surface-muted)]'}`}
                     >
                       <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
                         {TOOL_ICONS[tool.id] || <Wrench size={18} aria-hidden="true" />}

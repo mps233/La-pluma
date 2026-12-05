@@ -1572,7 +1572,7 @@ export default function OperatorTraining() {
       </div>
       {recentlyRemoved && createPortal(
         <div
-          className="fixed bottom-24 left-1/2 z-[90] flex min-h-11 w-[min(92vw,28rem)] -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface-solid)] px-4 py-3 text-sm shadow-lg"
+          className="fixed bottom-24 left-1/2 z-[var(--app-z-toast)] flex min-h-11 w-[min(92vw,28rem)] -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface-solid)] px-4 py-3 text-sm shadow-lg"
           role="status"
           aria-live="polite"
         >
