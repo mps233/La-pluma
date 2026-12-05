@@ -3,7 +3,10 @@ import type { CSSProperties } from 'react'
 
 const FLOW_GRID_COLUMNS_FALLBACK = 'minmax(0, 1.7fr) minmax(0, 1fr)'
 const PREVIEW_ASPECT_RATIO = 16 / 9
-const GRID_MIN_LEFT_WIDTH = 360
+// The flow command row holds the status icon, the title block and the two
+// action buttons side by side. Below this width the title block collapses to
+// zero and CJK text wraps one character per line.
+const GRID_MIN_LEFT_WIDTH = 560
 const GRID_MIN_PREVIEW_WIDTH = 360
 
 export function useDashboardFlowLayout(enabled = true) {
@@ -76,7 +79,7 @@ export function useDashboardFlowLayout(enabled = true) {
         const stableFlowHeight = Math.max(0, flowRect.height - feedbackRowHeight)
         const targetFrameHeight = Math.max(180, stableFlowHeight - previewChromeHeight)
         const desiredPreviewWidth = targetFrameHeight * PREVIEW_ASPECT_RATIO + previewChromeWidth
-        const minLeftWidth = Math.min(420, Math.max(GRID_MIN_LEFT_WIDTH, gridRect.width * 0.32))
+        const minLeftWidth = Math.min(620, Math.max(GRID_MIN_LEFT_WIDTH, gridRect.width * 0.32))
         const minPreviewWidth = GRID_MIN_PREVIEW_WIDTH
         const maxPreviewWidth = Math.max(minPreviewWidth, gridRect.width - columnGap - minLeftWidth)
         const nextPreviewWidth = Math.round(Math.min(Math.max(desiredPreviewWidth, minPreviewWidth), maxPreviewWidth))

@@ -86,7 +86,7 @@ describe('useDashboardFlowLayout', () => {
     const previewCard = document.querySelector<HTMLElement>('[data-dashboard-preview-card]')!
     const previewFrame = document.querySelector<HTMLElement>('[data-dashboard-preview-frame]')!
 
-    grid.getBoundingClientRect = () => rect(1116, flowHeight)
+    grid.getBoundingClientRect = () => rect(1600, flowHeight)
     flow.getBoundingClientRect = () => rect(390, flowHeight)
     feedback.getBoundingClientRect = () => rect(390, 37)
     previewCard.getBoundingClientRect = () => rect(706, 437)
@@ -94,7 +94,7 @@ describe('useDashboardFlowLayout', () => {
 
     await act(async () => resizeCallback?.([], {} as ResizeObserver))
 
-    const stableColumns = 'minmax(0, 390px) minmax(0, 706px)'
+    const stableColumns = 'minmax(0, 874px) minmax(0, 706px)'
     expect(grid.style.getPropertyValue('--dashboard-flow-columns')).toBe(stableColumns)
 
     flowHeight = 437
