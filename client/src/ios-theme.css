@@ -821,7 +821,7 @@ html.la-pluma-standalone #app-root .page {
     height: var(--theme-toggle-item-size);
     padding: 0;
     border: 0;
-    border-radius: 0.75rem;
+    border-radius: 50%;
     background: transparent;
     color: var(--app-text-soft);
     transition:
