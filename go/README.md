@@ -97,8 +97,7 @@ breaks jsdom's `localStorage`.
 
 Real-device smoke tests were run against MuMu (`127.0.0.1:16384`) for Pion
 video/touch/key, MAA startup from a closed game, one fight, activity copilot,
-depot/OperBox recognition, and mastery scheduling. See
-`docs/go-rewrite/PLAN.md` for the remaining gaps and test notes.
+depot/OperBox recognition, and mastery scheduling.
 
 ## Known gaps
 
@@ -107,9 +106,9 @@ depot/OperBox recognition, and mastery scheduling. See
 - Phone PWA install, multi-touch, Windows/Linux runtime and broader destructive flows still need verification.
 - Battle progress follows MaaCore's own counter OCR in `asst.log`; a live battle on a real device is still the remaining verification for that path.
 
-## Migration plan
+## Single-instance lock
 
-See `docs/go-rewrite/PLAN.md`. The Go server takes
+The Go server takes
 `<data-dir>/la-pluma.instance.lock` for its lifetime, so two Go instances can
 never write the same Agent run store or MAA lease. MAA runs from a different
 install with a different data root are not coordinated.
