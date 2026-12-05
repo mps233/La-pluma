@@ -54,9 +54,9 @@ export function sampleFold(
   if (Math.sign(delta) !== Math.sign(travel)) travel = 0
   travel += delta
 
-  // Near the top the bar opens at once; the latch only exists to keep a fold
-  // or opening from being reversed halfway through its animation.
-  if (tracker.folded && scrollTop <= FOLD_TOP_OPEN) {
+  // Near the top the bar opens at once when scrolling back up; scrolling down
+  // out of the top zone must not immediately undo the fold it just triggered.
+  if (tracker.folded && delta < 0 && scrollTop <= FOLD_TOP_OPEN) {
     return { folded: false, lastTop: scrollTop, travel: 0, latchedAt: now }
   }
 
@@ -74,6 +74,16 @@ export function sampleFold(
   return { ...tracker, lastTop: scrollTop, travel }
 }
 
+function hasKeyboardFocusWithin(bar: HTMLElement | null): boolean {
+  const active = document.activeElement
+  if (!bar || !(active instanceof HTMLElement) || !bar.contains(active)) return false
+  try {
+    return active.matches(':focus-visible')
+  } catch {
+    return false
+  }
+}
+
 /**
  * Wires the tracker to the page's scroll host. `open` is called when the
  * folded bar is tapped, a key inside it takes focus, or the view changes.
@@ -88,7 +98,8 @@ export function useTabBarFold() {
     if (!host) return undefined
 
     const onScroll = () => {
-      const canFold = !barRef.current?.contains(document.activeElement)
+      const hasOpenMenu = Boolean(barRef.current?.querySelector('[aria-expanded="true"]'))
+      const canFold = !hasOpenMenu && !hasKeyboardFocusWithin(barRef.current)
       const next = sampleFold(trackerRef.current, {
         scrollTop: host.scrollTop,
         maxScrollTop: Math.max(0, host.scrollHeight - host.clientHeight),

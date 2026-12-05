@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type KeyboardEventHandler, type ReactNode } from 'react'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 
 import { GlassCard, GlassTabs as KitGlassTabs } from '@/components/glass'
 import {
@@ -60,14 +61,65 @@ export function GlassMenu({ icon, items, 'aria-label': ariaLabel, align = 'end',
     return () => observer.disconnect()
   }, [container])
 
+  const triggerSizeClass = triggerClassName
+    ? `${MENU_TRIGGER_SIZES[size]} ${triggerClassName}`
+    : '!px-0'
+
+  if (plainTrigger) {
+    return (
+      <div ref={setContainer} className={`${HOST} lg-menu relative inline-flex ${className}`.trim()}>
+        <Menu container={container}>
+          <MenuTrigger
+            aria-label={ariaLabel}
+            data-icon-only=""
+            data-glass-plain=""
+            className={`lg-button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full outline-none select-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${triggerSizeClass}`.trim()}
+          >
+            <span className="inline-flex items-center justify-center">{icon}</span>
+          </MenuTrigger>
+          <MenuContent
+            align={align}
+            side="bottom"
+            sideOffset={8}
+            aria-label={ariaLabel}
+            className={`la-pluma-plain-menu-content min-w-44 rounded-3xl p-1.5 text-[15px] text-[var(--app-text)] outline-none ${menuClassName}`.trim()}
+          >
+            <div className="flex flex-col">
+              {items.map((item, index) => {
+                const isRadio = typeof item.checked === 'boolean'
+                return (
+                  <MenuItem
+                    key={index}
+                    role={isRadio ? 'menuitemradio' : undefined}
+                    aria-checked={isRadio ? item.checked : undefined}
+                    disabled={item.disabled}
+                    onSelect={item.onSelect}
+                    className="relative flex h-10 cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 font-medium whitespace-nowrap outline-none select-none data-[disabled]:cursor-not-allowed data-[highlighted]:bg-current/10 [&_svg]:size-4 [&_svg]:shrink-0"
+                  >
+                    <span className="inline-flex w-full items-center gap-2">
+                      {item.icon}
+                      <span>{item.label}</span>
+                      {isRadio && (
+                        <span aria-hidden="true" className="ml-auto pl-2">{item.checked ? '✓' : ''}</span>
+                      )}
+                    </span>
+                  </MenuItem>
+                )
+              })}
+            </div>
+          </MenuContent>
+        </Menu>
+      </div>
+    )
+  }
+
   return (
     <div ref={setContainer} className={`${HOST} lg-menu relative inline-flex ${className}`.trim()}>
       <KitGlassMenu container={container}>
         <KitGlassMenuTrigger
           aria-label={ariaLabel}
           data-icon-only=""
-          {...(plainTrigger ? { 'data-glass-plain': '' } : {})}
-          className={`lg-button ${MENU_TRIGGER_SIZES[size]} ${triggerClassName || '!h-[var(--la-pluma-tabbar-floating-height)] !w-[var(--la-pluma-tabbar-floating-height)] !px-0'}`}
+          className={`lg-button ${triggerSizeClass}`.trim()}
         >
           {icon}
         </KitGlassMenuTrigger>

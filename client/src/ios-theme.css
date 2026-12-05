@@ -179,40 +179,26 @@
   --app-button-primary-text: var(--app-on-accent);
 }
 
-/* Safari's dynamic viewport is intentionally used in a normal browser so
-   the app follows the address bar. An installed app has no browser chrome;
-   use the largest viewport so fixed bars reach the physical screen edge. */
+/* Keep both normal browsers and installed PWAs on the dynamic viewport height.
+   With apple-mobile-web-app-status-bar-style="default", the opaque status bar
+   sits above the webview, so 100lvh exceeds the visible viewport by the status
+   bar height and pushes bottom chrome past the physical screen edge. */
 
-@media (display-mode: standalone), (display-mode: fullscreen) {
+@supports not (height: 100dvh) {
   :root {
-    --la-pluma-viewport-height: 100lvh;
-  }
-}
-
-html.la-pluma-standalone {
-  --la-pluma-viewport-height: 100lvh;
-}
-
-@supports not (height: 100lvh) {
-  @media (display-mode: standalone), (display-mode: fullscreen) {
-    :root {
-      --la-pluma-viewport-height: 100vh;
-    }
-  }
-
-  html.la-pluma-standalone {
     --la-pluma-viewport-height: 100vh;
   }
 }
 
-/* Installed app: there is no browser toolbar below, so take iOS's own tab-bar
-   measure — 62 px tall, 21 px from the sides and the foot. The foot still
-   clears the home indicator through the max() with the safe-area inset. */
+/* Installed app: there is no browser toolbar below, so take iOS's own floating
+   tab-bar measure — 62 px tall, 21 px from the sides and the foot. Keeping the
+   foot at 21 px instead of max(21 px, 34 px safe-area-inset-bottom) matches
+   native iOS floating bars and still clears the 13 px home indicator. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
   :root {
     --la-pluma-tabbar-floating-height: var(--la-space-62);
     --la-pluma-tabbar-side-inset: var(--la-space-21);
-    --la-pluma-tabbar-bottom-clearance: max(1.3125rem, env(safe-area-inset-bottom, 0px));
+    --la-pluma-tabbar-bottom-clearance: var(--la-space-21);
     --la-pluma-tabbar-label-size: var(--la-font-10);
     --la-pluma-tabbar-label-line: var(--la-font-13);
     --la-pluma-tabbar-icon-size: var(--la-font-24);
@@ -223,7 +209,7 @@ html.la-pluma-standalone {
 html.la-pluma-standalone {
   --la-pluma-tabbar-floating-height: var(--la-space-62);
   --la-pluma-tabbar-side-inset: var(--la-space-21);
-  --la-pluma-tabbar-bottom-clearance: max(1.3125rem, env(safe-area-inset-bottom, 0px));
+  --la-pluma-tabbar-bottom-clearance: var(--la-space-21);
   --la-pluma-tabbar-label-size: var(--la-font-10);
   --la-pluma-tabbar-label-line: var(--la-font-13);
   --la-pluma-tabbar-icon-size: var(--la-font-24);
@@ -338,9 +324,9 @@ body {
   background: transparent;
 }
 
-/* A standalone iOS document can report a dynamic layout height while its
-   screen is still the full largest viewport. Link every root in the height
-   chain so fixed tabbars are positioned against the physical viewport. */
+/* Lock the standalone root chain to the visible webview box (100%) instead of
+   100lvh so the page and scroll host never extend past the visible screen
+   below an opaque status bar. */
 
 html.la-pluma-standalone,
 html.la-pluma-standalone body,
@@ -348,8 +334,8 @@ html.la-pluma-standalone #root,
 html.la-pluma-standalone #app-root,
 html.la-pluma-standalone #app-root .view,
 html.la-pluma-standalone #app-root .page {
-  height: var(--la-pluma-viewport-height);
-  min-height: var(--la-pluma-viewport-height);
+  height: 100%;
+  min-height: 100%;
 }
 
 .la-pluma-app .la-pluma-page {
@@ -1247,20 +1233,34 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-tabbar-inner {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.5rem;
   width: min(100%, 31rem);
   margin: 0 auto;
   pointer-events: auto;
   position: relative;
+  transition: gap 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .la-pluma-tabbar-nav {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-width: 0;
+  /* Definite unfolded max-width matching the real rendered nav width so
+     folding interpolates from frame 1 (max-width: none cannot animate). */
+  max-width: calc(100% - var(--la-pluma-tabbar-floating-height) - 0.5rem);
+  transition: max-width 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .la-pluma-tabbar-more-anchor {
   flex: 0 0 auto;
+  width: var(--la-pluma-tabbar-floating-height);
+  opacity: 1;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 60ms,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .la-pluma-tabbar-more-anchor.is-active .lg-button {
@@ -1268,47 +1268,51 @@ html.la-pluma-standalone #app-root .page {
 }
 
 /* Folded onto the current view while the page scrolls down. The bar keeps its
-   place; the plate closes onto a capsule in the middle of the screen. */
-.la-pluma-tabbar-inner,
-.la-pluma-tabbar-nav,
-.la-pluma-tabbar .lg-track {
+   place; the plate closes smoothly onto a left-aligned capsule. */
+.la-pluma-tabbar .lg-nav > .lg-track {
+  width: 100%;
+  min-width: 0;
+  height: var(--la-pluma-tabbar-floating-height, 4.25rem);
+  min-height: 0;
   transition:
-    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
     height 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* The kit Tabs lens carries the current view; the highlight inside the
    selected item is its resting shape. */
 .la-pluma-tabbar .lg-track > [role='radio'] {
-  transition: opacity 180ms ease 180ms;
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  opacity: 1;
+  transition:
+    flex-grow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 80ms,
+    padding 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.la-pluma-tabbar-more-anchor {
-  transition: opacity 180ms ease 180ms, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+.la-pluma-tabbar [data-glass-highlight],
+.la-pluma-tabbar .lg-track > canvas {
+  transition: opacity 160ms ease 60ms;
 }
 
 .la-pluma-tabbar[data-folded='true'] .la-pluma-tabbar-inner {
-  justify-content: center;
   gap: 0;
   /* Only the capsule takes taps; the rest of the strip passes through. */
   pointer-events: none;
 }
 
 .la-pluma-tabbar[data-folded='true'] .la-pluma-tabbar-nav {
-  flex: 0 0 auto;
-  width: auto;
-  max-width: var(--la-pluma-tabbar-fold-width, 12rem);
+  max-width: var(--la-pluma-tabbar-fold-width, 10rem);
   pointer-events: auto;
-  transition-delay: 100ms;
 }
 
-.la-pluma-tabbar[data-folded='true'] .lg-track {
-  width: auto;
+.la-pluma-tabbar[data-folded='true'] .lg-nav > .lg-track {
   height: var(--la-pluma-tabbar-fold-height, 2.5rem);
-  min-height: var(--la-pluma-tabbar-fold-height, 2.5rem);
   padding: 0.125rem;
-  transition-delay: 100ms;
+  gap: 0;
 }
 
 /* Folded, the plate is the capsule: the lens and its resting pill go, and the
@@ -1316,24 +1320,25 @@ html.la-pluma-standalone #app-root .page {
 .la-pluma-tabbar[data-folded='true'] [data-glass-highlight],
 .la-pluma-tabbar[data-folded='true'] .lg-track > canvas {
   opacity: 0;
-  transition: opacity 100ms ease;
+  transition: opacity 120ms ease;
 }
 
-/* Everything else fades out first, before the plate closes past it. */
+/* Inactive tabs smoothly collapse their flex share and fade out as the capsule
+   closes around the current view. */
 .la-pluma-tabbar[data-folded='true'] .lg-track > [role='radio'] {
-  width: 0;
-  flex: 0 0 0;
+  flex: 0 0 0%;
   padding: 0;
-  overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 100ms ease;
+  transition:
+    flex-grow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease,
+    padding 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Icon left of its label, the label at 1.1×, 6 px apart. */
 .la-pluma-tabbar[data-folded='true'] .lg-track > [role='radio'][aria-checked='true'] {
-  width: auto;
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   padding: 0 0.875rem;
   opacity: 1;
   pointer-events: auto;
@@ -1344,14 +1349,15 @@ html.la-pluma-standalone #app-root .page {
 }
 
 .la-pluma-tabbar[data-folded='true'] .la-pluma-tabbar-more-anchor {
-  /* Out of flow while it fades so the capsule can centre. */
-  position: absolute;
-  top: 0;
-  right: 0;
+  width: 0;
   opacity: 0;
-  transform: scale(0.8);
+  transform: scale(0.75);
+  overflow: hidden;
   pointer-events: none;
-  transition: opacity 100ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1) 100ms;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .la-pluma-tabbar[data-folded='true'] .lg-menu .lg-button[data-icon-only] {
@@ -1361,13 +1367,31 @@ html.la-pluma-standalone #app-root .page {
   transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), height 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.la-pluma-plain-menu-content {
+  border: 1px solid var(--app-border);
+  background: color-mix(in srgb, var(--app-surface-solid) 92%, transparent);
+  box-shadow: var(--app-glass-shadow);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  transition: opacity 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.la-pluma-plain-menu-content[data-starting-style],
+.la-pluma-plain-menu-content[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .la-pluma-tabbar-inner,
   .la-pluma-tabbar-nav,
-  .la-pluma-tabbar .lg-track,
+  .la-pluma-tabbar .lg-nav > .lg-track,
   .la-pluma-tabbar .lg-track > [role='radio'],
   .la-pluma-tabbar [data-glass-highlight],
-  .la-pluma-tabbar-more-anchor {
+  .la-pluma-tabbar .lg-track > canvas,
+  .la-pluma-tabbar-more-anchor,
+  .la-pluma-tabbar .lg-menu .lg-button[data-icon-only],
+  .la-pluma-plain-menu-content {
     transition: none;
   }
 }
@@ -1715,6 +1739,9 @@ html.la-pluma-standalone #app-root .page {
       var(--la-pluma-tabbar-bottom-clearance)
       max(var(--la-pluma-tabbar-side-inset, 1.25rem), env(safe-area-inset-left, 0px));
     isolation: isolate;
+    transform: translate3d(0, 0, 0);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
 
   .la-pluma-app .la-pluma-content {
@@ -1786,14 +1813,14 @@ html.la-pluma-standalone #app-root .page {
   }
 }
 
-/* In an installed app the page is the full physical viewport. Keeping the
-   tabbar page-relative avoids WebKit anchoring `position: fixed` to the
-   smaller dynamic layout viewport reported during PWA startup. */
+/* Keep the standalone scroll chain matched to the visible page box, while the
+   tabbar stays position: fixed to the actual viewport bottom. */
 
 @media (max-width: 1023px) {
-  html.la-pluma-standalone .la-pluma-app .la-pluma-tabbar {
-    position: absolute;
-    bottom: 0;
+  html.la-pluma-standalone .la-pluma-app .la-pluma-page-body,
+  html.la-pluma-standalone .la-pluma-app .la-pluma-scroll-host {
+    height: 100%;
+    min-height: 100%;
   }
 }
 

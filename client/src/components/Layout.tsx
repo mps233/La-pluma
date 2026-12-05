@@ -192,7 +192,7 @@ export default function Layout({ children }: LayoutProps) {
     const width = parts.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0)
       + Math.max(0, parts.length - 1) * 6
     if (width > 0) {
-      bar.style.setProperty('--la-pluma-tabbar-fold-width', `${Math.ceil(width + 28)}px`)
+      bar.style.setProperty('--la-pluma-tabbar-fold-width', `${Math.ceil(width + 34)}px`)
     }
   }, [tabBarFolded, tabBarRef])
 
@@ -607,7 +607,7 @@ export default function Layout({ children }: LayoutProps) {
         <footer
           ref={tabBarRef}
           className="la-pluma-tabbar"
-          data-folded={tabBarFolded ? 'true' : undefined}
+          data-folded={tabBarFolded && activePrimaryMobileIndex >= 0 ? 'true' : undefined}
           onPointerDownCapture={(event) => {
             // Folded, the bar's only job is to open on the next tap. A drag
             // that starts on the capsule still scrolls the page.
@@ -619,8 +619,22 @@ export default function Layout({ children }: LayoutProps) {
             event.preventDefault()
             event.stopPropagation()
             openTabBar()
+            if (
+              event.detail > 0
+              && document.activeElement instanceof HTMLElement
+              && tabBarRef.current?.contains(document.activeElement)
+            ) {
+              document.activeElement.blur()
+            }
           }}
-          onFocusCapture={() => openTabBar()}
+          onFocusCapture={(event) => {
+            if (!(event.target instanceof HTMLElement)) return
+            try {
+              if (event.target.matches(':focus-visible')) openTabBar()
+            } catch {
+              openTabBar()
+            }
+          }}
         >
           <div
             className="la-pluma-tabbar-inner"

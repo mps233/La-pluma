@@ -26,6 +26,16 @@ describe('tab bar fold tracker', () => {
     expect(tracker.folded).toBe(true)
   })
 
+  it('stays folded while continuing to scroll down through the top 48 px zone', () => {
+    let tracker = createFoldTracker()
+    const states: boolean[] = []
+    for (const top of [0, 4, 8, 12, 20, 32, 48, 64]) {
+      tracker = sampleFold(tracker, sample(top), 1000, true)
+      states.push(tracker.folded)
+    }
+    expect(states).toEqual([false, false, true, true, true, true, true, true])
+  })
+
   it('ignores movement shorter than the threshold', () => {
     const tracker = scrollTo(createFoldTracker(), [0, 4, 7], 1000)
     expect(tracker.folded).toBe(false)
