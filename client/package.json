@@ -8,7 +8,7 @@
     "build": "npm run type-check && vite build",
     "lint": "eslint . --max-warnings 1",
     "preview": "vite preview",
-    "type-check": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "type-check": "node ./node_modules/typescript7/lib/tsc.js --noEmit && node ./node_modules/typescript7/lib/tsc.js -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "verify": "npm run lint && npm run test && npm run build"
@@ -46,8 +46,9 @@
     "jiti": "2.7.0",
     "jsdom": "^28.1.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "^8.74.0",
+    "typescript7": "npm:typescript@7.0.2",
     "vite": "^8.4.1",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
