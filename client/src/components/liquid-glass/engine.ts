@@ -2261,6 +2261,22 @@ function createEngine(): GlassEngine | null {
    * already read this frame; any other is read now. Returns the views whose neighbours (as their
    * shaders take them) changed, and those whose `near` changed, which must paint what lies behind again.
    */
+  const OVERLAY_SELECTOR =
+    'dialog, [role="dialog"], [role="alertdialog"], [data-glass-popup], [popover], .la-pluma-navbar, .la-pluma-tabbar'
+
+  const planeOf = (el: Element): Element | null => {
+    const overlay = el.closest(OVERLAY_SELECTOR)
+    if (overlay) return overlay
+    let cur: Element | null = el
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const pos = getComputedStyle(cur).position
+      if (pos === 'fixed' || pos === 'sticky') return cur
+      if (cur.parentElement === document.body && cur.id !== 'root') return cur
+      cur = cur.parentElement
+    }
+    return null
+  }
+
   const cohere = (lensOf: Map<GlassView, GlassLens | null>) => {
     const pool: Melt[] = []
     const showing = new Set<GlassView>()
@@ -2273,13 +2289,19 @@ function createEngine(): GlassEngine | null {
       if (at) pool.push(at)
     }
     shownButtons = showing
+    const planes = new Map<Melt, Element | null>()
+    for (const item of pool) planes.set(item, planeOf(item.host))
     const changed = new Set<GlassView>()
     const regrouped = new Set<GlassView>()
     const melted = new Set<GlassView>()
     for (const a of pool) {
+      const aPlane = planes.get(a) ?? null
       const found: { b: Melt; gap: number; k: number; join: number }[] = []
       for (const b of pool) {
         if (b === a || a.host.contains(b.host) || b.host.contains(a.host)) continue
+        // Never melt buttons across different overlay or positioning planes
+        // (dialogs, popups, fixed/sticky bars, toasts, portals vs. page flow).
+        if ((planes.get(b) ?? null) !== aPlane) continue
         const soft = cohesionSoftness(Math.min(a.rest, b.rest))
         if (soft <= 0) continue
         const gap = Math.max(Math.abs(b.x - a.x) - a.hx - b.hx, Math.abs(b.y - a.y) - a.hy - b.hy)
