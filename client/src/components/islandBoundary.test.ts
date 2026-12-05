@@ -12,6 +12,12 @@ const sources = import.meta.glob(['../App.tsx', './Layout.tsx', './IslandHost.ts
   eager: true,
 }) as Record<string, string>
 
+const allSources = import.meta.glob('../**/*.{ts,tsx}', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>
+
 describe('island boundary', () => {
   it('keeps the island subsystem out of the entry components', () => {
     const app = sources['../App.tsx'] ?? ''
@@ -25,5 +31,17 @@ describe('island boundary', () => {
       expect(layout).not.toContain(`./${name}`)
     }
     expect(host).toContain("lazy(() => import('./IslandLayer'))")
+  })
+
+  it('mounts IslandProvider and Island only inside IslandLayer', () => {
+    const violations: string[] = []
+    for (const [path, source] of Object.entries(allSources)) {
+      if (path.includes('.test.') || path.includes('/lib/island/') || path.includes('/islandcn/')) continue
+      if (path.endsWith('/IslandLayer.tsx')) continue
+      if (source.includes('<IslandProvider') || /<Island[\s/>]/.test(source)) {
+        violations.push(path)
+      }
+    }
+    expect(violations).toEqual([])
   })
 })

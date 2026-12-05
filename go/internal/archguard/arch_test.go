@@ -345,3 +345,198 @@ func TestRunLifecycleStaysInAgentRunScope(t *testing.T) {
 		}
 	}
 }
+
+// TestNoFmtPrintInInternal enforces structured logging instead of routine
+// stdout printing in backend services and infrastructure packages.
+func TestNoFmtPrintInInternal(t *testing.T) {
+	root := moduleRoot(t)
+	re := regexp.MustCompile(`\bfmt\.Print(?:ln|f)?\(`)
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" || entry.Name() == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if match := re.Find(data); match != nil {
+			rel, _ := filepath.Rel(root, path)
+			t.Errorf("%s calls %s; use the structured logger instead", filepath.ToSlash(rel), match)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal: %v", err)
+	}
+}
+
+// TestNoCgo keeps the backend and MyGo desktop shell pure Go without cgo.
+func TestNoCgo(t *testing.T) {
+	root := moduleRoot(t)
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case "testdata", "vendor", "build", "web", ".git":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, spec := range file.Imports {
+			if importPath, err := strconv.Unquote(spec.Path.Value); err == nil && importPath == "C" {
+				rel, _ := filepath.Rel(root, path)
+				t.Errorf("%s imports \"C\"; keep the Go module pure Go (no cgo)", filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk module: %v", err)
+	}
+}
+
+// TestJSONWritesUseJSONStore keeps atomic file replacement centralized in
+// internal/util/jsonstore. Raw os.WriteFile is restricted to jsonstore itself
+// and documented binary key storage.
+func TestJSONWritesUseJSONStore(t *testing.T) {
+	root := moduleRoot(t)
+	allowedFiles := map[string]bool{
+		"internal/app/skland/store.go": true, // binary AES-GCM key file (0600)
+	}
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" || entry.Name() == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "internal/util/jsonstore/") || allowedFiles[rel] {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), "os.WriteFile(") {
+			t.Errorf("%s calls os.WriteFile directly; use internal/util/jsonstore for atomic persistence", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal: %v", err)
+	}
+}
+
+// TestAgentAPIUsesStandardEnvelope keeps /api/agent responses on the httpx and
+// util/errors envelope instead of raw http.Error or ad-hoc JSON encoding.
+func TestAgentAPIUsesStandardEnvelope(t *testing.T) {
+	root := moduleRoot(t)
+	base := filepath.Join(root, "internal", "transport", "agentapi")
+	allowedRawJSON := map[string]bool{
+		// Serves the raw OpenAPI 3.x document at /api/agent/openapi.json.
+		"internal/transport/agentapi/handlers_runs.go": true,
+	}
+	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		if strings.Contains(text, "http.Error(") {
+			t.Errorf("%s calls http.Error directly; use httpx/errors envelope helpers", rel)
+		}
+		if strings.Contains(text, "json.NewEncoder(") && !allowedRawJSON[rel] {
+			t.Errorf("%s writes raw JSON via json.NewEncoder; use httpx response helpers", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk agentapi: %v", err)
+	}
+}
+
+// TestAgentAPIValidationUsesAppErrors ratchets legacy inline 400 httpx.APIError
+// literals so new validation paths use apperrors.Validation(...) + writeError.
+func TestAgentAPIValidationUsesAppErrors(t *testing.T) {
+	root := moduleRoot(t)
+	base := filepath.Join(root, "internal", "transport", "agentapi")
+	pattern := regexp.MustCompile(`httpx\.Failure\([^,]+,\s*http\.StatusBadRequest,\s*&httpx\.APIError\{`)
+	legacyCounts := map[string]int{
+		"internal/transport/agentapi/handlers_activity.go":      1,
+		"internal/transport/agentapi/handlers_config.go":        2,
+		"internal/transport/agentapi/handlers_copilot.go":       3,
+		"internal/transport/agentapi/handlers_logs.go":          1,
+		"internal/transport/agentapi/handlers_mastery.go":       1,
+		"internal/transport/agentapi/handlers_notifications.go": 2,
+		"internal/transport/agentapi/handlers_runs.go":          2,
+		"internal/transport/agentapi/handlers_schedule.go":      3,
+		"internal/transport/agentapi/handlers_screen.go":        2,
+		"internal/transport/agentapi/handlers_training.go":      3,
+	}
+	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		count := len(pattern.FindAll(data, -1))
+		maxAllowed := legacyCounts[rel]
+		if count > maxAllowed {
+			t.Errorf("%s has %d inline 400 httpx.APIError literals (ratchet max %d); use apperrors.Validation + writeError for new validation errors", rel, count, maxAllowed)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk agentapi: %v", err)
+	}
+}

@@ -38,24 +38,116 @@ export default defineConfig([
         caughtErrors: 'none',
         ignoreRestSiblings: true,
       }],
+      'no-restricted-globals': ['error', {
+        name: 'confirm',
+        message: 'Use ConfirmDialog instead of window.confirm.',
+      }],
+      'no-restricted-properties': ['error', {
+        object: 'window',
+        property: 'confirm',
+        message: 'Use ConfirmDialog instead of window.confirm.',
+      }],
     },
   },
   {
-    // The vendored kit is copied verbatim; application code goes through the
-    // adapter so a kit upgrade has one integration point.
+    // Enforce single integration points for vendored kits and Zustand state.
+    // Note: in ESLint flat config, later matching blocks replace `no-restricted-imports`
+    // rather than merging, so all active import boundaries live together here and
+    // narrow overrides below re-declare the remaining boundaries.
     files: ['src/**/*.{ts,tsx}'],
     ignores: [
-      'src/components/glass/**',
       'src/components/liquid-glass/**',
-      // DESIGN.md allows the preview card to use the registry GlassTabs directly.
+      'src/components/glass/**',
+      'src/components/PreviewModeControls.tsx',
+      'src/styles/glisse-layer.ts',
+      'src/state/**',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [
+          {
+            name: 'glisse/styles.css',
+            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
+          },
+          {
+            name: '@zakisheriff/liquid-glass',
+            message: 'Use the vendored Liquid Glass kit via @/components/glass.',
+          },
+        ],
+        patterns: [
+          {
+            group: ['glisse/styles.css*'],
+            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
+          },
+          {
+            group: ['@/state/*', '../state/*', './state/*'],
+            message: 'Import Zustand stores from the @/state barrel instead of deep-importing store files.',
+          },
+          {
+            group: ['@/components/liquid-glass', '@/components/liquid-glass/*'],
+            message: 'Import glass primitives from @/components/glass.',
+          },
+        ],
+      }],
+    },
+  },
+  {
+    // Adapter and documented GlassTabs exception may import from liquid-glass,
+    // but still follow the glisse-layer and state-barrel boundaries.
+    files: [
+      'src/components/glass/**/*.{ts,tsx}',
       'src/components/PreviewModeControls.tsx',
     ],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{
-          group: ['@/components/liquid-glass', '@/components/liquid-glass/*'],
-          message: 'Import glass primitives from @/components/glass (see components/glass/README.md).',
-        }],
+        paths: [
+          {
+            name: 'glisse/styles.css',
+            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
+          },
+          {
+            name: '@zakisheriff/liquid-glass',
+            message: 'Use the vendored Liquid Glass kit via @/components/glass.',
+          },
+        ],
+        patterns: [
+          {
+            group: ['glisse/styles.css*'],
+            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
+          },
+          {
+            group: ['@/state/*', '../state/*', './state/*'],
+            message: 'Import Zustand stores from the @/state barrel instead of deep-importing store files.',
+          },
+        ],
+      }],
+    },
+  },
+  {
+    // Store modules may import sibling store files, but not vendored CSS/kits.
+    files: ['src/state/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [
+          {
+            name: 'glisse/styles.css',
+            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
+          },
+          {
+            name: '@zakisheriff/liquid-glass',
+            message: 'Use the vendored Liquid Glass kit via @/components/glass.',
+          },
+        ],
+        patterns: [
+          {
+            group: ['glisse/styles.css*'],
+            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
+          },
+          {
+            group: ['@/components/liquid-glass', '@/components/liquid-glass/*'],
+            message: 'Import glass primitives from @/components/glass.',
+          },
+        ],
       }],
     },
   },
