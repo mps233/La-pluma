@@ -2,7 +2,7 @@
 
 `@/components/glass` is the only application-facing import for the Liquid
 Glass registry. The registry in `components/liquid-glass/` is copied verbatim
-from `bilalgursen/liquid-glass` at `a0df5df` (3.0.13); app-specific icons, props, and visual corrections
+from `bilalgursen/liquid-glass` at `a8f7f36` (3.0.20); app-specific icons, props, and visual corrections
 belong in the adapter or in application code, never in the registry.
 `glass-accordion.tsx` and `glass-dialog.tsx` are vendored with the kit;
 `GlassDialog` is re-exported because `common/Modal` renders through it, while

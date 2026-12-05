@@ -46,7 +46,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type C
 
 import { getGlassEngine, type GlassTempo } from './engine'
 import { GlassButton, type GlassButtonProps } from './glass-button'
-import { GlassLayer, useGlassTempo, type GlassOptics } from './glass-layer'
+import { GlassLayer, lightGlass, useGlassTempo, type GlassOptics } from './glass-layer'
 
 export { createAccordionController }
 
@@ -400,6 +400,8 @@ function bindPills(root: HTMLElement, report: (entries: Entry[]) => void, quick:
       pill.open = open
       if (open) opened = host
       else closed = host
+      // A pill that opens is lit softly as it grows (the engine's rule, above GLOW).
+      if (open) lightGlass(host)
       // From what it showed to what it shows now: its label, or its content.
       const heading = part(host, 'heading')
       const card = part(host, 'panel')
@@ -453,6 +455,8 @@ type Tile = {
   height: Spring
   /** Open and settled: the height is the content's own (`auto`). */
   settled: boolean
+  /** Whether it was open when it was last aimed: a tile that has just opened is lit once. */
+  open: boolean
   marginTop: Spring
   marginBottom: Spring
   top: Spring
@@ -557,10 +561,13 @@ function bindTiles(root: HTMLElement, feel: () => { k: number; c: number }) {
       let tile = tiles.get(host)
       if (!tile) {
         // A tile met for the first time is where it rests: nothing plays as the page loads.
-        tile = { height: spring(0), settled: open[i], marginTop: spring(rest.marginTop), marginBottom: spring(rest.marginBottom), top: spring(rest.top), bottom: spring(rest.bottom) }
+        tile = { height: spring(0), settled: open[i], open: open[i], marginTop: spring(rest.marginTop), marginBottom: spring(rest.marginBottom), top: spring(rest.top), bottom: spring(rest.bottom) }
         tiles.set(host, tile)
         return
       }
+      // A tile that opens is lit softly as it parts from the others (the engine's rule, above GLOW).
+      if (open[i] && !tile.open && !still && !reduced.matches) lightGlass(host)
+      tile.open = open[i]
       tile.marginTop.to = rest.marginTop
       tile.marginBottom.to = rest.marginBottom
       tile.top.to = rest.top

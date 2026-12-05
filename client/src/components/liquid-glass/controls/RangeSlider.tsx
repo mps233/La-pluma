@@ -2,7 +2,7 @@
 
 // Behaviour (keyboard steps, the label, screen-reader gestures, the hidden input a form
 // reads) comes from UI SDK's slider; the drag is the glass's own. Needs @ui-sdk/core and
-// @ui-sdk/react, and `three` for the glass.
+// @ui-sdk/react.
 
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Slider, SliderThumb, SliderTrack } from '@ui-sdk/react/slider'

@@ -17,6 +17,11 @@
 //     <GlassButtonGroup>…Archive, Report…</GlassButtonGroup>
 //   </GlassButtonGroup>
 //
+// An item that is an icon can show its word under the pointer or the keyboard's focus: give it
+// the word (`reveal`). The icon stays, the word comes in beside it and the body grows with it.
+//
+//   <GlassButtonGroupItem reveal="Back"><ArrowLeft /></GlassButtonGroupItem>
+//
 // The glass is Button's. It is tinted white unless you colour it with a `bg-*` class of your
 // own (`className="bg-blue-600 text-white"`); `material="clear"` bends the page behind it
 // instead. The items are plain
@@ -33,14 +38,19 @@ import {
   createContext,
   isValidElement,
   useContext,
+  useEffect,
+  useRef,
+  useState,
   type ButtonHTMLAttributes,
+  type FocusEvent,
+  type PointerEvent,
   type HTMLAttributes,
   type ReactElement,
   type ReactNode,
 } from 'react'
 
 import type { GlassTempo } from './engine'
-import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
+import { GLASS_REVEAL, GlassLayer, GlassReveal, GlassSwap, followGlass, type GlassMaterial } from './glass-layer'
 import { GlassPopupAnchor, GlassPopupContext } from './glass-popup'
 
 export type GlassButtonGroupSize = 'sm' | 'md' | 'lg'
@@ -69,6 +79,14 @@ export type GlassButtonGroupItemProps = {
   children?: ReactNode
   /** Render the item on the single child element (a router `<Link>`, a menu trigger) instead of a `<button>`. */
   asChild?: boolean
+  /**
+   * The item's word, for an item that is an icon: under the pointer or with the keyboard's focus
+   * on it the word comes in beside the icon, and goes again after; under a finger it stays a
+   * moment. It is the item's `aria-label` too, unless you give one. `--glass-open: 1` on the
+   * item keeps the word shown: `className="sm:[--glass-open:1]"` is a label where there is room
+   * and an icon that shows its word where there is not. Not with `asChild`.
+   */
+  reveal?: string
   className?: string
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'>
 
@@ -114,6 +132,13 @@ const items: Record<GlassButtonGroupSize, string> = {
   md: 'h-8 min-w-8 gap-2 px-3.5 text-sm [&_svg]:size-4',
   lg: 'h-10 min-w-10 gap-2 px-4.5 text-[15px] [&_svg]:size-[18px]',
 }
+
+// An item's padding at each end (px), as `items` has it: an item with `reveal` goes between none and this.
+const pads: Record<GlassButtonGroupSize, number> = { sm: 12, md: 14, lg: 18 }
+/** The space between an item's icon and its word (px), as `items` has it. */
+const gaps: Record<GlassButtonGroupSize, number> = { sm: 6, md: 8, lg: 8 }
+/** How long a word a finger brought stays after the finger has lifted (ms). */
+const TOUCH_HOLD = 1200
 
 // The glass sizes its shadow by its height. A stack is several items tall: bring the shadow
 // back to about one item's.
@@ -176,17 +201,54 @@ export function GlassButtonGroup({
 }
 
 /** One action of the group: a plain button that lies in the group's glass. */
-export function GlassButtonGroupItem({ children, asChild = false, className = '', type = 'button', ...rest }: GlassButtonGroupItemProps) {
+export function GlassButtonGroupItem({ children, asChild = false, reveal, className = '', type = 'button', ...rest }: GlassButtonGroupItemProps) {
   const { size } = useContext(GroupContext)
   const bar = useContext(Bar)
   // No fill of its own, under the pointer either: the glass answers for the whole group.
   const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full ${items[size]} outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40 [&_svg]:shrink-0`
+  // An icon whose word comes in beside it (`reveal`): square at rest, with its padding once open
+  // (or wherever the page keeps the word shown, `--glass-open`).
+  // The body grows with it and the bodies beside it are pushed along, so their glass follows.
+  const [open, setOpen] = useState(false)
+  const closing = useRef(0)
+  useEffect(() => () => clearTimeout(closing.current), [])
+  const opening = reveal !== undefined && !asChild
+  const turn = (el: Element, next: boolean, after = 0) => {
+    clearTimeout(closing.current)
+    const go = () => {
+      setOpen(next)
+      followGlass(el.closest('[role="toolbar"]') ?? el.closest('[data-glass-host]') ?? el)
+    }
+    if (after) closing.current = window.setTimeout(go, after)
+    else go()
+  }
+  const { onPointerEnter, onPointerLeave, onFocus, onBlur, style, ...plain } = rest
+  const reach = opening
+    ? {
+        'aria-label': reveal,
+        ...plain,
+        style: { '--glass-gap': `${gaps[size]}px`, ...style, paddingInline: `calc(${pads[size]}px * max(var(--glass-open, 0), ${open ? 1 : 0}))` },
+        onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => (onPointerEnter?.(event), turn(event.currentTarget, true)),
+        // (A finger leaves as it lifts: the word stays a moment, long enough to be read.)
+        onPointerLeave: (event: PointerEvent<HTMLButtonElement>) => (onPointerLeave?.(event), turn(event.currentTarget, false, event.pointerType === 'touch' ? TOUCH_HOLD : 0)),
+        onFocus: (event: FocusEvent<HTMLButtonElement>) => (onFocus?.(event), event.currentTarget.matches(':focus-visible') && turn(event.currentTarget, true)),
+        onBlur: (event: FocusEvent<HTMLButtonElement>) => (onBlur?.(event), turn(event.currentTarget, false)),
+      }
+    : rest
+  const shape = opening ? `transition-[padding] ${GLASS_REVEAL}` : ''
+  const face = opening ? (
+    <GlassReveal word={reveal} shown={open} keep>
+      {children}
+    </GlassReveal>
+  ) : (
+    <GlassSwap>{children}</GlassSwap>
+  )
   // In a group it is an item of the toolbar: the arrow keys reach it, and it holds the tab stop
   // when it was focused last. A link stays a link. (The child's own classes are merged in.)
   if (bar) {
     return (
-      <ToolbarButton render={asChild ? (Children.only(children) as ReactElement) : undefined} type={type} className={`${classes} ${className}`} {...rest}>
-        {asChild ? undefined : <GlassSwap>{children}</GlassSwap>}
+      <ToolbarButton render={asChild ? (Children.only(children) as ReactElement) : undefined} type={type} className={`${classes} ${shape} ${className}`} {...reach}>
+        {asChild ? undefined : face}
       </ToolbarButton>
     )
   }
@@ -196,8 +258,8 @@ export function GlassButtonGroupItem({ children, asChild = false, className = ''
     return cloneElement(child, { ...rest, className: `${classes} ${child.props.className ?? ''} ${className}` } as Record<string, unknown>)
   }
   return (
-    <button type={type} className={`${classes} ${className}`} {...rest}>
-      <GlassSwap>{children}</GlassSwap>
+    <button type={type} className={`${classes} ${shape} ${className}`} {...reach}>
+      {face}
     </button>
   )
 }

@@ -45,6 +45,7 @@ describe('themeSweep', () => {
   afterEach(() => {
     control.remove()
     document.head.innerHTML = ''
+    vi.unstubAllGlobals()
     if (originalStartViewTransition) {
       document.startViewTransition = originalStartViewTransition
     } else {
@@ -74,13 +75,27 @@ describe('themeSweep', () => {
     expect(mockSweepPage).not.toHaveBeenCalled()
   })
 
-  it('runs the band sweep from the top and freezes transitions during change', () => {
+  it('runs the band sweep from the top and finishes the swap transitions before a frame', () => {
     document.startViewTransition = vi.fn() as unknown as typeof document.startViewTransition
-    const rafCallbacks: FrameRequestCallback[] = []
-    window.requestAnimationFrame = vi.fn((cb) => {
-      rafCallbacks.push(cb)
-      return rafCallbacks.length
-    })
+    let observed: Element | null = null
+    let observerCallback: ResizeObserverCallback = () => {}
+    class MockResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallback = callback
+      }
+      observe(element: Element) {
+        observed = element
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+    class MockCSSTransition {
+      finish = vi.fn()
+    }
+    vi.stubGlobal('CSSTransition', MockCSSTransition)
+    const transition = new MockCSSTransition()
+    document.getAnimations = vi.fn().mockReturnValue([transition]) as unknown as typeof document.getAnimations
 
     let capturedChange: (() => unknown) | undefined
     mockSweepPage.mockImplementation((options: { change: () => unknown }) => {
@@ -88,9 +103,7 @@ describe('themeSweep', () => {
       return true
     })
 
-    const apply = vi.fn(() => {
-      expect(document.head.querySelector('style')?.textContent).toContain('transition:none!important')
-    })
+    const apply = vi.fn()
 
     sweepThemeChange({ nextAppearance: 'light', control, apply })
 
@@ -112,13 +125,9 @@ describe('themeSweep', () => {
     expect(apply).not.toHaveBeenCalled()
     capturedChange?.()
     expect(apply).toHaveBeenCalledOnce()
-    expect(document.head.querySelector('style')).not.toBeNull()
-
-    // Two animation frames clear the temporary transition-freeze stylesheet.
-    rafCallbacks.shift()?.(0)
-    expect(document.head.querySelector('style')).not.toBeNull()
-    rafCallbacks.shift()?.(16)
-    expect(document.head.querySelector('style')).toBeNull()
+    expect(observed).toBe(document.documentElement)
+    observerCallback([], {} as ResizeObserver)
+    expect(transition.finish).toHaveBeenCalledOnce()
   })
 
   it('falls back to apply when sweepPage declines to play', () => {

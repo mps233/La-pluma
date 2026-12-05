@@ -683,6 +683,8 @@ export function GlassSlideToConfirm({
       if (confirmed && !greeted && !still) {
         popX.v += POP_KICK_X
         popY.v += POP_KICK_Y
+        // The thumb is lit as it swells, as a button is by a press (the engine's rule, above GLOW).
+        engine?.light(view, { on: disc, press: true })
       }
       greeted = confirmed
       const spinGoal = now === 'pending' && collapse.x > SPIN_AT ? 1 : 0
@@ -747,9 +749,15 @@ export function GlassSlideToConfirm({
         const frost = 1 - pc
         // Room for the thumb's shadow on either side: its far, soft part reaches about 0.6 of the
         // thumb's width past its edge while it is held, and the canvas fades out over its last 14 px.
-        const padX = Math.round(d * 0.75 + 12) + OVERFLOW
-        const padTop = Math.round(d * 0.3 + 6)
-        const padBottom = Math.round(d * 1.1 + 8)
+        // A thumb that ended in success is lit past its edge (the engine's halo, which fades over
+        // some 70 px): the canvas keeps that much more room, or the light would be cut off square
+        // a little above the thumb. It is made as the slide ends, not as the success shows: a
+        // canvas that changes size takes its picture of the page again, and that must not be the
+        // frame the thumb swells on.
+        const spill = live.current.state !== 'idle' ? 72 : 0
+        const padX = Math.round(d * 0.75 + 12) + OVERFLOW + spill
+        const padTop = Math.round(d * 0.3 + 6) + spill
+        const padBottom = Math.round(d * 1.1 + 8) + spill
         const box = root.getBoundingClientRect()
         const cx = pad + shown + d / 2
         const gl = engine

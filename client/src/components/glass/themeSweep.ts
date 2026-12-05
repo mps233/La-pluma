@@ -45,22 +45,24 @@ function canPlayThemeSweep(control: Element | null): control is Element {
   )
 }
 
-function applyWithoutTransitions(apply: () => void) {
-  if (typeof document === 'undefined' || !document.head) {
+function applyWithFinishedTransitions(apply: () => void) {
+  if (typeof document === 'undefined' || !document.documentElement) {
     apply()
     return
   }
-  // Suspend CSS transitions during the swap so the View Transition captures
-  // crisp target colours instead of mid-transition frames.
-  const freeze = document.createElement('style')
-  freeze.textContent = '*,*::before,*::after{transition:none!important}'
-  document.head.appendChild(freeze)
-  try {
-    flushSync(apply)
-  } finally {
-    if (document.body) void getComputedStyle(document.body).opacity
-    requestAnimationFrame(() => requestAnimationFrame(() => freeze.remove()))
-  }
+  // The colours swap at once instead of smearing: the transitions the swap starts are finished as
+  // soon as they are made, before a frame is drawn. A resize observer's first answer comes in the
+  // next frame after its style and layout and before its paint, which is that moment, and the
+  // browser then restyles only what was finished. A stylesheet that held every transition off did
+  // the same, but taking it away again restyled the whole page a second time, two frames into the
+  // turn; and working the new theme's styles out at once, to find its transitions, would do in the
+  // middle of the turn's own task what the frame does anyway.
+  flushSync(apply)
+  const swap = new ResizeObserver(() => {
+    swap.disconnect()
+    for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish()
+  })
+  swap.observe(document.documentElement)
 }
 
 export interface SweepThemeChangeOptions {
@@ -89,7 +91,7 @@ export function sweepThemeChange({ nextAppearance, control, apply }: SweepThemeC
     colors: null,
     tune: { ...THEME_TURN, palette: THEME_PALETTE[nextAppearance] },
     work: Promise.resolve(),
-    change: () => applyWithoutTransitions(apply),
+    change: () => applyWithFinishedTransitions(apply),
   })
   if (!played) apply()
 }
