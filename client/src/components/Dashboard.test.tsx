@@ -3,8 +3,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useDashboardStore } from '@/state'
+import { useDashboardStore, useMasteryStore } from '@/state'
 import { useStatusStore } from '@/state'
+import type { MasteryQueueItem, MasteryQueueStatus } from '@/types/components'
 import Dashboard, { DASHBOARD_REFRESH_INTERVAL_MS } from './Dashboard'
 
 const apiMocks = vi.hoisted(() => ({
@@ -139,6 +140,67 @@ const findButton = (text: string) => (screen.queryAllByRole('button') as HTMLBut
 const findActivityMetric = () => Array.from(view.container.querySelectorAll('.dashboard-flow-metric'))
   .find(metric => metric.textContent?.includes('当前活动'))
 
+const masteryItem = (): MasteryQueueItem => ({
+  id: 'char_test:1',
+  operatorId: 'char_test',
+  operatorName: '测试干员',
+  role: 'Caster',
+  skillIndex: 1,
+  skillId: 'skchr_test_1',
+  skillName: '测试技能一',
+  targetLevel: 3,
+  declaredLevel: 0,
+  confirmedLevel: 1,
+  levelVerified: true,
+  startedLevel: 2,
+  phase: 'training',
+  enabled: true,
+  order: 1,
+  verifyCount: 1,
+  attempts: 1,
+  consecutiveFailures: 0,
+  lastErrorCode: null,
+  lastOutcome: null,
+  trainingStartedAt: '2026-11-21T00:00:00.000Z',
+  nextProbeAt: '2026-11-21T01:00:00.000Z',
+  probeBackoffIndex: 0,
+  blocked: null,
+  activeRunId: null,
+  lastRunId: null,
+  recovery: null,
+  addedAt: '2026-11-21T00:00:00.000Z',
+  updatedAt: '2026-11-21T00:00:00.000Z',
+  completedAt: null,
+  skippedAt: null,
+})
+
+const runningMasteryStatus = (): MasteryQueueStatus => {
+  const active = masteryItem()
+  return {
+    campaign: {
+      status: 'running',
+      activeItemId: active.id,
+      activeStepRunId: null,
+      settings: {
+        probeIntervalMinutes: 60,
+        onItemBlocked: 'skip',
+        autoStartGame: true,
+        notifyOnComplete: true,
+        notifyOnBlocked: true,
+      },
+      clientProfileId: 'default',
+      clientType: 'Official',
+      startedAt: '2026-11-21T00:00:00.000Z',
+      pausedReason: null,
+      updatedAt: '2026-11-21T00:00:00.000Z',
+    },
+    items: [active],
+    counts: { total: 1, queued: 0, training: 1, blocked: 0, completed: 0 },
+    activeItem: active,
+    nextActionableItem: active,
+  }
+}
+
 async function waitForDashboardReady() {
   await waitFor(() => expect(view.container.textContent).toContain('准备就绪'))
 }
@@ -164,6 +226,7 @@ describe('Dashboard connectivity state', () => {
     uiMocks.setStatisticsTab.mockReset()
     uiMocks.setCombatCopilotPrefill.mockReset()
     useDashboardStore.getState().reset()
+    useMasteryStore.getState().reset()
     useStatusStore.getState().clearMessage()
     useStatusStore.getState().setActive(false)
     useStatusStore.getState().setBackendStatus('unknown')
@@ -172,6 +235,7 @@ describe('Dashboard connectivity state', () => {
 
   afterEach(() => {
     useDashboardStore.getState().reset()
+    useMasteryStore.getState().reset()
     useStatusStore.getState().clearMessage()
     useStatusStore.getState().setActive(false)
     useStatusStore.getState().setBackendStatus('unknown')
@@ -458,6 +522,63 @@ describe('Dashboard connectivity state', () => {
     expect(flow?.classList.contains('status-border-beam')).toBe(true)
     expect(flow?.classList.contains('is-active')).toBe(true)
     expect(flow?.getAttribute('aria-busy')).toBe('true')
+  })
+
+  it('shows mastery training in the daily flow status with the operator', async () => {
+    useMasteryStore.getState().applyStatus(runningMasteryStatus())
+
+    mountDashboard()
+    await waitFor(() => expect(view.container.textContent).toContain('专精中'))
+
+    expect(view.container.querySelector('.dashboard-flow-command .app-hero-title')?.textContent).toBe('自动专精中')
+    expect(view.container.querySelector('.dashboard-flow-command .text-xs.font-medium')?.textContent).toBe('技能专精')
+    expect(view.container.querySelector('.dashboard-flow-command')?.textContent).toContain('测试干员')
+    expect(view.container.textContent).toContain('测试干员')
+    expect(view.container.textContent).toContain('测试技能一')
+    expect(view.container.textContent).toContain('M2')
+    expect(view.container.textContent).toContain('训练中')
+    expect(view.container.textContent).not.toContain('准备就绪')
+    expect(view.container.querySelector('.dashboard-flow-status')?.classList.contains('is-running')).toBe(true)
+    expect(view.container.querySelector('.dashboard-flow-command-icon')?.classList.contains('is-running')).toBe(true)
+  })
+
+  it('keeps the daily flow status ahead of mastery when both are running', async () => {
+    useMasteryStore.getState().applyStatus(runningMasteryStatus())
+    apiMocks.getScheduleExecutionStatus.mockResolvedValueOnce({
+      success: true,
+      data: { isRunning: true, currentTask: '收取信用' },
+    })
+
+    mountDashboard()
+    await waitFor(() => expect(view.container.textContent).toContain('执行中'))
+
+    expect(view.container.textContent).toContain('收取信用')
+    expect(view.container.textContent).not.toContain('专精中')
+  })
+
+  it('does not report a paused mastery campaign as training', async () => {
+    const status = runningMasteryStatus()
+    status.campaign.status = 'paused'
+    useMasteryStore.getState().applyStatus(status)
+
+    mountDashboard()
+    await waitForDashboardReady()
+
+    expect(view.container.textContent).not.toContain('专精中')
+  })
+
+  it('shows the mastery fallback while a running campaign has no active item', async () => {
+    const status = runningMasteryStatus()
+    status.items = []
+    status.activeItem = null
+    status.nextActionableItem = null
+    useMasteryStore.getState().applyStatus(status)
+
+    mountDashboard()
+    await waitFor(() => expect(view.container.textContent).toContain('专精中'))
+
+    expect(view.container.querySelector('.dashboard-flow-command .app-hero-title')?.textContent).toBe('自动专精中')
+    expect(view.container.textContent).toContain('等待目标')
   })
 
   it('hands the current activity set to the combat workspace without executing it', async () => {

@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, Cpu, HardDrive, Memorychip, PackageOpen, Play, ServerOff, Swords, Target, Thermometer, WifiOff } from '@/icons'
+import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, Cpu, HardDrive, Memorychip, PackageOpen, Play, ServerOff, Sparkles, Swords, Target, Thermometer, WifiOff } from '@/icons'
 import { getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import Icons from './Icons'
 import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText } from './common'
@@ -14,9 +14,10 @@ import DashboardPreviewEntry from './DashboardPreviewEntry'
 import { formatActivitySubtitle } from '../utils/activitySummary'
 import { keepNumberWithUnit } from '../utils/typography'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
+import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useShallow } from 'zustand/react/shallow'
-import { useStatusStore } from '@/state'
+import { useMasteryStore, useStatusStore } from '@/state'
 import { useDashboardStore, type DashboardBusinessSnapshot } from '@/state'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
@@ -277,6 +278,7 @@ export default function Dashboard() {
   const openStageSummary = useDashboardStore(state => state.openStageSummary)
   const deviceStats = useDashboardStore(state => state.deviceStats)
   const temperatureHistory = useDashboardStore(state => state.temperatureHistory)
+  const masteryStatus = useMasteryStore(state => state.status)
   const wasOnlineRef = useRef(isOnline)
   const { flowGridRef, flowCardRef, flowPreviewRef, flowGridStyle } = useDashboardFlowLayout(hasLoaded)
   const [quickStartLoading, setQuickStartLoading] = useState(false)
@@ -483,6 +485,13 @@ export default function Dashboard() {
 
   const lastUpdateDate = lastUpdate ? new Date(lastUpdate) : null
   const flowIsRunning = scheduleSummary.isRunning || runStatus.isRunning
+  const masteryCampaignRunning = automationAvailable && masteryStatus?.campaign.status === 'running'
+  const masteryItem = masteryCampaignRunning ? masteryActiveItem(masteryStatus) : null
+  const masteryDescription = masteryCampaignRunning
+    ? (masteryItem
+        ? [masteryItem.operatorName, masteryItem.skillName, masteryStateText(masteryStatus)].filter(Boolean).join(' · ')
+        : masteryStateText(masteryStatus))
+    : ''
   const connectionTitle = serviceStatus === 'offline'
     ? '当前网络离线'
     : serviceStatus === 'unavailable'
@@ -501,7 +510,9 @@ export default function Dashboard() {
         ? (scheduleSummary.currentTask || '流程执行中')
         : quickStartLoading
           ? '正在启动今日流程'
-          : '准备就绪'
+          : masteryCampaignRunning
+            ? '自动专精中'
+            : '准备就绪'
   const flowCommandDescription = keepNumberWithUnit(
     !automationAvailable
       ? connectionDescription
@@ -511,7 +522,9 @@ export default function Dashboard() {
           ? (scheduleSummary.message || '自动化任务正在按计划推进')
           : quickStartLoading
             ? '正在读取任务配置并提交执行'
-            : (scheduleSummary.message || '设备待命，可以开始今天的自动化任务'),
+            : masteryCampaignRunning
+              ? masteryDescription
+              : (scheduleSummary.message || '设备待命，可以开始今天的自动化任务'),
   )
   const flowStatusLabel = serviceStatus === 'offline'
     ? '网络离线'
@@ -523,7 +536,18 @@ export default function Dashboard() {
           ? '准备中'
           : flowIsRunning
             ? '执行中'
-            : quickStartLoading ? '启动中' : '待命'
+            : quickStartLoading
+              ? '启动中'
+              : masteryCampaignRunning
+                ? '专精中'
+                : '待命'
+  const flowContextLabel = automationAvailable && flowIsRunning
+    ? '当前任务'
+    : activityPreflightLoading || quickStartLoading
+      ? '当前操作'
+      : masteryCampaignRunning
+        ? '技能专精'
+        : '运行状态'
   const activityCompleted = activitySummary.completion?.complete === true
   const activityCompletion = activitySummary.completion
   const activityStageProgress = activityCompletion?.known === true
@@ -688,7 +712,7 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <div className="dashboard-flow-meta flex shrink-0 items-center gap-2">
-                  <div className={`dashboard-flow-status ${automationAvailable && flowIsRunning ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
+                  <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
                     <span className="dashboard-flow-status-dot" />
                     {flowStatusLabel}
                   </div>
@@ -700,23 +724,21 @@ export default function Dashboard() {
 
               <div className="dashboard-flow-command">
                 <div className="flex min-w-0 items-center gap-3.5">
-                  <div className={`dashboard-flow-command-icon ${automationAvailable && flowIsRunning ? 'is-running' : ''}`}>
+                  <div className={`dashboard-flow-command-icon ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''}`}>
                     {serviceStatus === 'offline'
                       ? <WifiOff className="h-5 w-5" strokeWidth={1.8} />
                       : serviceStatus === 'unavailable'
                         ? <ServerOff className="h-5 w-5" strokeWidth={1.8} />
                         : flowIsRunning
                           ? <Activity className="h-5 w-5" strokeWidth={1.8} />
-                          : <Play className="ml-0.5 h-5 w-5" strokeWidth={1.9} />}
+                          : masteryCampaignRunning
+                            ? <Sparkles className="h-5 w-5" strokeWidth={1.8} />
+                            : <Play className="ml-0.5 h-5 w-5" strokeWidth={1.9} />}
                   </div>
                   <div className="min-w-0">
-                    <div className={`text-xs font-medium ${labelClass}`}>
-                      {automationAvailable && flowIsRunning
-                        ? '当前任务'
-                        : activityPreflightLoading || quickStartLoading
-                          ? '当前操作'
-                          : '运行状态'}
-                    </div>
+                    {flowContextLabel && (
+                      <div className={`text-xs font-medium ${labelClass}`}>{flowContextLabel}</div>
+                    )}
                     <div className="app-hero-title mt-0.5 text-2xl font-bold text-primary">
                       <CjkText>{flowCommandTitle}</CjkText>
                     </div>
