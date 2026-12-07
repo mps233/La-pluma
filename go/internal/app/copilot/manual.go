@@ -48,9 +48,7 @@ type ManualStepResult struct {
 	Message             string `json:"message"`
 }
 
-// ManualStepRequest is passed to the injected executor. Wiring it to the MAA
-// dynamic Copilot task belongs to a later integration; this package does not
-// import the MAA service.
+// ManualStepRequest is passed to the injected MAA dynamic Copilot executor.
 type ManualStepRequest struct {
 	RunID           string
 	SetID           string
@@ -153,7 +151,7 @@ func (m *ManualManager) StartManualSet(ctx context.Context, request ManualStartR
 			Name:                plan.Name,
 			Raid:                raid,
 			SelectedItemIndexes: selected,
-			Options:             copyAnyMap(request.Options),
+			Options:             copyRecord(request.Options),
 		},
 		state:       ManualStateRunning,
 		taskResults: []any{},
@@ -197,7 +195,7 @@ func (m *ManualManager) ContinueManualSet(ctx context.Context, runID string, opt
 		)
 	}
 	if len(options) > 0 {
-		merged := copyAnyMap(session.session.Options)
+		merged := copyRecord(session.session.Options)
 		for key, value := range options {
 			merged[key] = value
 		}
@@ -250,13 +248,13 @@ func (m *ManualManager) ManualSession(runID string) (*ManualSession, bool) {
 	}
 	copySession := session.session
 	copySession.SelectedItemIndexes = append([]int{}, session.session.SelectedItemIndexes...)
-	copySession.Options = copyAnyMap(session.session.Options)
+	copySession.Options = copyRecord(session.session.Options)
 	return &copySession, true
 }
 
 func (m *ManualManager) executeStep(ctx context.Context, runID string, plan *Plan, itemIndex int, session *manualSessionState) error {
 	m.mu.Lock()
-	options := copyAnyMap(session.session.Options)
+	options := copyRecord(session.session.Options)
 	setID := session.session.SetID
 	raid := session.session.Raid
 	m.mu.Unlock()
@@ -408,24 +406,13 @@ func pendingItemIndexes(plan *Plan, selectedIndexes []int) []int {
 	return result
 }
 
-func copyAnyMap(source map[string]any) map[string]any {
-	result := make(map[string]any, len(source))
-	for key, value := range source {
-		result[key] = value
-	}
-	return result
-}
-
 func manualUnsupportedError() *apperrors.Error {
-	// TODO(go-port): wire the MAA dynamic Copilot executor and AgentRun
-	// lifecycle. The plan/cache/discovery core is ported; execution needs the
-	// shared MAA execution lease owned by internal/app/maa.
 	return apperrors.WithStatus(
 		"COPILOT_MANUAL_UNSUPPORTED",
-		"手动作业集执行尚未接入 Go 服务",
+		"手动作业集执行器未配置",
 		http.StatusNotImplemented,
 		false,
-		map[string]any{"todo": "wire MAA dynamic copilot task executor"},
+		map[string]any{},
 	)
 }
 

@@ -435,7 +435,7 @@ export default function OperatorTraining() {
         owned: counts.owned,
         all: counts.all > 0 ? counts.all : prev.all
       }));
-    } catch (error) {
+    } catch {
       if (controller.signal.aborted) return;
       // 静默失败，保留上一次统计
     } finally {
@@ -691,13 +691,13 @@ export default function OperatorTraining() {
               } else {
                 setStatusMessage('应用失败', 'error');
               }
-            } catch (applyError) {
+            } catch {
               setStatusMessage('应用失败', 'error');
             }
           } else {
             setStatusMessage('生成计划失败', 'error');
           }
-        } catch (planError) {
+        } catch {
           setStatusMessage('生成计划失败', 'error');
         }
       } else {
@@ -737,7 +737,7 @@ export default function OperatorTraining() {
       } else {
         setStatusMessage('删除失败', 'error');
       }
-    } catch (error) {
+    } catch {
       setStatusMessage('删除失败', 'error');
     } finally {
       queueMutationInFlightRef.current = false;
@@ -774,7 +774,7 @@ export default function OperatorTraining() {
       } else {
         setStatusMessage(`${snapshot.item.operator.name} 已恢复到养成队列`, 'success');
       }
-    } catch (error) {
+    } catch {
       if (itemWasAdded) {
         const queueData = await loadQueue();
         if (!queueData) {
@@ -858,7 +858,7 @@ export default function OperatorTraining() {
           if (requestId === settingsRequestRef.current) setSettings(savedSettings);
           return;
         }
-      } catch (error) {
+      } catch {
         // The latest requested value is restored below when its write fails.
       }
 
@@ -1358,7 +1358,7 @@ export default function OperatorTraining() {
                           className="text-[var(--app-danger-text)]"
                           icon={
                             pendingOperatorIds.has(item.operatorId) ? (
-                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+                              <span className="h-4 w-4 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
                             ) : (
                               <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
                             )

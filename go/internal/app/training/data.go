@@ -389,9 +389,6 @@ func (s *Service) loadMaterialsDatabase() *materialDatabase {
 			if name, ok := item["name"].(string); ok && name != "" {
 				info.Name = name
 			}
-			if icon, ok := item["icon"].(string); ok {
-				_ = icon
-			}
 			if bestStage, ok := item["bestStage"].(string); ok {
 				info.BestStage = &bestStage
 			}

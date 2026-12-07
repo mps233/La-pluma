@@ -640,7 +640,7 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 
 	checkpoint := s.taskCheckpoint(ctx)
 	stdout, _, _, runErr := s.runSpec(ctx, spec, task)
-	if runErr != nil && isTransientMAAUpdateFailure(runErr) && ctx.Err() == nil {
+	if runErr != nil && apperrors.IsTransientMAAUpdateFailure(runErr) && ctx.Err() == nil {
 		s.logger.Warn("MAA 资源更新网络失败，重试任务", "taskName", name, "error", runErr.Error())
 		select {
 		case <-time.After(transientRetryDelay):
@@ -1043,11 +1043,7 @@ func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map
 		return false
 	}
 
-	var checkpoint string
-	if commandID == "fight" {
-		checkpoint = s.fightCheckpoint(ctx)
-	}
-	stdout, stderr, _, runErr := s.runSpec(ctx, spec, task)
+	stdout, _, _, runErr := s.runSpec(ctx, spec, task)
 	if s.stopRequested(ctx) {
 		return true
 	}
@@ -1062,21 +1058,10 @@ func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map
 	if commandID == "closedown" {
 		e.recordAction(TaskActionResult{Task: name, Action: "closedown", Status: "success", Message: "游戏客户端已关闭"})
 	}
-	if commandID != "fight" {
-		e.successCount++
-	}
-	if commandID == "fight" {
-		e.reports = append(e.reports, GetFightReportResults(task, "", stdout, stderr)...)
-	}
-	summary := s.recordSummary(e, name, stdout)
-	if commandID == "fight" {
-		summary = s.mergeFightCallbacks(e, ctx, checkpoint, name, summary)
-		s.recordDrops(summary, e.scheduleID)
-	}
+	e.successCount++
+	s.recordSummary(e, name, stdout)
 	delay := 2 * time.Second
-	if commandID == "startup" {
-		delay = 15 * time.Second
-	} else if commandID == "closedown" {
+	if commandID == "closedown" {
 		delay = 3 * time.Second
 	}
 	return !s.delay(ctx, delay)
@@ -1390,10 +1375,3 @@ func (s *Service) executeMultiStage(ctx context.Context, e *flowExecution, task 
 }
 
 var transientRetryDelay = 2 * time.Second
-
-// isTransientMAAUpdateFailure detects maa-cli's automatic resource update
-// failing on the network before MaaCore starts. The next attempt usually
-// succeeds, and no game action has happened yet.
-func isTransientMAAUpdateFailure(err error) bool {
-	return apperrors.IsTransientMAAUpdateFailure(err)
-}

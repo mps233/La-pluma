@@ -12,10 +12,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
-const (
-	defaultPRTSBaseURL             = "https://prts.maa.plus"
-	defaultResourceRefreshInterval = 6 * time.Hour
-)
+const defaultResourceRefreshInterval = 6 * time.Hour
 
 // Options configures the activity service. Zero values are safe: filesystem
 // roots come from Paths, clocks use wall time and HTTP uses public endpoints.
@@ -94,7 +91,21 @@ type Service struct {
 	zoneCache *stageZoneCache
 }
 
-// New returns a Service with default dependencies.
+// ClearResourceCache invalidates in-memory activity/resource caches after a
+// MaaResource hot-update refreshes local stage and activity tables.
+func (s *Service) ClearResourceCache() {
+	s.cacheMu.Lock()
+	s.memoryCache = map[string]Info{}
+	s.cacheMu.Unlock()
+
+	s.resourceCollectionMu.Lock()
+	s.resourceCollectionCache = map[string]resourceCollectionCacheEntry{}
+	s.resourceCollectionMu.Unlock()
+
+	s.zoneMu.Lock()
+	s.zoneCache = nil
+	s.zoneMu.Unlock()
+}
 
 // NewWithOptions builds the activity service. Tests inject httptest URLs,
 // fake clocks, temp Paths and fake executors/leases.

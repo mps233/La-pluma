@@ -22,9 +22,6 @@ type PartialResultsError interface {
 	ActivityPartialResults() []CompletionEntry
 }
 
-// ShouldRefreshActivityNavigation mirrors shouldRefreshActivityNavigation
-// with the fixed six-hour retry interval.
-
 func shouldRefreshWithInterval(preflight NavigationResult, lastAttemptAt, now time.Time, interval time.Duration) bool {
 	if interval <= 0 {
 		interval = defaultResourceRefreshInterval
@@ -34,7 +31,6 @@ func shouldRefreshWithInterval(preflight NavigationResult, lastAttemptAt, now ti
 		now.Sub(lastAttemptAt) >= interval
 }
 
-// BuildActivityPreparationTasks mirrors buildActivityPreparationTasks.
 func BuildActivityPreparationTasks(candidates *Candidates, clientType, navigationStage string) []PreparationTask {
 	if candidates == nil {
 		return []PreparationTask{}

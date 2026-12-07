@@ -188,11 +188,10 @@ func activeActivity(info Info, dataUpdated, lastSuccess *int64) Info {
 	return info
 }
 
-func (s *Service) withFullActivityStages(ctx context.Context, info Info) Info {
+func (s *Service) withFullActivityStages(_ context.Context, info Info) Info {
 	if info.Code == nil || *info.Code == "" {
 		return info
 	}
-	_ = ctx
 	stages, err := s.resource.ListActivityStageCodes(*info.Code)
 	if err == nil && len(stages) > 0 {
 		info.Stages = stages

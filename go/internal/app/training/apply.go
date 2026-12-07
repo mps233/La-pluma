@@ -293,9 +293,7 @@ func (s *Service) UpdateSmartTrainingStages() error {
 			for index := range queue.Queue {
 				queue.Queue[index].Priority = index + 1
 			}
-			if !s.saveTrainingQueue(queue) {
-				err = apperrors.WithStatus("AGENT_TRAINING_QUEUE_SAVE_FAILED", "保存养成队列失败", http.StatusInternalServerError, false, nil)
-			}
+			err = s.saveTrainingQueue(queue)
 		}
 		s.mu.Unlock()
 		if err != nil {

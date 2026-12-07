@@ -236,9 +236,6 @@ func BuildMasteryFile(characterData any, skillTable any, itemTable any, now time
 	}
 }
 
-// FetchMastery fetches the three source tables and builds
-// operator-mastery.json.
-
 func masteryRarity(value any) int {
 	if number, ok := jsval.Numeric(value); ok {
 		return int(number) + 1

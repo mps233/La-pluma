@@ -28,10 +28,6 @@ export default defineConfig([
     },
     rules: {
       'no-unused-vars': 'off',
-      'no-control-regex': 'off',
-      'no-empty-pattern': 'off',
-      '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-empty-object-type': 'off',
       '@typescript-eslint/no-unused-vars': ['error', {
         argsIgnorePattern: '^_',
         varsIgnorePattern: '^[A-Z_]',
@@ -58,7 +54,6 @@ export default defineConfig([
     ignores: [
       'src/components/liquid-glass/**',
       'src/components/glass/**',
-      'src/components/PreviewModeControls.tsx',
       'src/styles/glisse-layer.ts',
       'src/state/**',
     ],
@@ -92,11 +87,10 @@ export default defineConfig([
     },
   },
   {
-    // Adapter and documented GlassTabs exception may import from liquid-glass,
-    // but still follow the glisse-layer and state-barrel boundaries.
+    // Adapter modules may import from liquid-glass, while keeping the
+    // glisse-layer and state-barrel boundaries.
     files: [
       'src/components/glass/**/*.{ts,tsx}',
-      'src/components/PreviewModeControls.tsx',
     ],
     rules: {
       'no-restricted-imports': ['error', {

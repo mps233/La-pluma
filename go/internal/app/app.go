@@ -162,6 +162,10 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		Runner:     maaServiceAdapter{service: maaActions},
 		MaaCLIPath: cfg.MAAExecutable(),
 		IsDocker:   func() bool { return cfg.Tuning.IsDocker },
+		OnResourcesUpdated: func() {
+			copilotService.Resource().ClearCache()
+			activityService.ClearResourceCache()
+		},
 	})
 	profiles := configapp.NewProfiles(cfg.Paths.MaaConfigDir)
 	schedulerService := newScheduler(cfg, logger, runs, maaActions, dropService, trainingService, activityService, recognitionService, notificationService, configStore, updatesAutoUpdater{service: updatesService}, profiles)

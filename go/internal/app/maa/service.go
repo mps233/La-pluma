@@ -71,6 +71,8 @@ type RunRequest struct {
 	Metadata       any
 	Trigger        any
 	IdempotencyKey *string
+	// OnFinish runs once after the command completes (including background runs).
+	OnFinish func()
 }
 
 func NewService(cfg config.Config, logger *slog.Logger, runner *infraMaa.Runner, executionManager *execution.Manager, runs *runapp.Service) *Service {
@@ -154,6 +156,9 @@ func (s *Service) Run(ctx context.Context, request RunRequest) (domainrun.DTO, b
 // parent run owns the idempotency key, stop link and terminal state; the MAA
 // command only contributes a task result.
 func (s *Service) runUnderParent(ctx context.Context, parentRunID string, request RunRequest) (domainrun.DTO, bool, error) {
+	if request.OnFinish != nil {
+		defer request.OnFinish()
+	}
 	scope, ok := runapp.ScopeFrom(ctx)
 	if !ok || scope.RunID() != parentRunID {
 		scope, ok = s.runs.Scope(parentRunID)
@@ -233,6 +238,9 @@ func (s *Service) appendParentTaskResult(scope *runapp.Scope, parent domainrun.D
 }
 
 func (s *Service) execute(ctx context.Context, scope *runapp.Scope, request RunRequest) (domainrun.DTO, bool, error) {
+	if request.OnFinish != nil {
+		defer request.OnFinish()
+	}
 	run, err := scope.Execute(ctx, func(actionCtx context.Context) (any, error) {
 		lease, leaseErr := s.execution.Acquire(actionCtx, execution.Request{
 			Source:   request.TaskType,
@@ -300,7 +308,8 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 	if err := jsonstore.Write(taskPath, taskContent, true); err != nil {
 		return domainrun.DTO{}, false, apperrors.WithStatus("MAA_TASK_FILE_FAILED", "无法写入动态任务文件", 500, false, map[string]any{"error": err.Error()})
 	}
-	cleanup := func() { _ = os.Remove(taskPath) }
+	var cleanupOnce sync.Once
+	cleanup := func() { cleanupOnce.Do(func() { _ = os.Remove(taskPath) }) }
 	address := strings.TrimSpace(options.Address)
 	if address == "" {
 		address = s.defaultAddress()
@@ -319,20 +328,13 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 		Input:          input,
 		Metadata:       map[string]any{"taskName": taskName, "taskType": taskType},
 		IdempotencyKey: idempotencyKey,
+		OnFinish:       cleanup,
 	})
-	if err != nil {
+	if err != nil || replayed {
 		cleanup()
-		return domainrun.DTO{}, false, err
-	}
-	if !wait {
-		go func() {
-			// The task goroutine removes the file after it exits; a stale file
-			// would otherwise remain until the next cleanup pass.
-			time.Sleep(30 * time.Second)
-			cleanup()
-		}()
-	} else {
-		cleanup()
+		if err != nil {
+			return domainrun.DTO{}, false, err
+		}
 	}
 	return run, replayed, nil
 }
@@ -552,8 +554,6 @@ func randomSuffix() string {
 	}
 	return hex.EncodeToString(bytes[:])
 }
-
-// MarshalTaskConfig is exported for diagnostics/tests.
 
 func asAnyArray(value any) ([]any, bool) {
 	if value == nil {

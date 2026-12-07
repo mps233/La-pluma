@@ -55,17 +55,18 @@ type ConnectionDefaults struct {
 // Options configures a Service. Zero values are safe: timers use wall time and
 // delays are real.
 type Options struct {
-	Logger              *slog.Logger
-	Paths               config.Paths
-	ConfigSource        ConfigSource
-	ConnectionDefaults  ConnectionDefaults
-	DropRecorder        DropRecorder
-	AutoUpdater         AutoUpdater
-	StageOpenChecker    StageOpenChecker
-	OnProgress          func(progress map[string]any, taskResults []ScheduleTaskResult)
-	Now                 func() time.Time
-	Delay               func(ctx context.Context, duration time.Duration) bool
-	DisableCronSchedule bool
+	Logger                     *slog.Logger
+	Paths                      config.Paths
+	ConfigSource               ConfigSource
+	ConnectionDefaults         ConnectionDefaults
+	ConnectionDefaultsProvider func() ConnectionDefaults
+	DropRecorder               DropRecorder
+	AutoUpdater                AutoUpdater
+	StageOpenChecker           StageOpenChecker
+	OnProgress                 func(progress map[string]any, taskResults []ScheduleTaskResult)
+	Now                        func() time.Time
+	Delay                      func(ctx context.Context, duration time.Duration) bool
+	DisableCronSchedule        bool
 	// WrapDailyFlow optionally runs a cron-triggered flow under an outer
 	// tracked run. HTTP callers wrap their own request before calling
 	// StartDailyFlow and leave this nil.

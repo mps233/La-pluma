@@ -21,17 +21,8 @@ const (
 	automationTaskFile = "automation-tasks.json"
 )
 
-var materialFetchScripts = []string{
-	"fetch-all-materials.ts",
-	"fetch-material-formulas.ts",
-	"merge-formulas.ts",
-	"fetch-operator-materials.ts",
-}
-
-// MaterialFetcher is the optional Go implementation of the four Node scripts
-// that refresh and merge material data. When it is nil the action fails with
-// the stable TRAINING_MATERIAL_FETCH_UNSUPPORTED error instead of spawning
-// Node.
+// MaterialFetcher refreshes and merges operator material data. When nil,
+// FetchOperatorMaterials returns TRAINING_MATERIAL_FETCH_UNSUPPORTED.
 type MaterialFetcher interface {
 	FetchOperatorMaterials(ctx context.Context) (FetchMaterialsResponse, error)
 }
@@ -58,8 +49,6 @@ type Service struct {
 
 	materialNames map[string]string
 }
-
-// New returns a Service with the default clock and no material fetcher.
 
 // NewWithOptions returns a fully configurable Service.
 func NewWithOptions(options Options) *Service {
@@ -168,13 +157,13 @@ func normalizeQueueItem(value any) (QueueItem, bool) {
 
 // saveTrainingQueue mirrors the Node helper: failures are logged and reported
 // as false; callers follow the Node behavior and do not abort the operation.
-func (s *Service) saveTrainingQueue(queue *queueFile) bool {
+func (s *Service) saveTrainingQueue(queue *queueFile) error {
 	queue.LastUpdated = s.nowISO()
 	if err := jsonstore.Write(s.queuePath(), queue, true); err != nil {
 		s.logger.Error("保存养成队列失败", "error", err)
-		return false
+		return apperrors.WithStatus("AGENT_TRAINING_QUEUE_SAVE_FAILED", "保存养成队列失败", http.StatusInternalServerError, false, map[string]any{"cause": err.Error()})
 	}
-	return true
+	return nil
 }
 
 // GetOperatorList returns the training catalog filtered and sorted like the
@@ -496,7 +485,7 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 	}
 
 	if changed {
-		s.saveTrainingQueue(queue)
+		_ = s.saveTrainingQueue(queue)
 	}
 
 	return TrainingQueueResult{
@@ -573,7 +562,9 @@ func (s *Service) AddToQueue(operatorID string, options AddToQueueOptions) (Queu
 		AddedAt:      s.nowISO(),
 	}
 	queue.Queue = append(queue.Queue, item)
-	s.saveTrainingQueue(queue)
+	if err := s.saveTrainingQueue(queue); err != nil {
+		return QueueItem{}, err
+	}
 	return item, nil
 }
 
@@ -612,8 +603,11 @@ func (s *Service) RemoveFromQueue(operatorID string) error {
 		queue.Queue[position].Priority = position + 1
 	}
 	settings := cloneSettings(queue.Settings)
-	s.saveTrainingQueue(queue)
+	saveErr := s.saveTrainingQueue(queue)
 	s.mu.Unlock()
+	if saveErr != nil {
+		return saveErr
+	}
 
 	s.logger.Info("干员已从养成队列移除", "operatorName", operatorName, "remainingCount", len(queue.Queue))
 
@@ -655,8 +649,7 @@ func (s *Service) UpdateQueueOrder(operatorIDs []string) error {
 		}
 	}
 	queue.Queue = next
-	s.saveTrainingQueue(queue)
-	return nil
+	return s.saveTrainingQueue(queue)
 }
 
 // UpdateSettings merges arbitrary overrides over the stored settings and
@@ -670,31 +663,23 @@ func (s *Service) UpdateSettings(overrides map[string]any) (TrainingSettings, er
 		return nil, err
 	}
 	queue.Settings = normalizeTrainingSettings(mergeSettings(queue.Settings, overrides))
-	s.saveTrainingQueue(queue)
+	if err := s.saveTrainingQueue(queue); err != nil {
+		return nil, err
+	}
 	return queue.Settings, nil
 }
 
-// FetchOperatorMaterials delegates to the injected Go fetcher when available.
-// The Node implementation shells out to four TypeScript scripts; this port
-// deliberately refuses that path.
-//
-// TODO: implement the four fetch/merge steps in Go (network download, formula
-// merge and operator material generation) and install a MaterialFetcher via
-// Options.Fetcher.
+// FetchOperatorMaterials delegates to the configured MaterialFetcher.
 func (s *Service) FetchOperatorMaterials(ctx context.Context) (FetchMaterialsResponse, error) {
 	if s.fetcher != nil {
 		return s.fetcher.FetchOperatorMaterials(ctx)
 	}
 	return FetchMaterialsResponse{}, apperrors.WithStatus(
 		"TRAINING_MATERIAL_FETCH_UNSUPPORTED",
-		"Go 后端暂不支持材料数据更新",
+		"材料数据更新器未配置",
 		http.StatusNotImplemented,
 		false,
-		map[string]any{
-			"scripts": materialFetchScripts,
-			"reason":  "node_scripts_not_executed",
-			"todo":    "Port fetch-all-materials, fetch-material-formulas, merge-formulas and fetch-operator-materials to Go and install a MaterialFetcher",
-		},
+		map[string]any{"reason": "fetcher_not_configured"},
 	)
 }
 

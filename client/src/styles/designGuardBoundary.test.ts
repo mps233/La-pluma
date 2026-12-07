@@ -7,6 +7,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+const CLIENT_DIR = fileURLToPath(new URL('../..', import.meta.url))
 const SRC_DIR = fileURLToPath(new URL('..', import.meta.url))
 const VENDORED_DIRS = ['components/liquid-glass/', 'components/islandcn/', 'lib/island/']
 
@@ -40,15 +41,6 @@ const inlineSvgAllowlist = new Set([
   'components/Layout.tsx',
   'components/ProfessionIcon.tsx',
   'components/common/StatusMark.tsx',
-])
-
-const unguardedMotionAllowlist = new Set([
-  'components/DataStatistics.tsx',
-  'components/OperatorTraining.tsx',
-])
-
-const prodTestIdAllowlist = new Set([
-  'components/DataStatistics.tsx',
 ])
 
 describe('design and architecture guard boundaries', () => {
@@ -165,7 +157,7 @@ describe('design and architecture guard boundaries', () => {
     const violations: string[] = []
     for (const file of walkFiles(SRC_DIR, ['.ts', '.tsx'])) {
       const rel = relative(SRC_DIR, file).replace(/\\/g, '/')
-      if (rel.includes('.test.') || isVendored(rel) || unguardedMotionAllowlist.has(rel)) continue
+      if (rel.includes('.test.') || isVendored(rel)) continue
       const content = readFileSync(file, 'utf8')
       content.split('\n').forEach((line, idx) => {
         if (!bareMotion.test(line)) return
@@ -176,11 +168,11 @@ describe('design and architecture guard boundaries', () => {
     expect(violations).toEqual([])
   })
 
-  it('ratchets data-testid out of production JSX so tests query by role/label/text', () => {
+  it('forbids data-testid in production JSX so tests query by role/label/text', () => {
     const violations: string[] = []
     for (const file of walkFiles(SRC_DIR, ['.tsx'])) {
       const rel = relative(SRC_DIR, file).replace(/\\/g, '/')
-      if (rel.includes('.test.') || isVendored(rel) || prodTestIdAllowlist.has(rel)) continue
+      if (rel.includes('.test.') || isVendored(rel)) continue
       const content = readFileSync(file, 'utf8')
       if (content.includes('data-testid')) {
         violations.push(rel)
@@ -280,5 +272,82 @@ describe('design and architecture guard boundaries', () => {
         })
     }
     expect(bgViolations).toEqual([])
+  })
+
+  it('keeps CSS cascade layer order aligned across index.html, main.tsx, and glisse-layer.ts', () => {
+    const expected = '@layer properties, theme, base, glisse, components, utilities;'
+    const indexHtml = readFileSync(join(CLIENT_DIR, 'index.html'), 'utf8')
+    const mainTsx = readFileSync(join(SRC_DIR, 'main.tsx'), 'utf8')
+    const glisseLayer = readFileSync(join(SRC_DIR, 'styles/glisse-layer.ts'), 'utf8')
+
+    expect(indexHtml).toContain(`<style>${expected}</style>`)
+    expect(mainTsx).toContain(`'${expected}'`)
+    expect(glisseLayer).toContain("style.id = 'glisse-styles'")
+    expect(glisseLayer).toContain('@layer glisse')
+  })
+
+  it('keeps boot/PWA theme canvas colors aligned across index.html, ios-theme.css, and vite.config.ts', () => {
+    const indexHtml = readFileSync(join(CLIENT_DIR, 'index.html'), 'utf8')
+    const iosCss = readFileSync(join(SRC_DIR, 'ios-theme.css'), 'utf8')
+    const viteConfig = readFileSync(join(CLIENT_DIR, 'vite.config.ts'), 'utf8')
+
+    const lightMatch = iosCss.match(/--la-gray-50:\s*(#[0-9a-fA-F]{6});/)
+    const darkMatch = iosCss.match(/--la-slate-950:\s*(#[0-9a-fA-F]{6});/)
+    expect(lightMatch, 'ios-theme.css missing --la-gray-50').toBeTruthy()
+    expect(darkMatch, 'ios-theme.css missing --la-slate-950').toBeTruthy()
+
+    const lightHex = lightMatch![1].toLowerCase()
+    const darkHex = darkMatch![1].toLowerCase()
+    expect(indexHtml).toContain(`media="(prefers-color-scheme: light)" content="${lightHex}"`)
+    expect(indexHtml).toContain(`media="(prefers-color-scheme: dark)" content="${darkHex}"`)
+    expect(indexHtml).toContain(`--boot-bg: ${lightHex};`)
+    expect(indexHtml).toContain(`--boot-bg: ${darkHex};`)
+    expect(viteConfig).toContain(`theme_color: '${darkHex}'`)
+    expect(viteConfig).toContain(`background_color: '${darkHex}'`)
+  })
+
+  it('keeps BRAND_ASSET_VERSION synchronized with favicon and apple-touch-icon links in index.html', () => {
+    const brandAssets = readFileSync(join(SRC_DIR, 'utils/brandAssets.ts'), 'utf8')
+    const versionMatch = brandAssets.match(/BRAND_ASSET_VERSION\s*=\s*'([^']+)'/)
+    expect(versionMatch, 'BRAND_ASSET_VERSION missing').toBeTruthy()
+    const version = versionMatch![1]
+
+    const indexHtml = readFileSync(join(CLIENT_DIR, 'index.html'), 'utf8')
+    const iconVersions = [...indexHtml.matchAll(/(?:favicon|apple-touch-icon)[^"'`]*\?v=([^"'&\s]+)/g)].map(m => m[1])
+    expect(iconVersions.length).toBeGreaterThanOrEqual(4)
+    expect(new Set(iconVersions)).toEqual(new Set([version]))
+  })
+
+  it('keeps continuous corner radius constants in sync with --app-continuous-radius', () => {
+    const iosCss = readFileSync(join(SRC_DIR, 'ios-theme.css'), 'utf8')
+    expect(iosCss).toMatch(/--app-continuous-radius:\s*(?:1rem|var\(--la-radius-16\));/)
+
+    const smoothPanel = readFileSync(join(SRC_DIR, 'components/common/SmoothPanel.tsx'), 'utf8')
+    const smoothSurface = readFileSync(join(SRC_DIR, 'components/common/SmoothSurface.tsx'), 'utf8')
+    expect(smoothPanel).toMatch(/panel:\s*16\b/)
+    expect(smoothPanel).toMatch(/compact:\s*16\b/)
+    expect(smoothSurface).toMatch(/IOS_CONTINUOUS_RADIUS\s*=\s*16\b/)
+  })
+
+  it('keeps applyRunStatus writes exclusively in useRunStatusMonitor', () => {
+    const allowed = new Set(['state/statusStore.ts', 'hooks/useRunStatusMonitor.ts'])
+    const violations: string[] = []
+    for (const file of walkFiles(SRC_DIR, ['.ts', '.tsx'])) {
+      const rel = relative(SRC_DIR, file).replace(/\\/g, '/')
+      if (rel.includes('.test.') || isVendored(rel) || allowed.has(rel)) continue
+      const content = readFileSync(file, 'utf8')
+      if (/\bapplyRunStatus\b/.test(content)) {
+        violations.push(rel)
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('keeps .ascii-field positioned absolute rather than fixed for Safari status-bar sampling', () => {
+    const css = readFileSync(join(SRC_DIR, 'components/backgrounds/AsciiBackdrop.css'), 'utf8')
+    const rule = css.match(/\.ascii-field\s*\{([^}]*)\}/)
+    expect(rule, '.ascii-field rule missing').toBeTruthy()
+    expect(rule![1]).toContain('position: absolute;')
+    expect(rule![1]).not.toMatch(/position\s*:\s*fixed/)
   })
 })

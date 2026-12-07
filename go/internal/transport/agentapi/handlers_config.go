@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) loadUserConfig(w http.ResponseWriter, r *http.Request) {
@@ -21,7 +22,7 @@ func (h *Handler) loadUserConfig(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) saveUserConfig(w http.ResponseWriter, r *http.Request) {
 	var body any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_CONFIG_SAVE_FAILED", Message: "配置内容必须是 JSON", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_CONFIG_SAVE_FAILED", "配置内容必须是 JSON", nil))
 		return
 	}
 	if err := h.app.ConfigStore.Save(r.PathValue("configType"), body); err != nil {
@@ -60,7 +61,7 @@ func (h *Handler) loadMaaProfile(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) saveMaaProfile(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_CONFIG_SAVE_FAILED", Message: "配置内容必须是 JSON 对象", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_CONFIG_SAVE_FAILED", "配置内容必须是 JSON 对象", nil))
 		return
 	}
 	if err := h.app.Profiles.Save(r.PathValue("profileName"), body); err != nil {
@@ -86,12 +87,18 @@ func (h *Handler) openConfigDirectory(w http.ResponseWriter, r *http.Request) {
 	default:
 		command, args = "xdg-open", []string{dir}
 	}
-	if err := exec.Command(command, args...).Start(); err != nil {
-		httpx.Failure(w, http.StatusInternalServerError, &httpx.APIError{
-			Code: "AGENT_OPEN_CONFIG_DIRECTORY_FAILED", Message: "无法打开配置目录", Retryable: false, Details: map[string]any{"path": dir, "error": err.Error()},
-		})
+	cmd := exec.Command(command, args...)
+	if err := cmd.Start(); err != nil {
+		writeError(w, apperrors.WithStatus(
+			"AGENT_OPEN_CONFIG_DIRECTORY_FAILED",
+			"无法打开配置目录",
+			http.StatusInternalServerError,
+			false,
+			map[string]any{"path": dir, "error": err.Error()},
+		))
 		return
 	}
+	go func() { _ = cmd.Wait() }()
 	httpx.Success(w, http.StatusOK, map[string]any{"path": dir}, "配置目录已打开", nil)
 }
 

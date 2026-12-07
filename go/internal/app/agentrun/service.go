@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 	"github.com/mps233/la-pluma/go/internal/util/timefmt"
 )
 
@@ -378,7 +380,7 @@ func (s *Service) begin(input Request) (agentrun.DTO, bool, error) {
 	if key != nil {
 		s.idempotency[idempotencyKey(operationID, *key)] = idempotencyEntry{RunID: runID, InputFingerprint: fingerprint}
 	}
-	pruned := s.pruneLocked(now)
+	s.pruneLocked(now)
 	if err := s.persistLocked(); err != nil {
 		delete(s.runs, runID)
 		if key != nil {
@@ -386,7 +388,6 @@ func (s *Service) begin(input Request) (agentrun.DTO, bool, error) {
 		}
 		return agentrun.DTO{}, false, err
 	}
-	_ = pruned
 	return run.ToDTO(), false, nil
 }
 
@@ -756,8 +757,8 @@ func NormalizeFailure(cause any) *agentrun.Failure {
 	if message, ok := record["message"].(string); ok && message != "" {
 		failure.Message = message
 	}
-	if status, ok := numericInt(record["statusCode"]); ok && status >= 400 && status <= 599 {
-		failure.StatusCode = status
+	if status, ok := jsval.Numeric(record["statusCode"]); ok && int(status) >= 400 && int(status) <= 599 {
+		failure.StatusCode = int(status)
 	}
 	if details, ok := record["details"].(map[string]any); ok {
 		failure.Details = details
@@ -822,17 +823,7 @@ func defaultObject(value any) any {
 }
 
 func normalizeOperationID(value string) (string, error) {
-	trimmed := value
-	for len(trimmed) > 0 && (trimmed[0] == ' ' || trimmed[0] == '\t' || trimmed[0] == '\n' || trimmed[0] == '\r') {
-		trimmed = trimmed[1:]
-	}
-	for len(trimmed) > 0 {
-		last := trimmed[len(trimmed)-1]
-		if last != ' ' && last != '\t' && last != '\n' && last != '\r' {
-			break
-		}
-		trimmed = trimmed[:len(trimmed)-1]
-	}
+	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "", apperrors.Validation("AGENT_OPERATION_ID_INVALID", "operationId 不能为空", map[string]any{"operationId": value})
 	}
@@ -889,21 +880,6 @@ func formatTime(value time.Time) string {
 
 func parseTime(value string) (time.Time, error) {
 	return time.Parse(time.RFC3339, value)
-}
-
-func numericInt(value any) (int, bool) {
-	switch typed := value.(type) {
-	case json.Number:
-		parsed, err := typed.Int64()
-		return int(parsed), err == nil
-	case float64:
-		return int(typed), true
-	case int:
-		return typed, true
-	case int64:
-		return int(typed), true
-	}
-	return 0, false
 }
 
 func newUUID() (string, error) {

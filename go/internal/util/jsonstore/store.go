@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -89,9 +90,7 @@ func marshal(value any, pretty bool) ([]byte, error) {
 		return nil, err
 	}
 	data := buf.Bytes()
-	// Encoder appends a newline; keeping it is harmless and mirrors JSON.stringify?
-	// Node writes without a trailing newline for the agent run store. Trim it so
-	// byte-oriented comparisons stay simple.
+	// Trim Encoder's trailing newline so byte-oriented store comparisons stay stable.
 	return bytes.TrimSuffix(data, []byte("\n")), nil
 }
 
@@ -160,7 +159,7 @@ func writeStable(buf *strings.Builder, value any) error {
 		for key := range typed {
 			keys = append(keys, key)
 		}
-		sortStrings(keys)
+		slices.Sort(keys)
 		for index, key := range keys {
 			if index > 0 {
 				buf.WriteByte(',')
@@ -181,15 +180,6 @@ func writeStable(buf *strings.Builder, value any) error {
 		}
 		buf.Write(encoded)
 		return nil
-	}
-}
-
-func sortStrings(values []string) {
-	// Small local insertion sort keeps the helper dependency-free.
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
 	}
 }
 

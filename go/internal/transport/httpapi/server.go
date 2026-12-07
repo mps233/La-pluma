@@ -8,10 +8,9 @@ import (
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
 )
 
-// Server owns the HTTP handler. Services are mounted here as they are ported;
-// the router priority deliberately mirrors server/server.ts:
+// Server owns the HTTP handler and router priority:
 //   - /health and /webrtc-signaling/api/login are explicit
-//   - /api/maa-assets is public (mounted before auth in the Node server)
+//   - /api/maa-assets is public (mounted before auth)
 //   - /api and /api/agent are token-protected when LA_PLUMA_TOKEN is set
 //   - the SPA lives under basePath and never receives API paths
 type Server struct {

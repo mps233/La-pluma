@@ -814,12 +814,8 @@ func TestFetchOperatorMaterialsUnsupported(t *testing.T) {
 	if appErr.StatusCode != 501 || appErr.Retryable {
 		t.Fatalf("unexpected error metadata: %+v", appErr)
 	}
-	scripts, ok := appErr.Details["scripts"].([]string)
-	if !ok || len(scripts) != 4 {
-		t.Fatalf("expected four scripts in details: %#v", appErr.Details)
-	}
-	if appErr.Details["todo"] == "" {
-		t.Fatal("expected TODO detail")
+	if appErr.Details["reason"] != "fetcher_not_configured" {
+		t.Fatalf("unexpected details: %#v", appErr.Details)
 	}
 }
 

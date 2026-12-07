@@ -117,8 +117,6 @@ func LatestSanityState(logOutput any) (SanityReading, bool) {
 	return latest, found
 }
 
-// LatestSanityState returns the newest SanityBeforeStage reading in a log window, in log order.
-
 // FightDropItem is one aggregated drop inside a fight window.
 type FightDropItem struct {
 	ItemID string  `json:"itemId"`

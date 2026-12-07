@@ -7,7 +7,6 @@ import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
-// ES 模块中获取 __dirname
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
@@ -17,21 +16,6 @@ export const normalizeBasePath = (value: string = '/'): string => {
 
   const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
   return `${withLeadingSlash.replace(/\/+$/, '')}/`
-}
-
-export const createNavigateFallbackDenylist = (basePath: string): RegExp[] => {
-  const denylist = [
-    /^\/api(?:[/?]|$)/,
-    /^\/health(?:[/?]|$)/,
-    /^\/webrtc-signaling(?:[/?]|$)/,
-  ]
-
-  if (basePath !== '/') {
-    const escapedBasePath = basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    denylist.push(new RegExp(`^${escapedBasePath}(?:api|health|webrtc-signaling)(?:[/?]|$)`))
-  }
-
-  return denylist
 }
 
 /**
@@ -59,7 +43,7 @@ export const createWorkboxConfig = (basePath: string): Options['workbox'] => {
       // downloaded at install time.
       'assets/index-*.css',
       '**/*.{html,ico,svg,woff,woff2}',
-      'assets/{index,rolldown-runtime,react-vendor,motion-vendor,workbox-window.prod.es5}-*.js',
+      'assets/{index,rolldown-runtime,react-vendor,workbox-window.prod.es5}-*.js',
     ],
     runtimeCaching: [
       {

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 
 /**
- * DESIGN.md's token contract: primitive tokens are the only layer that writes
+ * Token contract: primitive tokens are the only layer that writes
  * colour literals; semantic and component tokens reference them. The status
  * pulse is the one dynamic exception because its RGB channels are chosen at
  * runtime.

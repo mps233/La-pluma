@@ -9,6 +9,7 @@ import (
 	appconfig "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/app/mastery"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) masteryPreflight(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +92,7 @@ func (h *Handler) addMasteryItems(w http.ResponseWriter, r *http.Request) {
 	body := decodeBody(r)
 	array, ok := body["items"].([]any)
 	if !ok {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_MASTERY_TARGET_INVALID", Message: "items 必须是数组", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_MASTERY_TARGET_INVALID", "items 必须是数组", nil))
 		return
 	}
 	inputs := make([]mastery.AddItemInput, 0, len(array))

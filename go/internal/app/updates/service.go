@@ -78,8 +78,7 @@ type Options struct {
 	Runner       CommandRunner
 	SystemRunner SystemRunner
 	// MaaCLIPath is used to build the `maa self update` plan string. An empty
-	// value resolves from MAA_CLI_PATH, DOCKER_ENV, or "maa", matching
-	// DEFAULT_MAA_CLI_PATH.
+	// value defaults to "maa".
 	MaaCLIPath string
 	// Platform returns the Node-style platform name (darwin, linux, win32).
 	// An empty function uses runtime.GOOS with windows mapped to win32.
@@ -110,6 +109,25 @@ type Service struct {
 
 	updateMu     sync.Mutex
 	activeUpdate *resourceUpdateCall
+	pathMu       sync.RWMutex
+}
+
+// SetMAACLIPath updates the MAA CLI executable path used when planning CLI
+// self-updates after the desktop app changes the executable at runtime.
+func (s *Service) SetMAACLIPath(path string) {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		trimmed = "maa"
+	}
+	s.pathMu.Lock()
+	s.maaCLIPath = trimmed
+	s.pathMu.Unlock()
+}
+
+func (s *Service) getMAACLIPath() string {
+	s.pathMu.RLock()
+	defer s.pathMu.RUnlock()
+	return s.maaCLIPath
 }
 
 type resourceUpdateCall struct {
@@ -117,8 +135,6 @@ type resourceUpdateCall struct {
 	result ResourceUpdateResult
 	err    error
 }
-
-// New returns a Service with default clock, platform and system runner.
 
 // NewWithOptions returns a fully configurable Service.
 func NewWithOptions(options Options) *Service {
@@ -457,12 +473,13 @@ func (s *Service) planUpdateCLI(ctx context.Context) (UpdateCLIPlan, bool, error
 	docker := s.isDocker()
 	selfUpdateAvailable := s.canUseSelfUpdate(ctx)
 
+	cliPath := s.getMAACLIPath()
 	var command string
 	switch {
 	case platform == "darwin" && !docker:
 		command = "brew upgrade maa-cli"
 	case selfUpdateAvailable:
-		command = s.maaCLIPath + " self update"
+		command = cliPath + " self update"
 	}
 
 	plan := UpdateCLIPlan{
@@ -478,7 +495,7 @@ func (s *Service) planUpdateCLI(ctx context.Context) (UpdateCLIPlan, bool, error
 			false,
 			map[string]any{
 				"platform":            platform,
-				"cliPath":             s.maaCLIPath,
+				"cliPath":             cliPath,
 				"selfUpdateAvailable": selfUpdateAvailable,
 			},
 		)
@@ -531,11 +548,16 @@ func cliUpdateError(cause error, plan UpdateCLIPlan) error {
 	)
 }
 
-// canUseSelfUpdate mirrors canUseMaaSelfUpdate: a failed probe means the build
-// lacks the cli_installer feature.
+// canUseSelfUpdate probes whether this maa-cli build supports `self`. Uses
+// UntrackedRunner when available so dry-run planning never opens an AgentRun
+// or acquires the MAA execution lease.
 func (s *Service) canUseSelfUpdate(ctx context.Context) bool {
 	if s.runner == nil {
 		return false
+	}
+	if runner, ok := s.runner.(UntrackedRunner); ok {
+		_, err := runner.RunCommandUntracked(ctx, "self", []string{"--help"})
+		return err == nil
 	}
 	_, err := s.runMAA(ctx, "self", []string{"--help"}, "", "")
 	return err == nil
@@ -557,7 +579,7 @@ func ParseAutoUpdateConfig(config map[string]any) AutoUpdateConfig {
 	}
 	return AutoUpdateConfig{
 		Enabled:    jsval.Truthy(config["enabled"]),
-		Time:       textValue(config["time"]),
+		Time:       jsval.Text(config["time"]),
 		UpdateCore: jsval.Truthy(config["updateCore"]),
 		UpdateCLI:  jsval.Truthy(config["updateCli"]),
 	}
@@ -692,10 +714,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func textValue(value any) string {
-	return jsval.Text(value)
 }
 
 func defaultPlatform() string {

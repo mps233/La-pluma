@@ -140,7 +140,7 @@ func (h *Handler) getRun(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("runId")
 	run, ok := h.app.Runs.Get(runID)
 	if !ok {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_RUN_NOT_FOUND", Message: "未找到 Agent run: " + runID, Retryable: false, Details: map[string]any{"runId": runID}})
+		writeError(w, apperrors.NotFound("AGENT_RUN_NOT_FOUND", "未找到 Agent run: "+runID, map[string]any{"runId": runID}))
 		return
 	}
 	httpx.Success(w, http.StatusOK, run, "", nil)
@@ -150,7 +150,7 @@ func (h *Handler) stopRun(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("runId")
 	scope, ok := h.app.Runs.Scope(runID)
 	if !ok {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_RUN_NOT_FOUND", Message: "未找到 Agent run: " + runID, Retryable: false, Details: map[string]any{"runId": runID}})
+		writeError(w, apperrors.NotFound("AGENT_RUN_NOT_FOUND", "未找到 Agent run: "+runID, map[string]any{"runId": runID}))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -371,12 +371,11 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 
 	command := strings.TrimSpace(stringField(body, "command"))
 	if _, allowed := agentTaskCommandSet[command]; !allowed {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{
-			Code:      "AGENT_VALIDATION_COMMAND_NOT_ALLOWED",
-			Message:   "不允许的 command: " + command,
-			Retryable: false,
-			Details:   map[string]any{"command": command, "allowed": agentTaskCommandList},
-		})
+		writeError(w, apperrors.Validation(
+			"AGENT_VALIDATION_COMMAND_NOT_ALLOWED",
+			"不允许的 command: "+command,
+			map[string]any{"command": command, "allowed": agentTaskCommandList},
+		))
 		return
 	}
 	args, err := normalizeTaskArgs(body["args"])
@@ -432,12 +431,11 @@ func (h *Handler) fight(w http.ResponseWriter, r *http.Request) {
 		stages[index].Stage = h.replaceActivityStage(stages[index].Stage, connection.ClientType)
 	}
 	if len(stages) == 0 {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{
-			Code:      "AGENT_VALIDATION_MISSING_STAGES",
-			Message:   "至少需要一个有效关卡",
-			Retryable: false,
-			Details:   map[string]any{"fightOptions": body},
-		})
+		writeError(w, apperrors.Validation(
+			"AGENT_VALIDATION_MISSING_STAGES",
+			"至少需要一个有效关卡",
+			map[string]any{"fightOptions": body},
+		))
 		return
 	}
 	taskConfig, err := buildDynamicFightTask(body, stages, connection)
@@ -566,7 +564,7 @@ func (h *Handler) version(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	info, err := h.app.Updates.GetVersion(ctx)
 	if err != nil {
-		httpx.Failure(w, http.StatusServiceUnavailable, &httpx.APIError{Code: "AGENT_MAA_VERSION_UNAVAILABLE", Message: "无法读取 MAA 版本", Retryable: true})
+		writeError(w, apperrors.WithStatus("AGENT_MAA_VERSION_UNAVAILABLE", "无法读取 MAA 版本", http.StatusServiceUnavailable, true, nil))
 		return
 	}
 	httpx.Success(w, http.StatusOK, info, "", nil)

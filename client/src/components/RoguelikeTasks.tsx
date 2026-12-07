@@ -233,7 +233,7 @@ export default function RoguelikeTasks() {
           }
           return
         }
-      } catch (error) {
+      } catch {
         if (cancelled) return
         // 静默失败，从 localStorage 加载
       }

@@ -73,6 +73,16 @@ func NewResourceIndex(paths config.Paths) *ResourceIndex {
 
 func (r *ResourceIndex) ResourceDir() string { return r.resourceDir }
 
+// ClearCache invalidates cached stage maps, tile names, and stage catalogs
+// (for example after a hot-update refreshes MaaResource).
+func (r *ResourceIndex) ClearCache() {
+	r.mu.Lock()
+	r.stageMaps = map[string]stageMapCacheEntry{}
+	r.tileNames = nil
+	r.stageRecord = map[string]stageCatalogCache{}
+	r.mu.Unlock()
+}
+
 // HasStageTile reports whether the installed MAA resource has tile metadata
 // for the internal stage id. MaaCore loads the base resource plus the
 // hot-update checkout, so both are inspected. A missing tile directory means

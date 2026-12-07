@@ -10,8 +10,7 @@ import { describe, expect, it } from 'vitest'
  * list as each file moves to semantic classes/tokens.
  */
 const legacyColorFiles = [
-  // A 40-hue user-selectable tool palette; replacing it changes a product
-  // feature, so it waits for PD6 rather than being silently narrowed.
+  // User-selectable 40-hue tool icon palette (content color, not UI chrome).
   'components/CustomTools.tsx',
 ]
 

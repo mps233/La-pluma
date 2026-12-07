@@ -109,6 +109,9 @@ func waitForDelay(ctx context.Context, duration time.Duration) bool {
 
 func (s *Service) connectionDefaults() ConnectionDefaults {
 	defaults := s.options.ConnectionDefaults
+	if s.options.ConnectionDefaultsProvider != nil {
+		defaults = s.options.ConnectionDefaultsProvider()
+	}
 	if defaults.ClientType == "" {
 		defaults.ClientType = DefaultClientType
 	}

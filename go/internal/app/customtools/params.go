@@ -1,11 +1,11 @@
 package customtools
 
 import (
-	"encoding/json"
 	"math"
 	"reflect"
-	"strconv"
 	"strings"
+
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
 // normalizePixelPaint mirrors normalizePixelPaint() in the Node service. It
@@ -65,7 +65,7 @@ func normalizePixelPaint(source map[string]any) (map[string]any, error) {
 
 	result := map[string]any{"groups": normalizedGroups}
 	if swipe, ok := source["swipe"]; ok {
-		result["swipe"] = jsTruthy(swipe)
+		result["swipe"] = jsval.Truthy(swipe)
 	}
 	if rawDelay, ok := source["grid_delay"]; ok {
 		delay, delayOK := integerValue(rawDelay)
@@ -157,93 +157,13 @@ func toSlice(value any) ([]any, bool) {
 	return items, true
 }
 
-// toNumber reproduces the JavaScript Number() conversions used by the Node
-// validators: numeric values, trimmed numeric strings, booleans and null.
-func toNumber(value any) (float64, bool) {
-	switch typed := value.(type) {
-	case json.Number:
-		number, err := typed.Float64()
-		return number, err == nil
-	case float64:
-		return typed, true
-	case float32:
-		return float64(typed), true
-	case int:
-		return float64(typed), true
-	case int8:
-		return float64(typed), true
-	case int16:
-		return float64(typed), true
-	case int32:
-		return float64(typed), true
-	case int64:
-		return float64(typed), true
-	case uint:
-		return float64(typed), true
-	case uint8:
-		return float64(typed), true
-	case uint16:
-		return float64(typed), true
-	case uint32:
-		return float64(typed), true
-	case uint64:
-		return float64(typed), true
-	case string:
-		trimmed := strings.TrimSpace(typed)
-		if trimmed == "" {
-			return 0, true
-		}
-		number, err := strconv.ParseFloat(trimmed, 64)
-		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-			return 0, false
-		}
-		return number, true
-	case bool:
-		if typed {
-			return 1, true
-		}
-		return 0, true
-	case nil:
-		return 0, true
-	default:
-		return 0, false
-	}
-}
-
 func integerValue(value any) (int, bool) {
-	number, ok := toNumber(value)
-	if !ok || math.IsNaN(number) || math.IsInf(number, 0) || math.Trunc(number) != number {
+	number, ok := jsval.FiniteNumberOrNull(value)
+	if !ok || math.Trunc(number) != number {
 		return 0, false
 	}
 	if number < -1e15 || number > 1e15 {
 		return 0, false
 	}
 	return int(number), true
-}
-
-// jsTruthy mirrors JavaScript Boolean() for the swipe flag. JSON
-// values are usually booleans, but strings and containers keep the same
-// truthiness the Node service exposes.
-func jsTruthy(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case json.Number:
-		number, err := typed.Float64()
-		return err == nil && number != 0 && !math.IsNaN(number)
-	case float64:
-		return typed != 0 && !math.IsNaN(typed)
-	case float32:
-		return typed != 0 && !math.IsNaN(float64(typed))
-	case int, int8, int16, int32, int64:
-		return reflect.ValueOf(typed).Int() != 0
-	case uint, uint8, uint16, uint32, uint64:
-		return reflect.ValueOf(typed).Uint() != 0
-	default:
-		return true
-	}
 }

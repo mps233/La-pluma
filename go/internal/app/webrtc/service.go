@@ -111,7 +111,6 @@ func resolveServerPath(configured string) string {
 		"resources/scrcpy-server",
 		"../resources/scrcpy-server-v5.0.1",
 		"../resources/scrcpy-server",
-		"/tmp/scrcpy-server-v5.0.1",
 	}
 	if executable, err := os.Executable(); err == nil {
 		dir := filepath.Dir(executable)

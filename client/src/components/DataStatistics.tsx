@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import '../styles/pages/statistics.css'
 import { memo, forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { VirtuosoGrid } from 'react-virtuoso'
 import type { GridComponents, GridItemProps, GridListProps } from 'react-virtuoso'
@@ -64,14 +64,13 @@ interface DepotGridContext {
 }
 
 const DepotGridList = forwardRef<HTMLUListElement, GridListProps<HTMLUListElement> & { context?: DepotGridContext }>(
-  function DepotGridList({ children, className, style, 'data-testid': testId, context, ...rest }, ref) {
+  function DepotGridList({ children, className, style, context, ...rest }, ref) {
     return (
       <ul
         ref={ref}
         aria-label={context?.label}
         className={`depot-item-grid depot-item-grid-virtual ${className ?? ''}`.trim()}
         style={style}
-        data-testid={testId}
         {...rest}
       >
         {children}
@@ -86,7 +85,7 @@ const DepotGridItem = forwardRef<HTMLLIElement, GridItemProps & { context?: Depo
     const empty = Number(item?.count ?? 0) === 0
     return (
       <li
-        ref={ref as unknown as Ref<HTMLLIElement>}
+        ref={ref}
         className={`data-statistics-depot-item depot-item${empty ? ' is-empty' : ''} ${className ?? ''}`.trim()}
         style={style}
         {...rest}
@@ -592,7 +591,7 @@ const OperatorCard = memo(function OperatorCard({
         {oper.id ? (
           <>
             {!imageLoaded && (
-              <div className="absolute inset-0 animate-pulse bg-[var(--app-surface-muted)]"></div>
+              <div className="absolute inset-0 motion-safe:animate-pulse bg-[var(--app-surface-muted)]"></div>
             )}
             <img
               src={getOperatorAvatarUrl(oper.id)}
@@ -1224,7 +1223,7 @@ export default function DataStatistics() {
             } else {
               setStatusMessage(keepNumberWithUnit(`识别完成！共识别 ${parsedDepotData.itemCount} 种物品`))
             }
-          } catch (error) {
+          } catch {
             setStatusMessage(keepNumberWithUnit(`识别完成！共识别 ${parsedDepotData.itemCount} 种物品`))
           }
         } else {

@@ -3,14 +3,16 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"os"
+	"net/http"
 	"path/filepath"
 
 	"github.com/mps233/la-pluma/go/internal/app/activity"
 	"github.com/mps233/la-pluma/go/internal/app/copilot"
 	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/maa/logtail"
 	maaresults "github.com/mps233/la-pluma/go/internal/infra/maa/results"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 type activityPlanProvider struct{ service *copilot.Service }
@@ -138,33 +140,18 @@ func (activityLeaseRunner) Run(ctx context.Context, _ activity.LeaseRequest, fn 
 
 type activityNavigationLog struct{ path string }
 
-func (l activityNavigationLog) Checkpoint(ctx context.Context) string {
-	info, err := os.Stat(l.path)
-	if err != nil {
-		return ""
-	}
-	return filepath.Clean(l.path) + "|" + formatInt64(info.Size())
+const activityNavigationLogMaxBytes = 4 * 1024 * 1024
+
+func (l activityNavigationLog) Checkpoint(_ context.Context) string {
+	return logtail.Checkpoint(l.path)
 }
 
-func (l activityNavigationLog) ReadSince(ctx context.Context, checkpoint string) string {
-	if checkpoint == "" {
-		return ""
-	}
-	offset, ok := parseCheckpointOffset(checkpoint)
-	if !ok {
-		return ""
-	}
-	file, err := os.Open(l.path)
+func (l activityNavigationLog) ReadSince(_ context.Context, checkpoint string) string {
+	text, err := logtail.ReadHeadSince(l.path, checkpoint, activityNavigationLogMaxBytes)
 	if err != nil {
 		return ""
 	}
-	defer file.Close()
-	if _, err := file.Seek(offset, 0); err != nil {
-		return ""
-	}
-	buffer := make([]byte, 4*1024*1024)
-	n, _ := file.Read(buffer)
-	return string(buffer[:n])
+	return text
 }
 
 func newActivityNavigationLog(paths config.Paths) activityNavigationLog {
@@ -180,48 +167,7 @@ func convertJSON(source, target any) error {
 }
 
 func errDependency(code, message string) error {
-	return &dependencyErrorType{code: code, message: message}
-}
-
-type dependencyErrorType struct{ code, message string }
-
-func (e *dependencyErrorType) Error() string { return e.message }
-
-func formatInt64(value int64) string {
-	if value == 0 {
-		return "0"
-	}
-	negative := value < 0
-	if negative {
-		value = -value
-	}
-	digits := make([]byte, 0, 20)
-	for value > 0 {
-		digits = append([]byte{byte('0' + value%10)}, digits...)
-		value /= 10
-	}
-	if negative {
-		return "-" + string(digits)
-	}
-	return string(digits)
-}
-
-func parseCheckpointOffset(checkpoint string) (int64, bool) {
-	index := len(checkpoint) - 1
-	for index >= 0 && checkpoint[index] != '|' {
-		index--
-	}
-	if index < 0 || index+1 >= len(checkpoint) {
-		return 0, false
-	}
-	var value int64
-	for _, char := range checkpoint[index+1:] {
-		if char < '0' || char > '9' {
-			return 0, false
-		}
-		value = value*10 + int64(char-'0')
-	}
-	return value, true
+	return apperrors.WithStatus(code, message, http.StatusServiceUnavailable, false, nil)
 }
 
 // schedulerFightCallbacks reads the MaaCore callback window a fight produced.
@@ -237,13 +183,13 @@ func newSchedulerFightCallbacks(paths config.Paths) schedulerFightCallbacks {
 	return schedulerFightCallbacks{path: filepath.Join(paths.MaaStateDir, "debug", "asst.log")}
 }
 
-func (c schedulerFightCallbacks) Checkpoint(ctx context.Context) string {
-	return activityNavigationLog{path: c.path}.Checkpoint(ctx)
+func (c schedulerFightCallbacks) Checkpoint(_ context.Context) string {
+	return logtail.Checkpoint(c.path)
 }
 
-func (c schedulerFightCallbacks) Summary(ctx context.Context, checkpoint string) *scheduler.FightCallbackResult {
-	logText := readLogWindow(c.path, checkpoint, fightCallbackMaxBytes)
-	if logText == "" {
+func (c schedulerFightCallbacks) Summary(_ context.Context, checkpoint string) *scheduler.FightCallbackResult {
+	logText, err := logtail.ReadHeadSince(c.path, checkpoint, fightCallbackMaxBytes)
+	if err != nil || logText == "" {
 		return nil
 	}
 	summary := maaresults.SummarizeFightCallbacks(logText)
@@ -257,34 +203,4 @@ func (c schedulerFightCallbacks) Summary(ctx context.Context, checkpoint string)
 		Items:      items,
 		Battles:    summary.Battles,
 	}
-}
-
-// readLogWindow returns the log bytes written since checkpoint, capped at
-// maxBytes. A window larger than the cap keeps its beginning: the first battle
-// still contributes its stage and drops, and the caller's totals stay honest
-// about what was read.
-func readLogWindow(path, checkpoint string, maxBytes int64) string {
-	if checkpoint == "" {
-		return ""
-	}
-	offset, ok := parseCheckpointOffset(checkpoint)
-	if !ok {
-		return ""
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || info.Size() <= offset {
-		return ""
-	}
-	size := info.Size() - offset
-	if size > maxBytes {
-		size = maxBytes
-	}
-	buffer := make([]byte, size)
-	n, _ := file.ReadAt(buffer, offset)
-	return string(buffer[:n])
 }

@@ -1,7 +1,6 @@
 package agentapi
 
 import (
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mps233/la-pluma/go/internal/infra/maa/logtail"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) recentLogs(w http.ResponseWriter, r *http.Request) {
@@ -27,9 +28,9 @@ func (h *Handler) clearLogs(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) maaCallbacks(w http.ResponseWriter, r *http.Request) {
 	lines := parseBoundedInt(r.URL.Query().Get("lines"), 2000, 1, 5000)
 	logPath := filepath.Join(h.app.Config().Paths.MaaStateDir, "debug", "asst.log")
-	data, err := readFileTail(logPath, maaCallbackTailBytes)
+	data, err := logtail.ReadTail(logPath, maaCallbackTailBytes)
 	if err != nil {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_MAA_LOG_UNAVAILABLE", Message: "无法读取 MAA 日志", Retryable: true, Details: map[string]any{"logPath": logPath}})
+		writeError(w, apperrors.WithStatus("AGENT_MAA_LOG_UNAVAILABLE", "无法读取 MAA 日志", http.StatusNotFound, true, map[string]any{"logPath": logPath}))
 		return
 	}
 	all := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
@@ -52,28 +53,6 @@ func (h *Handler) maaCallbacks(w http.ResponseWriter, r *http.Request) {
 		payload["sanity"] = reading
 	}
 	httpx.Success(w, http.StatusOK, payload, "", nil)
-}
-
-// readFileTail returns at most the last maxBytes of path.
-func readFileTail(path string, maxBytes int64) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	size := info.Size()
-	offset := int64(0)
-	if size > maxBytes {
-		offset = size - maxBytes
-	}
-	if _, err := file.Seek(offset, 0); err != nil {
-		return nil, err
-	}
-	return io.ReadAll(file)
 }
 
 func (h *Handler) logFiles(w http.ResponseWriter, r *http.Request) {
@@ -108,12 +87,12 @@ func (h *Handler) readLogFile(w http.ResponseWriter, r *http.Request) {
 	}
 	cleanDir := filepath.Clean(dir) + string(os.PathSeparator)
 	if !strings.HasPrefix(filepath.Clean(path), cleanDir) {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_LOG_PATH_INVALID", Message: "日志路径不合法", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_LOG_PATH_INVALID", "日志路径不合法", nil))
 		return
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_MAA_LOG_UNAVAILABLE", Message: "日志文件不存在", Retryable: false})
+		writeError(w, apperrors.NotFound("AGENT_MAA_LOG_UNAVAILABLE", "日志文件不存在", nil))
 		return
 	}
 	lines := parseBoundedInt(r.URL.Query().Get("lines"), 1000, 1, 5000)

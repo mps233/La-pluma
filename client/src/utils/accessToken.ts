@@ -2,11 +2,17 @@ export const ACCESS_TOKEN_STORAGE_KEY = 'laPlumaToken'
 export const AUTH_REQUIRED_EVENT = 'la-pluma-auth-required'
 export const TOKEN_CHANGED_EVENT = 'la-pluma-token-changed'
 
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
 
 function normalizeToken(value: string): string {
   const token = value.trim().replace(/^Bearer\s+/i, '').trim()
-  return CONTROL_CHARACTERS.test(token) ? '' : token
+  return hasControlCharacter(token) ? '' : token
 }
 
 export function readAccessToken(): string {

@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	defaultPRTSBaseURL   = "https://prts.maa.plus"
 	defaultStageStatsURL = "https://penguin-stats.io/PenguinStats/api/v2/stages?server=CN"
 	PRTSRequestCode      = "COPILOT_PRTS_REQUEST_FAILED"
 
@@ -122,7 +121,7 @@ func (c *PRTSClient) GetSetRaw(ctx context.Context, setId string) (map[string]an
 // GetCopilotRaw returns the raw /copilot/get/{id} envelope, matching the Node
 // proxy. Plan builders still use GetCopilot for the unwrapped content.
 func (c *PRTSClient) GetCopilotRaw(ctx context.Context, id string) (map[string]any, error) {
-	value, err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("%s/copilot/get/%s", c.client.BaseURL(), id), nil)
+	value, err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("%s/copilot/get/%s", c.client.BaseURL(), url.PathEscape(id)), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +130,7 @@ func (c *PRTSClient) GetCopilotRaw(ctx context.Context, id string) (map[string]a
 
 // GetCopilot reads /copilot/get/{id} and returns the unwrapped data object.
 func (c *PRTSClient) GetCopilot(ctx context.Context, id string) (map[string]any, error) {
-	value, err := c.fetchJSON(ctx, http.MethodGet, fmt.Sprintf("%s/copilot/get/%s", c.client.BaseURL(), id), nil)
+	value, err := c.fetchJSON(ctx, http.MethodGet, fmt.Sprintf("%s/copilot/get/%s", c.client.BaseURL(), url.PathEscape(id)), nil)
 	if err != nil {
 		return nil, err
 	}

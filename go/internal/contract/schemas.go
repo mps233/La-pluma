@@ -23,6 +23,11 @@ var agentTaskCommands = []string{
 	"list",
 }
 
+// AgentTaskCommands returns the ordered task commands accepted by run_task.
+func AgentTaskCommands() []string {
+	return append([]string(nil), agentTaskCommands...)
+}
+
 func runtimeDefaultString(key string) map[string]any {
 	return map[string]any{
 		"type":                       "string",

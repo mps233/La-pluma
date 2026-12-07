@@ -100,7 +100,7 @@ func parseCopilotSearchItem(item any) map[string]any {
 func (h *Handler) searchCopilots(w http.ResponseWriter, r *http.Request) {
 	stage := strings.TrimSpace(r.URL.Query().Get("stage"))
 	if stage == "" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_STAGE_REQUIRED", Message: "缺少 stage 参数", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_STAGE_REQUIRED", "缺少 stage 参数", nil))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -116,7 +116,7 @@ func (h *Handler) searchCopilots(w http.ResponseWriter, r *http.Request) {
 		if len(keywords) > 0 {
 			details["searchKeyword"] = keywords[0]
 		}
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_COPILOT_NOT_FOUND", Message: fmt.Sprintf("未找到关卡%q的作业", stage), Retryable: false, Details: details})
+		writeError(w, apperrors.NotFound("AGENT_COPILOT_NOT_FOUND", fmt.Sprintf("未找到关卡%q的作业", stage), details))
 		return
 	}
 	httpx.Success(w, http.StatusOK, map[string]any{"stage": stage, "copilots": copilots, "recommended": copilots[0]}, "", nil)
@@ -233,7 +233,7 @@ func copilotSearchItemMatches(parsed map[string]any, normalizedStage, normalized
 func (h *Handler) paradoxSearch(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
 	if name == "" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_OPERATOR_NAME_REQUIRED", Message: "请提供干员名字", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_OPERATOR_NAME_REQUIRED", "请提供干员名字", nil))
 		return
 	}
 	value, err := jsonstore.Read(filepath.Join(h.app.Config().Paths.DataDir, "paradox-operators.json"), []any{})
@@ -255,7 +255,7 @@ func (h *Handler) paradoxSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if operator == nil {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_PARADOX_OPERATOR_NOT_FOUND", Message: fmt.Sprintf("未找到干员%q的悖论模拟关卡", name), Retryable: false, Details: map[string]any{"name": name}})
+		writeError(w, apperrors.NotFound("AGENT_PARADOX_OPERATOR_NOT_FOUND", fmt.Sprintf("未找到干员%q的悖论模拟关卡", name), map[string]any{"name": name}))
 		return
 	}
 	operatorName := firstNonEmpty(stringField(operator, "name"), stringField(operator, "operator"))
@@ -274,7 +274,7 @@ func (h *Handler) paradoxSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(copilots) == 0 {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "AGENT_PARADOX_COPILOT_NOT_FOUND", Message: fmt.Sprintf("未找到干员%q的作业", operatorName), Retryable: false, Details: map[string]any{"operator": operatorName, "stageId": stageID}})
+		writeError(w, apperrors.NotFound("AGENT_PARADOX_COPILOT_NOT_FOUND", fmt.Sprintf("未找到干员%q的作业", operatorName), map[string]any{"operator": operatorName, "stageId": stageID}))
 		return
 	}
 	httpx.Success(w, http.StatusOK, map[string]any{"operator": operatorName, "stageId": stageID, "copilots": copilots, "recommended": copilots[0]}, "", nil)
@@ -455,7 +455,7 @@ func (h *Handler) continueManualCopilotSet(w http.ResponseWriter, r *http.Reques
 	body := decodeBody(r)
 	runID := strings.TrimSpace(stringField(body, "runId"))
 	if runID == "" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_RUN_ID_REQUIRED", Message: "继续手动作业集需要 runId", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_RUN_ID_REQUIRED", "继续手动作业集需要 runId", nil))
 		return
 	}
 	connection, err := h.resolveRequestConnection(body)
@@ -503,7 +503,7 @@ func (h *Handler) manualCopilotSession(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("runId")
 	session, ok := h.app.Copilot.Manual().ManualSession(runID)
 	if !ok || session.SetID != r.PathValue("id") {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{Code: "COPILOT_MANUAL_SESSION_NOT_FOUND", Message: "手动作业集会话不存在或已结束", Retryable: false})
+		writeError(w, apperrors.NotFound("COPILOT_MANUAL_SESSION_NOT_FOUND", "手动作业集会话不存在或已结束", nil))
 		return
 	}
 	data := map[string]any{

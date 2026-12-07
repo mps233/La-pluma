@@ -85,8 +85,6 @@ func ContentStageName(content Content) string {
 	return jsval.StringOrEmpty(content["stage_name"])
 }
 
-// ContentDocTitle returns the doc title when it is a string.
-
 func ContentOpers(content Content) []any {
 	return jsval.Array(content["opers"])
 }
@@ -95,7 +93,6 @@ func ContentGroups(content Content) []any {
 	return jsval.Array(content["groups"])
 }
 
-// IsPresetFormationCopilot mirrors isPresetFormationCopilot.
 func IsPresetFormationCopilot(content Content) bool {
 	if content == nil {
 		return false

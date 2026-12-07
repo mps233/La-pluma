@@ -7,6 +7,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app/notifications"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) notificationConfig(w http.ResponseWriter, r *http.Request) {
@@ -16,7 +17,7 @@ func (h *Handler) notificationConfig(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) saveNotificationConfig(w http.ResponseWriter, r *http.Request) {
 	var config notifications.Config
 	if err := json.NewDecoder(r.Body).Decode(&config); err != nil {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_NOTIFICATION_CONFIG_INVALID", Message: "通知配置格式无效", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_NOTIFICATION_CONFIG_INVALID", "通知配置格式无效", nil))
 		return
 	}
 	if err := h.app.Notifications.Validate(config); err != nil {
@@ -39,9 +40,12 @@ func (h *Handler) testNotificationChannel(w http.ResponseWriter, r *http.Request
 		Channel string                      `json:"channel"`
 		Config  notifications.ChannelConfig `json:"config"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := decodeOptionalJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
 	if strings.TrimSpace(body.Channel) == "" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_CHANNEL_REQUIRED", Message: "缺少通知渠道", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_CHANNEL_REQUIRED", "缺少通知渠道", nil))
 		return
 	}
 	result, err := h.app.Notifications.TestChannel(r.Context(), body.Channel, body.Config)

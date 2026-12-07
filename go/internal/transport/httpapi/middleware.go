@@ -138,8 +138,6 @@ func requiresAuth(path string) bool {
 	return false
 }
 
-// Auth enforces the optional bearer / X-La-Pluma-Token contract.
-
 // AuthSource is Auth with a token read per request, so the desktop app can
 // change its access token without restarting the loopback server. A source
 // that returns an empty token disables auth for that request.

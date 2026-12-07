@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 /**
- * DESIGN.md's control-height contract: `Button` renders its iOS `size` through
+ * Control-height contract: `Button` renders its iOS `size` through
  * `app-glass-button-*` at 36 / 44 / 48px, and `IconButton` is the same square.
  *
  * Those rules have to live outside `@layer components`. The Liquid Glass kit

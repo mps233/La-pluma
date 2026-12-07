@@ -5,7 +5,6 @@ import type { Plugin, ViteDevServer } from 'vite'
 import {
   createDevPwaSupportPlugin,
   createDevServiceWorkerCleanupScript,
-  createNavigateFallbackDenylist,
   createPageCachePattern,
   createViteConfig,
   createWebManifest,
@@ -113,22 +112,6 @@ describe('PWA base path configuration', () => {
     }
   })
 
-  it('keeps API and signaling routes out of the navigation fallback', () => {
-    const denylist = createNavigateFallbackDenylist('/la-pluma/')
-    const isDenied = (url: string) => denylist.some(pattern => pattern.test(url))
-
-    expect(isDenied('/api/agent/manifest')).toBe(true)
-    expect(isDenied('/api?format=json')).toBe(true)
-    expect(isDenied('/health')).toBe(true)
-    expect(isDenied('/health?probe=1')).toBe(true)
-    expect(isDenied('/webrtc-signaling/socket')).toBe(true)
-    expect(isDenied('/webrtc-signaling?probe=1')).toBe(true)
-    expect(isDenied('/la-pluma/api/agent/manifest')).toBe(true)
-    expect(isDenied('/la-pluma/health?probe=1')).toBe(true)
-    expect(isDenied('/la-pluma/webrtc-signaling/socket')).toBe(true)
-    expect(isDenied('/la-pluma/automation')).toBe(false)
-  })
-
   it('serves app pages network-first with a four-second fallback', () => {
     const workbox = createWorkboxConfig('/la-pluma/')
     const pageRoute = workbox.runtimeCaching?.find(
@@ -174,7 +157,8 @@ describe('PWA base path configuration', () => {
     if (!(urlPattern instanceof RegExp)) throw new Error('Expected a RegExp url pattern')
 
     expect(workbox.cleanupOutdatedCaches).toBe(true)
-    expect(workbox.globPatterns).toContain('assets/{index,rolldown-runtime,react-vendor,motion-vendor,workbox-window.prod.es5}-*.js')
+    expect(workbox.globPatterns).toContain('assets/{index,rolldown-runtime,react-vendor,workbox-window.prod.es5}-*.js')
+    expect(workbox.globPatterns?.join(' ')).not.toContain('motion-vendor')
     expect(workbox.globPatterns).not.toContain('**/*.{js,css,html,ico,png,svg,woff,woff2}')
     expect(matchesWorkboxRegExpRoute(
       urlPattern,

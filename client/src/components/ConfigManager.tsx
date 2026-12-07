@@ -192,7 +192,7 @@ export default function ConfigManager() {
       if (result.success && result.data) {
         setVersionInfo(result.data)
       }
-    } catch (error) {
+    } catch {
       // 静默失败
     }
   }, [])

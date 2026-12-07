@@ -16,6 +16,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/infra/adb"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) screenFrame(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +135,7 @@ func (h *Handler) setClipboard(w http.ResponseWriter, r *http.Request) {
 	body := decodeBody(r)
 	text, ok := body["text"].(string)
 	if !ok {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_CLIPBOARD_TEXT_REQUIRED", Message: "请提供剪贴板文本", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_CLIPBOARD_TEXT_REQUIRED", "请提供剪贴板文本", nil))
 		return
 	}
 	paste := true
@@ -154,7 +155,7 @@ func (h *Handler) previewOrientation(w http.ResponseWriter, r *http.Request) {
 	body := decodeBody(r)
 	orientation := strings.ToLower(strings.TrimSpace(stringField(body, "orientation")))
 	if orientation != "portrait" && orientation != "landscape" && orientation != "auto" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_ORIENTATION_INVALID", Message: "orientation 必须是 portrait、landscape 或 auto", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_ORIENTATION_INVALID", "orientation 必须是 portrait、landscape 或 auto", nil))
 		return
 	}
 	connection, err := h.resolveRequestConnection(body)
@@ -192,7 +193,7 @@ func (h *Handler) previewOrientation(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			result["error"] = err.Error()
 			if !(len(command) >= 2 && command[0] == "cmd" && command[1] == "window") {
-				httpx.Failure(w, http.StatusBadGateway, &httpx.APIError{Code: "AGENT_ORIENTATION_FAILED", Message: "设置屏幕方向失败", Retryable: true, Details: result})
+				writeError(w, apperrors.WithStatus("AGENT_ORIENTATION_FAILED", "设置屏幕方向失败", http.StatusBadGateway, true, result))
 				return
 			}
 		}

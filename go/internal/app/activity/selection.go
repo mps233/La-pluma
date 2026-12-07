@@ -107,9 +107,6 @@ func CanRunWithOperators(missing *MissingOperatorInfo, preferences any) bool {
 	return false
 }
 
-// AverageRatingLevel averages ratingLevel over the given records (0 for an
-// empty list).
-
 func averageRunPlanRating(entries []RunPlanEntry) float64 {
 	if len(entries) == 0 {
 		return 0

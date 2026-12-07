@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { Camera, EyeOff, Radio } from '@/icons'
 import { usePreviewStore, type PreviewMode } from '@/state'
 import { Switch } from './common'
-import GlassTabs from '@/components/liquid-glass/glass-tabs'
+import { GlassTabs } from '@/components/glass'
 
 const PREVIEW_MODES: ReadonlyArray<{
   value: PreviewMode

@@ -315,21 +315,25 @@ func (c trainingStageChecker) IsStageOpen(stage, clientType string) (bool, strin
 }
 
 func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, executor *maaapp.Service, dropService *drops.Service, trainingService *training.Service, activityService *activity.Service, recognitionService *recognition.Service, notificationService *notifications.Service, configSource scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles) *scheduler.Service {
-	profile, _ := profiles.Load(configapp.DefaultProfileName)
-	resolved, _ := configapp.ResolveConnection(profile, nil)
-	defaults := scheduler.ConnectionDefaults{
-		ADBPath:    resolved.ADBPath,
-		Address:    resolved.Address,
-		ClientType: resolved.ClientType,
+	resolveDefaults := func() scheduler.ConnectionDefaults {
+		profile, _ := profiles.Load(configapp.DefaultProfileName)
+		resolved, _ := configapp.ResolveConnection(profile, nil)
+		return scheduler.ConnectionDefaults{
+			ADBPath:    resolved.ADBPath,
+			Address:    resolved.Address,
+			ClientType: resolved.ClientType,
+		}
 	}
+	defaults := resolveDefaults()
 	service := scheduler.New(maaServiceAdapter{service: executor}, cfg.Paths, scheduler.Options{
-		Logger:             logger,
-		ConfigSource:       configSource,
-		ConnectionDefaults: defaults,
-		DropRecorder:       dropsRecorder{service: dropService},
-		StageOpenChecker:   trainingStageChecker{service: trainingService},
-		AutoUpdater:        autoUpdater,
-		WrapDailyFlow:      trackedFlowWrapper{runs: runs}.WrapDailyFlow,
+		Logger:                     logger,
+		ConfigSource:               configSource,
+		ConnectionDefaults:         defaults,
+		ConnectionDefaultsProvider: resolveDefaults,
+		DropRecorder:               dropsRecorder{service: dropService},
+		StageOpenChecker:           trainingStageChecker{service: trainingService},
+		AutoUpdater:                autoUpdater,
+		WrapDailyFlow:              trackedFlowWrapper{runs: runs}.WrapDailyFlow,
 		OnProgress: func(progress map[string]any, _ []scheduler.ScheduleTaskResult) {
 			if current, ok := runs.Current(); ok {
 				if scope, exists := runs.Scope(current.RunID); exists {

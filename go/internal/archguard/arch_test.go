@@ -421,19 +421,7 @@ func TestJSONWritesUseJSONStore(t *testing.T) {
 	allowedFiles := map[string]bool{
 		"internal/app/skland/store.go": true, // binary AES-GCM key file (0600)
 	}
-	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			if entry.Name() == "testdata" || entry.Name() == "vendor" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
+	checkFile := func(path string) error {
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
@@ -450,9 +438,33 @@ func TestJSONWritesUseJSONStore(t *testing.T) {
 			t.Errorf("%s calls os.WriteFile directly; use internal/util/jsonstore for atomic persistence", rel)
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk internal: %v", err)
+	}
+	if err := checkFile(filepath.Join(root, "main.go")); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("check main.go: %v", err)
+	}
+	for _, top := range []string{"internal", "cmd"} {
+		base := filepath.Join(root, top)
+		if _, err := os.Stat(base); err != nil {
+			continue
+		}
+		err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() {
+				if entry.Name() == "testdata" || entry.Name() == "vendor" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			return checkFile(path)
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", top, err)
+		}
 	}
 }
 
@@ -495,23 +507,16 @@ func TestAgentAPIUsesStandardEnvelope(t *testing.T) {
 	}
 }
 
-// TestAgentAPIValidationUsesAppErrors ratchets legacy inline 400 httpx.APIError
-// literals so new validation paths use apperrors.Validation(...) + writeError.
+// TestAgentAPIValidationUsesAppErrors enforces that all /api/agent handlers
+// report errors through apperrors.* + writeError rather than inline
+// httpx.Failure(..., &httpx.APIError{...}) literals.
 func TestAgentAPIValidationUsesAppErrors(t *testing.T) {
 	root := moduleRoot(t)
 	base := filepath.Join(root, "internal", "transport", "agentapi")
-	pattern := regexp.MustCompile(`httpx\.Failure\([^,]+,\s*http\.StatusBadRequest,\s*&httpx\.APIError\{`)
-	legacyCounts := map[string]int{
-		"internal/transport/agentapi/handlers_activity.go":      1,
-		"internal/transport/agentapi/handlers_config.go":        2,
-		"internal/transport/agentapi/handlers_copilot.go":       3,
-		"internal/transport/agentapi/handlers_logs.go":          1,
-		"internal/transport/agentapi/handlers_mastery.go":       1,
-		"internal/transport/agentapi/handlers_notifications.go": 2,
-		"internal/transport/agentapi/handlers_runs.go":          2,
-		"internal/transport/agentapi/handlers_schedule.go":      3,
-		"internal/transport/agentapi/handlers_screen.go":        2,
-		"internal/transport/agentapi/handlers_training.go":      3,
+	pattern := regexp.MustCompile(`httpx\.Failure\([^,]+,\s*[^,]+,\s*&httpx\.APIError\{`)
+	allowed := map[string]bool{
+		// sendRunFailureResponse wraps a persisted run.Error DTO with X-La-Pluma-Run-Id.
+		"internal/transport/agentapi/handler.go": true,
 	}
 	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -525,18 +530,103 @@ func TestAgentAPIValidationUsesAppErrors(t *testing.T) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if allowed[rel] {
+			return nil
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		count := len(pattern.FindAll(data, -1))
-		maxAllowed := legacyCounts[rel]
-		if count > maxAllowed {
-			t.Errorf("%s has %d inline 400 httpx.APIError literals (ratchet max %d); use apperrors.Validation + writeError for new validation errors", rel, count, maxAllowed)
+		if count := len(pattern.FindAll(data, -1)); count > 0 {
+			t.Errorf("%s has %d inline httpx.APIError literal(s); use apperrors.* + writeError instead", rel, count)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("walk agentapi: %v", err)
+	}
+}
+
+// TestNoDuplicateJSValHelpers keeps JavaScript value coercions centralized in
+// internal/util/jsval instead of growing package-local copies.
+func TestNoDuplicateJSValHelpers(t *testing.T) {
+	root := moduleRoot(t)
+	pattern := regexp.MustCompile(`\bfunc\s+(?:jsTruthy|toNumber|jsString|jsStringOrEmpty)\s*\(`)
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" || entry.Name() == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "internal/util/jsval/") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if match := pattern.Find(data); match != nil {
+			t.Errorf("%s defines %s; use internal/util/jsval instead", rel, strings.TrimSpace(string(match)))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal: %v", err)
+	}
+}
+
+// TestMAARunnerConstructionStaysInAppComposition keeps infra/maa.Runner
+// owned by internal/app/maa (and wired in internal/app/app.go) so callers
+// cannot bypass the single MAA execution lease.
+func TestMAARunnerConstructionStaysInAppComposition(t *testing.T) {
+	root := moduleRoot(t)
+	allowed := map[string]bool{
+		"internal/app/app.go":         true,
+		"internal/app/maa/service.go": true,
+	}
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" || entry.Name() == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "internal/infra/maa/") || allowed[rel] {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), "NewRunner(") || strings.Contains(string(data), "infraMaa.Runner") || strings.Contains(string(data), "*maa.Runner") {
+			t.Errorf("%s references infra/maa.Runner directly; execute MAA through internal/app/maa", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal: %v", err)
 	}
 }

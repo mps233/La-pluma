@@ -2,13 +2,13 @@ package agentapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
 	webrtcapp "github.com/mps233/la-pluma/go/internal/app/webrtc"
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 type webrtcStartBody struct {
@@ -29,7 +29,10 @@ func (h *Handler) webrtcStatus(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) webrtcStart(w http.ResponseWriter, r *http.Request) {
 	var body webrtcStartBody
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := decodeOptionalJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
 	connection, err := h.resolveRequestConnection(map[string]any{
 		"profileId": body.ProfileID,
 		"adbPath":   body.ADBPath,
@@ -113,10 +116,13 @@ func (h *Handler) webrtcSnapshot(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	snapshot, err := h.app.WebRTC.SnapshotWithConnection(ctx, deviceID, connection.ADBPath, connection.Address)
 	if err != nil {
-		httpx.Failure(w, http.StatusNotFound, &httpx.APIError{
-			Code: "WEBRTC_SNAPSHOT_UNAVAILABLE", Message: "无法读取设备快照，请确认设备已连接",
-			Retryable: true, Details: map[string]any{"deviceId": deviceID},
-		})
+		writeError(w, apperrors.WithStatus(
+			"WEBRTC_SNAPSHOT_UNAVAILABLE",
+			"无法读取设备快照，请确认设备已连接",
+			http.StatusNotFound,
+			true,
+			map[string]any{"deviceId": deviceID},
+		))
 		return
 	}
 	httpx.Success(w, http.StatusOK, snapshot, "", nil)

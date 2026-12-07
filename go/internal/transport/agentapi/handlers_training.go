@@ -8,6 +8,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app/training"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) trainingOperators(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +62,7 @@ func (h *Handler) trainingQueue(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) addTrainingQueue(w http.ResponseWriter, r *http.Request) {
 	var body training.AddToQueueRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.OperatorID) == "" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_OPERATOR_ID_REQUIRED", Message: "缺少 operatorId 参数", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_OPERATOR_ID_REQUIRED", "缺少 operatorId 参数", nil))
 		return
 	}
 	item, err := h.app.Training.AddToQueue(body.OperatorID, training.AddToQueueOptions{CurrentElite: body.CurrentElite, TargetElite: body.TargetElite})
@@ -83,7 +84,7 @@ func (h *Handler) removeTrainingQueue(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) reorderTrainingQueue(w http.ResponseWriter, r *http.Request) {
 	var body training.UpdateQueueOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.OperatorIDs == nil {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_OPERATOR_IDS_REQUIRED", Message: "operatorIds 必须是数组", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_OPERATOR_IDS_REQUIRED", "operatorIds 必须是数组", nil))
 		return
 	}
 	if err := h.app.Training.UpdateQueueOrder(body.OperatorIDs); err != nil {
@@ -108,7 +109,10 @@ func (h *Handler) updateTrainingSettings(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) trainingPlan(w http.ResponseWriter, r *http.Request) {
 	var body training.GeneratePlanRequest
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := decodeOptionalJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
 	mode := firstNonEmpty(body.Mode, "current")
 	clientType := firstNonEmpty(body.ClientType, "Official")
 	plan, err := h.app.Training.GenerateTrainingPlan(mode, clientType)
@@ -125,7 +129,7 @@ func (h *Handler) applyTrainingPlan(w http.ResponseWriter, r *http.Request) {
 		Settings map[string]any         `json:"settings"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Plan == nil {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_PLAN_REQUIRED", Message: "缺少 plan 参数", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_PLAN_REQUIRED", "缺少 plan 参数", nil))
 		return
 	}
 	result, err := h.app.Training.ApplyPlanToTasks(*body.Plan, body.Settings)

@@ -32,6 +32,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	"github.com/mps233/la-pluma/go/internal/transport/bootstrap"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
 const desktopPort = 32123
@@ -342,10 +343,8 @@ func (r *desktopRuntime) setupTray(logger *slog.Logger) {
 			mygo.App.Quit()
 		}},
 	})
-	if runtime.GOOS == "linux" {
-		tray.SetMenu(menu)
-	} else {
-		tray.SetMenu(menu)
+	tray.SetMenu(menu)
+	if runtime.GOOS != "linux" {
 		tray.OnClick(func() {
 			r.togglePanel()
 		})
@@ -474,6 +473,9 @@ func (DesktopBridge) SetExecutable(kind, path string) error {
 			return err
 		}
 		activeDesktop.app.MAA.SetPath(path)
+		if activeDesktop.app.Updates != nil {
+			activeDesktop.app.Updates.SetMAACLIPath(path)
+		}
 		_ = os.Setenv("MAA_CLI_PATH", path)
 		return nil
 	case "adb":
@@ -621,7 +623,7 @@ func seedDataDir(resources, dataDir string) {
 		if err != nil {
 			continue
 		}
-		_ = os.WriteFile(target, data, 0o600)
+		_ = jsonstore.WriteRaw(target, data)
 	}
 }
 
@@ -725,11 +727,7 @@ func saveDesktopSettings(settings desktopSettings) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0o600)
+	return jsonstore.Write(path, settings, true)
 }
 
 // applySavedMAAExecutable lets a path chosen in the desktop settings survive a

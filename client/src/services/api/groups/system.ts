@@ -1,6 +1,6 @@
 import type { ApiResponse } from '@/types/api'
 import { parseJsonResponse } from '@/utils/apiResponse'
-import { API_BASE_URL, fetchWithAuth, getAuthHeaders } from '../client'
+import { API_BASE_URL, fetchWithAuth } from '../client'
 import type { CurrentRunSnapshot } from '@/types/run'
 import type { MaaVersionData, StopTaskData, TaskConfigInput, TaskStatusData } from '../types'
 
@@ -62,20 +62,16 @@ export const systemApi = {
     if (taskType) {
       body.taskType = taskType
     }
-    if (waitForCompletion !== undefined) {
-      body.waitForCompletion = waitForCompletion
-    }
+    body.waitForCompletion = waitForCompletion
     
     const fetchOptions: RequestInit = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...getAuthHeaders(),
       },
       body: JSON.stringify(body)
     }
     
-    // 如果提供了 abort signal，添加到 fetch 选项中
     if (signal) {
       fetchOptions.signal = signal
     }

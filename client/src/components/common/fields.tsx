@@ -25,9 +25,7 @@ export interface SelectFieldProps {
 }
 
 /**
- * The app's select surface. Production renders the official GlassSelect; the
- * native branch exists only for jsdom tests, where the UI SDK's top-layer
- * popover cannot present. Browser verification covers the real control.
+ * Application select wrapper over the Liquid Glass `GlassSelect` primitive.
  */
 export function SelectField({
   id,
@@ -47,16 +45,19 @@ export function SelectField({
   useEffect(() => {
     const trigger = hostRef.current?.querySelector<HTMLElement>('[role="combobox"]')
     if (!trigger) return
-    // The official select's trigger is clear glass; over the app's light cards
-    // that sample the dark ASCII field. Fill it with the app's solid surface so
-    // day mode stays light and the popup reads the same tint.
+    // Fill clear glass with the app's solid surface so light cards do not sample the dark backdrop.
     trigger.setAttribute('data-glass-fill', '')
     trigger.style.backgroundColor = 'var(--app-surface-solid)'
     if (id) trigger.id = id
+    else trigger.removeAttribute('id')
     if (label) trigger.setAttribute('aria-label', label)
+    else trigger.removeAttribute('aria-label')
     if (describedBy) trigger.setAttribute('aria-describedby', describedBy)
+    else trigger.removeAttribute('aria-describedby')
     if (invalid) trigger.setAttribute('aria-invalid', 'true')
+    else trigger.removeAttribute('aria-invalid')
     if (errorMessage) trigger.setAttribute('aria-errormessage', errorMessage)
+    else trigger.removeAttribute('aria-errormessage')
   }, [id, label, describedBy, invalid, errorMessage])
 
   const placeholderOption = options.find((option) => String(option.value) === '')
@@ -116,9 +117,7 @@ export interface CheckboxFieldProps {
 }
 
 /**
- * Production renders the official glass Checkbox. The native branch is only for
- * jsdom tests: the kit draws through three.js and its UI SDK popover/layer
- * primitives do not exist there. Browser verification covers the real control.
+ * Application checkbox wrapper over the Liquid Glass `Checkbox` primitive.
  */
 export function CheckboxField({
   id,
@@ -136,7 +135,9 @@ export function CheckboxField({
     const control = hostRef.current?.querySelector<HTMLElement>('[role="checkbox"]')
     if (!control) return
     if (id) control.id = id
+    else control.removeAttribute('id')
     if (label) control.setAttribute('aria-label', label)
+    else control.removeAttribute('aria-label')
   }, [id, label])
 
   return (

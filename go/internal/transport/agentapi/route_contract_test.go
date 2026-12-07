@@ -43,6 +43,16 @@ func TestEveryContractOperationHasARegisteredRoute(t *testing.T) {
 	}
 }
 
+// TestSklandRoutesStayOutOfContract ensures UI-only Skland credential endpoints
+// are never advertised in the Agent API manifest or OpenAPI contract.
+func TestSklandRoutesStayOutOfContract(t *testing.T) {
+	for _, operation := range contract.Operations() {
+		if strings.Contains(operation.Path, "/skland") {
+			t.Errorf("contract exposes UI-only Skland route %s (%s)", operation.ID, operation.Path)
+		}
+	}
+}
+
 // concretePath replaces every {name} or {name...} segment with a literal so
 // the mux can match it. The handler is never invoked, so the value is inert.
 func concretePath(pattern string) string {

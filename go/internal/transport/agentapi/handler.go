@@ -3,7 +3,9 @@ package agentapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -15,13 +17,14 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app"
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
 	appconfig "github.com/mps233/la-pluma/go/internal/app/config"
+	"github.com/mps233/la-pluma/go/internal/contract"
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-const apiVersion = "2026-07-12"
+const apiVersion = contract.APIVersion
 
 const (
 	screenFrameMaxWidth = 720
@@ -206,6 +209,22 @@ func decodeBody(r *http.Request) map[string]any {
 	return body
 }
 
+// decodeOptionalJSON decodes a JSON request body when present, allowing an
+// empty body (io.EOF) while rejecting malformed JSON.
+func decodeOptionalJSON(r *http.Request, target any) error {
+	if r == nil || r.Body == nil {
+		return nil
+	}
+	err := json.NewDecoder(r.Body).Decode(target)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	if err != nil {
+		return apperrors.Validation("AGENT_REQUEST_BODY_INVALID", "请求体必须是合法 JSON", nil)
+	}
+	return nil
+}
+
 func parseWaitForCompletion(body map[string]any, defaultValue bool) (bool, error) {
 	value, exists := body["waitForCompletion"]
 	if !exists || value == nil {
@@ -367,11 +386,7 @@ func (h *Handler) replaceActivityStage(stage, clientType string) string {
 	return strings.TrimSpace(info.Code) + "-" + match[1]
 }
 
-var agentTaskCommandList = []string{
-	"startup", "closedown", "fight", "infrast", "recruit", "mall", "award",
-	"copilot", "ssscopilot", "paradoxcopilot", "roguelike", "reclamation",
-	"depot", "operbox", "activity", "run", "list",
-}
+var agentTaskCommandList = contract.AgentTaskCommands()
 
 var agentTaskCommandSet = stringSet(agentTaskCommandList)
 

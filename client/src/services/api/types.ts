@@ -7,10 +7,6 @@ export interface TaskConfig {
 
 export type TaskConfigInput = TaskConfig | string
 
-/**
- * 养成计划选项
- */
-
 export interface WebrtcStatusData {
   installed?: boolean
   serverRunning?: boolean

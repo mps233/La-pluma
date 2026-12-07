@@ -180,9 +180,6 @@ func BuildOperatorMaterialsFile(characterData any, itemTable any, now time.Time)
 	}
 }
 
-// FetchOperatorMaterials fetches character_table.json and item_table.json and
-// builds operator-materials.json.
-
 func operatorRarity(value any) int {
 	switch typed := value.(type) {
 	case string:

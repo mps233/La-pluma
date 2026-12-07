@@ -12,6 +12,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app/activity"
 	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/maa/logtail"
 )
 
 func TestReplaceActivityCodeUsesCurrentActivityPrefix(t *testing.T) {
@@ -122,7 +123,10 @@ func TestSchedulerFightCallbacksKeepsTheWindowStart(t *testing.T) {
 	}
 	_ = file.Close()
 
-	window := readLogWindow(logPath, checkpoint, int64(len(head)))
+	window, err := logtail.ReadHeadSince(logPath, checkpoint, int64(len(head)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(window, `"stageCode":"OS-9"`) {
 		t.Fatalf("window lost its start: %q", window[:min(len(window), 80)])
 	}

@@ -80,7 +80,7 @@ func (h *Handler) setupSchedule(w http.ResponseWriter, r *http.Request) {
 		ClientType string   `json:"clientType"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_SCHEDULE_SETUP_FAILED", Message: "定时任务格式无效", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_SCHEDULE_SETUP_FAILED", "定时任务格式无效", nil))
 		return
 	}
 	if body.ScheduleID == "" {
@@ -88,7 +88,7 @@ func (h *Handler) setupSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	result := h.app.Scheduler.RegisterScheduleForClient(body.ScheduleID, body.Times, body.TaskFlow, firstNonEmpty(body.ClientType, "Official"))
 	if !result.Success {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_SCHEDULE_SETUP_FAILED", Message: result.Message, Retryable: false, Details: map[string]any{"scheduleId": body.ScheduleID}})
+		writeError(w, apperrors.Validation("AGENT_SCHEDULE_SETUP_FAILED", result.Message, map[string]any{"scheduleId": body.ScheduleID}))
 		return
 	}
 	httpx.Success(w, http.StatusOK, result, result.Message, nil)
@@ -191,7 +191,10 @@ func (h *Handler) runDailyFlow(w http.ResponseWriter, r *http.Request) {
 		TaskFlow   any    `json:"taskFlow"`
 		DryRun     bool   `json:"dryRun"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := decodeOptionalJSON(r, &body); err != nil {
+		writeError(w, err)
+		return
+	}
 	scheduleID := strings.TrimSpace(body.ScheduleID)
 	if scheduleID == "" {
 		scheduleID = "default"
@@ -208,7 +211,7 @@ func (h *Handler) runDailyFlow(w http.ResponseWriter, r *http.Request) {
 			DryRun:     true,
 		})
 		if !result.Success {
-			httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_DAILY_FLOW_FAILED", Message: result.Message, Retryable: false})
+			writeError(w, apperrors.Validation("AGENT_DAILY_FLOW_FAILED", result.Message, nil))
 			return
 		}
 		httpx.Success(w, http.StatusOK, result, result.Message, map[string]any{"dryRun": true})

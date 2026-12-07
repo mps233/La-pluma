@@ -10,6 +10,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
 const DefaultProfileName = "default"
@@ -163,7 +164,7 @@ func flattenProfileConnection(profile map[string]any) map[string]any {
 		}
 	}
 	if instanceOptions, ok := profile["instance_options"].(map[string]any); ok {
-		if value, exists := instanceOptions["touch_mode"]; exists && jsTruthy(value) {
+		if value, exists := instanceOptions["touch_mode"]; exists && jsval.Truthy(value) {
 			result["touch_mode"] = value
 		}
 	}

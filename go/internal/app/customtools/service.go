@@ -9,6 +9,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
 // Executor is the single external dependency of the package. The MAA service
@@ -97,7 +98,7 @@ func (s *Service) BuildTaskConfig(toolID string, input any) (map[string]any, err
 		params["pixel_paint"] = normalized
 	case "auto-raise-potential":
 		params["auto_raise_potential"] = map[string]any{
-			"use_normal_token": jsTruthy(source["use_normal_token"]),
+			"use_normal_token": jsval.Truthy(source["use_normal_token"]),
 		}
 	case "event-shop-blacklist":
 		normalized, err := normalizeBlacklist(source)

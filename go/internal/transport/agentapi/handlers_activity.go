@@ -10,6 +10,7 @@ import (
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func (h *Handler) operatorsData(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +37,7 @@ func (h *Handler) runCustomTool(w http.ResponseWriter, r *http.Request) {
 	params := body["params"]
 	dryRun, _ := body["dryRun"].(bool)
 	if strings.TrimSpace(toolID) == "" {
-		httpx.Failure(w, http.StatusBadRequest, &httpx.APIError{Code: "AGENT_VALIDATION_TOOL_ID_REQUIRED", Message: "缺少 toolId", Retryable: false})
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_TOOL_ID_REQUIRED", "缺少 toolId", nil))
 		return
 	}
 	if dryRun {

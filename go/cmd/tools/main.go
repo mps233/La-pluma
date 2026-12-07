@@ -6,8 +6,7 @@
 //	go run ./cmd/tools materials
 //
 // Both commands support -source (gamedata root URL) and -out (target data
-// directory). Tests use injected httptest clients; this CLI is the only entry
-// point that talks to the public source.
+// directory). Tests inject httptest clients.
 package main
 
 import (
