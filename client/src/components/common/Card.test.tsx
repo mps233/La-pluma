@@ -35,6 +35,12 @@ describe('Card continuous corners', () => {
     expect(surface?.textContent).toBe('内容')
   })
 
+  it('applies app-card-flush when padding="none"', () => {
+    const { container } = render(<Card padding="none">内容</Card>)
+    const card = container.querySelector('.app-card')
+    expect(card?.classList.contains('app-card-flush')).toBe(true)
+  })
+
   it('keeps compact panel shadows on a shell around the clipped surface', () => {
     const { container } = render(
       <SmoothPanel cornerSize="compact" className="outer" surfaceClassName="inner">

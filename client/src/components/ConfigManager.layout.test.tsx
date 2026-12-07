@@ -143,7 +143,7 @@ describe('ConfigManager layout surfaces', () => {
     const cards = page?.querySelectorAll('.app-card[data-smooth-corners="true"]') ?? []
     expect(cards).toHaveLength(8)
     cards.forEach((card) => {
-      expect(card.classList.contains('!p-0')).toBe(true)
+      expect(card.classList.contains('app-card-flush')).toBe(true)
       expect(card.querySelector(':scope > .app-card-smooth-surface')).not.toBeNull()
     })
     const activeSlide = page?.querySelector('.swipe-mode-slide:not([aria-hidden="true"])')

@@ -700,7 +700,7 @@ export default function Dashboard() {
               className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`}
               aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}
             >
-              <Card smoothCorners className="dashboard-flow-card !p-0">
+              <Card smoothCorners padding="none" className="dashboard-flow-card">
               <div className={`dashboard-flow-hero ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`}>
                 <div className="dashboard-flow-header">
                   <div className="flex min-w-0 items-center gap-3">
@@ -977,7 +977,7 @@ export default function Dashboard() {
         )}
 
         <div className="dashboard-summary-grid">
-          <Card smoothCorners className="dashboard-summary-card is-training !p-0">
+          <Card smoothCorners padding="none" className="dashboard-summary-card is-training">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">
@@ -1029,7 +1029,7 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          <Card smoothCorners className="dashboard-summary-card is-drops !p-0">
+          <Card smoothCorners padding="none" className="dashboard-summary-card is-drops">
             <div className="dashboard-summary-header">
               <div className="dashboard-summary-heading">
                 <span className="dashboard-summary-icon" aria-hidden="true">

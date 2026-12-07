@@ -1,11 +1,8 @@
 /**
- * The application-facing Liquid Glass surface.
+ * The application-facing Liquid Glass adapter surface.
  *
- * The vendored registry lives in `components/liquid-glass/` and is copied
- * verbatim from upstream. Application code imports glass primitives from this
- * module only, so a kit upgrade touches one adapter instead of every page.
- * The registry itself is the only other place allowed to import its files.
- * See `README.md` for the surface and the preview exception.
+ * Application code imports glass primitives from this module only so upgrades
+ * to the vendored registry under `components/liquid-glass/` touch one adapter.
  */
 export {
   GlassActionButton,
@@ -48,19 +45,6 @@ export {
   type GlassMenuProps,
   type GlassMenuTriggerProps,
 } from '@/components/liquid-glass/glass-menu'
-
-// The desktop chrome still renders the pre-Menu dropdown (LayoutGlassChrome's overflow
-// menu). Keep its exports available until that caller moves to GlassMenu.
-export {
-  GlassDropdownMenu,
-  GlassDropdownMenuContent,
-  GlassDropdownMenuItem,
-  GlassDropdownMenuTrigger,
-  type GlassDropdownMenuContentProps,
-  type GlassDropdownMenuItemProps,
-  type GlassDropdownMenuProps,
-  type GlassDropdownMenuTriggerProps,
-} from '@/components/liquid-glass/glass-dropdown-menu'
 
 export {
   GlassSelect,

@@ -723,7 +723,7 @@ export default function ConfigManager() {
         {/* 分区 1：连接配置 */}
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1.2fr)_minmax(21rem,0.8fr)] xl:items-stretch">
           <div className="config-workspace-primary app-stack-section min-w-0">
-            <Card smoothCorners className="config-editor-card !p-0">
+            <Card smoothCorners padding="none" className="config-editor-card">
               <CardHeader
                 title="连接配置"
                 actions={(
@@ -880,7 +880,7 @@ export default function ConfigManager() {
           </div>
 
           <div className="config-workspace-secondary app-stack-section min-w-0">
-            <Card smoothCorners className="config-discovery-card !p-0">
+            <Card smoothCorners padding="none" className="config-discovery-card">
               <CardHeader
                 title="模拟器连接"
                 actions={(
@@ -938,7 +938,7 @@ export default function ConfigManager() {
                             type="button"
                             disabled={!selectable || testingConnection}
                             onClick={() => void handleUseDiscoveredDevice(device)}
-                            className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2.5 text-left transition-colors hover:bg-[var(--app-accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                            className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2.5 text-left transition-colors hover:bg-[var(--app-accent-soft)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <span className="min-w-0">
                               <TruncatedText as="span" className="block text-sm font-medium text-primary" tooltip={device.address}>{device.address}</TruncatedText>
@@ -964,7 +964,7 @@ export default function ConfigManager() {
               </CardContent>
             </Card>
 
-            <Card smoothCorners className="config-directory-card !p-0">
+            <Card smoothCorners padding="none" className="config-directory-card">
               <CardContent>
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex min-w-0 items-start gap-3">
@@ -1009,7 +1009,7 @@ export default function ConfigManager() {
               </CardContent>
             </Card>
 
-            <Card smoothCorners className="config-onboarding-card !p-0">
+            <Card smoothCorners padding="none" className="config-onboarding-card">
               <CardContent>
                 <section aria-label="新手引导">
                   <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1041,7 +1041,7 @@ export default function ConfigManager() {
         {/* 分区 2：组件更新 */}
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.15fr)] xl:items-stretch">
           <div className="config-workspace-primary app-stack-section min-w-0">
-            <Card smoothCorners className="config-auto-update-card !p-0">
+            <Card smoothCorners padding="none" className="config-auto-update-card">
               <CardHeader
                 title="自动更新"
                 actions={(
@@ -1131,7 +1131,7 @@ export default function ConfigManager() {
           </div>
 
           <div className="config-workspace-secondary app-stack-section min-w-0">
-            <Card smoothCorners className="config-update-card !p-0">
+            <Card smoothCorners padding="none" className="config-update-card">
               <CardHeader title="组件更新" />
               <CardContent className="config-card-scroll app-single-screen-scroll app-stack-card">
                 <div className="grid gap-[var(--app-space-card)] md:grid-cols-2">
@@ -1255,7 +1255,7 @@ export default function ConfigManager() {
           </div>
 
           <div className="config-workspace-secondary app-stack-section min-w-0">
-            <Card smoothCorners className="config-managed-card !p-0">
+            <Card smoothCorners padding="none" className="config-managed-card">
               <CardHeader
                 title="MAA 托管配置"
                 actions={(

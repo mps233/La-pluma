@@ -31,7 +31,8 @@ export default defineConfig([
       '@typescript-eslint/no-unused-vars': ['error', {
         argsIgnorePattern: '^_',
         varsIgnorePattern: '^[A-Z_]',
-        caughtErrors: 'none',
+        caughtErrors: 'all',
+        caughtErrorsIgnorePattern: '^_',
         ignoreRestSiblings: true,
       }],
       'no-restricted-globals': ['error', {

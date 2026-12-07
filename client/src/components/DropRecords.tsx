@@ -21,7 +21,7 @@ interface DropRecordsErrorProps {
 
 function DropRecordsError({ description, onRetry }: DropRecordsErrorProps) {
   return (
-    <Card smoothCorners className="drop-records-panel !p-0">
+    <Card smoothCorners padding="none" className="drop-records-panel">
       <div className="drop-records-panel-content">
         <div className="form-error-surface flex flex-col items-start gap-4 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between" role="alert">
           <div className="min-w-0">
@@ -56,7 +56,7 @@ export default function DropRecords({
 
   if (isLoading && !dropStatistics && !error) {
     return (
-      <Card smoothCorners className="drop-records-panel !p-0">
+      <Card smoothCorners padding="none" className="drop-records-panel">
         <div className="drop-records-panel-content py-12">
           <Loading text="正在读取掉落记录..." />
         </div>
@@ -70,7 +70,7 @@ export default function DropRecords({
 
   if (!dropStatistics) {
     return (
-      <Card smoothCorners className="drop-records-panel !p-0">
+      <Card smoothCorners padding="none" className="drop-records-panel">
         <div className="drop-records-panel-content">
           <EmptyState
             className="py-12"
@@ -133,7 +133,7 @@ export default function DropRecords({
         </div>
       )}
 
-      <Card smoothCorners className="drop-records-summary-card !p-0">
+      <Card smoothCorners padding="none" className="drop-records-summary-card">
         <div className="drop-records-summary-content">
           <div className="drop-records-summary-header">
             <div className="min-w-0">
@@ -191,7 +191,7 @@ export default function DropRecords({
       <div className="drop-records-panels-grid grid min-w-0 gap-[var(--app-space-section)] xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.85fr)] xl:items-stretch">
         {/* 材料掉落统计 */}
         <div className="drop-records-panel-col min-w-0">
-          <Card smoothCorners className="drop-records-panel !p-0">
+          <Card smoothCorners padding="none" className="drop-records-panel">
             <div className="drop-records-panel-content">
           <h3 className="drop-records-panel-heading mb-4 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold text-primary">
             <PackageIcon className="h-4 w-4 flex-none self-center text-tertiary" strokeWidth={1.9} aria-hidden="true" />
@@ -268,7 +268,7 @@ export default function DropRecords({
 
         {/* 关卡统计 */}
         <div className="drop-records-panel-col min-w-0">
-          <Card smoothCorners className="drop-records-panel !p-0">
+          <Card smoothCorners padding="none" className="drop-records-panel">
             <div className="drop-records-panel-content">
           <h3 className="drop-records-panel-heading mb-4 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold text-primary">
             <Target className="h-4 w-4 flex-none self-center text-tertiary" strokeWidth={1.9} aria-hidden="true" />

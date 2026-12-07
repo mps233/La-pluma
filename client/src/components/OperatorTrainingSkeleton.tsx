@@ -51,7 +51,7 @@ export function TrainingSkeleton() {
             </div>
           </div>
         </SmoothPanel>
-        <Card smoothCorners className="training-queue-card !p-0">
+        <Card smoothCorners padding="none" className="training-queue-card">
           <CardHeaderSkeleton actionWidth="w-16" />
           <div className="divide-y divide-[var(--app-border)] px-4">
             {[1, 2, 3].map(item => (

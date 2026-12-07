@@ -3426,6 +3426,10 @@ svg.w-5.h-5 {
     transition: background var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-standard);
   }
 
+  .app-card.app-card-flush {
+    padding: 0;
+  }
+
   .app-card-header {
     display: flex;
     align-items: center;

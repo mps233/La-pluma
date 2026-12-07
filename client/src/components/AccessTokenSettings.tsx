@@ -86,7 +86,7 @@ export default function AccessTokenSettings() {
 
   if (desktop) {
     return (
-      <Card smoothCorners className="!p-0">
+      <Card smoothCorners padding="none">
         <CardHeader
           title="访问令牌"
           actions={(
@@ -182,7 +182,7 @@ export default function AccessTokenSettings() {
   }
 
   return (
-    <Card smoothCorners className="!p-0">
+    <Card smoothCorners padding="none">
       <CardHeader
         title="访问令牌"
         actions={(

@@ -938,7 +938,7 @@ export default function MasteryTrainingWorkspace() {
         </section>
 
         <aside className={`mastery-queue-column min-w-0 ${status?.campaign.status === 'running' ? 'order-first lg:order-none' : ''}`}>
-          <Card smoothCorners className="mastery-queue-card !p-0">
+          <Card smoothCorners padding="none" className="mastery-queue-card">
             <div className="flex items-center justify-between border-b border-[var(--app-border)] px-4 py-3">
               <div className="flex items-center gap-2">
                 <Sparkles size={16} className="brand-text" aria-hidden="true" />

@@ -3135,8 +3135,8 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   }
 }
 
-/* DESIGN.md: the desktop brand is a bare wordmark, not a glass pill. The kit
-   always paints its layer, so hide it on the desktop breakpoint. */
+/* Desktop brand is a bare wordmark, not a glass pill; hide the kit's glass
+   layer on desktop. */
 @media (min-width: 1024px) {
   .la-pluma-brand > canvas {
     display: none !important;
@@ -3167,12 +3167,6 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
 .la-pluma-navbar .navbar-inner :is(a, button, [role='button'], input, label) {
   pointer-events: auto;
 }
-
-/* Add-task control: the kit Select sizes itself to content; the footer slot is
-   full width and the trigger matches the other 44px action buttons. */
-
-/* The kit Select matches its trigger width; the footer trigger is narrow, so
-   give the task list enough room for names and counts. */
 
 /* SelectField: the kit Select fills the caller's slot and takes the app's
    control surface instead of the kit's neutral fallback. */

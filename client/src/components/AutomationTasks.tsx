@@ -790,7 +790,7 @@ function AutomationStageEditor({
               type="button"
               onClick={restoreDeletedStage}
               disabled={stageControlsDisabled}
-              className="min-h-11 shrink-0 rounded-[var(--app-radius-sm)] px-2 font-medium text-[var(--app-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="min-h-11 shrink-0 rounded-[var(--app-radius-sm)] px-2 font-medium text-[var(--app-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               撤销
             </button>
@@ -1045,7 +1045,7 @@ const appliedExecutionRevisionRef = useRef(-1)
             }
           }
         }
-      } catch (error) {
+      } catch {
         // 静默失败，不影响用户体验
       } finally {
         requestInFlight = false
@@ -2126,7 +2126,7 @@ const appliedExecutionRevisionRef = useRef(-1)
         taskFlowHydratedRef.current = true
         return
       }
-    } catch (error) {
+    } catch {
       if (controller.signal.aborted) return
       // 静默失败，尝试从 localStorage 加载
     } finally {
@@ -2256,7 +2256,7 @@ const appliedExecutionRevisionRef = useRef(-1)
           setCurrentActivity(activityResult.data.code)
           setActivityName(activityResult.data.name)
         }
-      } catch (error) {
+      } catch {
         // 静默失败，不影响用户体验
       }
 
@@ -2430,7 +2430,7 @@ const appliedExecutionRevisionRef = useRef(-1)
             }
           }
         }
-      } catch (error) {
+      } catch {
         // 静默失败，不影响用户体验
       }
     }

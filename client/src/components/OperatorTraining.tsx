@@ -1180,7 +1180,7 @@ export default function OperatorTraining() {
 
           <aside className={`training-support-column flex min-w-0 flex-col gap-[var(--app-space-section)] ${currentTarget ? 'order-1 xl:order-2' : 'order-2'}`}>
           {currentTarget && (
-            <Card smoothCorners className="training-current-card !p-0">
+            <Card smoothCorners padding="none" className="training-current-card">
               <div className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold brand-chip">当前目标</span>
@@ -1311,7 +1311,7 @@ export default function OperatorTraining() {
               />
             </SmoothPanel>
           ) : (
-            <Card smoothCorners className="training-queue-card !p-0">
+            <Card smoothCorners padding="none" className="training-queue-card">
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-2.5">
                 <h3 className="text-sm font-bold text-primary"><CjkText>后续队列</CjkText></h3>
                 <span className="text-xs text-tertiary">{keepNumberWithUnit(`${upcomingQueue.length} 个待处理`)}</span>
@@ -1385,7 +1385,7 @@ export default function OperatorTraining() {
             </SmoothPanel>
           ) : (
             <>
-              <Card smoothCorners className="training-plan-summary-card !p-0">
+              <Card smoothCorners padding="none" className="training-plan-summary-card">
                 <div className="px-4 py-3.5">
                   <div className="flex flex-col gap-3">
                     <div>
@@ -1420,7 +1420,7 @@ export default function OperatorTraining() {
                 </div>
               </Card>
 
-              <Card smoothCorners className="training-stage-preview-card !p-0">
+              <Card smoothCorners padding="none" className="training-stage-preview-card">
                 <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-2.5">
                   <h3 className="text-sm font-semibold text-primary"><CjkText>今日推荐刷图</CjkText></h3>
                   <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold brand-chip">

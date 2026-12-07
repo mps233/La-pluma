@@ -9,7 +9,7 @@ export function CombatSkeleton() {
       <div className="combat-workspace-layout" data-combat-mode="copilot">
         <div className="combat-workspace-main">
           <div className="combat-mode-frame">
-            <Card smoothCorners className="combat-task-card combat-command-card combat-task-skeleton !p-0">
+            <Card smoothCorners padding="none" className="combat-task-card combat-command-card combat-task-skeleton">
               <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center">
                 <div className="flex min-w-0 shrink-0 items-center gap-3">
                   <Skeleton variant="rect" className="h-9 w-9 shrink-0 rounded-xl" />

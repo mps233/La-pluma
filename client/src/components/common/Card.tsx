@@ -2,28 +2,20 @@ import type { ReactNode } from 'react'
 import CjkText from './CjkText'
 import SmoothSurface from './SmoothSurface'
 
-/**
- * 卡片容器组件 Props
- */
 interface CardProps {
   children: ReactNode
   className?: string
   smoothCorners?: boolean
   smoothRadius?: number
+  padding?: 'default' | 'none'
 }
 
-/**
- * 卡片标题组件 Props
- */
 interface CardHeaderProps {
   icon?: ReactNode
   title: string
   actions?: ReactNode
 }
 
-/**
- * 卡片内容组件 Props
- */
 interface CardContentProps {
   children: ReactNode
   className?: string
@@ -37,17 +29,15 @@ function SmoothCardSurface({ children, radius }: { children: ReactNode; radius?:
   )
 }
 
-/**
- * 卡片容器组件
- * 统一的卡片样式，支持连续圆角和自定义样式
- */
 export function Card({
   children,
   className = '',
   smoothCorners = false,
   smoothRadius,
+  padding = 'default',
 }: CardProps) {
-  const cardClassName = `app-card surface-panel ${className}`
+  const flushClass = padding === 'none' ? ' app-card-flush' : ''
+  const cardClassName = `app-card surface-panel${flushClass}${className ? ` ${className}` : ''}`
   const cardContent = smoothCorners
     ? <SmoothCardSurface radius={smoothRadius}>{children}</SmoothCardSurface>
     : children
@@ -62,9 +52,6 @@ export function Card({
   )
 }
 
-/**
- * 卡片标题组件
- */
 export function CardHeader({ icon, title, actions }: CardHeaderProps) {
   return (
     <div className="app-card-header">
@@ -77,9 +64,6 @@ export function CardHeader({ icon, title, actions }: CardHeaderProps) {
   )
 }
 
-/**
- * 卡片内容组件
- */
 export function CardContent({ children, className = '' }: CardContentProps) {
   return <div className={`app-card-content ${className}`}>{children}</div>
 }

@@ -152,14 +152,14 @@ const filterButtonClass = (isActive: boolean, isOpen: boolean) =>
 const menuSurfaceClass = 'data-statistics-menu-surface fixed z-[2000]'
 
 const menuOptionClass = (isActive: boolean) =>
-  `flex min-h-11 w-full items-center justify-center rounded-[var(--app-radius-md)] px-3 text-center text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] ${
+  `flex min-h-11 w-full items-center justify-center rounded-[var(--app-radius-md)] px-3 text-center text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${
     isActive
       ? 'bg-[var(--app-accent-soft)] font-medium text-primary'
       : 'text-secondary hover:bg-[var(--app-surface-muted)] hover:text-primary'
   }`
 
 const taskPanelClass = (isActive: boolean) =>
-  `data-statistics-task-card !p-0${isActive ? ' is-active' : ''}`
+  `data-statistics-task-card${isActive ? ' is-active' : ''}`
 
 const chipClass = 'rounded-full bg-[var(--app-surface-muted)] px-2 py-0.5 text-xs whitespace-nowrap text-secondary'
 const statisticsTabs = [
@@ -1421,6 +1421,7 @@ export default function DataStatistics() {
           >
             <Card
               smoothCorners
+              padding="none"
               className={taskPanelClass(activeTask === 'operbox' && isRunning)}
             >
               <div className="data-statistics-task-content app-stack-card">
@@ -1643,14 +1644,12 @@ export default function DataStatistics() {
                             >
                               <span>{term.label}</span>
                               {direction && (
-                                <svg
+                                <ChevronDown
                                   className="data-statistics-sortbar-caret"
-                                  viewBox="0 0 12 8"
+                                  size={12}
                                   aria-hidden="true"
                                   data-direction={direction}
-                                >
-                                  <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                                </svg>
+                                />
                               )}
                             </button>
                           </span>
@@ -1675,9 +1674,7 @@ export default function DataStatistics() {
                   <div className="data-statistics-sortbar-total" aria-live="polite">
                     <span className="data-statistics-sortbar-total-value">{getFilteredAndSortedOperators.length}</span>
                     <span className="data-statistics-sortbar-total-label">干员</span>
-                    <svg className="data-statistics-sortbar-caret" viewBox="0 0 12 8" aria-hidden="true">
-                      <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+                    <ChevronDown className="data-statistics-sortbar-caret" size={12} aria-hidden="true" />
                   </div>
                   </div>
                 </section>
@@ -1740,6 +1737,7 @@ export default function DataStatistics() {
           >
             <Card
               smoothCorners
+              padding="none"
               className={taskPanelClass(activeTask === 'depot' && isRunning)}
             >
               <div className="data-statistics-task-content app-stack-card">

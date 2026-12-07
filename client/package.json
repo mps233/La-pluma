@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run type-check && vite build",
-    "lint": "eslint . --max-warnings 1",
+    "lint": "eslint . --max-warnings 0",
     "preview": "vite preview",
     "type-check": "node ./node_modules/typescript7/lib/tsc.js --noEmit && node ./node_modules/typescript7/lib/tsc.js -p tsconfig.node.json --noEmit",
     "test": "vitest run",

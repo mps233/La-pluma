@@ -49,7 +49,7 @@ export default function DesktopSettings() {
   })
 
   return (
-    <Card smoothCorners className="config-desktop-card !p-0">
+    <Card smoothCorners padding="none" className="config-desktop-card">
       <CardHeader
         title="桌面"
         actions={<span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">native shell</span>}

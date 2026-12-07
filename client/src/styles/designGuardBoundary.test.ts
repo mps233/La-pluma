@@ -23,21 +23,8 @@ function isVendored(relPath: string): boolean {
   return VENDORED_DIRS.some(prefix => relPath.startsWith(prefix))
 }
 
-const legacyFocusRingAllowlist = new Set([
-  'components/AutomationTasks.tsx',
-  'components/CombatTasks.tsx',
-  'components/ConfigManager.tsx',
-  'components/CustomTools.tsx',
-  'components/DataStatistics.tsx',
-  'components/LayoutGlassChrome.tsx',
-  'components/LogViewer.tsx',
-  'components/NotificationSettings.tsx',
-  'components/common/GlassLiveCardButton.tsx',
-])
-
 const inlineSvgAllowlist = new Set([
   'components/Dashboard.tsx',
-  'components/DataStatistics.tsx',
   'components/Layout.tsx',
   'components/ProfessionIcon.tsx',
   'components/common/StatusMark.tsx',
@@ -126,11 +113,11 @@ describe('design and architecture guard boundaries', () => {
     expect(violations).toEqual([])
   })
 
-  it('ratchets focus-visible:ring-2 so new controls use the outline recipe', () => {
+  it('forbids focus-visible:ring-2 so controls use the unified outline recipe', () => {
     const violations: string[] = []
     for (const file of walkFiles(SRC_DIR, ['.ts', '.tsx'])) {
       const rel = relative(SRC_DIR, file).replace(/\\/g, '/')
-      if (rel.includes('.test.') || isVendored(rel) || legacyFocusRingAllowlist.has(rel)) continue
+      if (rel.includes('.test.') || isVendored(rel)) continue
       const content = readFileSync(file, 'utf8')
       if (content.includes('focus-visible:ring-2')) {
         violations.push(rel)
@@ -349,5 +336,20 @@ describe('design and architecture guard boundaries', () => {
     expect(rule, '.ascii-field rule missing').toBeTruthy()
     expect(rule![1]).toContain('position: absolute;')
     expect(rule![1]).not.toMatch(/position\s*:\s*fixed/)
+  })
+
+  it('uses Card padding="none" instead of !p-0 overrides in JSX', () => {
+    const violations: string[] = []
+    for (const file of walkFiles(SRC_DIR, ['.tsx'])) {
+      const rel = relative(SRC_DIR, file).replace(/\\/g, '/')
+      if (rel.includes('.test.') || isVendored(rel) || rel === 'components/common/Button.tsx') continue
+      const content = readFileSync(file, 'utf8')
+      content.split('\n').forEach((line, idx) => {
+        if (line.includes('!p-0')) {
+          violations.push(`${rel}:${idx + 1}: ${line.trim()}`)
+        }
+      })
+    }
+    expect(violations).toEqual([])
   })
 })

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
+import { useState, useEffect, useEffectEvent, useRef, useCallback, type ReactNode } from 'react'
 import '../styles/pages/combat.css'
 import { maaApi, searchCopilot, searchParadoxCopilot, type ManualCopilotSetResult, type ScheduleExecutionResultData } from '../services/api'
 import { GlassSegmented } from '@/components/glass'
@@ -693,7 +693,7 @@ export default function CombatTasks() {
           }
           return
         }
-      } catch (error) {
+      } catch {
         if (cancelled) return
         // 服务器加载失败，静默处理
       }
@@ -1616,7 +1616,10 @@ export default function CombatTasks() {
     }
   }
 
-  // 搜索悖论模拟作业
+  const applyPrefillCopilotUri = useEffectEvent((uri: string) => {
+    void applyCopilotUri(uri, { ignorePreviewGuard: true })
+  })
+
   useEffect(() => {
     if (activeTab !== 'combat' || !configLoaded || !combatCopilotPrefill) return
     if (handledCombatPrefillRef.current === combatCopilotPrefill) return
@@ -1632,8 +1635,8 @@ export default function CombatTasks() {
     }
     setActivityFallback(false)
     setActivityPrefillSetId(combatCopilotPrefill.setId)
-    void applyCopilotUri(`prts://s${combatCopilotPrefill.setId}`, { ignorePreviewGuard: true })
-  }, [activeTab, applyCopilotUri, combatCopilotPrefill, configLoaded, setCombatCopilotPrefill, setStatusMessage])
+    applyPrefillCopilotUri(`prts://s${combatCopilotPrefill.setId}`)
+  }, [activeTab, combatCopilotPrefill, configLoaded, setCombatCopilotPrefill, setStatusMessage])
 
   const handleSearchParadox = async () => {
     if (isSearchingParadox) return
@@ -2108,7 +2111,7 @@ export default function CombatTasks() {
         return (
           <div key={task.id} className="combat-mode-frame">
             {/* 顶部统一命令栏：标题 + 搜索/链接输入 + 立即执行 */}
-            <Card smoothCorners className="combat-task-card combat-command-card !p-0">
+            <Card smoothCorners padding="none" className="combat-task-card combat-command-card">
               <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center">
                 <div className="flex min-w-0 shrink-0 items-center gap-3">
                   <div className="combat-task-icon">
@@ -2300,7 +2303,7 @@ export default function CombatTasks() {
                                       copilotSearchInputRef.current?.focus({ preventScroll: true })
                                     }
                                   }}
-                                  className="group flex w-full shrink-0 items-start gap-2.5 rounded-[var(--app-radius-md)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)] active:bg-[var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)] motion-reduce:transition-none"
+                                  className="group flex w-full shrink-0 items-start gap-2.5 rounded-[var(--app-radius-md)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)] active:bg-[var(--app-surface-muted)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] motion-reduce:transition-none"
                                 >
                                   <span className="flex min-w-0 flex-1 flex-col">
                                     <span className="break-words text-sm font-semibold leading-5 text-primary">{resultTitle}</span>
@@ -2641,7 +2644,7 @@ export default function CombatTasks() {
         return (
           <div key={task.id} className="combat-mode-frame">
             {/* 顶部统一命令栏 */}
-            <Card smoothCorners className="combat-task-card combat-command-card !p-0">
+            <Card smoothCorners padding="none" className="combat-task-card combat-command-card">
               <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 shrink-0 items-center gap-3">
                   <div className="combat-task-icon">
@@ -2754,7 +2757,7 @@ export default function CombatTasks() {
                                   onClick={() => {
                                     setTaskInputs({ ...taskInputs, paradoxcopilot: copilot.uri })
                                   }}
-                                  className="min-h-11 w-full px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-accent)]"
+                                  className="min-h-11 w-full px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--app-surface-muted)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)]"
                                 >
                                   <div className="flex min-w-0 items-center justify-between gap-2">
                                     <span className="truncate font-mono brand-text">{copilot.uri}</span>

@@ -6,7 +6,7 @@ export function LogsSkeleton() {
     <>
       <div className="log-controls-bar">
         <GlassModeSkeleton count={2} className="log-mode-shell" />
-        <Card smoothCorners className="log-card log-toolbar-card !p-0">
+        <Card smoothCorners padding="none" className="log-card log-toolbar-card">
           <div className="app-card-content log-toolbar">
             <div className="log-toolbar-controls">
               {[1, 2].map(item => (
@@ -26,7 +26,7 @@ export function LogsSkeleton() {
         </Card>
       </div>
       <div className="log-workspace-grid">
-        <Card smoothCorners className="log-card !p-0">
+        <Card smoothCorners padding="none" className="log-card">
           <CardHeaderSkeleton actionWidth="w-14" />
           <div className="app-card-content log-console-content">
             <div className="log-console">
@@ -42,7 +42,7 @@ export function LogsSkeleton() {
             </div>
           </div>
         </Card>
-        <Card smoothCorners className="log-card log-history-card !p-0">
+        <Card smoothCorners padding="none" className="log-card log-history-card">
           <CardHeaderSkeleton actionWidth="w-28" />
           <div className="app-card-content log-history-content">
             <div className="log-history-list">

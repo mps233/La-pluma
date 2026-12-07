@@ -463,7 +463,7 @@ function LogModeCard({
   onJumpToLatest,
 }: LogModeCardProps) {
   return (
-    <Card className="log-card min-w-0 !p-0" smoothCorners>
+    <Card className="log-card min-w-0" padding="none" smoothCorners>
       <CardHeader
         title={title}
         actions={(
@@ -505,7 +505,7 @@ function LogModeCard({
             <div
               id={active ? 'log-console-panel' : undefined}
               ref={active ? containerRef : undefined}
-              className="log-console focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] focus-visible:ring-inset"
+              className="log-console focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)]"
               role="log"
               aria-label="日志内容"
               aria-live={active && autoScroll && !viewingHistory ? 'polite' : 'off'}
@@ -1009,7 +1009,7 @@ export default function LogViewer() {
             />
           </div>
 
-          <Card className="log-card log-toolbar-card !p-0" smoothCorners>
+          <Card className="log-card log-toolbar-card" padding="none" smoothCorners>
             <CardContent className="log-toolbar">
               <div className="log-toolbar-controls">
                 <div className={`log-toggle-control flex min-h-11 min-w-0 items-center justify-between gap-4 ${viewingHistory ? 'opacity-50' : ''}`}>
@@ -1124,7 +1124,7 @@ export default function LogViewer() {
             })}
           </SwipeModePager>
 
-          <Card className="log-card log-history-card min-w-0 !p-0" smoothCorners>
+          <Card className="log-card log-history-card min-w-0" padding="none" smoothCorners>
             <CardHeader
               title="历史日志文件"
               actions={

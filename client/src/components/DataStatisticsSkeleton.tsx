@@ -6,7 +6,7 @@ export function StatisticsSkeleton() {
     <>
       <GlassModeSkeleton count={3} className="data-statistics-view-switcher data-statistics-mode-shell" />
       <div className="min-w-0 app-stack-section">
-        <Card smoothCorners className="data-statistics-task-card !p-0">
+        <Card smoothCorners padding="none" className="data-statistics-task-card">
           <div className="data-statistics-task-content">
             <div className="data-statistics-task-header mb-4 flex items-start gap-4">
               <div className="min-w-0 flex-1 space-y-2">

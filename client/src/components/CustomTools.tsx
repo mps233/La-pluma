@@ -190,7 +190,7 @@ export default function CustomTools() {
                       type="button"
                       onClick={() => { setSelectedId(tool.id); setLastResult(null) }}
                       aria-pressed={selected}
-                      className={`app-card surface-panel flex min-w-0 items-start gap-3 p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] ${selected ? '!border-[var(--app-accent)]' : 'hover:bg-[var(--app-surface-muted)]'}`}
+                      className={`app-card surface-panel flex min-w-0 items-start gap-3 p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${selected ? '!border-[var(--app-accent)]' : 'hover:bg-[var(--app-surface-muted)]'}`}
                     >
                       <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text">
                         {TOOL_ICONS[tool.id] || <Wrench size={18} aria-hidden="true" />}
@@ -206,7 +206,7 @@ export default function CustomTools() {
             </section>
 
             {selectedTool && (
-              <Card smoothCorners className="tools-detail-card !p-0 min-w-0">
+              <Card smoothCorners padding="none" className="tools-detail-card min-w-0">
                 <div className="app-card-header flex flex-wrap items-center justify-between gap-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="shrink-0 brand-text">
@@ -297,7 +297,7 @@ export default function CustomTools() {
                                 aria-pressed={color === index}
                                 title={`色板 ${index}`}
                                 onClick={() => setColor(index)}
-                                className={`aspect-square w-full max-w-7 rounded-md border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] ${color === index ? 'scale-110 border-[var(--app-accent)]' : 'border-[var(--app-border)]'}`}
+                                className={`aspect-square w-full max-w-7 rounded-md border transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${color === index ? 'scale-110 border-[var(--app-accent)]' : 'border-[var(--app-border)]'}`}
                                 style={{ background }}
                               />
                             ))}

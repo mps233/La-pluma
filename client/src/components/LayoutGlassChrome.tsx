@@ -73,7 +73,7 @@ export function GlassMenu({ icon, items, 'aria-label': ariaLabel, align = 'end',
             aria-label={ariaLabel}
             data-icon-only=""
             data-glass-plain=""
-            className={`lg-button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full outline-none select-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${triggerSizeClass}`.trim()}
+            className={`lg-button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-not-allowed disabled:opacity-40 ${triggerSizeClass}`.trim()}
           >
             <span className="inline-flex items-center justify-center">{icon}</span>
           </MenuTrigger>
