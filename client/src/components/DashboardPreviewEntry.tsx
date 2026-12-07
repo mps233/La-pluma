@@ -138,22 +138,38 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
       <div className="task-monitor-panel is-compact">
         <div className="scrcpy-device-layout is-compact">
           <div className="space-y-3 min-w-0">
-            <div className="scrcpy-view-header is-compact flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="dashboard-preview-eyebrow">Preview</div>
-                <div className="scrcpy-view-title-row flex min-w-0 items-center gap-2">
-                  <span className={`scrcpy-view-status-dot h-2 w-2 rounded-full ${statusDotClass}`} />
-                  <span className="scrcpy-view-title">模拟器画面</span>
+            <div className="scrcpy-view-header dashboard-preview-header is-compact flex items-center justify-between gap-3">
+              <div className="scrcpy-view-title-row flex min-w-0 items-center gap-3">
+                <span
+                  className={`dashboard-preview-mark ${showLivePreview ? 'is-live' : isConnecting ? 'is-connecting' : ''}`}
+                  aria-hidden="true"
+                >
+                  <Smartphone className="h-4 w-4" strokeWidth={2} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="scrcpy-view-title dashboard-preview-title truncate text-primary">模拟器画面</h2>
+                  <div className="dashboard-preview-subtitle truncate">
+                    {mode === 'off'
+                      ? '未开启预览，可切换快照或实时流'
+                      : mode === 'snapshot'
+                        ? '低开销静态画面抓拍'
+                        : showLivePreview
+                          ? (inputReady ? '实时画面 · 支持直接点按操作' : '实时画面 · 正在建立触控通道')
+                          : isConnecting
+                            ? '正在建立实时画面连接'
+                            : '等待设备输出画面'}
+                  </div>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <span
-                  className="dashboard-preview-status-chip"
+                  className={`dashboard-preview-status-chip ${showLivePreview ? 'is-live' : isConnecting ? 'is-connecting' : ''}`}
                   role="status"
                   aria-live="polite"
                   title={statusText}
                 >
-                  {headerStatusText}
+                  <span className={`scrcpy-view-status-dot h-1.5 w-1.5 rounded-full ${statusDotClass}`} aria-hidden="true" />
+                  <span>{headerStatusText}</span>
                 </span>
                 {showReconnect && (
                   <button

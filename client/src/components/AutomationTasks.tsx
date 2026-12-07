@@ -7,7 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Activity, AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Pin, Play, Plus, SlidersHorizontal, Square, StarFilled, Trash2 } from '@/icons'
 import Icons from './Icons'
 import NotificationSettings from './NotificationSettings'
-import { EmptyState, PageHeader, Button, IconButton, SmoothPanel, Switch, CjkText, TruncatedText, Select } from './common'
+import { EmptyState, PageHeader, Button, IconButton, Input, SmoothPanel, Switch, CjkText, TruncatedText, Select } from './common'
 import { CheckboxField, GlassSelectWithFill } from '@/components/common/fields'
 import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
@@ -696,16 +696,17 @@ function AutomationStageEditor({
                   </button>
                 )}
 
-                <input
+                <Input
                   id={`${fieldId}-${stageIndex}`}
                   type="text"
                   list={suggestionsId}
                   aria-label={stageIndex === 0 ? undefined : `${field.label} ${stageIndex + 1}`}
                   value={stageName}
-                  onChange={event => updateStageName(stageIndex, event.target.value)}
+                  onChange={next => updateStageName(stageIndex, next)}
                   placeholder={field.placeholder}
                   disabled={stageControlsDisabled || isSmartStage}
-                  className="automation-stage-name-input"
+                  clearLabel="清空关卡"
+                  className="automation-stage-name-input min-w-0 flex-1"
                 />
                 <datalist id={suggestionsId}>
                   {stageSuggestions.map(([value, description]) => (
@@ -714,17 +715,20 @@ function AutomationStageEditor({
                 </datalist>
 
                 <div className="automation-stage-times">
-                  <input
+                  <Input
                     id={`${fieldId}-${stageIndex}-times`}
                     type="number"
                     aria-label={`${field.label} ${stageIndex + 1} 执行次数`}
                     value={stageTimes}
-                    onChange={event => updateStageTimes(stageIndex, event.target.value)}
+                    onChange={next => updateStageTimes(stageIndex, next)}
                     placeholder="0"
                     disabled={stageControlsDisabled || isSmartStage}
                     min="0"
+                    clearable={false}
+                    end="次"
+                    className="w-full"
+                    inputClassName="text-right tabular-nums"
                   />
-                  <span aria-hidden="true">次</span>
                 </div>
 
                 {!isSmartStage && (
@@ -2548,16 +2552,20 @@ const appliedExecutionRevisionRef = useRef(-1)
                       <span className="automation-schedule-time-unit" aria-hidden="true">时</span>
                       <div className="automation-schedule-stepper">
                         <label htmlFor={hourId} className="sr-only">第 {index + 1} 个执行时间的小时</label>
-                        <input
+                        <Input
                           id={hourId}
                           type="text"
                           inputMode="numeric"
                           pattern="[0-9]*"
                           value={hourDisplay}
                           disabled={isRunning}
-                          className="automation-schedule-stepper-input"
-                          onChange={(event) => {
-                            const digits = event.target.value.replace(/\D/g, '').slice(0, 2)
+                          size="sm"
+                          clearable={false}
+                          className="w-12 shrink-0"
+                          glassClassName="!px-2"
+                          inputClassName="automation-schedule-stepper-input text-center tabular-nums font-semibold"
+                          onChange={(next) => {
+                            const digits = next.replace(/\D/g, '').slice(0, 2)
                             if (digits === '') return
                             updateScheduleTimePart(index, 'hour', Number(digits))
                           }}
@@ -2587,16 +2595,20 @@ const appliedExecutionRevisionRef = useRef(-1)
                       <span className="automation-schedule-time-unit" aria-hidden="true">分</span>
                       <div className="automation-schedule-stepper">
                         <label htmlFor={minuteId} className="sr-only">第 {index + 1} 个执行时间的分钟</label>
-                        <input
+                        <Input
                           id={minuteId}
                           type="text"
                           inputMode="numeric"
                           pattern="[0-9]*"
                           value={minuteDisplay}
                           disabled={isRunning}
-                          className="automation-schedule-stepper-input"
-                          onChange={(event) => {
-                            const digits = event.target.value.replace(/\D/g, '').slice(0, 2)
+                          size="sm"
+                          clearable={false}
+                          className="w-12 shrink-0"
+                          glassClassName="!px-2"
+                          inputClassName="automation-schedule-stepper-input text-center tabular-nums font-semibold"
+                          onChange={(next) => {
+                            const digits = next.replace(/\D/g, '').slice(0, 2)
                             if (digits === '') return
                             updateScheduleTimePart(index, 'minute', Number(digits))
                           }}
@@ -3200,29 +3212,31 @@ const appliedExecutionRevisionRef = useRef(-1)
                               ) : field.type === 'stage-with-times' ? (
                                 <div className="flex items-center space-x-2">
                                   <label htmlFor={fieldId} className="automation-field-label w-20 whitespace-nowrap">{field.label}</label>
-                                  <div className="automation-composite-control flex items-center flex-1 max-w-[280px]">
-                                    <input
+                                  <div className="flex flex-1 max-w-[280px] items-center gap-2">
+                                    <Input
                                       id={fieldId}
                                       type="text"
                                       value={toTextInputValue(task.params[field.key])}
-                                      onChange={(e) => updateTaskParam(index, field.key, e.target.value)}
+                                      onChange={(next) => updateTaskParam(index, field.key, next)}
                                       placeholder={field.placeholder}
                                       disabled={isRunning || !task.enabled}
-                                      className="flex-1 px-3 py-2 bg-transparent text-sm text-primary focus:outline-none min-w-0"
+                                      clearLabel="清空关卡"
+                                      className="min-w-0 flex-1"
                                     />
-                                    <div className="w-px h-6 bg-[var(--app-border)]"></div>
-                                    <input
+                                    <Input
                                       id={`${fieldId}-times`}
                                       type="number"
                                       aria-label={`${field.label}执行次数`}
                                       value={task.params.times || ''}
-                                      onChange={(e) => updateTaskParam(index, 'times', e.target.value)}
+                                      onChange={(next) => updateTaskParam(index, 'times', next)}
                                       placeholder=""
                                       disabled={isRunning || !task.enabled}
-                                      className="w-16 px-2 py-2 bg-transparent text-sm text-primary text-center focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                      clearable={false}
+                                      className="w-20 shrink-0"
+                                      inputClassName="text-center tabular-nums"
                                       min="0"
                                     />
-                                    <div className="hidden flex-col self-stretch overflow-hidden border-l border-[var(--app-border)] min-[900px]:flex">
+                                    <div className="hidden flex-col self-stretch overflow-hidden rounded-xl border border-[var(--app-border)] min-[900px]:flex">
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -3338,19 +3352,20 @@ const appliedExecutionRevisionRef = useRef(-1)
                                 return (
                                   <div className="automation-field-row">
                                     <label htmlFor={fieldId} className="automation-field-label">{field.label}</label>
-                                    <div className="automation-composite-control flex min-w-0 flex-1 items-center focus-within:shadow-[inset_0_0_0_1px_var(--app-accent)]">
-                                      <input
+                                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                                      <Input
                                         id={fieldId}
                                         type="number"
                                         min="0"
                                         value={toTextInputValue(task.params[activeKey])}
                                         placeholder="0"
-                                        onChange={(e) => updateTaskParam(index, activeKey, e.target.value)}
+                                        onChange={(next) => updateTaskParam(index, activeKey, next)}
                                         disabled={isRunning || !task.enabled}
-                                        className="min-w-0 flex-1 bg-transparent px-3 text-[1rem] text-primary outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                        clearable={false}
+                                        className="min-w-0 flex-1"
+                                        inputClassName="tabular-nums"
                                       />
-                                      <div className="h-6 w-px shrink-0 bg-[var(--app-border)]" />
-                                      <div className="relative flex-none self-stretch">
+                                      <div className="relative flex-none">
                                         <Select
                                           id={unitId}
                                           value={unit}
@@ -3395,18 +3410,20 @@ const appliedExecutionRevisionRef = useRef(-1)
                                 <div className="automation-field-row">
                                   <label htmlFor={fieldId} className="automation-field-label">{field.label}</label>
                                   {field.type === 'number' ? (
-                                    <div className="number-input-wrapper flex-1">
-                                      <input
+                                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                                      <Input
                                         id={fieldId}
                                         type="number"
                                         value={toTextInputValue(task.params[field.key])}
-                                        onChange={(e) => updateTaskParam(index, field.key, e.target.value)}
+                                        onChange={(next) => updateTaskParam(index, field.key, next)}
                                         placeholder={field.placeholder}
                                         step={field.step}
                                         min={field.min}
                                         max={field.max}
                                         disabled={isRunning || !task.enabled}
-                                        className="automation-number-control"
+                                        clearable={false}
+                                        className="min-w-0 flex-1"
+                                        inputClassName="tabular-nums"
                                       />
                                       <div className="number-input-controls hidden min-[900px]:flex">
                                         <button
@@ -3440,17 +3457,15 @@ const appliedExecutionRevisionRef = useRef(-1)
                                       </div>
                                     </div>
                                   ) : (
-                                    <input
+                                    <Input
                                       id={fieldId}
-                                      type={field.type}
+                                      type="text"
                                       value={toTextInputValue(task.params[field.key])}
-                                      onChange={(e) => updateTaskParam(index, field.key, e.target.value)}
+                                      onChange={(next) => updateTaskParam(index, field.key, next)}
                                       placeholder={field.placeholder}
-                                      step={field.step}
-                                      min={field.min}
-                                      max={field.max}
                                       disabled={isRunning || !task.enabled}
-                                      className="automation-text-control"
+                                      clearLabel={`清空${field.label}`}
+                                      className="min-w-0 flex-1"
                                     />
                                   )}
                                 </div>
@@ -3549,14 +3564,15 @@ const appliedExecutionRevisionRef = useRef(-1)
                               {task.params.report_to_penguin && (
                                 <div className="flex items-center gap-2 pl-6">
                                   <label htmlFor={`${task.id}-penguin-id`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">用户 ID:</label>
-                                  <input
+                                  <Input
                                     id={`${task.id}-penguin-id`}
                                     type="text"
                                     value={task.params.penguin_id || ''}
-                                    onChange={(e) => updateTaskParam(index, 'penguin_id', e.target.value)}
+                                    onChange={(next) => updateTaskParam(index, 'penguin_id', next)}
                                     placeholder="留空则匿名汇报"
+                                    clearLabel="清空用户 ID"
                                     disabled={isRunning || !task.enabled}
-                                    className="automation-text-control min-w-0 flex-1"
+                                    className="min-w-0 flex-1"
                                   />
                                 </div>
                               )}
@@ -3574,14 +3590,15 @@ const appliedExecutionRevisionRef = useRef(-1)
                               {task.params.report_to_yituliu && (
                                 <div className="flex items-center gap-2 pl-6">
                                   <label htmlFor={`${task.id}-yituliu-id`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">用户 ID:</label>
-                                  <input
+                                  <Input
                                     id={`${task.id}-yituliu-id`}
                                     type="text"
                                     value={task.params.yituliu_id || ''}
-                                    onChange={(e) => updateTaskParam(index, 'yituliu_id', e.target.value)}
+                                    onChange={(next) => updateTaskParam(index, 'yituliu_id', next)}
                                     placeholder="留空则匿名汇报"
+                                    clearLabel="清空用户 ID"
                                     disabled={isRunning || !task.enabled}
-                                    className="automation-text-control min-w-0 flex-1"
+                                    className="min-w-0 flex-1"
                                   />
                                 </div>
                               )}
@@ -3686,14 +3703,15 @@ const appliedExecutionRevisionRef = useRef(-1)
                                   <>
                                     <div className="mt-2 flex items-center gap-2 pl-6">
                                       <label htmlFor={`${task.id}-fiammetta-targets`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">恢复目标:</label>
-                                      <input
+                                      <Input
                                         id={`${task.id}-fiammetta-targets`}
                                         type="text"
-                                        value={task.params.fiammetta_targets || ''}
-                                        onChange={(e) => updateTaskParam(index, 'fiammetta_targets', e.target.value)}
+                                        value={Array.isArray(task.params.fiammetta_targets) ? task.params.fiammetta_targets.join(',') : (task.params.fiammetta_targets || '')}
+                                        onChange={(next) => updateTaskParam(index, 'fiammetta_targets', next)}
                                         placeholder="清流,可露希尔,但书"
+                                        clearLabel="清空恢复目标"
                                         disabled={isRunning || !task.enabled}
-                                        className="automation-text-control min-w-0 flex-1"
+                                        className="min-w-0 flex-1"
                                       />
                                     </div>
                                     <p className="mt-1.5 flex items-start gap-1.5 pl-6 text-xs text-tertiary">
@@ -3795,33 +3813,37 @@ const appliedExecutionRevisionRef = useRef(-1)
 
                             <div className="flex items-center gap-2">
                               <label htmlFor={`${task.id}-first-tags`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">三星首选:</label>
-                              <input
+                              <Input
                                 id={`${task.id}-first-tags`}
                                 type="text"
                                 value={Array.isArray(task.params.first_tags) ? task.params.first_tags.join(',') : (task.params.first_tags || '')}
-                                onChange={(e) => updateTaskParam(index, 'first_tags', e.target.value)}
+                                onChange={(next) => updateTaskParam(index, 'first_tags', next)}
                                 placeholder="近卫干员,治疗"
+                                clearLabel="清空三星首选"
                                 disabled={isRunning || !task.enabled}
-                                className="automation-text-control min-w-0 flex-1"
+                                className="min-w-0 flex-1"
                               />
                             </div>
                             <p className="text-xs text-tertiary">仅在三星组合中优先选择，多个标签用逗号分隔。</p>
 
                             <fieldset>
                               <legend className="mb-2 block text-sm text-secondary">招募时长:</legend>
-                              <div className="automation-recruitment-time-list">
+                              <div className="grid gap-2">
                                 {[3, 4].map(star => {
                                   const key = String(star)
                                   const recruitmentTimeId = `${task.id}-recruitment-time-${star}`
                                   const recruitmentTime = task.params.recruitment_time || { '3': 540, '4': 540 }
                                   return (
-                                    <label key={star} htmlFor={recruitmentTimeId} className="automation-recruitment-time-row">
-                                      <span className="shrink-0 text-sm font-medium text-primary">{star}{'\u00A0'}星</span>
-                                      <input
+                                    <div key={star} className="flex min-w-0 items-center gap-2">
+                                      <label htmlFor={recruitmentTimeId} className="sr-only">{star}{'\u00A0'}星</label>
+                                      <Input
                                         id={recruitmentTimeId}
                                         type="number"
+                                        start={<span className="font-medium text-primary">{star}{'\u00A0'}星</span>}
+                                        end="分钟"
+                                        clearable={false}
                                         value={recruitmentTime[key] ?? 540}
-                                        onChange={(e) => updateTaskParam(index, 'recruitment_time', { ...recruitmentTime, [key]: e.target.value })}
+                                        onChange={(next) => updateTaskParam(index, 'recruitment_time', { ...recruitmentTime, [key]: next })}
                                         onBlur={(e) => {
                                           const rawValue = Number(e.target.value)
                                           const normalizedValue = Number.isFinite(rawValue)
@@ -3833,10 +3855,10 @@ const appliedExecutionRevisionRef = useRef(-1)
                                         max="540"
                                         step="10"
                                         disabled={isRunning || !task.enabled}
-                                        className="min-w-0 flex-1 bg-transparent text-right text-sm text-primary outline-none"
+                                        className="w-full"
+                                        inputClassName="text-right tabular-nums"
                                       />
-                                      <span className="shrink-0 text-xs text-tertiary">分钟</span>
-                                    </label>
+                                    </div>
                                   )
                                 })}
                               </div>
@@ -3884,14 +3906,15 @@ const appliedExecutionRevisionRef = useRef(-1)
                                 {task.params.report_to_penguin && (
                                   <div className="mt-2 flex items-center gap-2 pl-6">
                                     <label htmlFor={`${task.id}-penguin-id`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">企鹅 ID:</label>
-                                    <input
+                                    <Input
                                       id={`${task.id}-penguin-id`}
                                       type="text"
                                       value={task.params.penguin_id || ''}
-                                      onChange={(e) => updateTaskParam(index, 'penguin_id', e.target.value)}
+                                      onChange={(next) => updateTaskParam(index, 'penguin_id', next)}
                                       placeholder="留空匿名上报"
+                                      clearLabel="清空企鹅 ID"
                                       disabled={isRunning || !task.enabled}
-                                      className="automation-text-control min-w-0 flex-1"
+                                      className="min-w-0 flex-1"
                                     />
                                   </div>
                                 )}
@@ -3908,14 +3931,15 @@ const appliedExecutionRevisionRef = useRef(-1)
                                 {task.params.report_to_yituliu && (
                                   <div className="mt-2 flex items-center gap-2 pl-6">
                                     <label htmlFor={`${task.id}-yituliu-id`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">一图流 ID:</label>
-                                    <input
+                                    <Input
                                       id={`${task.id}-yituliu-id`}
                                       type="text"
                                       value={task.params.yituliu_id || ''}
-                                      onChange={(e) => updateTaskParam(index, 'yituliu_id', e.target.value)}
+                                      onChange={(next) => updateTaskParam(index, 'yituliu_id', next)}
                                       placeholder="留空匿名上报"
+                                      clearLabel="清空一图流 ID"
                                       disabled={isRunning || !task.enabled}
-                                      className="automation-text-control min-w-0 flex-1"
+                                      className="min-w-0 flex-1"
                                     />
                                   </div>
                                 )}

@@ -4,7 +4,7 @@ import { maaApi, searchCopilot, searchParadoxCopilot, type ManualCopilotSetResul
 import { GlassSegmented } from '@/components/glass'
 import { Check, ChevronRight, Eye, FileText, Info, List, Play, Puzzle, Search, Settings2, ShieldCheck, Square, StarFilled, X } from '@/icons'
 import Icons from './Icons'
-import { PageHeader, Button, IconButton, Card, EmptyState, SmoothPanel, TruncatedText, SwipeModePager, Select, Switch } from './common'
+import { PageHeader, Button, IconButton, Input, Card, EmptyState, SmoothPanel, TruncatedText, SwipeModePager, Select, Switch } from './common'
 import { ConfirmDialog } from './common/Modal'
 import StatusMark from './common/StatusMark'
 import { keepNumberWithUnit } from '../utils/typography'
@@ -1796,18 +1796,20 @@ export default function CombatTasks() {
       return (
         <div key={option.key} className="combat-field min-w-0">
           <label htmlFor={controlId} className="combat-field-label">{option.label}</label>
-          <input
+          <Input
             id={controlId}
-            type={option.type}
+            type={option.type === 'number' ? 'number' : 'text'}
             name={`maa-${task.id}-${option.key}`}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
             value={(advanced[option.key] as string) || ''}
-            onChange={(e) => handleAdvancedChange(task.id, option.key, e.target.value)}
+            onChange={(next) => handleAdvancedChange(task.id, option.key, next)}
             placeholder={option.placeholder}
-            className="app-input app-native-control min-h-11 w-full min-w-0 control-surface"
+            clearable={option.type !== 'number'}
+            clearLabel={`清空${option.label}`}
+            className="w-full min-w-0"
           />
         </div>
       )
@@ -2120,7 +2122,7 @@ export default function CombatTasks() {
 
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <label htmlFor="combat-copilot-uri" className="sr-only">作业链接、本地路径或关卡名</label>
-                  <input
+                  <Input
                     ref={copilotSearchInputRef}
                     id="combat-copilot-uri"
                     type="text"
@@ -2131,14 +2133,16 @@ export default function CombatTasks() {
                     spellCheck={false}
                     inputMode="text"
                     placeholder="输入作业链接，或输入关卡名搜索"
+                    clearLabel="清空作业链接或关卡名"
                     value={taskInputs[task.id] || ''}
-                    onChange={(e) => handleInputChange(task.id, e.target.value)}
+                    onChange={(next) => handleInputChange(task.id, next)}
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
                       e.preventDefault()
                       handleCopilotSubmit()
                     }}
-                    className="app-input app-native-control min-h-11 min-w-0 flex-1 font-mono control-surface"
+                    className="min-w-0 flex-1"
+                    inputClassName="font-mono"
                   />
                   <Button
                     onClick={handleCopilotSubmit}
@@ -2652,7 +2656,7 @@ export default function CombatTasks() {
                 {isParadox && (
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <label htmlFor="combat-paradox-operator" className="sr-only">搜索悖论模拟干员</label>
-                    <input
+                    <Input
                       id="combat-paradox-operator"
                       type="text"
                       name="maa-paradox-operator"
@@ -2661,14 +2665,15 @@ export default function CombatTasks() {
                       autoCapitalize="none"
                       spellCheck={false}
                       placeholder="输入干员名搜索（如古米、能天使）"
+                      clearLabel="清空干员搜索"
                       value={paradoxSearchName}
-                      onChange={(e) => handleParadoxSearchNameChange(e.target.value)}
+                      onChange={(next) => handleParadoxSearchNameChange(next)}
                       onKeyDown={(e) => {
                         if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || isSearchingParadox || !paradoxSearchName.trim()) return
                         e.preventDefault()
                         void handleSearchParadox()
                       }}
-                      className="app-input app-native-control min-h-11 min-w-0 flex-1 control-surface"
+                      className="min-w-0 flex-1"
                     />
                     <Button
                       onClick={handleSearchParadox}
@@ -2914,7 +2919,7 @@ export default function CombatTasks() {
                             </label>
                             <p className="mt-0.5 text-xs text-tertiary">连续刷取轮数，默认执行 1 轮。</p>
                           </div>
-                          <input
+                          <Input
                             id={`combat-${task.id}-${sssLoopOption.key}`}
                             type="number"
                             name={`maa-${task.id}-${sssLoopOption.key}`}
@@ -2923,9 +2928,10 @@ export default function CombatTasks() {
                             autoCapitalize="none"
                             spellCheck={false}
                             value={(advancedParams[task.id]?.loopTimes as string) || ''}
-                            onChange={(e) => handleAdvancedChange(task.id, 'loopTimes', e.target.value)}
+                            onChange={(next) => handleAdvancedChange(task.id, 'loopTimes', next)}
                             placeholder={sssLoopOption.placeholder}
-                            className="app-input app-native-control min-h-11 w-full min-w-0 control-surface"
+                            clearable={false}
+                            className="w-full min-w-0"
                           />
                         </div>
                       </div>

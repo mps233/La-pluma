@@ -1,20 +1,29 @@
-import { useId, type InputHTMLAttributes, type SelectHTMLAttributes, type ReactNode, type ChangeEvent } from 'react'
+import { useId, useRef, type ChangeEvent, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react'
+import { GlassInput, type GlassInputSize } from '@/components/glass'
 import { SelectField, CheckboxField } from './fields'
 
 /**
  * 输入框组件 Props
  */
-interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> {
+export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'size' | 'value' | 'defaultValue'> {
+  ref?: Ref<HTMLInputElement>
   label?: string
   placeholder?: string
   value: string | number
   onChange: (value: string) => void
-  type?: 'text' | 'number' | 'password' | 'email'
+  type?: 'text' | 'number' | 'password' | 'email' | 'search' | 'url'
   disabled?: boolean
   error?: string
   hint?: string
   icon?: ReactNode
+  start?: ReactNode
+  end?: ReactNode
+  clearable?: boolean
+  clearLabel?: string
+  size?: GlassInputSize
   className?: string
+  glassClassName?: string
+  inputClassName?: string
 }
 
 /**
@@ -44,9 +53,10 @@ interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onC
 
 /**
  * 输入框组件
- * 统一的输入框样式
+ * 基于官方 Liquid Glass GlassInput，自带水滴清除按钮与校验反馈。
  */
 export default function Input({
+  ref,
   id,
   label,
   placeholder,
@@ -57,7 +67,14 @@ export default function Input({
   error,
   hint,
   icon,
+  start,
+  end,
+  clearable = true,
+  clearLabel = '清空',
+  size = 'md',
   className = '',
+  glassClassName = '',
+  inputClassName = '',
   'aria-describedby': ariaDescribedBy,
   'aria-errormessage': ariaErrorMessage,
   'aria-invalid': ariaInvalid,
@@ -70,10 +87,28 @@ export default function Input({
   const describedBy = [ariaDescribedBy, error ? errorId : hint ? hintId : undefined]
     .filter(Boolean)
     .join(' ') || undefined
-  // Keep shared native controls on the 44px iOS touch target and focus treatment.
-  const baseStyles = 'input app-input app-native-control control-surface'
-  const errorStyles = 'form-error-surface'
-  
+
+  const stringValue = value === null || value === undefined ? '' : String(value)
+  const handledInTickRef = useRef<string | null>(null)
+
+  const handleValueChange = (next: string) => {
+    handledInTickRef.current = next
+    queueMicrotask(() => {
+      handledInTickRef.current = null
+    })
+    onChange(next)
+  }
+
+  const handleNativeChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const next = event.target.value
+    if (handledInTickRef.current === next) return
+    onChange(next)
+  }
+
+  const leading = start ?? (icon
+    ? <span className="app-input-leading-icon inline-flex items-center">{icon}</span>
+    : undefined)
+
   return (
     <div className={className}>
       {label && (
@@ -81,35 +116,35 @@ export default function Input({
           {label}
         </label>
       )}
-      
-      <div className="relative">
-        {icon && (
-          <div className="app-input-leading-icon pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-tertiary">
-            {icon}
-          </div>
-        )}
-        
-        <input
-          id={inputId}
-          type={type}
-          value={value}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
-          placeholder={placeholder}
-          disabled={disabled}
-          aria-invalid={error ? true : ariaInvalid}
-          aria-describedby={describedBy}
-          aria-errormessage={error ? (ariaErrorMessage ?? errorId) : ariaErrorMessage}
-          className={`${baseStyles} ${error ? errorStyles : ''} ${icon ? 'app-input-has-icon' : ''}`}
-          {...props}
-        />
-      </div>
-      
+
+      <GlassInput
+        ref={ref}
+        id={inputId}
+        type={type}
+        size={size}
+        value={stringValue}
+        onValueChange={handleValueChange}
+        onChange={handleNativeChange}
+        placeholder={placeholder}
+        disabled={disabled}
+        start={leading}
+        end={end}
+        clearable={clearable}
+        clearLabel={clearLabel}
+        aria-invalid={error ? true : ariaInvalid}
+        aria-describedby={describedBy}
+        aria-errormessage={error ? (ariaErrorMessage ?? errorId) : ariaErrorMessage}
+        className={`app-glass-input w-full ${error ? 'form-error-surface' : ''} ${glassClassName}`.trim()}
+        inputClassName={`${icon ? 'app-input-has-icon' : ''} ${inputClassName}`.trim()}
+        {...props}
+      />
+
       {error && (
         <p id={errorId} className="form-error-text mt-2 text-xs" role="alert">
           {error}
         </p>
       )}
-      
+
       {hint && !error && (
         <p id={hintId} className="mt-2 text-xs text-tertiary">
           {hint}

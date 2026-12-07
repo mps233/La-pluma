@@ -684,7 +684,7 @@ export function GlassSlideToConfirm({
         popX.v += POP_KICK_X
         popY.v += POP_KICK_Y
         // The thumb is lit as it swells, as a button is by a press (the engine's rule, above GLOW).
-        engine?.light(view, { on: disc, press: true })
+        engine?.light(view, { on: disc, press: true, brief: true })
       }
       greeted = confirmed
       const spinGoal = now === 'pending' && collapse.x > SPIN_AT ? 1 : 0

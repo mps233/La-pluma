@@ -271,7 +271,7 @@ describe('OperatorTraining async interactions', () => {
     const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索干员名称"]')
     const rarity = container.querySelector<HTMLSelectElement>('select[aria-label="稀有度"]')
     const planModeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="计划范围"]')
-    expect(search?.className).toContain('app-native-control')
+    expect(search?.closest('[data-glass-host]')?.className).toContain('app-glass-input')
     expect(rarity?.className).toContain('app-native-control')
     expect(rarity?.querySelectorAll('option')).toHaveLength(4)
     expect(planModeSelect?.className).toContain('app-native-control')

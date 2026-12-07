@@ -406,7 +406,7 @@ describe('CombatTasks execution recovery', () => {
 
     const previewInput = container.querySelector<HTMLInputElement>('input[name="maa-copilot-uri"]')!
     changeInput(previewInput, 'maa://1234')
-    const previewButton = previewInput.parentElement?.querySelector<HTMLButtonElement>('button')
+    const previewButton = previewInput.closest('.flex')?.querySelector<HTMLButtonElement>('button:not([data-glass-drop])')
     click(previewButton!)
     expect(previewButton?.disabled).toBe(true)
     expect(mocks.getCopilotInfo).toHaveBeenCalledOnce()
@@ -417,7 +417,7 @@ describe('CombatTasks execution recovery', () => {
     expect(previewButton?.textContent).toContain('预览')
 
     changeInput(previewInput, '1-7')
-    const stageSearchButton = previewInput.parentElement?.querySelector<HTMLButtonElement>('button')
+    const stageSearchButton = previewInput.closest('.flex')?.querySelector<HTMLButtonElement>('button:not([data-glass-drop])')
     click(stageSearchButton!)
     expect(stageSearchButton?.disabled).toBe(true)
     expect(mocks.searchCopilot).toHaveBeenCalledOnce()
@@ -432,7 +432,7 @@ describe('CombatTasks execution recovery', () => {
     click(paradoxModeButton!)
     const paradoxInput = container.querySelector<HTMLInputElement>('input[name="maa-paradox-operator"]')!
     changeInput(paradoxInput, '能天使')
-    const paradoxSearchButton = paradoxInput.parentElement?.querySelector<HTMLButtonElement>('button')
+    const paradoxSearchButton = paradoxInput.closest('.flex')?.querySelector<HTMLButtonElement>('button:not([data-glass-drop])')
     click(paradoxSearchButton!)
     expect(paradoxSearchButton?.disabled).toBe(true)
     expect(mocks.searchParadoxCopilot).toHaveBeenCalledOnce()
@@ -712,6 +712,8 @@ describe('CombatTasks execution recovery', () => {
       expect(label).toBeDefined()
       if (control instanceof HTMLInputElement && control.type === 'checkbox') {
         expect(label?.classList.contains('min-h-11')).toBe(true)
+      } else if (control instanceof HTMLInputElement) {
+        expect(control.closest('[data-glass-host]')?.classList.contains('app-glass-input')).toBe(true)
       } else if (!(control instanceof HTMLTextAreaElement)) {
         expect(control.classList.contains('min-h-11')).toBe(true)
       }

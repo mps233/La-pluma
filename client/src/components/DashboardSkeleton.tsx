@@ -82,32 +82,27 @@ export function DashboardSkeleton() {
           <div ref={flowCardRef} className="min-w-0">
             <div className="dashboard-flow-glow-shell status-border-beam">
               <Card smoothCorners className="dashboard-flow-card dashboard-flow-skeleton !p-0">
-                <div className="dashboard-flow-header">
-                  <div className="flex items-center gap-4">
-                    <Skeleton variant="rect" className="h-8 w-8 rounded-lg" />
-                    <div className="space-y-1.5">
-                      <Skeleton variant="text" className="h-2.5 w-24" />
-                      <Skeleton variant="title" className="h-4 w-20" />
+                <div className="dashboard-flow-hero">
+                  <div className="dashboard-flow-header">
+                    <div className="flex items-center gap-3">
+                      <Skeleton variant="circle" className="h-9 w-9" />
+                      <div className="space-y-1.5">
+                        <Skeleton variant="title" className="h-4 w-20" />
+                        <Skeleton variant="text" className="h-2.5 w-28" />
+                      </div>
                     </div>
+                    <Skeleton variant="rect" className="h-6 w-16 rounded-full" />
                   </div>
-                  <div className="space-y-1.5">
-                    <Skeleton variant="rect" className="ml-auto h-5 w-12 rounded-full" />
-                    <Skeleton variant="text" className="h-2 w-14" />
-                  </div>
-                </div>
 
-                <div className="dashboard-flow-command">
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <Skeleton variant="rect" className="h-11 w-11 shrink-0 rounded-xl" />
+                  <div className="dashboard-flow-command">
                     <div className="min-w-0 flex-1 space-y-2">
-                      <Skeleton variant="text" className="h-2.5 w-16" />
-                      <Skeleton variant="title" className="h-6 w-36 max-w-full" />
-                      <Skeleton variant="text" className="h-2.5 w-52 max-w-full" />
+                      <Skeleton variant="title" className="h-7 w-32 max-w-full" />
+                      <Skeleton variant="text" className="h-3 w-48 max-w-full" />
                     </div>
-                  </div>
-                  <div className="dashboard-flow-actions">
-                    <Skeleton variant="rect" className="dashboard-flow-activity-action h-11 rounded-xl" />
-                    <Skeleton variant="rect" className="dashboard-flow-primary-action h-11 rounded-xl" />
+                    <div className="dashboard-flow-actions">
+                      <Skeleton variant="rect" className="dashboard-flow-activity-action h-11 rounded-full" />
+                      <Skeleton variant="rect" className="dashboard-flow-primary-action h-11 rounded-full" />
+                    </div>
                   </div>
                 </div>
 

@@ -275,12 +275,43 @@ function useFollow() {
 }
 
 /**
+ * One place on the screen has news at a time. Every toaster on the page stands here with its
+ * queue and its place (`side` and `align`); when a toast arrives in one of them (a toast it has
+ * not shown before, not one updated), those standing elsewhere with a queue of their own are
+ * cleared, and their toasts leave as they always do (`dismiss()`, as the list's Clear button
+ * has it). A stack in the same place, or one showing the same queue, is left alone.
+ */
+type Stand = { toaster: typeof pageToaster; place: string }
+const stands = new Set<Stand>()
+function useOneStand(toaster: typeof pageToaster, place: string) {
+  useEffect(() => {
+    const stand: Stand = { toaster, place }
+    stands.add(stand)
+    let seen = new Set(toaster.toasts().map((item) => item.id))
+    const stop = toaster.subscribe(() => {
+      const ids = toaster.toasts().map((item) => item.id)
+      const arrived = ids.some((id) => !seen.has(id))
+      seen = new Set(ids)
+      if (!arrived) return
+      for (const other of stands) {
+        if (other.place !== place && other.toaster !== toaster && other.toaster.toasts().length) other.toaster.dismiss()
+      }
+    })
+    return () => {
+      stop()
+      stands.delete(stand)
+    }
+  }, [toaster, place])
+}
+
+/**
  * The stack of toasts. Place it once, near the root of your app; `toast()` then shows a toast
  * from anywhere. It stands in the top layer, 16 px from the edges of the screen: at the end of the top
  * edge (the top right corner), or on the side and the end you give it.
  */
 export function GlassToaster({ children, gather = true, offset = 16, title, labels, tint = TINT, blur = BLUR, optics, className = '', side = 'top', align = 'end', expanded = false, toaster, ...rest }: GlassToasterProps) {
   const moved = useFollow()
+  useOneStand(toaster ?? pageToaster, `${side} ${align}`)
   // The stack is a pile until it is pressed, then a list until it is told to show less.
   const [listed, setListed] = useState(false)
   const [region, setRegion] = useState<HTMLElement | null>(null)

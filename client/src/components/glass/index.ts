@@ -92,11 +92,22 @@ export {
 } from '@/components/liquid-glass/glass-search'
 
 export {
+  GlassInput,
+  GlassInputError,
+  INPUT_ERROR,
+  INPUT_SHAKE,
+  type GlassInputErrorProps,
+  type GlassInputProps,
+  type GlassInputSize,
+} from '@/components/liquid-glass/glass-input'
+
+export {
   GlassDialog,
   GlassDialogClose,
   GlassDialogContent,
   GlassDialogDescription,
   GlassDialogFooter,
+  GlassDialogIcon,
   GlassDialogTitle,
   GlassDialogTrigger,
   createDialogController,

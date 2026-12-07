@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Input, { Select } from './Input'
 
@@ -67,5 +68,23 @@ describe('common form controls', () => {
     const icon = screen.getByTestId('search-icon')
     expect(input.classList.contains('app-input-has-icon')).toBe(true)
     expect(icon.parentElement?.classList.contains('app-input-leading-icon')).toBe(true)
+  })
+
+  it('clears a filled GlassInput via its droplet clear button', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Input
+        label="关卡"
+        value="1-7"
+        onChange={onChange}
+        clearLabel="清空关卡"
+      />,
+    )
+
+    const clearButton = screen.getByRole('button', { name: '清空关卡' })
+    await user.click(clearButton)
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(onChange).toHaveBeenCalledWith('')
   })
 })

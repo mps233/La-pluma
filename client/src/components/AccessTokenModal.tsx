@@ -41,14 +41,14 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
       size="sm"
       role="alertdialog"
       footer={(
-        <div className="flex flex-wrap justify-end gap-2">
+        <>
           <Button variant="ghost" onClick={onClose}>
             暂时关闭
           </Button>
           <Button onClick={save} icon={<KeyRound size={16} aria-hidden="true" />}>
             保存并重试
           </Button>
-        </div>
+        </>
       )}
     >
       <form

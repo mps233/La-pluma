@@ -8,7 +8,7 @@ import {
   type NotificationConfig,
   type TelegramConfig,
 } from '@/services/api'
-import { CjkText, Button, Switch } from './common'
+import { CjkText, Button, Input, Switch } from './common'
 
 export default function NotificationSettings() {
   const [config, setConfig] = useState<NotificationConfig>(() => cloneNotificationConfig())
@@ -190,37 +190,35 @@ export default function NotificationSettings() {
 
           {telegram.enabled && (
             <div className="automation-notification-details">
-              <label className="automation-notification-field">
-                <span>Bot Token</span>
-                <input
-                  type="text"
-                  value={telegram.botToken}
-                  onChange={(event) => updateTelegram({ botToken: event.target.value })}
-                  placeholder="Telegram Bot Token"
-                  disabled={loading || saving || Boolean(loadError)}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  className="app-native-control"
-                />
-              </label>
+              <Input
+                label="Bot Token"
+                type="text"
+                value={telegram.botToken}
+                onChange={(next) => updateTelegram({ botToken: next })}
+                placeholder="Telegram Bot Token"
+                clearLabel="清空 Bot Token"
+                disabled={loading || saving || Boolean(loadError)}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="automation-notification-field"
+              />
 
-              <label className="automation-notification-field">
-                <span>Chat ID</span>
-                <input
-                  type="text"
-                  value={telegram.chatId}
-                  onChange={(event) => updateTelegram({ chatId: event.target.value })}
-                  placeholder="Telegram Chat ID"
-                  disabled={loading || saving || Boolean(loadError)}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  className="app-native-control"
-                />
-              </label>
+              <Input
+                label="Chat ID"
+                type="text"
+                value={telegram.chatId}
+                onChange={(next) => updateTelegram({ chatId: next })}
+                placeholder="Telegram Chat ID"
+                clearLabel="清空 Chat ID"
+                disabled={loading || saving || Boolean(loadError)}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="automation-notification-field"
+              />
             </div>
           )}
 

@@ -369,6 +369,8 @@ describe('RoguelikeTasks execution recovery', () => {
       expect(label).toBeDefined()
       if (control instanceof HTMLInputElement && control.type === 'checkbox') {
         expect(label?.classList.contains('min-h-11')).toBe(true)
+      } else if (control instanceof HTMLInputElement) {
+        expect(control.closest('[data-glass-host]')?.classList.contains('app-glass-input')).toBe(true)
       } else {
         expect(control.classList.contains('app-native-control')).toBe(true)
       }

@@ -36,6 +36,10 @@ import { drawAround } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
 import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
 
+/** Snappy spring tuning for tab/segment switching: brisk travel with minimal overshoot. */
+const LENS_SLIDE_SPRING = { omega: 24, zeta: 0.86 }
+const LENS_PRESS_SPRING = { omega: 28, zeta: 0.86 }
+
 /** One option is designed 80 units tall; the optics are scaled to the slider's 120-unit lens. */
 const OPTION_UNITS = 80
 const OPTICS = (OPTION_UNITS * 1.35) / 120
@@ -209,8 +213,8 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
     }
     // Beneath the clear lens a label takes the selected colour too, so the colour changes at the
-    // lens's edge. Not where the label would be lost on the track: there it keeps its own.
-    const through = (own: string) => (reads(selectedColor) >= reads(own) ? selectedColor : own)
+    // lens's edge. Keep AA-legible accent colours (e.g. iOS blue on white) instead of dropping to gray.
+    const through = (own: string) => (reads(selectedColor) >= Math.min(reads(own), 4.5) ? selectedColor : own)
     const mx: Spring = { x: 0, v: 0 }
     const my: Spring = { x: 0, v: 0 }
     const mw: Spring = { x: 0, v: 0 }
@@ -290,30 +294,29 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
             goal = { x: clamp(dragX, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r }
           }
         } else if (apart) goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r } // Let go, it stays where it appeared.
-        const spring = dragX !== null ? SPRINGS.drag : SPRINGS.slide
+        const spring = dragX !== null ? SPRINGS.drag : LENS_SLIDE_SPRING
         const a = stepSpring(mx, goal.x, spring, dt)
         const b = stepSpring(my, goal.y, spring, dt)
         const c = stepSpring(mw, goal.w, spring, dt)
         const d = stepSpring(mh, goal.h, spring, dt)
         const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
-        // The lens stays clear until it is within 6 % of an option's width from its target.
-        const traveling = dragX === null && Math.hypot(mx.x - goal.x, my.x - goal.y) > target.w * 0.06
-        // A lens that arrives by itself is lit softly as it lands (the engine's rule, above GLOW).
-        if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view)
+        // The lens stays clear until it is within 8 % of an option's width from its target.
+        const traveling = dragX === null && Math.hypot(mx.x - goal.x, my.x - goal.y) > target.w * 0.08
+        // A lens that arrives by itself is lit briefly as it lands (`GLOW_BRIEF`).
+        if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view, { brief: true })
         wasTraveling = traveling
         // Glass apart from the selection stays clear, on its way out too.
         const open = pressed || traveling || apart
         if (!open || leaving) delete root.dataset.glassTraveling
         else if ('glassMoving' in root.dataset) root.dataset.glassTraveling = ''
-        const e = stepSpring(press, open ? 1 : 0, SPRINGS.press, dt)
-        const g = stepSpring(bud, leaving ? 0 : 1, SPRINGS.press, dt)
+        const e = stepSpring(press, open ? 1 : 0, LENS_PRESS_SPRING, dt)
+        const g = stepSpring(bud, leaving ? 0 : 1, LENS_PRESS_SPRING, dt)
         if (leaving && bud.x < 0.02) {
           stop()
           return false
         }
         const moving = a || b || c || d || e || f || g
-        // The lens has landed, and stays for as long as its light does: handed back to the flat
-        // highlight sooner, the rest of the light would go out in one frame.
+        // Hand back once the spring and its brief landing light settle.
         if (!moving && !pressed && !apart && !engine.lit(view)) stop()
         return moving
       },
@@ -464,6 +467,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       }
       selectedColor = keepColor
       start()
+      press.x = Math.max(press.x, 0.6)
       target = next
       engine.wake()
     }

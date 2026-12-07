@@ -53,7 +53,7 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSPropert
 import { flushSync } from 'react-dom'
 
 import { GlassLayer, type GlassMaterial } from './glass-layer'
-import { sweepFrom, sweepPage, type SWEEP, type SweepFrom, type SweepLook } from './glass-sweep'
+import { sweepFrom, sweepPage, type SWEEP, type SweepFrom } from './glass-sweep'
 
 export type GlassActionState = 'idle' | 'pending' | 'success'
 
@@ -69,8 +69,6 @@ export type GlassActionSweep = {
   from?: SweepFrom
   /** Four colours of your own (hex), from the back of the band's wake to its front; `null` is the kit's palette. Default: `SWEEP.colors`. */
   colors?: readonly string[] | null
-  /** What crosses the screen: `wave`, or `band`, the band of colour that came before it. Default: `SWEEP.look`. */
-  look?: SweepLook
   /** Numbers of `SWEEP` for this button's turn alone (a palette of its own, say), as `sweepPage` takes them. `from` and `colors` win over it. */
   tune?: Partial<typeof SWEEP>
 }
@@ -286,7 +284,7 @@ export function GlassActionButton({
     // ring, as a filled button is, it would be a hole of the page's colour in the band.
     const from = sweepFrom(host, turn.from)
     if (material === 'clear') from.under = null
-    if (sweepPage({ ...from, colors: turn.colors, look: turn.look, tune: turn.tune, work, change })) work.catch(fail)
+    if (sweepPage({ ...from, colors: turn.colors, tune: turn.tune, work, change })) work.catch(fail)
     else work.then(change, fail)
   }
 

@@ -179,7 +179,27 @@
   --la-pluma-tabbar-reserved-height: calc(
     var(--la-pluma-tabbar-floating-height) + var(--la-pluma-tabbar-bottom-clearance)
   );
-  --la-pluma-tabbar-active-bg: color-mix(in srgb, var(--la-gray-500) 16%, transparent);
+  --la-pluma-tabbar-glass-bg: color-mix(in srgb, var(--la-white) 76%, transparent);
+  --la-pluma-tabbar-glass-sheen: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--la-white) 56%, transparent) 0%,
+    color-mix(in srgb, var(--la-white) 14%, transparent) 52%,
+    color-mix(in srgb, var(--la-gray-200) 16%, transparent) 100%
+  );
+  --la-pluma-tabbar-glass-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--la-white) 94%, transparent),
+    inset 0 -0.5px 0 0 color-mix(in srgb, var(--la-gray-800) 9%, transparent),
+    0 0 0 0.5px color-mix(in srgb, var(--la-gray-800) 11%, transparent),
+    0 12px 30px -6px color-mix(in srgb, var(--la-navy-950) 15%, transparent),
+    0 3px 10px -2px color-mix(in srgb, var(--la-navy-950) 8%, transparent);
+  /* GlassLens discards alpha on [data-glass-highlight] during its landing glow;
+     keep the resting pill a clean neutral pre-blended tone so only icon/label
+     carry accent blue and handoff never flashes. */
+  --la-pluma-tabbar-active-bg: color-mix(in srgb, var(--la-gray-800) 6.5%, var(--la-white));
+  --la-pluma-tabbar-active-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--la-white) 94%, transparent),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--la-gray-800) 7%, transparent),
+    0 1px 4px -1px color-mix(in srgb, var(--la-navy-950) 7%, transparent);
   --la-pluma-tabbar-side-inset: var(--la-space-20);
   --la-pluma-tabbar-label-size: var(--la-font-11);
   --la-pluma-tabbar-label-line: 1;
@@ -291,7 +311,24 @@ html.dark,
   --app-info-rgb: 94, 92, 230;
   --app-text-soft-rgb: 130, 144, 158;
   --app-on-accent: var(--la-white);
-  --la-pluma-tabbar-active-bg: color-mix(in srgb, var(--la-slate-400) 26%, transparent);
+  --la-pluma-tabbar-glass-bg: color-mix(in srgb, var(--la-slate-900) 68%, transparent);
+  --la-pluma-tabbar-glass-sheen: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--la-slate-100) 9%, transparent) 0%,
+    color-mix(in srgb, var(--la-slate-100) 2%, transparent) 48%,
+    color-mix(in srgb, var(--la-black) 18%, transparent) 100%
+  );
+  --la-pluma-tabbar-glass-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--la-slate-100) 20%, transparent),
+    inset 0 -0.5px 0 0 color-mix(in srgb, var(--la-black) 38%, transparent),
+    0 0 0 0.5px color-mix(in srgb, var(--la-slate-100) 14%, transparent),
+    0 16px 38px -6px color-mix(in srgb, var(--la-black) 56%, transparent),
+    0 4px 12px -2px color-mix(in srgb, var(--la-black) 34%, transparent);
+  --la-pluma-tabbar-active-bg: color-mix(in srgb, var(--la-slate-100) 11%, var(--la-slate-900));
+  --la-pluma-tabbar-active-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--la-slate-100) 16%, transparent),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--la-slate-100) 8%, transparent),
+    0 2px 8px -2px color-mix(in srgb, var(--la-black) 26%, transparent);
   --la-pluma-navbar-fade-color: var(--la-slate-950);
 }
 
@@ -1265,7 +1302,7 @@ html.la-pluma-standalone #app-root .page {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 0.5rem;
+  gap: 0.625rem;
   width: min(100%, 31rem);
   margin: 0 auto;
   pointer-events: auto;
@@ -1278,7 +1315,7 @@ html.la-pluma-standalone #app-root .page {
   min-width: 0;
   /* Definite unfolded max-width matching the real rendered nav width so
      folding interpolates from frame 1 (max-width: none cannot animate). */
-  max-width: calc(100% - var(--la-pluma-tabbar-floating-height) - 0.5rem);
+  max-width: calc(100% - var(--la-pluma-tabbar-floating-height) - 0.625rem);
   transition: max-width var(--app-duration-slow) var(--app-ease-emphasized);
 }
 
@@ -1305,6 +1342,9 @@ html.la-pluma-standalone #app-root .page {
   min-width: 0;
   height: var(--la-pluma-tabbar-floating-height, 4.25rem);
   min-height: 0;
+  padding: 0.3125rem;
+  gap: 0.125rem;
+  border-radius: var(--app-radius-pill);
   transition:
     height 280ms cubic-bezier(0.22, 1, 0.36, 1),
     padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -1319,14 +1359,17 @@ html.la-pluma-standalone #app-root .page {
   overflow: hidden;
   opacity: 1;
   transition:
+    color var(--app-duration-fast) var(--app-ease-standard),
     flex-grow 280ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease 80ms,
     padding 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Keep the unfolded handoff between GlassLens and [data-glass-highlight]
+   instant (0ms) so the resting capsule never fades in slowly after landing. */
 .la-pluma-tabbar [data-glass-highlight],
 .la-pluma-tabbar .lg-track > canvas {
-  transition: opacity var(--app-duration-base) var(--app-ease-standard) 60ms;
+  transition: none;
 }
 
 .la-pluma-tabbar[data-folded='true'] .la-pluma-tabbar-inner {
@@ -1342,7 +1385,7 @@ html.la-pluma-standalone #app-root .page {
 
 .la-pluma-tabbar[data-folded='true'] .lg-nav > .lg-track {
   height: var(--la-pluma-tabbar-fold-height, 2.5rem);
-  padding: 0.125rem;
+  padding: 0.25rem;
   gap: 0;
 }
 
@@ -1608,14 +1651,20 @@ html.la-pluma-standalone #app-root .page {
   box-shadow: none;
 }
 
-.la-pluma-app :is(.dashboard-flow-mark, .dashboard-summary-icon) {
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .la-pluma-app .dashboard-summary-icon {
-  color: var(--app-text-muted);
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--summary-accent, var(--app-accent)) 18%, transparent) 0%,
+    color-mix(in srgb, var(--summary-accent, var(--app-accent)) 6%, transparent) 100%
+  );
+  color: var(--summary-accent, var(--app-accent-strong));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--la-base-white) 32%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--summary-accent, var(--app-accent)) 22%, transparent),
+    0 3px 10px color-mix(in srgb, var(--summary-accent, var(--app-accent)) 12%, transparent);
 }
 
 @media (min-width: 768px) {
@@ -2146,22 +2195,58 @@ html.dark .la-pluma-app .dashboard-page .dashboard-summary-card .surface-soft {
 
   .la-pluma-app .dashboard-flow-header {
     box-sizing: border-box;
-    height: 3.5rem;
-    padding: 0.75rem 1.25rem;
-    border-bottom: 1px solid var(--app-border);
+    min-height: 4rem;
+    height: auto;
+    padding: 0.9rem 1.25rem 0.7rem;
+    border-bottom: 0;
   }
 
-  .la-pluma-app .dashboard-flow-title {
-    margin-top: 0;
-    font-size: 1.125rem;
+  .la-pluma-app .dashboard-flow-title,
+  .la-pluma-app .dashboard-preview-title {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
     line-height: 1.2;
   }
 
-  .la-pluma-app .dashboard-flow-mark {
-    border-radius: 0;
-    background: transparent;
-    color: var(--app-accent-strong);
-    box-shadow: none;
+  .la-pluma-app .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header {
+    position: relative;
+    box-sizing: border-box;
+    min-height: 4rem;
+    height: auto;
+    padding: 0.9rem 1.25rem 0.7rem;
+    border-bottom: 0;
+    background: radial-gradient(
+      ellipse 60% 130% at 10% 0%,
+      color-mix(in srgb, var(--app-text) 5%, transparent) 0%,
+      transparent 72%
+    );
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-summary-header {
+    border-bottom: 0;
+    background: radial-gradient(
+      ellipse 56% 120% at 10% 0%,
+      color-mix(in srgb, var(--summary-accent, var(--app-accent)) 7%, transparent) 0%,
+      transparent 74%
+    );
+  }
+
+  .la-pluma-app .dashboard-page .dashboard-summary-header::after {
+    content: "";
+    position: absolute;
+    right: 1rem;
+    bottom: 0;
+    left: 1rem;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--summary-accent, var(--app-accent)) 20%, var(--app-border)) 0%,
+      var(--app-border) 42%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
 
 }
@@ -2209,13 +2294,24 @@ html.dark .la-pluma-app .dashboard-page .dashboard-summary-card .surface-soft {
     background: transparent;
   }
 
+  .la-pluma-tabbar .lg-nav[data-material='tinted'] > .lg-track,
+  .la-pluma-tabbar-more-anchor .lg-button::before,
   .la-pluma-tabbar-more-anchor .lg-button,
   .la-pluma-app .preview-mode-glass-tabs {
-    background: var(--app-surface-solid);
+    background-color: var(--app-surface-solid);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
+  .la-pluma-tabbar .lg-nav[data-material='tinted'] > .lg-track,
+  .la-pluma-tabbar-more-anchor .lg-button::before {
+    box-shadow:
+      inset 0 0 0 1px var(--app-border),
+      var(--app-shadow-floating);
+  }
+
+  .la-pluma-tabbar [data-glass-highlight],
   .la-pluma-app .preview-mode-glass-tabs [data-glass-highlight] {
     background: var(--app-accent-soft);
     box-shadow: inset 0 0 0 1px var(--app-border-strong);
@@ -2237,14 +2333,18 @@ html.dark .la-pluma-app .dashboard-page .dashboard-summary-card .surface-soft {
     box-shadow: inset 0 0 0 1px var(--app-border-strong);
   }
 
+  .la-pluma-tabbar .lg-nav[data-material='tinted'] > .lg-track,
+  .la-pluma-tabbar-more-anchor .lg-button::before,
   .la-pluma-tabbar-more-anchor .lg-button,
   .la-pluma-app .preview-mode-glass-tabs {
-    background: var(--app-surface-solid);
+    background-color: var(--app-surface-solid);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     box-shadow: inset 0 0 0 1px var(--app-border-strong);
   }
 
+  .la-pluma-tabbar [data-glass-highlight],
   .la-pluma-app .preview-mode-glass-tabs [data-glass-highlight] {
     background: var(--app-accent-soft);
     box-shadow: inset 0 0 0 1px var(--app-border-strong);
@@ -2447,8 +2547,7 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
 .la-pluma-app [data-automation-tasks] :is(
   .automation-task-editor .automation-text-control,
   .automation-task-editor .number-input-wrapper,
-  .automation-composite-control,
-  .automation-notification-field input
+  .automation-composite-control
 ) {
   border: 0;
   box-shadow: none;
@@ -2464,11 +2563,30 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   }
 }
 
-.la-pluma-app [data-automation-tasks] .automation-notification-field input:focus,
 .la-pluma-app [data-automation-tasks] .automation-task-editor .automation-text-control:focus,
 .la-pluma-app [data-automation-tasks] .automation-task-editor .number-input-wrapper:has(input:focus),
 .la-pluma-app [data-automation-tasks] .automation-composite-control:has(input:focus) {
   box-shadow: var(--app-focus-glow);
+}
+
+/* Official Liquid Glass GlassInput: keep the inner native <input> transparent
+   across autofill and global form defaults, and respect dark/light text contrast. */
+.la-pluma-app [data-glass-host] > input {
+  border: 0;
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+
+.la-pluma-app [data-glass-host] > input:-webkit-autofill,
+.la-pluma-app [data-glass-host] > input:-webkit-autofill:hover,
+.la-pluma-app [data-glass-host] > input:-webkit-autofill:focus,
+.la-pluma-app [data-glass-host] > input:-webkit-autofill:active {
+  -webkit-text-fill-color: currentColor;
+  -webkit-box-shadow: 0 0 0 1000px transparent inset;
+  box-shadow: 0 0 0 1000px transparent inset;
+  transition: background-color 99999s ease-out 0s;
 }
 
 /* Automation and workbench panels share the exact same borderless workspace
@@ -2794,8 +2912,18 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  color: var(--app-text);
+  gap: 3px;
+  color: var(--app-text-muted);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.lg-nav .lg-track > [role='radio'] > span:not([data-glass-highlight]) {
+  transition: transform var(--app-duration-fast) var(--app-ease-emphasized);
+}
+
+.lg-nav .lg-track > [role='radio']:active > span:not([data-glass-highlight]) {
+  transform: scale(0.94);
 }
 
 /* Icon and label sizes come from the tab-bar tokens so the installed-app
@@ -2810,22 +2938,38 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   height: var(--la-pluma-tabbar-icon-size, 20px);
 }
 
+@media (hover: hover) {
+  .lg-nav .lg-track > [role='radio']:not([aria-checked='true']):hover {
+    color: var(--app-text);
+  }
+}
+
 /* Selected/current tab: the lens rests on the app-coloured highlight inside
    the item; the item keeps the accent text and its ARIA state. */
 .lg-nav .lg-track > [role='radio'][aria-checked='true'] {
   color: var(--app-accent-strong);
+  font-weight: 600;
 }
 
-/* The tab bar body stays the fixed app surface; the lens only refracts the
-   track's own items. */
+.la-pluma-tabbar [data-glass-highlight] {
+  box-shadow: var(--la-pluma-tabbar-active-shadow);
+}
+
+/* Floating liquid-glass capsule: frosted backdrop, luminous top sheen,
+   crisp specular rim, and deep floating elevation off the content below. */
 .la-pluma-tabbar .lg-nav[data-material='tinted'] > .lg-track {
-  background: var(--app-surface);
+  background-color: var(--la-pluma-tabbar-glass-bg);
+  background-image: var(--la-pluma-tabbar-glass-sheen);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  box-shadow: var(--la-pluma-tabbar-glass-shadow);
 }
 
-/* "More" menu trigger in the tab bar: a circle matching the floating bar and
-   the same tinted surface as every other app button. */
+/* "More" menu trigger in the tab bar: a detached glass circle sharing the
+   exact material, specular rim, and floating elevation of the main pill. */
 .lg-menu .lg-button[data-icon-only] {
   position: relative;
+  isolation: isolate;
   flex: 0 0 auto;
   box-sizing: border-box;
   width: var(--la-pluma-tabbar-floating-height, 2.75rem);
@@ -2834,29 +2978,35 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   padding: 0;
   border: 0;
   border-radius: var(--app-radius-pill);
-  /* The fill sits on a pseudo-element so the bar itself paints no background
-     at the foot, which is what Safari samples for its toolbar strip. The blur
-     is removed as well: a backdrop filter re-blurs the scrolling page every
-     frame, and this key only needs a frosted body. */
+  /* The glass fill sits on ::before so the button box itself paints no opaque
+     edge at the viewport foot while still rendering full blur and rim light. */
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  color: var(--app-text);
+  color: var(--app-text-muted);
   font-size: var(--app-font-caption, 0.75rem);
   font-weight: 600;
+  transition: color var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-emphasized);
+}
+
+.lg-menu .lg-button[data-icon-only]:active {
+  transform: scale(0.94);
 }
 
 .lg-menu .lg-button[data-icon-only]::before {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border: 1px solid var(--app-border);
+  border: 0;
   border-radius: inherit;
-  /* The same surface the tab bar's own glass wears (--app-surface), so the key
-     reads as part of the bar instead of a solid plate laid on top of it. */
-  background: var(--app-surface);
+  background-color: var(--la-pluma-tabbar-glass-bg);
+  background-image: var(--la-pluma-tabbar-glass-sheen);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  box-shadow: var(--la-pluma-tabbar-glass-shadow);
   content: '';
   pointer-events: none;
+  transition: box-shadow var(--app-duration-base) var(--app-ease-standard);
 }
 
 .lg-menu .lg-button[data-icon-only] svg {
@@ -2864,9 +3014,22 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   height: 1.25rem;
 }
 
+@media (hover: hover) {
+  .lg-menu .lg-button[data-icon-only]:hover {
+    color: var(--app-text);
+  }
+}
+
 .lg-menu.is-active .lg-button[data-icon-only],
 .lg-menu .lg-button[data-icon-only][aria-expanded='true'] {
   color: var(--app-accent-strong);
+}
+
+.lg-menu.is-active .lg-button[data-icon-only]::before,
+.lg-menu .lg-button[data-icon-only][aria-expanded='true']::before {
+  box-shadow:
+    var(--la-pluma-tabbar-glass-shadow),
+    inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 32%, transparent);
 }
 
 /* The kit Switch sizes its own canvas; the adapter wrapper only lays it out. */
@@ -3104,6 +3267,10 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
   .la-pluma-content .dashboard-preview-surface .task-monitor-panel.is-compact {
     --scrcpy-compact-inset: 0.75rem;
     padding: 0.75rem;
+  }
+
+  .la-pluma-content .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header {
+    margin: -0.75rem -0.75rem 0;
   }
 
   .la-pluma-content .dashboard-preview-surface .scrcpy-device-layout.is-compact .scrcpy-video-frame {
@@ -4001,12 +4168,16 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
 
     /* The flow card trades some padding for the single-screen fit; the type
        scale and control sizes stay unchanged. */
-    .la-pluma-app .dashboard-page .dashboard-flow-header {
-      padding: 0.625rem 1rem 0.5rem;
+    .la-pluma-app .dashboard-page .dashboard-flow-header,
+    .la-pluma-app .dashboard-page .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header {
+      min-height: 3.75rem;
+      height: auto;
+      padding: 0.75rem 1.25rem 0.625rem;
     }
 
     .la-pluma-app .dashboard-page .dashboard-flow-command {
-      padding: 0.75rem 1rem;
+      margin: 0;
+      padding: 0.85rem 1.25rem 1rem;
     }
 
     .la-pluma-app .dashboard-page .dashboard-flow-metrics {
@@ -4056,8 +4227,9 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
        compact pad, which is what lets the whole card fit one screen without
        clipping its own sections. */
     .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title {
-      font-size: 1.375rem;
-      line-height: 1.2;
+      font-size: 1.625rem;
+      line-height: 1.18;
+      letter-spacing: -0.035em;
     }
 
     /* The two summary cards give up some internal slack so the flow row can
@@ -4084,8 +4256,9 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
       }
 
       .la-pluma-app .dashboard-page .dashboard-flow-command {
-        min-height: 5.5rem;
-        padding: 0.5rem 1rem;
+        min-height: 0;
+        margin: 0;
+        padding: 0.7rem 1.25rem 0.875rem;
       }
 
       .la-pluma-app .dashboard-page .dashboard-flow-stages {
@@ -4123,21 +4296,21 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control,
        summary cards stay visible; only paddings, the flow eyebrow and the
        shortcut strip height shrink. */
     @media (max-height: 779px) {
-      .la-pluma-app .dashboard-page .dashboard-flow-eyebrow {
-        display: none;
-      }
-
-      .la-pluma-app .dashboard-page .dashboard-flow-header {
-        padding: 0.375rem 1rem;
+      .la-pluma-app .dashboard-page .dashboard-flow-header,
+      .la-pluma-app .dashboard-page .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header {
+        min-height: 3.25rem;
+        height: auto;
+        padding: 0.5rem 1rem 0.45rem;
       }
 
       .la-pluma-app .dashboard-page .dashboard-flow-command {
-        min-height: 4.25rem;
-        padding: 0.375rem 1rem;
+        min-height: 0;
+        margin: 0;
+        padding: 0.55rem 1rem 0.7rem;
       }
 
       .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title {
-        font-size: 1.25rem;
+        font-size: 1.375rem;
       }
 
       .la-pluma-app .dashboard-page .dashboard-flow-metrics {

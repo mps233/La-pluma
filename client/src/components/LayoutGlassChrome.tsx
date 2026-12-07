@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type KeyboardEventHandler, type ReactNode } from 'react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 
-import { GlassCard, GlassTabs as KitGlassTabs } from '@/components/glass'
+import { GlassInput as KitGlassInput, GlassTabs as KitGlassTabs } from '@/components/glass'
 import {
   GlassMenu as KitGlassMenu,
   GlassMenuContent as KitGlassMenuContent,
@@ -236,7 +236,7 @@ export function GlassNav({ items, activeIndex, onChange, className = '', 'aria-l
   )
 }
 
-export interface GlassInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onKeyDown' | 'type' | 'placeholder' | 'className' | 'aria-label'> {
+export interface GlassInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'onChange' | 'onKeyDown' | 'type' | 'placeholder' | 'className' | 'aria-label' | 'size'> {
   value: string
   onChange: (event: ChangeEvent<HTMLInputElement>) => void
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>
@@ -251,34 +251,22 @@ export interface GlassInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
 export function GlassInput({ value, onChange, onKeyDown, onClear, placeholder, type = 'text', 'aria-label': ariaLabel, className = '', icon, ...inputProps }: GlassInputProps) {
   const id = useId()
   return (
-    <GlassCard material="clear" blur={8} className={`lg-host lg-card lg-input rounded-full ${className}`.trim()}>
-      <label
-        htmlFor={id}
-        className="lg-input-row flex min-h-9 w-full items-center gap-2 rounded-full px-3 text-sm transition-shadow focus-within:ring-2 focus-within:ring-[var(--app-accent)]"
-      >
-        {icon ? <span aria-hidden="true" className="lg-input-icon shrink-0 text-[var(--app-text-muted)]">{icon}</span> : null}
-        <input
-          {...inputProps}
-          id={id}
-          type={type}
-          value={value}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
-          className="lg-input-field min-w-0 flex-1 bg-transparent text-[var(--app-text)] outline-none placeholder:text-[var(--app-text-soft)] [&::-webkit-search-cancel-button]:hidden"
-        />
-        {value && onClear ? (
-          <button
-            type="button"
-            className="lg-input-clear flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--app-text-muted)] transition-colors hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]"
-            aria-label="Clear"
-            onClick={onClear}
-          >
-            ×
-          </button>
-        ) : null}
-      </label>
-    </GlassCard>
+    <KitGlassInput
+      {...inputProps}
+      id={id}
+      type={type}
+      value={value}
+      onChange={onChange}
+      onValueChange={(_next, details) => {
+        if (details.reason === 'clear-press') onClear?.()
+      }}
+      onKeyDown={onKeyDown}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      start={icon}
+      clearable={Boolean(onClear)}
+      clearLabel="清空"
+      className={`w-full ${className}`.trim()}
+    />
   )
 }

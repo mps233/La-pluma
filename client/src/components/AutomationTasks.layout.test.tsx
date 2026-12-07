@@ -548,7 +548,7 @@ describe('AutomationTasks layout surfaces', () => {
     const accountNameLabel = container.querySelector<HTMLLabelElement>('label[for="automation-startup-1-accountName"]')
     expect(accountNameLabel?.textContent).toContain('切换账号')
     expect(accountNameLabel?.closest('.automation-param-fields')).not.toBeNull()
-    expect(container.querySelector('#automation-startup-1-accountName')?.classList.contains('automation-text-control')).toBe(true)
+    expect(container.querySelector('#automation-startup-1-accountName')?.closest('[data-glass-host]')?.classList.contains('app-glass-input')).toBe(true)
 
     const taskDeleteButtons = container.querySelectorAll<HTMLButtonElement>('[aria-label="删除启动游戏"]')
     expect(taskDeleteButtons).toHaveLength(1)
@@ -616,7 +616,7 @@ describe('AutomationTasks layout surfaces', () => {
     expect(stageEditor?.querySelector('.automation-stage-add')?.textContent).toContain('添加关卡')
     expect(stageEditor?.querySelector('.automation-smart-stage-entry')?.textContent).toContain('智能养成关卡')
     expect(secondStageRow).not.toBeNull()
-    expect(secondStageInput.classList.contains('automation-stage-name-input')).toBe(true)
+    expect(secondStageInput.closest('.automation-stage-name-input')).not.toBeNull()
 
     const pinButton = container.querySelector<HTMLButtonElement>('[aria-label="置顶：关卡 1"]')
     const deleteStageButton = container.querySelector<HTMLButtonElement>('[aria-label="删除关卡 2"]')
@@ -695,7 +695,7 @@ describe('AutomationTasks layout surfaces', () => {
     const stageEditor = container.querySelector('.automation-stage-editor')!
     expect(stageEditor.querySelectorAll('.automation-stage-item.is-smart')).toHaveLength(1)
     expect(stageEditor.textContent).toContain('正在养成：阿米娅')
-    expect(stageEditor.querySelector<HTMLInputElement>('.automation-stage-item.is-smart .automation-stage-name-input')?.value).toBe('AP-5')
+    expect(stageEditor.querySelector<HTMLInputElement>('.automation-stage-item.is-smart .automation-stage-name-input input')?.value).toBe('AP-5')
     expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'current' })
 
     const removeSmartStages = stageEditor.querySelector<HTMLButtonElement>('[aria-label="移除智能养成关卡"]')!
