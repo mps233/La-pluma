@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ConfirmDialog } from './Modal'
+import { ConfirmDialog, Modal } from './Modal'
 
 afterEach(cleanup)
 
@@ -95,5 +96,134 @@ describe('ConfirmDialog', () => {
 
     expect(onClose).not.toHaveBeenCalled()
     expect((await screen.findByRole('alert')).textContent).toContain('清理失败，请稍后重试')
+  })
+
+  it('stays a centered GlassDialog even on mobile viewports', () => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 639px)' || query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    render(<ConfirmDialog isOpen onClose={vi.fn()} onConfirm={vi.fn()} title="确认删除？" />)
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.hasAttribute('popover')).toBe(true)
+    expect(document.querySelector('.rd-drawer')).toBeNull()
+  })
+})
+
+describe('Modal responsive mobile drawer', () => {
+  beforeEach(() => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 639px)' || query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  })
+
+  afterEach(() => {
+    document.body.style.overflow = ''
+    vi.restoreAllMocks()
+  })
+
+  it('renders a rounded bottom drawer on mobile viewports with accessible dialog semantics', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(
+      <Modal
+        isOpen
+        onClose={onClose}
+        title="材料与计算详情"
+        size="xl"
+        footer={<button type="button">完成</button>}
+      >
+        <p>材料缺口说明</p>
+      </Modal>,
+    )
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.classList.contains('rd-drawer')).toBe(true)
+    expect(dialog.classList.contains('la-pluma-rd-sheet--tall')).toBe(true)
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby') || '')?.textContent).toBe('材料与计算详情')
+    expect(document.getElementById(dialog.getAttribute('aria-describedby') || '')?.textContent).toContain('材料缺口说明')
+
+    await user.click(screen.getByRole('button', { name: '关闭对话框' }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('does not mount drawer content into the DOM when initially closed', () => {
+    render(
+      <Modal isOpen={false} onClose={vi.fn()} title="隐藏表单">
+        <p>未打开的内容</p>
+      </Modal>,
+    )
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.body.textContent).not.toContain('未打开的内容')
+  })
+
+  it('blocks Escape and close button dismissal when dismissible is false', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(
+      <Modal isOpen onClose={onClose} title="处理中" dismissible={false}>
+        <p>请稍候</p>
+      </Modal>,
+    )
+
+    expect((screen.getByRole('button', { name: '关闭对话框' }) as HTMLButtonElement).disabled).toBe(true)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(onClose).not.toHaveBeenCalled())
+  })
+
+  it('supports opting alertdialog modals into drawer presentation on mobile', () => {
+    render(
+      <Modal isOpen onClose={vi.fn()} title="需要访问令牌" role="alertdialog" mobilePresentation="drawer">
+        <p>请输入令牌</p>
+      </Modal>,
+    )
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.classList.contains('rd-drawer')).toBe(true)
+  })
+
+  it('fully closes and unmounts on a single close action when controlled', async () => {
+    const user = userEvent.setup()
+
+    function ControlledSheet() {
+      const [open, setOpen] = useState(true)
+      return (
+        <Modal isOpen={open} onClose={() => setOpen(false)} title="设置专精目标">
+          {open ? (
+            <div>
+              <p>技能表单</p>
+              <button type="button" onClick={() => setOpen(false)}>保存目标</button>
+            </div>
+          ) : null}
+        </Modal>
+      )
+    }
+
+    const first = render(<ControlledSheet />)
+    expect(screen.getByRole('dialog', { name: '设置专精目标' })).not.toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '关闭对话框' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 1500 })
+    first.unmount()
+
+    render(<ControlledSheet />)
+    await user.click(screen.getByRole('button', { name: '保存目标' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 1500 })
   })
 })

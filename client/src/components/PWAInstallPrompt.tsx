@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw, Share2, SquarePlus } from '@/icons'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useStatusStore } from '@/state'
@@ -7,308 +7,157 @@ import { Button, CjkText, IconButton } from '@/components/common'
 import { createDocumentBuildCheck } from '@/utils/pwaUpdate'
 import { PWA_INSTALL_REQUEST_EVENT } from '@/utils/pwaInstallPrompt'
 import { isDesktopRuntime } from '@/desktop/desktopMode'
+import { useMobileSheet } from '@/hooks/useMobileSheet'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import { brandMarkUrl } from '@/utils/brandAssets'
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+const IosPwaInstallDrawer = lazy(() => import('./IosPwaInstallDrawer'))
+
+interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+const DISMISS_KEY = 'pwa-install-dismissed-at'
+const hasDocumentBuildChanged = createDocumentBuildCheck(document, new URL(import.meta.env.BASE_URL, window.location.href))
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+const isIosDevice = () => /iPad|iPhone|iPod/i.test(window.navigator.userAgent) || (/Macintosh/i.test(window.navigator.userAgent) && window.navigator.maxTouchPoints > 1)
+const canInstall = () => window.isSecureContext || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+const isDesktopViewport = () => window.matchMedia('(min-width: 1024px)').matches
+const shouldRemind = () => {
+  try { const at = Number(window.localStorage.getItem(DISMISS_KEY)); return !Number.isFinite(at) || at <= 0 || Date.now() - at >= 7 * 86_400_000 } catch { return true }
 }
-
-interface NavigatorWithStandalone extends Navigator {
-  standalone?: boolean
-}
-
-const INSTALL_DISMISS_KEY = 'pwa-install-dismissed-at'
-const INSTALL_REMINDER_DELAY_MS = 7 * 24 * 60 * 60 * 1000
-const UPDATE_CHECK_INTERVAL_MS = 60 * 1000
-
-// Capture the entry assets before React mounts and lazy routes add their stylesheets.
-const hasDocumentBuildChanged = createDocumentBuildCheck(
-  document,
-  new URL(import.meta.env.BASE_URL, window.location.href),
-)
-
-const isStandalone = () =>
-  window.matchMedia('(display-mode: standalone)').matches
-  || (window.navigator as NavigatorWithStandalone).standalone === true
-
-const isIosDevice = () => {
-  const { userAgent, maxTouchPoints } = window.navigator
-  return /iPad|iPhone|iPod/i.test(userAgent)
-    || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1)
-}
-
-const canOfferInstallation = () =>
-  window.isSecureContext
-  || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
-
-const isDesktopInstallViewport = () =>
-  window.matchMedia('(min-width: 1024px)').matches
-
-const shouldRemindAboutInstall = () => {
-  try {
-    const dismissedAt = Number(window.localStorage.getItem(INSTALL_DISMISS_KEY))
-    return !Number.isFinite(dismissedAt)
-      || dismissedAt <= 0
-      || Date.now() - dismissedAt >= INSTALL_REMINDER_DELAY_MS
-  } catch {
-    return true
-  }
-}
-
-const rememberInstallDismissal = () => {
-  try {
-    window.localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now()))
-  } catch {
-    // Installation remains available when storage is unavailable.
-  }
-}
-
-const clearInstallDismissal = () => {
-  try {
-    window.localStorage.removeItem(INSTALL_DISMISS_KEY)
-  } catch {
-    // Nothing else is required when storage is unavailable.
-  }
+const setDismissed = (save: boolean) => {
+  try { if (save) window.localStorage.setItem(DISMISS_KEY, String(Date.now())); else window.localStorage.removeItem(DISMISS_KEY) } catch { /* ignore */ }
 }
 
 export default function PWAInstallPrompt() {
-  if (isDesktopRuntime()) return null
-  return <PWAInstallPromptWeb />
+  return isDesktopRuntime() ? null : <PWAInstallPromptWeb />
 }
 
 function PWAInstallPromptWeb() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [isIos] = useState(isIosDevice)
-  const [showInstallPrompt, setShowInstallPrompt] = useState(() =>
-    !isStandalone()
-    && canOfferInstallation()
-    && isIosDevice()
-    && shouldRemindAboutInstall())
-  const [isInstallExpanded, setIsInstallExpanded] = useState(() => !isDesktopInstallViewport())
+  const [showInstallPrompt, setShowInstallPrompt] = useState(() => !isStandalone() && canInstall() && isIosDevice() && shouldRemind())
+  const [isInstallExpanded, setIsInstallExpanded] = useState(() => !isDesktopViewport())
   const [isUpdateCollapsed, setIsUpdateCollapsed] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
-  const serviceWorkerRegistrationRef = useRef<ServiceWorkerRegistration | null>(null)
-  const lastUpdateCheckRef = useRef(0)
-  const setStatusMessage = useStatusStore(state => state.setMessage)
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null)
+  const lastCheckRef = useRef(0)
+  const setStatusMessage = useStatusStore(s => s.setMessage)
 
-  const handleOfflineReady = useCallback(() => {
-    setStatusMessage('界面已准备好；自动化操作仍需连接服务', 'success')
-  }, [setStatusMessage])
-
-  const handleRegisterError = useCallback(() => {
-    setStatusMessage('应用安装服务启动失败，请刷新页面重试', 'error')
-  }, [setStatusMessage])
-
-  const handleRegisteredSW = useCallback((
-    _swScriptUrl: string,
-    registration: ServiceWorkerRegistration | undefined,
-  ) => {
-    serviceWorkerRegistrationRef.current = registration ?? null
-  }, [])
-
-  const checkForApplicationUpdate = useCallback(() => {
+  const checkForUpdate = useCallback(() => {
     if (!window.navigator.onLine) return
-
     const now = Date.now()
-    if (now - lastUpdateCheckRef.current < UPDATE_CHECK_INTERVAL_MS) return
-    lastUpdateCheckRef.current = now
-
-    const registration = serviceWorkerRegistrationRef.current
-    if (registration) {
-      void registration.update().catch(() => {
-        // A transient update check failure must not interrupt the current UI.
-      })
-      return
-    }
-
-    void hasDocumentBuildChanged().then((hasChanged) => {
-      if (hasChanged) window.location.reload()
-    }).catch(() => {
-      // A transient update check failure must not interrupt the current UI.
-    })
+    if (now - lastCheckRef.current < 60_000) return
+    lastCheckRef.current = now
+    if (swRegRef.current) { void swRegRef.current.update().catch(() => {}); return }
+    void hasDocumentBuildChanged().then(changed => { if (changed) window.location.reload() }).catch(() => {})
   }, [])
 
-  const {
-    needRefresh: [needRefresh],
-    updateServiceWorker,
-  } = useRegisterSW({
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
     immediate: true,
-    onOfflineReady: handleOfflineReady,
-    onRegisteredSW: handleRegisteredSW,
-    onRegisterError: handleRegisterError,
+    onOfflineReady: useCallback(() => { setStatusMessage('界面已准备好；自动化操作仍需连接服务', 'success') }, [setStatusMessage]),
+    onRegisteredSW: useCallback((_: string, reg: ServiceWorkerRegistration | undefined) => { swRegRef.current = reg ?? null }, []),
+    onRegisterError: useCallback(() => { setStatusMessage('应用安装服务启动失败，请刷新页面重试', 'error') }, [setStatusMessage]),
   })
 
   useEffect(() => {
-    const checkWhenVisible = () => {
-      if (document.visibilityState === 'visible') checkForApplicationUpdate()
-    }
-
-    window.addEventListener('pageshow', checkWhenVisible)
-    document.addEventListener('visibilitychange', checkWhenVisible)
-    return () => {
-      window.removeEventListener('pageshow', checkWhenVisible)
-      document.removeEventListener('visibilitychange', checkWhenVisible)
-    }
-  }, [checkForApplicationUpdate])
+    const onVisible = () => { if (document.visibilityState === 'visible') checkForUpdate() }
+    window.addEventListener('pageshow', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { window.removeEventListener('pageshow', onVisible); document.removeEventListener('visibilitychange', onVisible) }
+  }, [checkForUpdate])
 
   useEffect(() => {
-    if (isStandalone() || !canOfferInstallation()) return
-
-    const handleBeforeInstallPrompt = (e: Event) => {
+    if (isStandalone() || !canInstall()) return
+    const onPrompt = (e: Event) => {
       e.preventDefault()
-      const promptEvent = e as BeforeInstallPromptEvent
-      setDeferredPrompt(promptEvent)
-      if (shouldRemindAboutInstall()) {
-        setIsInstallExpanded(!isDesktopInstallViewport())
-        setShowInstallPrompt(true)
-      }
+      setDeferredPrompt(e as BeforeInstallPromptEvent)
+      if (shouldRemind()) { setIsInstallExpanded(!isDesktopViewport()); setShowInstallPrompt(true) }
     }
-
-    const handleAppInstalled = () => {
-      clearInstallDismissal()
-      setDeferredPrompt(null)
-      setShowInstallPrompt(false)
-      setIsInstallExpanded(false)
+    const onInstalled = () => {
+      setDismissed(false); setDeferredPrompt(null); setShowInstallPrompt(false); setIsInstallExpanded(false)
       setStatusMessage('La Pluma 已安装', 'success')
     }
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
-    window.addEventListener('appinstalled', handleAppInstalled)
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
-      window.removeEventListener('appinstalled', handleAppInstalled)
-    }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled) }
   }, [setStatusMessage])
 
   useEffect(() => {
-    const handleInstallRequest = () => {
-      if (isStandalone() || !canOfferInstallation()) return
-      if (!deferredPrompt && !isIos) return
-      setShowInstallPrompt(true)
-      setIsInstallExpanded(true)
+    const onRequest = () => {
+      if (!isStandalone() && canInstall() && (deferredPrompt || isIos)) { setShowInstallPrompt(true); setIsInstallExpanded(true) }
     }
-
-    window.addEventListener(PWA_INSTALL_REQUEST_EVENT, handleInstallRequest)
-    return () => window.removeEventListener(PWA_INSTALL_REQUEST_EVENT, handleInstallRequest)
+    window.addEventListener(PWA_INSTALL_REQUEST_EVENT, onRequest)
+    return () => window.removeEventListener(PWA_INSTALL_REQUEST_EVENT, onRequest)
   }, [deferredPrompt, isIos])
 
   const handleInstall = async () => {
     if (!deferredPrompt) return
-
     try {
       await deferredPrompt.prompt()
       const { outcome } = await deferredPrompt.userChoice
-      if (outcome === 'dismissed') rememberInstallDismissal()
-      else clearInstallDismissal()
-      setDeferredPrompt(null)
-      setShowInstallPrompt(false)
-      setIsInstallExpanded(false)
-    } catch {
-      setStatusMessage('未能打开安装窗口，请稍后重试', 'error')
-    }
-  }
-
-  const handleInstallDismiss = () => {
-    rememberInstallDismissal()
-    setShowInstallPrompt(false)
-    setIsInstallExpanded(false)
+      setDismissed(outcome === 'dismissed')
+      setDeferredPrompt(null); setShowInstallPrompt(false); setIsInstallExpanded(false)
+    } catch { setStatusMessage('未能打开安装窗口，请稍后重试', 'error') }
   }
 
   const handleUpdate = async () => {
     setIsUpdating(true)
-    try {
-      await updateServiceWorker(true)
-    } catch {
-      setStatusMessage('更新失败，请检查连接后重试', 'error')
-    } finally {
-      setIsUpdating(false)
-    }
+    try { await updateServiceWorker(true) } catch { setStatusMessage('更新失败，请检查连接后重试', 'error') } finally { setIsUpdating(false) }
   }
 
+  const isMobileSheet = useMobileSheet()
   const showUpdateCard = needRefresh && !isUpdateCollapsed
   const showInstallCard = !needRefresh && showInstallPrompt && isInstallExpanded
+  const showIosInstallDrawer = showInstallCard && isIos && isMobileSheet
+  const [iosDrawerEverShown, setIosDrawerEverShown] = useState(showIosInstallDrawer)
+  if (showIosInstallDrawer && !iosDrawerEverShown) setIosDrawerEverShown(true)
+  const showFloatingCard = showUpdateCard || (showInstallCard && !showIosInstallDrawer)
   const showInstallEntry = !needRefresh && showInstallPrompt && !isInstallExpanded
-  const announcement = showUpdateCard
-    ? '发现新版本，可以立即更新'
-    : showInstallPrompt
-      ? (isIos ? '可以将 La Pluma 添加到主屏幕' : '可以安装 La Pluma')
-      : ''
+  const announcement = showUpdateCard ? '发现新版本，可以立即更新' : showInstallPrompt ? (isIos ? '可以将 La Pluma 添加到主屏幕' : '可以安装 La Pluma') : ''
   const logoUrl = brandMarkUrl(useResolvedTheme())
+  const dismissInstallPrompt = () => {
+    setDismissed(true)
+    setShowInstallPrompt(false)
+    setIsInstallExpanded(false)
+  }
 
   return (
     <>
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </span>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
 
-      {(showUpdateCard || showInstallCard) && (
-        <section
-          key={showUpdateCard ? 'update' : 'install'}
-          role="region"
-          aria-labelledby="pwa-prompt-title"
-          aria-busy={showUpdateCard && isUpdating}
-          className="pwa-install-prompt app-pop-in fixed z-50 sm:w-96"
-        >
-          <GlassCard
-            material="tinted"
-            className="lg-host lg-card app-glass-panel w-full rounded-[var(--app-radius-lg)] bg-[var(--app-surface-muted)] p-4"
-          >
+      {iosDrawerEverShown && (
+        <Suspense fallback={null}>
+          <IosPwaInstallDrawer open={showIosInstallDrawer} logoUrl={logoUrl} onDismiss={dismissInstallPrompt} />
+        </Suspense>
+      )}
+
+      {showFloatingCard && (
+        <section key={showUpdateCard ? 'update' : 'install'} role="region" aria-labelledby="pwa-prompt-title" aria-busy={showUpdateCard && isUpdating} className="pwa-install-prompt app-pop-in fixed z-50 sm:w-96">
+          <GlassCard material="tinted" className="lg-host lg-card app-glass-panel w-full rounded-[var(--app-radius-lg)] bg-[var(--app-surface-muted)] p-4">
             <div className="flex items-start gap-4">
-              <img
-                src={logoUrl}
-                alt=""
-                aria-hidden="true"
-                className="h-11 w-11 shrink-0"
-              />
+              <img src={logoUrl} alt="" width={44} height={44} aria-hidden="true" className="h-11 w-11 shrink-0" />
               <div className="min-w-0 flex-1">
-                <h2 id="pwa-prompt-title" className="text-base font-semibold text-primary">
-                  <CjkText>{showUpdateCard ? '发现新版本' : '安装 La Pluma'}</CjkText>
-                </h2>
+                <h2 id="pwa-prompt-title" className="text-base font-semibold text-primary"><CjkText>{showUpdateCard ? '发现新版本' : '安装 La Pluma'}</CjkText></h2>
                 <p className="mt-1 text-sm leading-6 text-secondary">
-                  {showUpdateCard
-                    ? '刷新页面后即可使用最新版本。'
-                    : isIos
-                      ? '添加到主屏幕后，可以像普通应用一样打开。'
-                      : '安装到设备后，可以从桌面快速打开。'}
+                  {showUpdateCard ? '刷新页面后即可使用最新版本。' : isIos ? '添加到主屏幕后，可以像普通应用一样打开。' : '安装到设备后，可以从桌面快速打开。'}
                 </p>
-
                 {showInstallCard && isIos && (
                   <ol className="surface-soft mt-3 space-y-2 rounded-lg p-3 text-xs leading-5 text-secondary">
-                    <li className="flex items-center gap-2">
-                      <Share2 className="h-4 w-4 shrink-0 brand-text" aria-hidden="true" />
-                      在 Safari 工具栏中点击“分享”
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <SquarePlus className="h-4 w-4 shrink-0 brand-text" aria-hidden="true" />
-                      选择“添加到主屏幕”
-                    </li>
+                    <li className="flex items-center gap-2"><Share2 className="h-4 w-4 shrink-0 brand-text" aria-hidden="true" />在 Safari 工具栏中点击“分享”</li>
+                    <li className="flex items-center gap-2"><SquarePlus className="h-4 w-4 shrink-0 brand-text" aria-hidden="true" />选择“添加到主屏幕”</li>
                   </ol>
                 )}
-
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <Button
-                    variant="primary"
-                    size="sm"
-                    loading={showUpdateCard && isUpdating}
-                    loadingText="更新中..."
-                    icon={showUpdateCard
-                      ? <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                      : <Download className="h-4 w-4" aria-hidden="true" />}
+                    variant="primary" size="sm" loading={showUpdateCard && isUpdating} loadingText="更新中..."
+                    icon={showUpdateCard ? <RefreshCw className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
                     onClick={showUpdateCard ? handleUpdate : handleInstall}
-                    disabled={showInstallCard && isIos}
-                    className={showInstallCard && isIos ? 'hidden' : ''}
+                    disabled={showInstallCard && isIos} className={showInstallCard && isIos ? 'hidden' : ''}
                   >
                     {showUpdateCard ? '立即更新' : '安装'}
                   </Button>
                   <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={showUpdateCard
-                      ? () => setIsUpdateCollapsed(true)
-                      : handleInstallDismiss}
+                    variant="secondary" size="sm"
+                    onClick={showUpdateCard ? () => setIsUpdateCollapsed(true) : dismissInstallPrompt}
                     className={showInstallCard && isIos ? 'col-span-2' : ''}
                   >
                     稍后
@@ -322,30 +171,13 @@ function PWAInstallPromptWeb() {
 
       {showInstallEntry && (
         <div className="pwa-install-entry app-pop-in fixed z-50">
-          <IconButton
-            variant="secondary"
-            size="md"
-            icon={<SquarePlus className="h-5 w-5" aria-hidden="true" />}
-            onClick={() => setIsInstallExpanded(true)}
-            className="pwa-install-entry-button"
-            title="安装 La Pluma"
-            tooltip="安装 La Pluma"
-            aria-label="安装 La Pluma"
-            aria-expanded="false"
-          />
+          <IconButton variant="secondary" size="md" icon={<SquarePlus className="h-5 w-5" aria-hidden="true" />} onClick={() => setIsInstallExpanded(true)} className="pwa-install-entry-button" title="安装 La Pluma" tooltip="安装 La Pluma" aria-label="安装 La Pluma" aria-expanded="false" />
         </div>
       )}
 
       {needRefresh && isUpdateCollapsed && (
         <div className="pwa-update-chip app-pop-in fixed z-50">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<RefreshCw className="h-4 w-4 brand-text" aria-hidden="true" />}
-            onClick={() => setIsUpdateCollapsed(false)}
-          >
-            应用更新
-          </Button>
+          <Button variant="secondary" size="sm" icon={<RefreshCw className="h-4 w-4 brand-text" aria-hidden="true" />} onClick={() => setIsUpdateCollapsed(false)}>应用更新</Button>
         </div>
       )}
     </>

@@ -1,0 +1,550 @@
+/* Adapted from Skywt2003/rounded-drawer (MIT License), themed for La Pluma. */
+@property --drawer-motion-y {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+
+@property --drawer-swipe-progress {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@layer components {
+  :where(:root) {
+    --rd-screen-bottom: 100dvh;
+    --rd-visible-bottom: 100dvh;
+    --rd-half-screen: 50dvh;
+    --rd-inset: 8px;
+    --rd-sheet-size: min(var(--rd-half-screen), calc(100dvh - 32px));
+    --rd-compact-expanded-bottom: 0px;
+    --rounded-drawer-z-index: var(--app-z-modal);
+    --rounded-drawer-background: var(--app-bg);
+    --rounded-drawer-surface: var(--app-surface-solid);
+    --rounded-drawer-text: var(--app-text);
+    --rounded-drawer-close-surface: var(--app-surface-muted);
+    --rounded-drawer-accent: var(--app-accent);
+    --rounded-drawer-scrim-opacity: 0.34;
+  }
+
+  html.dark {
+    --rounded-drawer-scrim-opacity: 0.48;
+  }
+
+  :where(.rd-drawer, .rd-drawer-layer, .rd-drawer-layer *, .rd-haptic-switch, .rd-haptic-switch *) {
+    box-sizing: border-box;
+  }
+
+  .rd-drawer-layer {
+    --rd-background: var(--rounded-drawer-background);
+    --rd-surface: var(--rounded-drawer-surface);
+    --rd-text: var(--rounded-drawer-text);
+    --rd-close-surface: var(--rounded-drawer-close-surface);
+    --rd-system-blue: var(--rounded-drawer-accent);
+    --rd-scrim-opacity: var(--rounded-drawer-scrim-opacity);
+  }
+
+  .rd-drawer {
+    color: var(--rd-text);
+  }
+
+  .rd-drawer-layer,
+  .rd-drawer-viewport,
+  .rd-scrim {
+    z-index: var(--rounded-drawer-z-index, auto);
+  }
+
+  :root.drawer-under-toolbar[data-safari-toolbar-mode='bottom']:not([data-duo-mode]) {
+    --rd-extra-toolbar-height: max(
+      0px,
+      var(--rd-compact-expanded-bottom) - var(--rd-visible-bottom) + env(safe-area-inset-bottom, 0px)
+    );
+    --rd-sheet-size: min(calc(var(--rd-half-screen) + var(--rd-extra-toolbar-height)), calc(100dvh - 32px));
+  }
+
+  /* Optional directly tapped native switch for haptic Trigger and Close. */
+  .rd-haptic-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .rd-haptic-switch input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    appearance: auto;
+    -webkit-appearance: auto;
+    clip-path: inset(0 round var(--app-radius-pill));
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .rd-haptic-switch:has(input:focus-visible) {
+    outline: 2px solid var(--rd-system-blue);
+    outline-offset: 3px;
+  }
+
+  .rd-drawer-layer {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 100dvh;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  /* Other directions and snap-point drawers stay within the viewport. */
+  .rd-drawer-layer:not(.rd-screen-aligned) {
+    --rd-screen-bottom: 100dvh;
+    --rd-visible-bottom: 100dvh;
+    --rd-half-screen: 50dvh;
+    --rd-sheet-size: min(var(--rd-half-screen), calc(100dvh - 32px));
+  }
+
+  .rd-drawer-layer.rd-screen-aligned {
+    display: contents;
+  }
+
+  .rd-drawer-viewport {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--rd-screen-bottom);
+    pointer-events: none;
+  }
+
+  .rd-scrim {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--rd-screen-bottom);
+    background: var(--la-black);
+    opacity: calc(var(--rd-scrim-opacity) * (1 - var(--drawer-swipe-progress, 0)));
+    pointer-events: auto;
+    transition: opacity var(--app-duration-slow) var(--app-ease-standard);
+  }
+
+  .rd-nonmodal-scrim {
+    pointer-events: none;
+  }
+
+  .rd-scrim[data-starting-style],
+  .rd-scrim[data-ending-style] {
+    opacity: 0;
+  }
+
+  .rd-status-bar-tint {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 12px;
+    z-index: calc(var(--rounded-drawer-z-index, 0) + 2);
+    background-color: var(--rd-background);
+    -webkit-background-clip: text;
+    background-clip: text;
+    pointer-events: none;
+    transition: background-color var(--app-duration-slow) var(--app-ease-standard);
+  }
+
+  .rd-status-bar-tint[data-open] {
+    z-index: calc(var(--rounded-drawer-z-index, 0) + 3);
+    background-color: color-mix(in srgb, var(--la-black) 32%, var(--rd-background));
+  }
+
+  .rd-drawer {
+    position: absolute;
+    left: var(--rd-inset);
+    right: var(--rd-inset);
+    bottom: var(--rd-inset);
+    height: var(--rd-sheet-size);
+    padding: 15px 24px 28px;
+    pointer-events: auto;
+    text-align: center;
+    isolation: isolate;
+    outline: none;
+    will-change: transform;
+    transform: translate3d(0, var(--drawer-motion-y, calc(100% + var(--rd-inset))), 0);
+  }
+
+  .rd-drawer[data-swiping] {
+    transition: none;
+  }
+
+  .rd-drawer[data-closed]:not([data-ending-style]) {
+    visibility: hidden;
+  }
+
+  .rd-drawer-surface {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    z-index: -1;
+    pointer-events: none;
+    transform: translateZ(0);
+    filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--la-black) 8%, transparent));
+    fill: var(--rd-surface);
+  }
+
+  .rd-drawer-surface path {
+    stroke: var(--app-border-strong);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .rd-drawer-header {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .rd-drawer-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .rd-drawer-footer {
+    position: absolute;
+    inset-inline: 24px;
+    bottom: 24px;
+  }
+
+  .rd-screen-aligned .rd-drawer-footer {
+    inset-inline: max(0px, calc(var(--rd-toolbar-side-inset, 32px) - var(--rd-inset)));
+    bottom: max(
+      0px,
+      var(--rd-screen-bottom) - var(--rd-inset) - var(--rd-visible-bottom) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  /* La Pluma adaptive flex sheet layout: auto height up to viewport cap,
+     with bottom clearance so actions stay above Safari's floating bottom toolbar
+     while the rounded surface extends smoothly beneath it. */
+  .rd-drawer.la-pluma-rd-sheet {
+    --la-rd-bottom-clearance: max(1.25rem, env(safe-area-inset-bottom, 0px));
+    --la-rd-inline-pad: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    height: auto;
+    max-height: min(
+      calc(var(--rd-screen-bottom) - env(safe-area-inset-top, 0px) - 24px),
+      calc(84dvh + max(0px, var(--rd-screen-bottom) - var(--rd-visible-bottom)))
+    );
+    padding: 0.625rem 0 var(--la-rd-bottom-clearance);
+    text-align: left;
+  }
+
+  .rd-screen-aligned .rd-drawer.la-pluma-rd-sheet {
+    --la-rd-bottom-clearance: calc(
+      max(
+        1rem,
+        var(--rd-screen-bottom) - var(--rd-inset) - var(--rd-visible-bottom) + env(safe-area-inset-bottom, 0px)
+      ) + 0.25rem
+    );
+  }
+
+  .rd-drawer.la-pluma-rd-sheet--tall {
+    max-height: min(
+      calc(var(--rd-screen-bottom) - env(safe-area-inset-top, 0px) - 16px),
+      calc(90dvh + max(0px, var(--rd-screen-bottom) - var(--rd-visible-bottom)))
+    );
+  }
+
+  .rd-drawer.la-pluma-rd-sheet--compact {
+    max-height: min(
+      calc(var(--rd-screen-bottom) - env(safe-area-inset-top, 0px) - 24px),
+      calc(76dvh + max(0px, var(--rd-screen-bottom) - var(--rd-visible-bottom)))
+    );
+  }
+
+  .la-pluma-rd-handle {
+    align-self: center;
+    flex: none;
+    width: 2.25rem;
+    height: 0.25rem;
+    border-radius: var(--app-radius-pill);
+    background: color-mix(in srgb, var(--app-text) 20%, transparent);
+    margin-bottom: -0.125rem;
+  }
+
+  .la-pluma-rd-header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.125rem var(--la-rd-inline-pad) 0;
+  }
+
+  .la-pluma-rd-body {
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 auto;
+    width: 100%;
+    margin-top: -0.375rem;
+    padding: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      var(--la-black) 0.875rem,
+      var(--la-black) calc(100% - 1.25rem),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      var(--la-black) 0.875rem,
+      var(--la-black) calc(100% - 1.25rem),
+      transparent 100%
+    );
+  }
+
+  .la-pluma-rd-body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .la-pluma-rd-body-inner {
+    width: 100%;
+    min-width: 0;
+    padding: 0.875rem var(--la-rd-inline-pad) 1.25rem;
+    overflow: clip;
+  }
+
+  .la-pluma-rd-body:has(+ .la-pluma-rd-footer) {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      var(--la-black) 0.875rem,
+      var(--la-black) calc(100% - 1.5rem),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      var(--la-black) 0.875rem,
+      var(--la-black) calc(100% - 1.5rem),
+      transparent 100%
+    );
+  }
+
+  .la-pluma-rd-body:has(+ .la-pluma-rd-footer) .la-pluma-rd-body-inner {
+    padding-bottom: 1.5rem;
+  }
+
+  .la-pluma-rd-body-inner > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .la-pluma-rd-footer {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap-reverse;
+    gap: 0.625rem;
+    margin-top: -0.375rem;
+    padding: 0.25rem var(--la-rd-inline-pad) 0;
+  }
+
+  .la-pluma-rd-footer > * {
+    flex: 1 1 calc(50% - 0.375rem);
+    min-width: 0;
+  }
+
+  .la-pluma-rd-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    border: 0;
+    border-radius: var(--app-radius-pill);
+    background: color-mix(in srgb, var(--app-text) 8%, transparent);
+    color: var(--app-text-muted);
+    cursor: pointer;
+    transition:
+      background-color var(--app-duration-fast) var(--app-ease-standard),
+      color var(--app-duration-fast) var(--app-ease-standard),
+      transform var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  @media (hover: hover) {
+    .la-pluma-rd-close:hover {
+      background: color-mix(in srgb, var(--app-text) 14%, transparent);
+      color: var(--app-text);
+    }
+  }
+
+  .la-pluma-rd-close:active {
+    transform: scale(0.95);
+  }
+
+  .la-pluma-rd-close:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  .la-pluma-rd-close:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rd-drawer:not([data-rd-native-motion]) {
+      transition: opacity var(--app-duration-base) var(--app-ease-standard);
+      transform: none !important;
+    }
+    .rd-drawer[data-starting-style],
+    .rd-drawer[data-ending-style] {
+      opacity: 0;
+    }
+  }
+
+  /* Split View keeps the document width and paints past its bottom edge. */
+  :root.drawer-under-toolbar[data-duo-mode='inner-window'] body {
+    position: static;
+    overflow: visible;
+  }
+
+  /* The Duo's outer rail is outside the CSS viewport. Keep the text and
+     primary action inside the viewport while extending the sheet surface. */
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) {
+    overflow-x: clip;
+  }
+
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) body {
+    overflow-x: clip;
+    overflow-y: visible;
+    position: static;
+  }
+
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) .rd-screen-aligned .rd-drawer-viewport,
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) .rd-screen-aligned .rd-scrim {
+    left: calc(-1 * var(--rd-left-rail));
+    right: auto;
+    width: var(--rd-screen-width);
+  }
+
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) .rd-screen-aligned .rd-drawer:not(.la-pluma-rd-sheet) {
+    padding-inline: calc(20px + var(--rd-left-rail)) calc(20px + var(--rd-right-rail));
+  }
+
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) .rd-screen-aligned .rd-drawer.la-pluma-rd-sheet :is(.la-pluma-rd-header, .la-pluma-rd-body-inner, .la-pluma-rd-footer) {
+    padding-inline: calc(var(--la-rd-inline-pad) + var(--rd-left-rail)) calc(var(--la-rd-inline-pad) + var(--rd-right-rail));
+  }
+
+  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) .rd-screen-aligned .rd-drawer-footer {
+    inset-inline: calc(max(0px, var(--rd-toolbar-side-inset, 32px) - var(--rd-inset)) + var(--rd-left-rail))
+      calc(max(0px, var(--rd-toolbar-side-inset, 32px) - var(--rd-inset)) + var(--rd-right-rail));
+  }
+
+  :root.drawer-under-toolbar[data-duo-mode='cover-landscape'][data-safari-toolbar-mode='bottom'] .rd-screen-aligned .rd-drawer-footer {
+    inset-inline: calc(var(--rd-toolbar-side-inset) - var(--rd-inset));
+  }
+
+  /* Horizontal cover Safari uses the same bottom bar on a shorter panel. */
+  :root.drawer-under-toolbar[data-duo-mode='cover-landscape'] .rd-screen-aligned {
+    --rd-sheet-size: min(calc(var(--rd-half-screen) + 46px), calc(100dvh - 32px));
+  }
+
+  /* WebKit clips negative horizontal overflow with an LTR document origin.
+     Mirror the root scroll origin for the left rail, keeping the actual UI LTR. */
+  :root[data-duo-left-rail] {
+    direction: rtl;
+  }
+
+  :root[data-duo-left-rail] body {
+    direction: ltr;
+  }
+
+  /* Safari's outer side controls are 48px circles with a 24px screen inset. */
+  .rd-drawer .rd-rail-close-button {
+    position: absolute;
+    top: 13px;
+    right: calc(24px - var(--rd-inset));
+    width: 48px;
+    height: 48px;
+  }
+
+  /* Base UI supplies swipe movement and snap-point offsets. */
+  .rd-drawer[data-rd-native-motion] {
+    transform: translate3d(
+      var(--drawer-swipe-movement-x, 0px),
+      calc(var(--drawer-snap-point-offset, 0px) + var(--drawer-swipe-movement-y, 0px)),
+      0
+    );
+    transition: transform calc(350ms * var(--drawer-swipe-strength, 1)) var(--app-ease-emphasized);
+  }
+
+  .rd-drawer[data-rd-snap-points] {
+    height: calc(100dvh - 2 * var(--rd-inset));
+    top: auto;
+    bottom: var(--rd-inset);
+  }
+
+  .rd-drawer[data-rd-native-motion][data-starting-style],
+  .rd-drawer[data-rd-native-motion][data-ending-style] {
+    transform: translateY(calc(100% + var(--rd-inset)));
+  }
+
+  .rd-drawer[data-swipe-direction='up'] {
+    top: var(--rd-inset);
+    bottom: auto;
+  }
+
+  .rd-drawer[data-swipe-direction='up'][data-starting-style],
+  .rd-drawer[data-swipe-direction='up'][data-ending-style] {
+    transform: translateY(calc(-100% - var(--rd-inset)));
+  }
+
+  .rd-drawer:is([data-swipe-direction='left'], [data-swipe-direction='right']) {
+    top: var(--rd-inset);
+    bottom: var(--rd-inset);
+    height: auto;
+    width: min(80vw, 480px);
+  }
+
+  .rd-drawer[data-swipe-direction='left'] {
+    right: auto;
+  }
+
+  .rd-drawer[data-swipe-direction='right'] {
+    left: auto;
+  }
+
+  .rd-drawer[data-swipe-direction='left']:is([data-starting-style], [data-ending-style]) {
+    transform: translateX(calc(-100% - var(--rd-inset)));
+  }
+
+  .rd-drawer[data-swipe-direction='right']:is([data-starting-style], [data-ending-style]) {
+    transform: translateX(calc(100% + var(--rd-inset)));
+  }
+
+  .rd-drawer[data-rd-native-motion][data-swiping] {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rd-drawer[data-rd-native-motion] {
+      transition: opacity var(--app-duration-base) var(--app-ease-standard);
+    }
+  }
+}

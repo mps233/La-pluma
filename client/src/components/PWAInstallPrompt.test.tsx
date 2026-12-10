@@ -114,7 +114,7 @@ describe('PWAInstallPrompt', () => {
     expect(container.querySelector('.pwa-install-prompt')).not.toBeNull()
   })
 
-  it('shows iOS Add to Home Screen guidance', async () => {
+  it('shows iOS Add to Home Screen guidance in a rounded drawer on iPhone', async () => {
     setNavigator('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', 5)
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query === '(max-width: 639px)' || query === '(prefers-reduced-motion: reduce)',
@@ -130,9 +130,39 @@ describe('PWAInstallPrompt', () => {
     await renderPrompt()
 
     expect(container.querySelector('.pwa-install-entry')).toBeNull()
+    expect(container.querySelector('.pwa-install-prompt')).toBeNull()
+    const drawer = await screen.findByRole('dialog', { name: '安装 La Pluma' })
+    expect(drawer.hasAttribute('data-pwa-install-drawer')).toBe(true)
+    expect(drawer.classList.contains('rd-drawer')).toBe(true)
+    expect(drawer.textContent).toContain('在 Safari 工具栏中点击“分享”')
+    expect(drawer.textContent).toContain('选择“添加到主屏幕”')
+
+    await clickButton('稍后')
+    expect(window.localStorage.getItem('pwa-install-dismissed-at')).not.toBeNull()
+
+    fireEvent(window, new Event(PWA_INSTALL_REQUEST_EVENT))
+    expect(await screen.findByRole('dialog', { name: '安装 La Pluma' })).not.toBeNull()
+  })
+
+  it('keeps the floating iOS install card on large iPad viewports', async () => {
+    setNavigator('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15', 5)
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(min-width: 1024px)' || query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    await renderPrompt()
+    await clickButton('安装 La Pluma')
+
     expect(container.querySelector('.pwa-install-prompt')).not.toBeNull()
+    expect(document.querySelector('[data-pwa-install-drawer]')).toBeNull()
     expect(container.textContent).toContain('在 Safari 工具栏中点击“分享”')
-    expect(container.textContent).toContain('选择“添加到主屏幕”')
   })
 
   it('collapses the desktop install card into an entry until requested', async () => {

@@ -25,7 +25,8 @@ const mocks = vi.hoisted(() => ({
   scrollIntoView: vi.fn(),
 }))
 
-vi.mock('framer-motion', async () => {
+vi.mock('framer-motion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('framer-motion')>()
   const React = await import('react')
   type MotionTestProps = Record<string, unknown> & { children?: ReactNode }
   const motionComponent = (tag: 'div' | 'span') => React.forwardRef<HTMLElement, MotionTestProps>(
@@ -34,6 +35,7 @@ vi.mock('framer-motion', async () => {
   )
 
   return {
+    ...actual,
     AnimatePresence: ({ children }: { children: ReactNode }) => children,
     motion: {
       div: motionComponent('div'),
@@ -218,7 +220,16 @@ const clickSequenceTask = async (taskName: string) => {
 describe('AutomationTasks layout surfaces', () => {
   beforeEach(() => {
     vi.stubGlobal('IntersectionObserver', IntersectionObserverMock)
-    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })))
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       callback(0)
       return 1
@@ -557,33 +568,46 @@ describe('AutomationTasks layout surfaces', () => {
       expect(button.classList.contains('min-w-11')).toBe(true)
     })
 
-    const firstHourInput = container.querySelector<HTMLInputElement>('#automation-schedule-hour-0')
-    const firstMinuteInput = container.querySelector<HTMLInputElement>('#automation-schedule-minute-0')
-    expect(firstHourInput?.value).toBe('8')
-    expect(firstMinuteInput?.value).toBe('30')
-    expect(container.querySelector<HTMLLabelElement>('label[for="automation-schedule-hour-0"]')?.textContent).toContain('第 1 个执行时间的小时')
-    expect(container.querySelector<HTMLLabelElement>('label[for="automation-schedule-minute-0"]')?.textContent).toContain('第 1 个执行时间的分钟')
+    const firstTimeTrigger = container.querySelector<HTMLButtonElement>('[aria-label="编辑第 1 个执行时间，当前 08:30"]')
+    expect(firstTimeTrigger).not.toBeNull()
+    expect(firstTimeTrigger?.classList.contains('min-h-11')).toBe(true)
+    expect(firstTimeTrigger?.textContent).toContain('08:30')
     expect(container.querySelector('[aria-label="第 1 个执行时间开启"]')).not.toBeNull()
 
     const deleteTimeButton = container.querySelector<HTMLButtonElement>('[aria-label="删除第 1 个时间点"]')
     expect(deleteTimeButton?.classList.contains('min-h-11')).toBe(true)
     expect(deleteTimeButton?.classList.contains('min-w-11')).toBe(true)
-    const firstTimeRow = firstHourInput?.closest('.automation-schedule-time-row')
+    const firstTimeRow = firstTimeTrigger?.closest('.automation-schedule-time-row')
     expect(firstTimeRow).not.toBeNull()
-    expect(firstTimeRow?.querySelector('.automation-schedule-time-unit')?.textContent).toContain('时')
     expect(deleteTimeButton?.closest('.automation-schedule-time-row')).toBe(firstTimeRow)
     expect(container.querySelector('.automation-schedule-list-heading-actions > .automation-schedule-add')?.textContent).toContain('新增定时')
     expect(container.querySelector('[aria-label="定时执行"]')?.closest('.automation-schedule-actions')).not.toBeNull()
     expect(container.querySelector('[aria-label="定时执行"]')?.closest('.app-switch')?.classList.contains('automation-section-switch')).toBe(true)
 
-    await user.type(firstHourInput!, '9', { initialSelectionStart: 0, initialSelectionEnd: 1 })
-    // The minute field is re-rendered with zero padding between keystrokes, so
-    // userEvent cannot type "15" in one pass; change the controlled value once.
-    fireEvent.change(firstMinuteInput!, { target: { value: '15' } })
+    await user.click(firstTimeTrigger!)
     await flush()
 
-    expect(container.querySelector<HTMLInputElement>('#automation-schedule-hour-0')?.value).toBe('9')
-    expect(container.querySelector<HTMLInputElement>('#automation-schedule-minute-0')?.value).toBe('15')
+    const pickerDialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(pickerDialog).not.toBeNull()
+    expect(pickerDialog?.textContent).toContain('选择执行时间')
+    const hourReelInput = pickerDialog?.querySelector<HTMLInputElement>('[data-reel="hour"] input')
+    const minuteReelInput = pickerDialog?.querySelector<HTMLInputElement>('[data-reel="minute"] input')
+    expect(hourReelInput).not.toBeNull()
+    expect(minuteReelInput).not.toBeNull()
+
+    hourReelInput!.focus()
+    await user.keyboard('{ArrowUp}')
+    minuteReelInput!.focus()
+    await user.keyboard('15')
+    await flush()
+
+    const confirmPickerButton = Array.from(pickerDialog!.querySelectorAll<HTMLButtonElement>('button'))
+      .find(btn => btn.textContent?.trim() === '确定')
+    expect(confirmPickerButton).not.toBeNull()
+    await user.click(confirmPickerButton!)
+    await flush()
+
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="编辑第 1 个执行时间，当前 09:15"]')?.textContent).toContain('09:15')
     expect(JSON.parse(localStorage.getItem('maa-schedule') || '{}')).toMatchObject({
       enabled: true,
       times: ['09:15', '12:45'],
@@ -593,8 +617,7 @@ describe('AutomationTasks layout surfaces', () => {
     await flush()
 
     expect(container.querySelectorAll('.automation-schedule-time-row')).toHaveLength(1)
-    expect(container.querySelector<HTMLInputElement>('#automation-schedule-hour-0')?.value).toBe('12')
-    expect(container.querySelector<HTMLInputElement>('#automation-schedule-minute-0')?.value).toBe('45')
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="编辑第 1 个执行时间，当前 12:45"]')?.textContent).toContain('12:45')
     expect(container.querySelector('[aria-label^="删除第 "]')).toBeNull()
     expect(JSON.parse(localStorage.getItem('maa-schedule') || '{}')).toMatchObject({
       enabled: true,
@@ -793,6 +816,8 @@ describe('AutomationTasks layout surfaces', () => {
     await renderTasks()
     await flush()
 
+    expect(container.querySelector('.automation-task-select-shell')).toBeNull()
+    expect(container.querySelector('.automation-sequence-actions.is-running')).not.toBeNull()
     expect(buttonsByText('执行中')).toHaveLength(1)
     expect(buttonsByText('终止执行')).toHaveLength(1)
 
@@ -821,6 +846,7 @@ describe('AutomationTasks layout surfaces', () => {
 
     expect(buttonsByText('正在终止')).toHaveLength(0)
     expect(buttonsByText('立即执行')[0]?.disabled).toBe(false)
+    expect(container.querySelector('.automation-task-select-shell')).not.toBeNull()
   })
 
   it('does not let a stale stop confirmation outlive the stopped run', async () => {
@@ -962,5 +988,82 @@ describe('AutomationTasks layout surfaces', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('opens a RoundedDrawer with GlassDateReel on mobile and prevents duplicate schedule times', async () => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 639px)' || query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    mocks.loadUserConfig.mockResolvedValue({
+      success: true,
+      data: {
+        taskFlow: taskFlowFixture,
+        schedule: { enabled: true, times: ['08:30', '09:30'] },
+      },
+    })
+
+    await renderTasks()
+
+    const firstTimeTrigger = container.querySelector<HTMLButtonElement>('[aria-label="编辑第 1 个执行时间，当前 08:30"]')
+    expect(firstTimeTrigger).not.toBeNull()
+    await user.click(firstTimeTrigger!)
+    await flush()
+
+    const drawer = document.querySelector<HTMLElement>('.rd-drawer[role="dialog"]')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.querySelector('[data-base-ui-swipe-ignore]')).not.toBeNull()
+
+    const hourReelInput = drawer?.querySelector<HTMLInputElement>('[data-reel="hour"] input')
+    expect(hourReelInput).not.toBeNull()
+    hourReelInput!.focus()
+    await user.keyboard('{ArrowUp}')
+    await flush()
+
+    expect(drawer?.querySelector('[role="alert"]')?.textContent).toContain('该执行时间已经存在')
+    const confirmButton = Array.from(drawer!.querySelectorAll<HTMLButtonElement>('button'))
+      .find(btn => btn.textContent?.trim() === '确定')
+    expect(confirmButton?.disabled).toBe(true)
+
+    const cancelButton = Array.from(drawer!.querySelectorAll<HTMLButtonElement>('button'))
+      .find(btn => btn.textContent?.trim() === '取消')
+    await user.click(cancelButton!)
+    await flush()
+
+    const addButton = container.querySelector<HTMLButtonElement>('.automation-schedule-add')
+    expect(addButton).not.toBeNull()
+    await user.click(addButton!)
+    await flush()
+
+    expect(container.querySelectorAll('.automation-schedule-time-row')).toHaveLength(2)
+    const addDrawer = document.querySelector<HTMLElement>('.rd-drawer[role="dialog"]')
+    expect(addDrawer).not.toBeNull()
+    expect(addDrawer?.textContent).toContain('新增定时')
+
+    const addMinuteInput = addDrawer?.querySelector<HTMLInputElement>('[data-reel="minute"] input')
+    expect(addMinuteInput).not.toBeNull()
+    addMinuteInput!.focus()
+    await user.keyboard('45')
+    await flush()
+
+    const submitAddButton = Array.from(addDrawer!.querySelectorAll<HTMLButtonElement>('button'))
+      .find(btn => btn.textContent?.trim() === '添加')
+    expect(submitAddButton?.disabled).toBe(false)
+    await user.click(submitAddButton!)
+    await flush()
+
+    expect(container.querySelectorAll('.automation-schedule-time-row')).toHaveLength(3)
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="编辑第 3 个执行时间，当前 12:45"]')?.textContent).toContain('12:45')
+    expect(JSON.parse(localStorage.getItem('maa-schedule') || '{}')).toMatchObject({
+      enabled: true,
+      times: ['08:30', '09:30', '12:45'],
+    })
   })
 })
