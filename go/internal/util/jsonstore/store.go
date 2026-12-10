@@ -11,30 +11,32 @@ import (
 	"strings"
 )
 
-// Read decodes a JSON file. A missing file returns fallback without an error,
-// matching the Node readJsonFile helper.
 func Read(path string, fallback any) (any, error) {
+	return ReadTyped(path, fallback)
+}
+
+func ReadTyped[T any](path string, fallback T) (T, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fallback, nil
 		}
-		return nil, err
+		var zero T
+		return zero, err
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return fallback, nil
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", path, err)
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var value T
+	if err := dec.Decode(&value); err != nil {
+		var zero T
+		return zero, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return value, nil
 }
 
-// Write atomically replaces a JSON file. The temporary file lives in the same
-// directory, is mode 0600, and is fsynced before rename.
 func Write(path string, value any, pretty bool) error {
 	data, err := marshal(value, pretty)
 	if err != nil {
@@ -43,10 +45,6 @@ func Write(path string, value any, pretty bool) error {
 	return WriteRaw(path, data)
 }
 
-// WriteRaw atomically replaces path with already-encoded data using the same
-// same-directory temporary file, fsync, and rename contract as Write. Callers
-// that serialize a non-JSON format (for example TOML) use this so there is one
-// atomic write implementation in the backend.
 func WriteRaw(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := EnsureDir(dir); err != nil {
@@ -76,25 +74,26 @@ func WriteRaw(path string, data []byte) error {
 	if err := os.Rename(tempName, path); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	if handle, err := os.Open(dir); err == nil {
+		_ = handle.Sync()
+		_ = handle.Close()
+	}
+	return nil
 }
 
 func marshal(value any, pretty bool) ([]byte, error) {
 	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
 	if pretty {
-		encoder.SetIndent("", "  ")
+		enc.SetIndent("", "  ")
 	}
-	if err := encoder.Encode(value); err != nil {
+	if err := enc.Encode(value); err != nil {
 		return nil, err
 	}
-	data := buf.Bytes()
-	// Trim Encoder's trailing newline so byte-oriented store comparisons stay stable.
-	return bytes.TrimSuffix(data, []byte("\n")), nil
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-// EnsureDir creates a directory with 0700 permissions.
 func EnsureDir(path string) error {
 	if path == "" || path == "." {
 		return nil
@@ -102,49 +101,37 @@ func EnsureDir(path string) error {
 	return os.MkdirAll(path, 0o700)
 }
 
-// Exists reports whether a regular file exists.
 func Exists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
 }
 
-// Normalize decodes through a JSON round trip with UseNumber, rejecting values
-// that cannot be represented in JSON.
 func Normalize(value any) (any, error) {
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
+	data, err := marshal(value, false)
+	if err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(buf.Bytes()))
-	decoder.UseNumber()
-	var normalized any
-	if err := decoder.Decode(&normalized); err != nil {
-		return nil, err
-	}
-	return normalized, nil
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var out any
+	err = dec.Decode(&out)
+	return out, err
 }
 
-// StableJSON serializes maps with sorted keys recursively. It is used for the
-// run input fingerprint.
 func StableJSON(value any) (string, error) {
 	var buf strings.Builder
-	if err := writeStable(&buf, value); err != nil {
-		return "", err
-	}
-	return buf.String(), nil
+	err := writeStable(&buf, value)
+	return buf.String(), err
 }
 
 func writeStable(buf *strings.Builder, value any) error {
-	switch typed := value.(type) {
+	switch t := value.(type) {
 	case nil:
 		buf.WriteString("null")
-		return nil
 	case []any:
 		buf.WriteByte('[')
-		for index, item := range typed {
-			if index > 0 {
+		for i, item := range t {
+			if i > 0 {
 				buf.WriteByte(',')
 			}
 			if err := writeStable(buf, item); err != nil {
@@ -152,46 +139,31 @@ func writeStable(buf *strings.Builder, value any) error {
 			}
 		}
 		buf.WriteByte(']')
-		return nil
 	case map[string]any:
 		buf.WriteByte('{')
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		for index, key := range keys {
-			if index > 0 {
+		for i, k := range keys {
+			if i > 0 {
 				buf.WriteByte(',')
 			}
-			encodedKey, _ := json.Marshal(key)
-			buf.Write(encodedKey)
+			ek, _ := json.Marshal(k)
+			buf.Write(ek)
 			buf.WriteByte(':')
-			if err := writeStable(buf, typed[key]); err != nil {
+			if err := writeStable(buf, t[k]); err != nil {
 				return err
 			}
 		}
 		buf.WriteByte('}')
-		return nil
 	default:
-		encoded, err := json.Marshal(value)
+		enc, err := json.Marshal(value)
 		if err != nil {
 			return err
 		}
-		buf.Write(encoded)
-		return nil
-	}
-}
-
-func syncDir(dir string) error {
-	handle, err := os.Open(dir)
-	if err != nil {
-		return nil
-	}
-	defer handle.Close()
-	if err := handle.Sync(); err != nil {
-		// Windows does not support syncing a directory handle.
-		return nil
+		buf.Write(enc)
 	}
 	return nil
 }

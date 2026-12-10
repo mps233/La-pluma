@@ -1,6 +1,3 @@
-// Package connection probes and discovers ADB devices for the connection
-// settings page. It keeps the user-facing result shapes in one place so the
-// HTTP handlers stay thin.
 package connection
 
 import (
@@ -16,31 +13,15 @@ import (
 )
 
 const (
-	// DefaultProbeTimeout bounds one local emulator-port probe. A closed port
-	// on loopback fails immediately; the timeout only covers a wedged stack.
 	DefaultProbeTimeout = 400 * time.Millisecond
-	// DefaultConnectWait bounds how long a fresh adb connect may take to
-	// surface the device. adb connect is normally synchronous, but some
-	// emulators publish the transport a moment later.
-	DefaultConnectWait = time.Second
-	// DefaultConnectPoll is the interval between device-list refreshes while
-	// waiting for a fresh connection.
-	DefaultConnectPoll = 200 * time.Millisecond
+	DefaultConnectWait  = time.Second
+	DefaultConnectPoll  = 200 * time.Millisecond
 )
 
-// defaultLocalAddresses are the ADB endpoints used by the emulators the
-// project supports. Ports that are open but not reported by any configured
-// ADB become confirmable candidates; they are never connected automatically.
 var defaultLocalAddresses = []string{
-	"127.0.0.1:16384",
-	"127.0.0.1:5555",
-	"127.0.0.1:7555",
-	"127.0.0.1:62001",
-	"127.0.0.1:21503",
+	"127.0.0.1:16384", "127.0.0.1:5555", "127.0.0.1:7555", "127.0.0.1:62001", "127.0.0.1:21503",
 }
 
-// Options configures a Service. Zero values use the production defaults;
-// tests inject probe/emulator functions and short waits.
 type Options struct {
 	LocalAddresses []string
 	ProbeTimeout   time.Duration
@@ -52,7 +33,6 @@ type Options struct {
 	Sleep          func(ctx context.Context, duration time.Duration) bool
 }
 
-// Service lists ADB devices and tests emulator connectivity.
 type Service struct {
 	localAddresses []string
 	probeTimeout   time.Duration
@@ -64,8 +44,6 @@ type Service struct {
 	sleep          func(context.Context, time.Duration) bool
 }
 
-// Device is one discoverable endpoint. Address is the adb serial the UI
-// stores as the connection address.
 type Device struct {
 	Address string `json:"address"`
 	Serial  string `json:"serial,omitempty"`
@@ -77,14 +55,12 @@ type Device struct {
 	Raw     string `json:"raw,omitempty"`
 }
 
-// Installation is an emulator-bundled ADB executable found on Windows.
 type Installation struct {
 	ADBPath string `json:"adbPath"`
 	Label   string `json:"label"`
 	Source  string `json:"source"`
 }
 
-// DiscoveryResult mirrors the connection settings UI contract.
 type DiscoveryResult struct {
 	Success          bool           `json:"success"`
 	ADBAvailable     bool           `json:"adbAvailable"`
@@ -94,8 +70,6 @@ type DiscoveryResult struct {
 	ADBInstallations []Installation `json:"adbInstallations"`
 }
 
-// TestResult mirrors the connection test UI contract. Connected and State are
-// retained for scripts that already consumed the earlier Agent response.
 type TestResult struct {
 	Success   bool   `json:"success"`
 	Message   string `json:"message"`
@@ -105,54 +79,40 @@ type TestResult struct {
 	Address   string `json:"address"`
 }
 
-// New returns a Service with production defaults for any zero option.
 func New(options Options) *Service {
-	logger := options.Logger
-	if logger == nil {
-		logger = slog.Default()
+	s := &Service{
+		localAddresses: defaultLocalAddresses, probeTimeout: DefaultProbeTimeout,
+		connectWait: DefaultConnectWait, connectPoll: DefaultConnectPoll,
+		logger: slog.Default(), probe: probeAddress, emulatorADBs: adb.DiscoverEmulatorADBs, sleep: waitContext,
 	}
-	addresses := options.LocalAddresses
-	if addresses == nil {
-		addresses = defaultLocalAddresses
+	if options.LocalAddresses != nil {
+		s.localAddresses = options.LocalAddresses
 	}
-	probeTimeout := options.ProbeTimeout
-	if probeTimeout <= 0 {
-		probeTimeout = DefaultProbeTimeout
+	s.localAddresses = append([]string(nil), s.localAddresses...)
+	if options.ProbeTimeout > 0 {
+		s.probeTimeout = options.ProbeTimeout
 	}
-	connectWait := options.ConnectWait
-	if connectWait <= 0 {
-		connectWait = DefaultConnectWait
+	if options.ConnectWait > 0 {
+		s.connectWait = options.ConnectWait
 	}
-	connectPoll := options.ConnectPoll
-	if connectPoll <= 0 {
-		connectPoll = DefaultConnectPoll
+	if options.ConnectPoll > 0 {
+		s.connectPoll = options.ConnectPoll
 	}
-	probe := options.Probe
-	if probe == nil {
-		probe = probeAddress
+	if options.Logger != nil {
+		s.logger = options.Logger
 	}
-	emulatorADBs := options.EmulatorADBs
-	if emulatorADBs == nil {
-		emulatorADBs = adb.DiscoverEmulatorADBs
+	if options.Probe != nil {
+		s.probe = options.Probe
 	}
-	sleep := options.Sleep
-	if sleep == nil {
-		sleep = waitContext
+	if options.EmulatorADBs != nil {
+		s.emulatorADBs = options.EmulatorADBs
 	}
-	return &Service{
-		localAddresses: append([]string(nil), addresses...),
-		probeTimeout:   probeTimeout,
-		connectWait:    connectWait,
-		connectPoll:    connectPoll,
-		logger:         logger,
-		probe:          probe,
-		emulatorADBs:   emulatorADBs,
-		sleep:          sleep,
+	if options.Sleep != nil {
+		s.sleep = options.Sleep
 	}
+	return s
 }
 
-// Test checks whether address is connected, trying adb connect once for an
-// offline or unknown network endpoint.
 func (s *Service) Test(ctx context.Context, adbPath, address string) (TestResult, error) {
 	result := TestResult{ADBPath: adbPath, Address: address, State: "unknown"}
 	client := adb.New(adbPath)
@@ -165,96 +125,84 @@ func (s *Service) Test(ctx context.Context, adbPath, address string) (TestResult
 		result.State = normalizeState(state)
 	}
 	if found && result.State == "device" {
-		return connectedResult(result, "已连接到 "+address), nil
+		result.Success, result.Connected, result.Message = true, true, "已连接到 "+address
+		return result, nil
 	}
-	// A recognized but unauthorized device needs user approval, not another
-	// connect attempt. Offline and unknown network endpoints may recover.
 	if strings.Contains(address, ":") && (!found || result.State == "offline") {
-		if _, connectErr := client.Connect(ctx, address); connectErr != nil {
-			s.logger.Debug("adb connect failed during connection test", "address", address, "error", connectErr)
+		if _, err := client.Connect(ctx, address); err != nil {
+			s.logger.Debug("adb connect failed during connection test", "address", address, "error", err)
 		}
 		if s.waitForDevice(ctx, client, address) {
-			result.State = "device"
-			return connectedResult(result, "成功连接到 "+address), nil
+			result.Success, result.Connected, result.State, result.Message = true, true, "device", "成功连接到 "+address
+			return result, nil
 		}
-		if refreshed, listErr := client.Devices(ctx); listErr == nil {
-			if state, found = deviceState(refreshed, address); found {
-				result.State = normalizeState(state)
+		if refreshed, err := client.Devices(ctx); err == nil {
+			if st, ok := deviceState(refreshed, address); ok {
+				result.State = normalizeState(st)
 			}
 		}
 	}
-	result.Message = connectionFailureMessage(address, result.State)
+	switch result.State {
+	case "unauthorized":
+		result.Message = fmt.Sprintf("设备 %s 未授权，请在设备或模拟器上允许调试后重试", address)
+	case "offline":
+		result.Message = fmt.Sprintf("设备 %s 处于离线状态，请重启 ADB 或模拟器后重试", address)
+	default:
+		result.Message = fmt.Sprintf("无法连接到 %s，请确保模拟器已启动并已开启 ADB 调试", address)
+	}
 	return result, nil
 }
 
-// Discover lists devices from the configured ADB and any running Windows
-// emulator's bundled ADB, then reports reachable local emulator ports that no
-// ADB reported. Candidates are not connected automatically.
 func (s *Service) Discover(ctx context.Context, adbPath string) (DiscoveryResult, error) {
-	result := DiscoveryResult{
-		Success:          true,
-		ADBAvailable:     true,
-		Devices:          []Device{},
-		Candidates:       []Device{},
-		ADBInstallations: []Installation{},
-	}
-
-	byAddress := map[string]Device{}
-	order := make([]string, 0)
-	addDevice := func(device Device) {
-		existing, ok := byAddress[device.Address]
+	result := DiscoveryResult{Success: true, ADBAvailable: true, Devices: []Device{}, Candidates: []Device{}, ADBInstallations: []Installation{}}
+	byAddress, order := map[string]Device{}, []string{}
+	addDevice := func(d Device) {
+		existing, ok := byAddress[d.Address]
 		if !ok {
-			order = append(order, device.Address)
+			order = append(order, d.Address)
 		}
-		// The configured ADB is authoritative when two servers report the
-		// same serial.
-		if !ok || (existing.Source == "emulator-adb" && device.Source != "emulator-adb") {
-			byAddress[device.Address] = device
+		if !ok || (existing.Source == "emulator-adb" && d.Source != "emulator-adb") {
+			byAddress[d.Address] = d
 		}
 	}
-
 	var configuredErr error
-	if configuredDevices, err := adb.New(adbPath).Devices(ctx); err != nil {
-		configuredErr = err
-		result.ADBAvailable = false
+	if devices, err := adb.New(adbPath).Devices(ctx); err != nil {
+		configuredErr, result.ADBAvailable = err, false
 		s.logger.Debug("configured ADB unavailable during discovery", "path", adbPath, "error", err)
 	} else {
-		for _, device := range configuredDevices {
-			addDevice(deviceFromADB(device, adbPath, "adb", ""))
+		for _, d := range devices {
+			addDevice(deviceFromADB(d, adbPath, "adb", ""))
 		}
 	}
-
 	installations := s.emulatorADBs(ctx)
-	for _, installation := range installations {
-		result.ADBInstallations = append(result.ADBInstallations, Installation{
-			ADBPath: installation.ADBPath,
-			Label:   installation.Label,
-			Source:  installation.Source,
-		})
-		devices, err := adb.New(installation.ADBPath).Devices(ctx)
-		if err != nil {
-			s.logger.Debug("emulator ADB unavailable during discovery", "path", installation.ADBPath, "error", err)
-			continue
-		}
-		for _, device := range devices {
-			addDevice(deviceFromADB(device, installation.ADBPath, "emulator-adb", installation.Label))
+	for _, inst := range installations {
+		result.ADBInstallations = append(result.ADBInstallations, Installation{ADBPath: inst.ADBPath, Label: inst.Label, Source: inst.Source})
+		if devices, err := adb.New(inst.ADBPath).Devices(ctx); err != nil {
+			s.logger.Debug("emulator ADB unavailable during discovery", "path", inst.ADBPath, "error", err)
+		} else {
+			for _, d := range devices {
+				addDevice(deviceFromADB(d, inst.ADBPath, "emulator-adb", inst.Label))
+			}
 		}
 	}
-	// Only a discovery that has no usable ADB at all is an operational error.
-	// A missing configured ADB is recoverable when an emulator bundled one.
 	if configuredErr != nil && len(installations) == 0 {
 		return DiscoveryResult{}, configuredErr
 	}
-
-	for _, address := range order {
-		result.Devices = append(result.Devices, byAddress[address])
-	}
-	known := make(map[string]bool, len(result.Devices))
-	for _, device := range result.Devices {
-		known[device.Address] = true
+	known := make(map[string]bool, len(order))
+	for _, addr := range order {
+		result.Devices = append(result.Devices, byAddress[addr])
+		known[addr] = true
 	}
 	result.Candidates = s.probeCandidates(ctx, known)
-	result.Message = discoveryMessage(len(result.Devices), len(result.Candidates), len(result.ADBInstallations))
+	total := len(result.Devices) + len(result.Candidates)
+	switch {
+	case total > 0:
+		result.Message = fmt.Sprintf("找到 %d 个设备或可尝试地址", total)
+	case len(result.ADBInstallations) > 0:
+		result.Message = fmt.Sprintf("未找到已连接的模拟器，已发现 %d 个模拟器内置 ADB", len(result.ADBInstallations))
+	default:
+		result.Message = "未找到已连接的模拟器"
+	}
 	return result, nil
 }
 
@@ -266,33 +214,26 @@ func (s *Service) probeCandidates(ctx context.Context, known map[string]bool) []
 		address   string
 		reachable bool
 	}
-	results := make(chan probeResult, len(s.localAddresses))
-	var waitGroup sync.WaitGroup
-	for _, address := range s.localAddresses {
-		waitGroup.Add(1)
-		go func(address string) {
-			defer waitGroup.Done()
-			results <- probeResult{address: address, reachable: s.probe(ctx, address, s.probeTimeout)}
-		}(address)
+	ch := make(chan probeResult, len(s.localAddresses))
+	var wg sync.WaitGroup
+	for _, addr := range s.localAddresses {
+		wg.Add(1)
+		go func(a string) {
+			defer wg.Done()
+			ch <- probeResult{a, s.probe(ctx, a, s.probeTimeout)}
+		}(addr)
 	}
-	waitGroup.Wait()
-	close(results)
-
+	wg.Wait()
+	close(ch)
 	reachable := make(map[string]bool, len(s.localAddresses))
-	for probe := range results {
-		reachable[probe.address] = probe.reachable
+	for r := range ch {
+		reachable[r.address] = r.reachable
 	}
-	candidates := make([]Device, 0)
-	for _, address := range s.localAddresses {
-		if !reachable[address] || known[address] {
-			continue
+	candidates := []Device{}
+	for _, addr := range s.localAddresses {
+		if reachable[addr] && !known[addr] {
+			candidates = append(candidates, Device{Address: addr, State: "candidate", Details: "发现可尝试连接的本机模拟器端口", Source: "local-port"})
 		}
-		candidates = append(candidates, Device{
-			Address: address,
-			State:   "candidate",
-			Details: "发现可尝试连接的本机模拟器端口",
-			Source:  "local-port",
-		})
 	}
 	return candidates
 }
@@ -301,40 +242,28 @@ func (s *Service) waitForDevice(ctx context.Context, client *adb.Client, address
 	deadline := time.Now().Add(s.connectWait)
 	for {
 		if devices, err := client.Devices(ctx); err == nil {
-			if state, found := deviceState(devices, address); found && state == "device" {
+			if state, ok := deviceState(devices, address); ok && state == "device" {
 				return true
 			}
 		}
-		if !time.Now().Before(deadline) {
-			return false
-		}
-		if !s.sleep(ctx, s.connectPoll) {
+		if !time.Now().Before(deadline) || !s.sleep(ctx, s.connectPoll) {
 			return false
 		}
 	}
 }
 
-func deviceFromADB(device adb.Device, adbPath, source, label string) Device {
+func deviceFromADB(d adb.Device, adbPath, source, label string) Device {
 	details := ""
 	if source == "emulator-adb" && label != "" {
 		details = label + " 内置 ADB"
 	}
-	return Device{
-		Address: device.Serial,
-		Serial:  device.Serial,
-		State:   normalizeState(device.State),
-		Details: details,
-		ADBPath: adbPath,
-		Source:  source,
-		Model:   device.Model,
-		Raw:     device.Raw,
-	}
+	return Device{Address: d.Serial, Serial: d.Serial, State: normalizeState(d.State), Details: details, ADBPath: adbPath, Source: source, Model: d.Model, Raw: d.Raw}
 }
 
 func deviceState(devices []adb.Device, address string) (string, bool) {
-	for _, device := range devices {
-		if device.Serial == address {
-			return device.State, true
+	for _, d := range devices {
+		if d.Serial == address {
+			return d.State, true
 		}
 	}
 	return "", false
@@ -349,49 +278,17 @@ func normalizeState(state string) string {
 	}
 }
 
-func connectedResult(result TestResult, message string) TestResult {
-	result.Success = true
-	result.Connected = true
-	result.State = "device"
-	result.Message = message
-	return result
-}
-
-func connectionFailureMessage(address, state string) string {
-	switch state {
-	case "unauthorized":
-		return fmt.Sprintf("设备 %s 未授权，请在设备或模拟器上允许调试后重试", address)
-	case "offline":
-		return fmt.Sprintf("设备 %s 处于离线状态，请重启 ADB 或模拟器后重试", address)
-	default:
-		return fmt.Sprintf("无法连接到 %s，请确保模拟器已启动并已开启 ADB 调试", address)
-	}
-}
-
-func discoveryMessage(deviceCount, candidateCount, installationCount int) string {
-	total := deviceCount + candidateCount
-	switch {
-	case total > 0:
-		return fmt.Sprintf("找到 %d 个设备或可尝试地址", total)
-	case installationCount > 0:
-		return fmt.Sprintf("未找到已连接的模拟器，已发现 %d 个模拟器内置 ADB", installationCount)
-	default:
-		return "未找到已连接的模拟器"
-	}
-}
-
 func probeAddress(ctx context.Context, address string, timeout time.Duration) bool {
-	dialer := net.Dialer{Timeout: timeout}
-	connection, err := dialer.DialContext(ctx, "tcp", address)
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", address)
 	if err != nil {
 		return false
 	}
-	_ = connection.Close()
+	_ = conn.Close()
 	return true
 }
 
-func waitContext(ctx context.Context, duration time.Duration) bool {
-	timer := time.NewTimer(duration)
+func waitContext(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():

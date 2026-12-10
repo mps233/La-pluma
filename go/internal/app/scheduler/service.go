@@ -4,13 +4,24 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/config"
+	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
+	maaresults "github.com/mps233/la-pluma/go/internal/infra/maa/results"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
+)
+
+var (
+	transientRetryDelay = 2 * time.Second
+	awardItemKeys       = []string{"award", "mail", "recruit", "orundum", "mining", "specialaccess", "signinevent"}
 )
 
 type executionStatus struct {
@@ -33,24 +44,17 @@ type dailyJob struct {
 	stopOnce sync.Once
 }
 
-func (j *dailyJob) stop() {
-	j.stopOnce.Do(func() { close(j.cancel) })
-}
+func (j *dailyJob) stop() { j.stopOnce.Do(func() { close(j.cancel) }) }
 
-// Service owns cron registrations, execution status and the in-memory
-// sequential runner. It never persists scheduler state; automation-tasks and
-// auto-update config remain owned by config.Storage.
 type Service struct {
-	executor TaskExecutor
-	options  Options
-	paths    config.Paths
-	logger   *slog.Logger
-	now      func() time.Time
-	delay    func(context.Context, time.Duration) bool
-
-	baseCtx    context.Context
-	baseCancel context.CancelFunc
-
+	executor     TaskExecutor
+	options      Options
+	paths        config.Paths
+	logger       *slog.Logger
+	now          func() time.Time
+	delay        func(context.Context, time.Duration) bool
+	baseCtx      context.Context
+	baseCancel   context.CancelFunc
 	mu           sync.Mutex
 	schedules    map[string][]*dailyJob
 	status       executionStatus
@@ -58,17 +62,14 @@ type Service struct {
 	activeRunID  int64
 }
 
-// New builds a scheduler with an executor and the paths used by the default
-// file-based config source.
 func New(executor TaskExecutor, paths config.Paths, options Options) *Service {
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
-	effectivePaths := paths
 	if options.Paths.DataDir != "" {
-		effectivePaths = options.Paths
+		paths = options.Paths
 	}
-	options.Paths = effectivePaths
+	options.Paths = paths
 	if options.Now == nil {
 		options.Now = time.Now
 	}
@@ -76,31 +77,24 @@ func New(executor TaskExecutor, paths config.Paths, options Options) *Service {
 		options.Delay = waitForDelay
 	}
 	if options.ConfigSource == nil {
-		options.ConfigSource = NewFileConfigSource(effectivePaths)
+		options.ConfigSource = NewFileConfigSource(paths)
 	}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	return &Service{
-		executor:   executor,
-		options:    options,
-		paths:      effectivePaths,
-		logger:     options.Logger,
-		now:        options.Now,
-		delay:      options.Delay,
-		baseCtx:    baseCtx,
-		baseCancel: baseCancel,
-		schedules:  make(map[string][]*dailyJob),
-		status:     executionStatus{currentStep: -1},
+		executor: executor, options: options, paths: paths, logger: options.Logger,
+		now: options.Now, delay: options.Delay, baseCtx: baseCtx, baseCancel: baseCancel,
+		schedules: map[string][]*dailyJob{}, status: executionStatus{currentStep: -1},
 	}
 }
 
-func waitForDelay(ctx context.Context, duration time.Duration) bool {
-	if duration <= 0 {
+func waitForDelay(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
 		return ctx.Err() == nil
 	}
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
+	t := time.NewTimer(d)
+	defer t.Stop()
 	select {
-	case <-timer.C:
+	case <-t.C:
 		return true
 	case <-ctx.Done():
 		return false
@@ -108,92 +102,61 @@ func waitForDelay(ctx context.Context, duration time.Duration) bool {
 }
 
 func (s *Service) connectionDefaults() ConnectionDefaults {
-	defaults := s.options.ConnectionDefaults
+	d := s.options.ConnectionDefaults
 	if s.options.ConnectionDefaultsProvider != nil {
-		defaults = s.options.ConnectionDefaultsProvider()
+		d = s.options.ConnectionDefaultsProvider()
 	}
-	if defaults.ClientType == "" {
-		defaults.ClientType = DefaultClientType
+	if d.ClientType == "" {
+		d.ClientType = DefaultClientType
 	}
-	return defaults
+	return d
 }
 
-func (s *Service) nowMillis() int64 {
-	return s.now().UnixMilli()
-}
+func (s *Service) nowMillis() int64 { return s.now().UnixMilli() }
+func (s *Service) nowISO() string   { return isoMillis(s.nowMillis()) }
 
-func (s *Service) nowISO() string {
-	return isoMillis(s.nowMillis())
-}
-
-// RegisterSchedule mirrors setupSchedule with the service's default client
-// type. The Node route passes the resolved connection client type; use
-// RegisterScheduleForClient for that.
 func (s *Service) RegisterSchedule(id string, times []string, taskFlow any) ScheduleResult {
 	return s.RegisterScheduleForClient(id, times, taskFlow, s.connectionDefaults().ClientType)
 }
 
-// RegisterScheduleForClient registers one cron job per valid HH:MM value in
-// the client's game time zone. Existing jobs are replaced only after the time
-// list validates, so bad input cannot clear a working schedule.
 func (s *Service) RegisterScheduleForClient(id string, times []string, taskFlow any, clientType string) ScheduleResult {
 	if !taskFlowIsArray(taskFlow) {
-		return ScheduleResult{Success: false, Message: "任务流程格式无效"}
+		return ScheduleResult{Message: "任务流程格式无效"}
 	}
 	normalized := NormalizeScheduleTimes(times)
 	if len(normalized) == 0 {
-		return ScheduleResult{Success: false, Message: "没有设置执行时间"}
+		return ScheduleResult{Message: "没有设置执行时间"}
 	}
-
 	s.stopScheduleJobs(id)
-
-	location := gameLocation(clientType)
+	loc := gameLocation(clientType)
 	jobs := make([]*dailyJob, 0, len(normalized))
-	for index, clock := range normalized {
-		hour, minute, ok := ParseClock(clock)
-		if !ok {
-			continue
+	for i, clock := range normalized {
+		if h, m, ok := ParseClock(clock); ok {
+			sid := fmt.Sprintf("%s-%d", id, i)
+			jobs = append(jobs, s.newDailyJob(clock, loc, h, m, func() { s.triggerTaskFlow(taskFlow, sid) }))
 		}
-		scheduleID := fmt.Sprintf("%s-%d", id, index)
-		flow := taskFlow
-		job := s.newDailyJob(clock, location, hour, minute, func() {
-			s.triggerTaskFlow(flow, scheduleID)
-		})
-		jobs = append(jobs, job)
 	}
-
 	if len(jobs) == 0 {
-		return ScheduleResult{Success: false, Message: "没有成功设置任何定时任务"}
+		return ScheduleResult{Message: "没有成功设置任何定时任务"}
 	}
 	s.mu.Lock()
 	s.schedules[id] = jobs
 	s.mu.Unlock()
 	s.logger.Info("定时任务已设置", "scheduleId", id, "count", len(jobs), "times", strings.Join(normalized, ", "))
-	return ScheduleResult{
-		Success: true,
-		Message: fmt.Sprintf("已设置 %d 个定时任务", len(jobs)),
-		Times:   normalized,
-	}
+	return ScheduleResult{Success: true, Message: fmt.Sprintf("已设置 %d 个定时任务", len(jobs)), Times: normalized}
 }
 
-func (s *Service) newDailyJob(clock string, location *time.Location, hour, minute int, run func()) *dailyJob {
+func (s *Service) newDailyJob(clock string, loc *time.Location, hour, minute int, run func()) *dailyJob {
 	job := &dailyJob{time: clock, cancel: make(chan struct{})}
 	if s.options.DisableCronSchedule {
 		return job
 	}
 	go func() {
 		for {
-			next := nextDailyOccurrence(s.now(), location, hour, minute)
-			wait := next.Sub(s.now())
-			if wait < 0 {
-				wait = 0
-			}
+			wait := max(nextDailyOccurrence(s.now(), loc, hour, minute).Sub(s.now()), 0)
 			timer := time.NewTimer(wait)
 			select {
 			case <-timer.C:
-				// Match node-cron: do not await the callback, so a long flow
-				// cannot delay the next day's timer. Overlap is rejected by
-				// StartDailyFlow's busy check.
 				go run()
 			case <-job.cancel:
 				timer.Stop()
@@ -212,29 +175,23 @@ func (s *Service) stopScheduleJobs(id string) []*dailyJob {
 	jobs := s.schedules[id]
 	delete(s.schedules, id)
 	s.mu.Unlock()
-	for _, job := range jobs {
-		job.stop()
+	for _, j := range jobs {
+		j.stop()
 	}
 	return jobs
 }
 
-// StopSchedule mirrors stopSchedule.
 func (s *Service) StopSchedule(id string) ScheduleResult {
 	jobs := s.stopScheduleJobs(id)
 	if len(jobs) == 0 {
-		return ScheduleResult{Success: false, Message: "没有找到该定时任务"}
+		return ScheduleResult{Message: "没有找到该定时任务"}
 	}
-	times := make([]string, 0, len(jobs))
-	for _, job := range jobs {
-		times = append(times, job.time)
-	}
-	s.logger.Debug("定时任务已停止", "scheduleId", id, "count", len(jobs), "times", strings.Join(times, ", "))
 	return ScheduleResult{Success: true, Message: "定时任务已停止"}
 }
 
-// ScheduleStatus mirrors getScheduleStatus.
 func (s *Service) ScheduleStatus() []ScheduleState {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	ids := make([]string, 0, len(s.schedules))
 	for id := range s.schedules {
 		ids = append(ids, id)
@@ -244,12 +201,11 @@ func (s *Service) ScheduleStatus() []ScheduleState {
 	for _, id := range ids {
 		jobs := s.schedules[id]
 		times := make([]string, 0, len(jobs))
-		for _, job := range jobs {
-			times = append(times, job.time)
+		for _, j := range jobs {
+			times = append(times, j.time)
 		}
 		states = append(states, ScheduleState{ScheduleID: id, Times: times, Count: len(jobs)})
 	}
-	s.mu.Unlock()
 	return states
 }
 
@@ -257,54 +213,42 @@ func (s *Service) triggerTaskFlow(taskFlow any, scheduleID string) {
 	if s.baseCtx.Err() != nil {
 		return
 	}
-	execute := func(ctx context.Context) DailyFlowResult {
+	exec := func(ctx context.Context) DailyFlowResult {
 		return s.StartDailyFlow(ctx, DailyFlowRequest{ScheduleID: scheduleID, TaskFlow: taskFlow})
 	}
-	var result DailyFlowResult
+	var res DailyFlowResult
 	if s.options.WrapDailyFlow != nil {
-		result = s.options.WrapDailyFlow(s.baseCtx, scheduleID, execute)
+		res = s.options.WrapDailyFlow(s.baseCtx, scheduleID, exec)
 	} else {
-		result = execute(s.baseCtx)
+		res = exec(s.baseCtx)
 	}
-	if !result.Success {
-		s.logger.Warn("定时任务执行失败", "scheduleId", scheduleID, "message", result.Message)
+	if !res.Success {
+		s.logger.Warn("定时任务执行失败", "scheduleId", scheduleID, "message", res.Message)
 	}
 }
 
-// SetupAutoUpdate mirrors setupAutoUpdate.
-func (s *Service) SetupAutoUpdate(config map[string]any, clientType string) SetupAutoUpdateResult {
-	if config == nil {
-		config = map[string]any{}
+func (s *Service) SetupAutoUpdate(cfg map[string]any, clientType string) SetupAutoUpdateResult {
+	if cfg == nil {
+		cfg = map[string]any{}
 	}
 	s.stopScheduleJobs(AutoUpdateScheduleID)
-
-	enabled := jsval.Truthy(config["enabled"])
-	clock := stringField(config, "time")
-	if !enabled || clock == "" {
-		return SetupAutoUpdateResult{Success: false, Message: "自动更新未启用"}
+	clock := stringField(cfg, "time")
+	if !jsval.Truthy(cfg["enabled"]) || clock == "" {
+		return SetupAutoUpdateResult{Message: "自动更新未启用"}
 	}
-	hour, minute, ok := ParseClock(clock)
+	h, m, ok := ParseClock(clock)
 	if !ok {
-		return SetupAutoUpdateResult{Success: false, Message: "时间格式错误"}
+		return SetupAutoUpdateResult{Message: "时间格式错误"}
 	}
-
-	location := gameLocation(clientType)
-	jobConfig := config
-	job := s.newDailyJob(clock, location, hour, minute, func() {
-		s.triggerAutoUpdate(jobConfig)
-	})
+	job := s.newDailyJob(clock, gameLocation(clientType), h, m, func() { s.triggerAutoUpdate(cfg) })
 	s.mu.Lock()
 	s.schedules[AutoUpdateScheduleID] = []*dailyJob{job}
 	s.mu.Unlock()
 	s.logger.Info("自动更新已设置", "time", clock)
-	return SetupAutoUpdateResult{
-		Success: true,
-		Message: fmt.Sprintf("自动更新已设置，每天 %s 执行", clock),
-		Config:  config,
-	}
+	return SetupAutoUpdateResult{Success: true, Message: fmt.Sprintf("自动更新已设置，每天 %s 执行", clock), Config: cfg}
 }
 
-func (s *Service) triggerAutoUpdate(config map[string]any) {
+func (s *Service) triggerAutoUpdate(cfg map[string]any) {
 	if s.baseCtx.Err() != nil {
 		return
 	}
@@ -312,170 +256,116 @@ func (s *Service) triggerAutoUpdate(config map[string]any) {
 		s.logger.Warn("自动更新触发，但未配置 AutoUpdater")
 		return
 	}
-	s.logger.Info("自动更新触发执行")
-	if err := s.options.AutoUpdater.Run(s.baseCtx, config); err != nil {
+	if err := s.options.AutoUpdater.Run(s.baseCtx, cfg); err != nil {
 		s.logger.Error("自动更新失败", "error", err.Error())
 	}
 }
 
-// AutoUpdateStatus mirrors getAutoUpdateStatus.
 func (s *Service) AutoUpdateStatus() AutoUpdateStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	jobs := s.schedules[AutoUpdateScheduleID]
-	if len(jobs) == 0 {
-		return AutoUpdateStatus{Enabled: false, Time: nil}
+	if jobs := s.schedules[AutoUpdateScheduleID]; len(jobs) > 0 {
+		t := jobs[0].time
+		return AutoUpdateStatus{Enabled: true, Time: &t}
 	}
-	clock := jobs[0].time
-	return AutoUpdateStatus{Enabled: true, Time: &clock}
+	return AutoUpdateStatus{}
 }
 
-// RestoreFromConfig restores the automation schedule and auto-update timer
-// from the configured source, matching runtimeInitializationService.
 func (s *Service) RestoreFromConfig() RestoreSummary {
-	summary := RestoreSummary{}
-	automationConfig, err := s.options.ConfigSource.Load("automation-tasks")
-	if err != nil {
+	var summary RestoreSummary
+	if cfg, err := s.options.ConfigSource.Load("automation-tasks"); err != nil {
 		summary.Schedule.Error = err.Error()
 		s.logger.Error("运行时配置加载异常", "configType", "automation-tasks", "error", err.Error())
-	} else if automationConfig != nil {
-		summary.Schedule = s.restoreAutomation(automationConfig)
+	} else if cfg != nil {
+		summary.Schedule = s.restoreAutomation(cfg)
 	}
-
-	autoUpdateConfig, err := s.options.ConfigSource.Load("auto-update")
-	if err != nil {
+	if cfg, err := s.options.ConfigSource.Load("auto-update"); err != nil {
 		summary.AutoUpdate.Error = err.Error()
 		s.logger.Error("运行时配置加载异常", "configType", "auto-update", "error", err.Error())
-	} else if autoUpdateConfig != nil {
-		summary.AutoUpdate = s.restoreAutoUpdate(autoUpdateConfig)
+	} else if cfg != nil {
+		summary.AutoUpdate = s.restoreAutoUpdate(cfg)
 	}
 	return summary
 }
 
-// RestoreFromMaps is the map-input form used by callers that already own the
-// persisted automation and auto-update configs.
-func (s *Service) RestoreFromMaps(automationConfig, autoUpdateConfig map[string]any) RestoreSummary {
-	summary := RestoreSummary{}
-	if automationConfig != nil {
-		summary.Schedule = s.restoreAutomation(automationConfig)
+func (s *Service) RestoreFromMaps(automationCfg, autoUpdateCfg map[string]any) RestoreSummary {
+	var summary RestoreSummary
+	if automationCfg != nil {
+		summary.Schedule = s.restoreAutomation(automationCfg)
 	}
-	if autoUpdateConfig != nil {
-		summary.AutoUpdate = s.restoreAutoUpdate(autoUpdateConfig)
+	if autoUpdateCfg != nil {
+		summary.AutoUpdate = s.restoreAutoUpdate(autoUpdateCfg)
 	}
 	return summary
 }
 
-func (s *Service) restoreAutomation(automationConfig map[string]any) RestoreEntry {
-	schedule := mapField(automationConfig, "schedule")
+func (s *Service) restoreAutomation(cfg map[string]any) RestoreEntry {
+	schedule := mapField(cfg, "schedule")
 	if !jsval.Truthy(schedule["enabled"]) {
 		return RestoreEntry{}
 	}
-	times := stringSlice(schedule["times"])
-	taskFlow := automationConfig["taskFlow"]
+	taskFlow := cfg["taskFlow"]
 	if !taskFlowIsArray(taskFlow) {
-		// runtimeInitializationService passes an empty array when taskFlow is
-		// missing, allowing the schedule to restore with no runnable tasks.
 		taskFlow = []any{}
 	}
-	clientType := firstNonEmptyString(automationConfig["clientType"], schedule["clientType"])
-	if clientType == "" {
-		clientType = s.connectionDefaults().ClientType
+	ct := firstNonEmptyString(cfg["clientType"], schedule["clientType"], s.connectionDefaults().ClientType)
+	res := s.RegisterScheduleForClient("default", stringList(schedule["times"]), taskFlow, ct)
+	if !res.Success {
+		s.logger.Warn("默认定时任务恢复失败", "message", res.Message)
 	}
-	result := s.RegisterScheduleForClient("default", times, taskFlow, clientType)
-	entry := RestoreEntry{Restored: result.Success, Message: result.Message}
-	if !result.Success {
-		s.logger.Warn("默认定时任务恢复失败", "message", result.Message)
-	}
-	return entry
+	return RestoreEntry{Restored: res.Success, Message: res.Message}
 }
 
-func (s *Service) restoreAutoUpdate(autoUpdateConfig map[string]any) RestoreEntry {
-	if !jsval.Truthy(autoUpdateConfig["enabled"]) {
+func (s *Service) restoreAutoUpdate(cfg map[string]any) RestoreEntry {
+	if !jsval.Truthy(cfg["enabled"]) {
 		return RestoreEntry{}
 	}
-	clientType := firstNonEmptyString(autoUpdateConfig["clientType"])
-	result := s.SetupAutoUpdate(autoUpdateConfig, clientType)
-	entry := RestoreEntry{Restored: result.Success, Message: result.Message}
-	if !result.Success {
-		s.logger.Warn("自动更新任务恢复失败", "message", result.Message)
+	res := s.SetupAutoUpdate(cfg, firstNonEmptyString(cfg["clientType"]))
+	if !res.Success {
+		s.logger.Warn("自动更新任务恢复失败", "message", res.Message)
 	}
-	return entry
+	return RestoreEntry{Restored: res.Success, Message: res.Message}
 }
 
-func stringSlice(value any) []string {
-	switch typed := value.(type) {
-	case []string:
-		return append([]string(nil), typed...)
-	case []any:
-		values := make([]string, 0, len(typed))
-		for _, item := range typed {
-			if text, ok := item.(string); ok {
-				values = append(values, text)
-			}
-		}
-		return values
-	default:
-		return nil
-	}
-}
-
-// ExecutionStatus mirrors getScheduleExecutionStatus(false).
-func (s *Service) ExecutionStatus() ExecutionStatus {
-	return s.executionStatus(false)
-}
-
-// ExecutionStatusWithResult mirrors getScheduleExecutionStatus(true).
-func (s *Service) ExecutionStatusWithResult() ExecutionStatus {
-	return s.executionStatus(true)
-}
+func (s *Service) ExecutionStatus() ExecutionStatus           { return s.executionStatus(false) }
+func (s *Service) ExecutionStatusWithResult() ExecutionStatus { return s.executionStatus(true) }
 
 func (s *Service) executionStatus(includeResult bool) ExecutionStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	status := ExecutionStatus{
-		IsRunning:          s.status.isRunning,
-		CurrentStep:        s.status.currentStep,
-		TotalSteps:         s.status.totalSteps,
-		Message:            s.status.message,
-		ShouldStop:         s.status.shouldStop,
-		HasLastResult:      s.status.lastResult != nil,
-		LastResultRevision: s.status.lastResultRevision,
+	cloneStr := func(p *string) *string {
+		if p == nil {
+			return nil
+		}
+		v := *p
+		return &v
 	}
-	if s.status.scheduleID != nil {
-		value := *s.status.scheduleID
-		status.ScheduleID = &value
-	}
-	if s.status.currentTask != nil {
-		value := *s.status.currentTask
-		status.CurrentTask = &value
-	}
-	if s.status.currentTaskID != nil {
-		value := *s.status.currentTaskID
-		status.CurrentTaskID = &value
+	st := ExecutionStatus{
+		IsRunning: s.status.isRunning, ScheduleID: cloneStr(s.status.scheduleID),
+		CurrentStep: s.status.currentStep, TotalSteps: s.status.totalSteps,
+		CurrentTask: cloneStr(s.status.currentTask), CurrentTaskID: cloneStr(s.status.currentTaskID),
+		Message: s.status.message, ShouldStop: s.status.shouldStop,
+		HasLastResult: s.status.lastResult != nil, LastResultRevision: s.status.lastResultRevision,
 	}
 	if s.status.startTime != nil {
-		value := *s.status.startTime
-		status.StartTime = &value
+		v := *s.status.startTime
+		st.StartTime = &v
 	}
 	if includeResult {
-		status.LastResult = s.status.lastResult
+		st.LastResult = s.status.lastResult
 	}
-	return status
+	return st
 }
 
-// Stop cancels the active flow, interrupts its delay and asks the executor to
-// stop the current MAA command. It returns false when nothing is running.
 func (s *Service) Stop(ctx context.Context) bool {
 	s.mu.Lock()
 	if !s.status.isRunning {
 		s.mu.Unlock()
 		return false
 	}
-	s.status.shouldStop = true
-	s.status.message = "正在终止任务流程"
+	s.status.shouldStop, s.status.message = true, "正在终止任务流程"
 	cancel := s.activeCancel
 	s.mu.Unlock()
-
 	s.logger.Warn("设置停止标志，正在终止任务流程")
 	if cancel != nil {
 		cancel()
@@ -488,24 +378,21 @@ func (s *Service) Stop(ctx context.Context) bool {
 	return true
 }
 
-// Close stops every cron timer and the active flow. It is safe to call twice.
 func (s *Service) Close() {
 	s.mu.Lock()
-	allJobs := make([]*dailyJob, 0, len(s.schedules))
+	var allJobs []*dailyJob
 	for _, jobs := range s.schedules {
 		allJobs = append(allJobs, jobs...)
 	}
-	s.schedules = make(map[string][]*dailyJob)
+	s.schedules = map[string][]*dailyJob{}
 	running := s.status.isRunning
 	if running {
-		s.status.shouldStop = true
-		s.status.message = "正在终止任务流程"
+		s.status.shouldStop, s.status.message = true, "正在终止任务流程"
 	}
 	activeCancel := s.activeCancel
 	s.mu.Unlock()
-
-	for _, job := range allJobs {
-		job.stop()
+	for _, j := range allJobs {
+		j.stop()
 	}
 	if s.baseCancel != nil {
 		s.baseCancel()
@@ -520,4 +407,922 @@ func (s *Service) Close() {
 			cancel()
 		}
 	}
+}
+
+// --- Flow Execution ---
+
+type flowExecution struct {
+	startupFailed                           bool
+	successCount, failedCount, skippedCount int
+	scheduleID                              string
+	errors                                  []TaskErrorEntry
+	summaries                               []TaskSummary
+	reports                                 []FightReportResult
+	actions                                 []TaskActionResult
+	warnings                                []string
+	taskResults                             []ScheduleTaskResult
+	activeIndex, lastSuccess, lastFailed    int
+}
+
+func newFlowExecution(scheduleID string) *flowExecution {
+	return &flowExecution{
+		scheduleID: scheduleID, errors: []TaskErrorEntry{}, summaries: []TaskSummary{},
+		reports: []FightReportResult{}, actions: []TaskActionResult{}, warnings: []string{},
+		taskResults: []ScheduleTaskResult{}, activeIndex: -1,
+	}
+}
+
+func (e *flowExecution) recordError(task string, err error) {
+	e.failedCount++
+	e.errors = append(e.errors, TaskErrorEntry{Task: task, Error: err.Error()})
+}
+
+func (e *flowExecution) addFightAction(action TaskActionResult) {
+	e.actions = append(e.actions, action)
+	if action.Status == "failed" {
+		e.errors = append(e.errors, TaskErrorEntry{Task: action.Task, Error: action.Message})
+	}
+}
+
+func (e *flowExecution) countFightActions(start int) {
+	failed, succeeded := false, false
+	for _, a := range e.actions[start:] {
+		if a.Status == "failed" {
+			failed = true
+		} else if a.Status == "success" {
+			succeeded = true
+		}
+	}
+	switch {
+	case failed:
+		e.failedCount++
+	case succeeded:
+		e.successCount++
+	default:
+		e.skippedCount++
+	}
+}
+
+func (e *flowExecution) finalizeActive(forcedState, now string) {
+	if e.activeIndex < 0 {
+		return
+	}
+	entry := &e.taskResults[e.activeIndex]
+	state := forcedState
+	if state == "" {
+		switch {
+		case e.failedCount-e.lastFailed > 0:
+			state = "failed"
+		case e.successCount-e.lastSuccess > 0:
+			state = "success"
+		default:
+			state = "skipped"
+		}
+	}
+	entry.State, entry.FinishedAt = state, now
+	e.lastSuccess, e.lastFailed, e.activeIndex = e.successCount, e.failedCount, -1
+}
+
+func EnabledTaskCount(taskFlow any) int {
+	tasks, ok := taskFlowSlice(taskFlow)
+	if !ok {
+		return 0
+	}
+	count := 0
+	for _, t := range tasks {
+		if jsval.Truthy(t["enabled"]) {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) DailyFlowResult {
+	scheduleID := firstNonEmptyString(strings.TrimSpace(req.ScheduleID), "default")
+	defaults := s.connectionDefaults()
+	if req.DryRun {
+		plan := BuildScheduledTaskFlowPlan(req.TaskFlow, defaults)
+		if !plan.Success {
+			return DailyFlowResult{Message: plan.Message, ScheduleID: scheduleID}
+		}
+		return DailyFlowResult{Success: true, Message: "Dry run only", ScheduleID: scheduleID, DryRun: true, TotalSteps: plan.TotalSteps, Plan: plan.Steps}
+	}
+	if v := ValidateScheduledTaskFlow(req.TaskFlow); !v.Success {
+		return DailyFlowResult{Message: v.Message, ScheduleID: scheduleID}
+	}
+	tasks, _ := taskFlowSlice(req.TaskFlow)
+	enabled := make([]map[string]any, 0, len(tasks))
+	for _, t := range tasks {
+		if jsval.Truthy(t["enabled"]) {
+			enabled = append(enabled, t)
+		}
+	}
+	totalSteps := len(enabled)
+	startIndex := min(max(req.ResumeFrom, 0), totalSteps)
+
+	s.mu.Lock()
+	if s.status.isRunning {
+		s.mu.Unlock()
+		return DailyFlowResult{Message: "已有任务流程正在执行", Busy: true, ScheduleID: scheduleID}
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	startMillis := s.nowMillis()
+	initStep, initMsg := -1, "开始执行任务流程"
+	if startIndex > 0 {
+		initStep, initMsg = startIndex, "继续执行上次任务流程"
+	}
+	s.status = executionStatus{isRunning: true, scheduleID: &scheduleID, currentStep: initStep, totalSteps: totalSteps, message: initMsg, startTime: &startMillis}
+	s.activeCancel = cancel
+	s.activeRunID++
+	runID := s.activeRunID
+	s.mu.Unlock()
+	defer func() {
+		cancel()
+		s.mu.Lock()
+		if s.activeRunID == runID {
+			s.activeCancel = nil
+		}
+		s.mu.Unlock()
+	}()
+
+	e := newFlowExecution(scheduleID)
+	stopped := false
+	for i := startIndex; i < len(enabled); i++ {
+		task := enabled[i]
+		if s.stopRequested(runCtx) {
+			stopped = true
+			break
+		}
+		e.finalizeActive("", s.nowISO())
+		name, id, cmdID := taskName(task), taskID(task), taskCommandID(task)
+		if e.startupFailed && cmdID != "closedown" {
+			e.skippedCount++
+			e.actions = append(e.actions, TaskActionResult{Task: name, Action: cmdID, Status: "skipped", Message: "启动游戏失败，已跳过后续游戏任务"})
+			ts := s.nowISO()
+			e.taskResults = append(e.taskResults, ScheduleTaskResult{ID: id, Name: name, State: "running", StartedAt: ts})
+			e.activeIndex = len(e.taskResults) - 1
+			e.finalizeActive("skipped", ts)
+			msg := fmt.Sprintf("已跳过: %s（启动游戏失败）", name)
+			s.setCurrentTask(i, name, id, msg)
+			s.emitProgress(i+1, totalSteps, name, id, msg, e.taskResults)
+			continue
+		}
+		msg := fmt.Sprintf("正在执行: %s (%d/%d)", name, i+1, totalSteps)
+		s.setCurrentTask(i, name, id, msg)
+		e.taskResults = append(e.taskResults, ScheduleTaskResult{ID: id, Name: name, State: "running", StartedAt: s.nowISO()})
+		e.activeIndex = len(e.taskResults) - 1
+		s.emitProgress(i+1, totalSteps, name, id, msg, e.taskResults)
+
+		var taskStopped bool
+		switch cmdID {
+		case "award", "recruit", "infrast", "mall":
+			taskStopped = s.executeSimpleCommand(runCtx, e, task, defaults, cmdID)
+		case "startup":
+			var failed bool
+			taskStopped, failed = s.executeStartup(runCtx, e, task, defaults)
+			if failed {
+				e.startupFailed = true
+			}
+		case "fight":
+			taskStopped = s.executeFight(runCtx, e, task, defaults)
+		default:
+			taskStopped = s.executeGeneric(runCtx, e, task, defaults, cmdID)
+		}
+		if taskStopped {
+			stopped = true
+			s.markStopping()
+			break
+		}
+	}
+
+	wasStopped := stopped || s.stopRequested(runCtx)
+	forcedState := ""
+	if wasStopped {
+		forcedState = "stopped"
+	}
+	e.finalizeActive(forcedState, s.nowISO())
+	duration := max(s.nowMillis()-startMillis, int64(0))
+	reportFailures := 0
+	for _, r := range e.reports {
+		if r.Status == "failed" {
+			reportFailures++
+		}
+	}
+	skipSuffix := ""
+	if e.skippedCount > 0 {
+		skipSuffix = fmt.Sprintf("，%d 项任务跳过", e.skippedCount)
+	}
+	msg := "任务流程执行完成"
+	switch {
+	case wasStopped:
+		msg = "任务流程已被用户终止"
+	case reportFailures > 0:
+		msg = fmt.Sprintf("任务流程执行完成，%d 项掉落汇报失败%s", reportFailures, skipSuffix)
+	case e.failedCount > 0:
+		msg = fmt.Sprintf("任务流程执行完成，%d 项任务失败%s", e.failedCount, skipSuffix)
+	case e.skippedCount > 0:
+		msg += skipSuffix
+	}
+	summary := &ExecutionSummary{
+		SuccessCount: e.successCount, FailedCount: e.failedCount, SkippedCount: e.skippedCount, DurationMS: duration,
+		Summaries: e.summaries, Reports: e.reports, Actions: e.actions, TaskResults: e.taskResults, Errors: e.errors, Warnings: e.warnings,
+	}
+	curStep := totalSteps
+	s.mu.Lock()
+	if wasStopped {
+		curStep = max(s.status.currentStep, -1)
+	}
+	s.status.isRunning, s.status.scheduleID, s.status.currentStep, s.status.currentTask, s.status.currentTaskID = false, nil, curStep, nil, nil
+	s.status.message, s.status.shouldStop, s.status.lastResult = msg, false, summary
+	s.status.lastResultRevision++
+	s.mu.Unlock()
+
+	s.emitProgress(curStep, totalSteps, "", "", msg, e.taskResults)
+	if !wasStopped && s.options.SmartStagesUpdater != nil {
+		go func() {
+			if err := s.options.SmartStagesUpdater.UpdateSmartTrainingStages(); err != nil {
+				s.logger.Error("动态更新智能养成关卡失败", "scheduleId", scheduleID, "error", err.Error())
+			}
+		}()
+	}
+	if !wasStopped && s.options.CompletionNotifier != nil {
+		go func() {
+			if err := s.options.CompletionNotifier(context.Background(), scheduleID, summary); err != nil {
+				s.logger.Error("发送任务完成通知失败", "scheduleId", scheduleID, "error", err.Error())
+			}
+		}()
+	}
+	return DailyFlowResult{Success: true, Stopped: wasStopped, Message: msg, Summary: summary, ScheduleID: scheduleID}
+}
+
+func (s *Service) stopRequested(ctx context.Context) bool {
+	s.mu.Lock()
+	shouldStop := s.status.shouldStop
+	s.mu.Unlock()
+	if ctx.Err() != nil || shouldStop {
+		s.markStopping()
+		return true
+	}
+	return false
+}
+
+func (s *Service) markStopping() {
+	s.mu.Lock()
+	if s.status.isRunning {
+		s.status.message = "正在终止任务流程"
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) setCurrentTask(index int, name, id, message string) {
+	s.mu.Lock()
+	s.status.currentStep, s.status.currentTask, s.status.currentTaskID, s.status.message = index, &name, &id, message
+	s.mu.Unlock()
+}
+
+func (s *Service) emitProgress(cur, total int, name, id, msg string, results []ScheduleTaskResult) {
+	if s.options.OnProgress == nil {
+		return
+	}
+	p := map[string]any{"currentStep": cur, "totalSteps": total, "message": msg, "updatedAt": s.nowISO(), "currentTask": nil, "currentTaskId": nil}
+	if name != "" {
+		p["currentTask"] = name
+	}
+	if id != "" {
+		p["currentTaskId"] = id
+	}
+	s.options.OnProgress(p, slices.Clone(results))
+}
+
+func (s *Service) runSpec(ctx context.Context, spec CommandSpec, task map[string]any) (string, string, error) {
+	if s.executor == nil {
+		return "", "", apperrors.New("SCHEDULER_EXECUTOR_MISSING", "任务执行器未配置")
+	}
+	var res domainrun.DTO
+	var err error
+	if spec.TaskConfig != nil {
+		if _, ok := spec.TaskConfig["address"]; !ok {
+			if addr := s.connectionDefaults().Address; addr != "" {
+				spec.TaskConfig["address"] = addr
+			}
+		}
+		res, err = s.executor.RunTask(ctx, spec.TaskConfig, true)
+	} else {
+		res, err = s.executor.RunCommand(ctx, spec.Command, spec.Args, taskName(task), stringField(task, "taskType"), true)
+	}
+	if err != nil {
+		out, errOut := errorOutput(err)
+		return out, errOut, err
+	}
+	out, errOut := resultOutput(res)
+	return out, errOut, nil
+}
+
+func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults, kind string) bool {
+	name, params := taskName(task), taskParams(task)
+	var skipReason string
+	switch kind {
+	case "infrast":
+		if len(stringList(params["facility"])) == 0 {
+			skipReason = "未选择任何基建设施，已跳过"
+		}
+	case "mall":
+		if isFalse(params["visit_friends"]) && isFalse(params["shopping"]) && isFalse(params["credit_fight"]) {
+			skipReason = "未启用好友访问、信用购物或信用作战，已跳过"
+		}
+	case "award":
+		enabled := false
+		for _, k := range awardItemKeys {
+			if boolField(params, k) {
+				enabled = true
+				break
+			}
+		}
+		if !enabled {
+			skipReason = "未启用任何领取项目，已跳过"
+		}
+	}
+	makeAction := func(status, msg string) TaskActionResult {
+		a := TaskActionResult{Task: name, Action: kind, Status: status, Message: msg}
+		if kind == "infrast" {
+			facs := uniqueNonEmpty(stringList(params["facility"]))
+			a.ConfiguredFacilities = &facs
+		}
+		return a
+	}
+	if skipReason != "" {
+		e.skippedCount++
+		e.actions = append(e.actions, makeAction("skipped", skipReason))
+		return false
+	}
+	failMsg := func(err error) string {
+		prefix := map[string]string{"award": "领取奖励失败：", "recruit": "自动公招失败：", "infrast": "基建任务失败：", "mall": "信用收支失败："}[kind]
+		return prefix + err.Error()
+	}
+	spec, err := BuildScheduledTaskCommand(task, defaults)
+	if err != nil {
+		e.recordError(name, err)
+		e.actions = append(e.actions, makeAction("failed", failMsg(err)))
+		return false
+	}
+	checkpoint := ""
+	if s.options.TaskCallbacks != nil {
+		checkpoint = s.options.TaskCallbacks.Checkpoint(ctx)
+	}
+	stdout, _, runErr := s.runSpec(ctx, spec, task)
+	if runErr != nil && apperrors.IsTransientMAAUpdateFailure(runErr) && ctx.Err() == nil {
+		select {
+		case <-time.After(transientRetryDelay):
+			stdout, _, runErr = s.runSpec(ctx, spec, task)
+		case <-ctx.Done():
+		}
+	}
+	if runErr != nil {
+		if s.stopRequested(ctx) {
+			return true
+		}
+		e.recordError(name, runErr)
+		action := makeAction("failed", failMsg(runErr))
+		s.applySimpleTaskCallbacks(ctx, &action, kind, params, checkpoint, false)
+		e.actions = append(e.actions, action)
+		return false
+	}
+	s.recordSummary(e, name, stdout)
+	okMsg := map[string]string{
+		"award": "领取奖励流程已完成", "recruit": "自动公招流程已完成",
+		"infrast": fmt.Sprintf("基建流程已完成，按配置处理 %d 类设施", len(stringList(params["facility"]))),
+		"mall":    "信用收支流程已完成",
+	}[kind]
+	action := makeAction("success", okMsg)
+	s.applySimpleTaskCallbacks(ctx, &action, kind, params, checkpoint, true)
+	e.successCount++
+	e.actions = append(e.actions, action)
+	return !s.delay(ctx, 2*time.Second)
+}
+
+func (s *Service) applySimpleTaskCallbacks(ctx context.Context, action *TaskActionResult, kind string, params map[string]any, checkpoint string, overrideMsg bool) {
+	if s.options.TaskCallbacks == nil || checkpoint == "" {
+		return
+	}
+	logText := s.options.TaskCallbacks.Log(ctx, checkpoint)
+	if logText == "" {
+		return
+	}
+	switch kind {
+	case "recruit":
+		sm := maaresults.SummarizeRecruitCallbacks(logText, stringListParam(params, "preserve_tags"))
+		if !sm.Observed {
+			return
+		}
+		action.StartedCount, action.CollectedCount, action.ExpeditedCount, action.RefreshCount, action.HighestLevel, action.PreservedTags =
+			sm.StartedCount, sm.CollectedCount, sm.ExpeditedCount, sm.RefreshCount, sm.HighestLevel, sm.PreservedTags
+		if overrideMsg {
+			var p []string
+			if sm.StartedCount > 0 {
+				p = append(p, fmt.Sprintf("开始 %d 次招募", sm.StartedCount))
+			}
+			if sm.CollectedCount > 0 {
+				p = append(p, fmt.Sprintf("收取 %d 次结果", sm.CollectedCount))
+			}
+			if sm.ExpeditedCount > 0 {
+				p = append(p, fmt.Sprintf("加急 %d 次", sm.ExpeditedCount))
+			}
+			if sm.RefreshCount > 0 {
+				p = append(p, fmt.Sprintf("刷新 %d 次", sm.RefreshCount))
+			}
+			if sm.HighestLevel > 0 {
+				p = append(p, fmt.Sprintf("最高 %d 星组合", sm.HighestLevel))
+			}
+			switch {
+			case len(p) > 0:
+				action.Message = "公招处理完成：" + strings.Join(p, "；")
+			case len(sm.PreservedTags) > 0:
+				action.Message = "发现保留标签 " + strings.Join(sm.PreservedTags, "、") + "，已保留该槽位"
+			case sm.NoPermit:
+				action.Message = "招聘许可不足，未开始新的公招"
+			default:
+				action.Message = "自动公招流程已完成"
+			}
+		}
+	case "infrast":
+		sm := maaresults.SummarizeInfrastCallbacks(logText)
+		if !sm.Observed {
+			return
+		}
+		action.ObservedFacilities, action.RewardCollected, action.RotationApplied, action.DroneUsed = sm.ObservedFacilities, sm.RewardCollected, sm.RotationApplied, sm.DroneUsed
+		action.CluesReceived, action.CluesSent, action.ClueExchange = sm.CluesReceived, sm.CluesSent, sm.ClueExchange
+		action.TrainingContinued, action.TrainingCompleted, action.TrainingProcessing = sm.TrainingContinued, sm.TrainingCompleted, sm.TrainingProcessing
+		if overrideMsg {
+			var d []string
+			if sm.RewardCollected {
+				d = append(d, "已收取产物")
+			}
+			if sm.RotationApplied {
+				d = append(d, "已执行换班")
+			}
+			if sm.DroneUsed {
+				d = append(d, "已使用无人机")
+			}
+			if sm.CluesReceived > 0 {
+				d = append(d, fmt.Sprintf("收取 %d 次线索", sm.CluesReceived))
+			}
+			if sm.CluesSent > 0 {
+				d = append(d, fmt.Sprintf("赠送 %d 次线索", sm.CluesSent))
+			}
+			if sm.ClueExchange {
+				d = append(d, "已处理线索交流")
+			}
+			switch {
+			case sm.TrainingContinued:
+				d = append(d, "已继续专精训练")
+			case sm.TrainingCompleted:
+				d = append(d, "专精训练已完成")
+			case sm.TrainingProcessing:
+				d = append(d, "专精训练进行中")
+			}
+			if len(d) > 0 {
+				action.Message = "基建流程完成：" + strings.Join(d, "；")
+			} else if action.ConfiguredFacilities != nil && len(*action.ConfiguredFacilities) > 0 {
+				action.Message = fmt.Sprintf("基建流程已完成，按配置处理 %d 类设施", len(*action.ConfiguredFacilities))
+			} else {
+				action.Message = "基建流程已完成"
+			}
+		}
+	case "mall":
+		sm := maaresults.SummarizeMallCallbacks(logText)
+		if !sm.Observed {
+			return
+		}
+		action.VisitedCount, action.CreditCollected, action.PurchasedCount, action.NoMoney, action.VisitLimited, action.NoFriends =
+			sm.VisitedCount, sm.CreditCollected, sm.PurchasedCount, sm.NoMoney, sm.VisitLimited, sm.NoFriends
+		if overrideMsg {
+			var d []string
+			if sm.VisitedCount > 0 {
+				d = append(d, fmt.Sprintf("访问 %d 位好友", sm.VisitedCount))
+			}
+			if sm.CreditCollected {
+				d = append(d, "已领取信用")
+			}
+			if sm.PurchasedCount > 0 {
+				d = append(d, fmt.Sprintf("购买 %d 件商品", sm.PurchasedCount))
+			}
+			if sm.NoMoney {
+				d = append(d, "信用不足")
+			}
+			if sm.VisitLimited {
+				d = append(d, "好友访问已达上限")
+			}
+			if sm.NoFriends {
+				d = append(d, "暂无可访问好友")
+			}
+			if len(d) > 0 {
+				action.Message = "信用收支完成：" + strings.Join(d, "；")
+			} else {
+				action.Message = "信用收支流程已完成"
+			}
+		}
+	}
+}
+
+func (s *Service) executeStartup(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults) (bool, bool) {
+	name, params := taskName(task), taskParams(task)
+	launchGame := !isFalse(params["startGameEnabled"])
+	maxRetries := 0
+	if launchGame {
+		maxRetries = 2
+	}
+	spec, err := BuildScheduledTaskCommand(task, defaults)
+	if err != nil {
+		e.recordError(name, err)
+		e.actions = append(e.actions, TaskActionResult{Task: name, Action: "startup", Status: "failed", Message: err.Error()})
+		return false, true
+	}
+	ct := firstNonEmptyString(params["clientType"], defaults.ClientType, DefaultClientType)
+	if s.options.DeviceProbe != nil {
+		if err := s.options.DeviceProbe.TestConnection(ctx, defaults.ADBPath, defaults.Address); err != nil {
+			e.recordError(name, err)
+			e.actions = append(e.actions, TaskActionResult{Task: name, Action: "startup", Status: "failed", Message: "模拟器连接失败：" + err.Error()})
+			return false, true
+		}
+	}
+	var lastErr error
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if s.stopRequested(ctx) {
+			return true, false
+		}
+		if attempt > 0 && !s.delay(ctx, 3*time.Second) {
+			return true, false
+		}
+		if !launchGame && s.options.DeviceProbe != nil {
+			if running, fg, err := s.options.DeviceProbe.GameForeground(ctx, defaults.ADBPath, defaults.Address, ct); err != nil || !running {
+				lastErr = fmt.Errorf("启动游戏客户端未勾选，且游戏未在前台运行（当前应用：%s）", firstNonEmptyString(fg, "未知"))
+				continue
+			}
+		}
+		if _, _, runErr := s.runSpec(ctx, spec, task); runErr == nil {
+			if s.options.DeviceProbe != nil {
+				if running, fg, err := s.options.DeviceProbe.GameForeground(ctx, defaults.ADBPath, defaults.Address, ct); err != nil || !running {
+					lastErr = fmt.Errorf("游戏未在前台，当前应用：%s", firstNonEmptyString(fg, "未知"))
+					continue
+				}
+				if err := s.options.DeviceProbe.CaptureScreen(ctx, defaults.ADBPath, defaults.Address); err != nil {
+					lastErr = fmt.Errorf("游戏截图校验失败：%w", err)
+					continue
+				}
+			}
+			acc := stringField(params, "accountName")
+			msg := "仅建立 MAA 连接，游戏已在前台运行"
+			switch {
+			case launchGame && acc != "":
+				msg = fmt.Sprintf("游戏已启动，账号 %s 已匹配", acc)
+			case launchGame:
+				msg = "游戏已启动并进入前台"
+			case acc != "":
+				msg = fmt.Sprintf("游戏已在前台，账号 %s 已匹配", acc)
+			}
+			e.successCount++
+			e.actions = append(e.actions, TaskActionResult{Task: name, Action: "startup", Status: "success", Message: msg})
+			return false, false
+		} else {
+			if s.stopRequested(ctx) {
+				return true, false
+			}
+			lastErr = runErr
+		}
+	}
+	if lastErr == nil {
+		lastErr = apperrors.New("SCHEDULER_STARTUP_FAILED", "启动游戏失败")
+	}
+	e.recordError(name, lastErr)
+	e.actions = append(e.actions, TaskActionResult{Task: name, Action: "startup", Status: "failed", Message: lastErr.Error()})
+	return false, true
+}
+
+func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults, commandID string) bool {
+	name := taskName(task)
+	if commandID == "closedown" && !e.startupFailed && boolField(taskParams(task), "recognizeDepotBeforeClose") && s.options.DepotRecognizer != nil {
+		tc := map[string]any{"name": "仓库识别", "type": "Depot", "params": map[string]any{"enable": true}}
+		if defaults.ClientType != "" {
+			tc["client_type"] = defaults.ClientType
+		}
+		if _, err := s.executor.RunTask(ctx, tc, true); err == nil {
+			_ = s.options.DepotRecognizer.RecognizeDepot(ctx)
+		}
+	}
+	spec, err := BuildScheduledTaskCommand(task, defaults)
+	if err != nil {
+		e.recordError(name, err)
+		if commandID == "closedown" {
+			e.actions = append(e.actions, TaskActionResult{Task: name, Action: "closedown", Status: "failed", Message: "关闭游戏失败：" + err.Error()})
+		}
+		return false
+	}
+	stdout, _, runErr := s.runSpec(ctx, spec, task)
+	if s.stopRequested(ctx) {
+		return true
+	}
+	if runErr != nil {
+		if commandID == "closedown" {
+			e.actions = append(e.actions, TaskActionResult{Task: name, Action: "closedown", Status: "failed", Message: "关闭游戏失败：" + runErr.Error()})
+		}
+		e.recordError(name, runErr)
+		return false
+	}
+	if commandID == "closedown" {
+		e.actions = append(e.actions, TaskActionResult{Task: name, Action: "closedown", Status: "success", Message: "游戏客户端已关闭"})
+	}
+	e.successCount++
+	s.recordSummary(e, name, stdout)
+	d := 2 * time.Second
+	if commandID == "closedown" {
+		d = 3 * time.Second
+	}
+	return !s.delay(ctx, d)
+}
+
+func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults) bool {
+	if s.options.ResolveStage != nil {
+		params := copyMap(taskParams(task))
+		ct := firstNonEmptyString(params["clientType"], params["client_type"], defaults.ClientType)
+		if st, ok := params["stage"].(string); ok {
+			params["stage"] = s.options.ResolveStage(st, ct)
+		}
+		if stages, ok := params["stages"].([]any); ok {
+			resolved := make([]any, 0, len(stages))
+			for _, raw := range stages {
+				switch t := raw.(type) {
+				case string:
+					resolved = append(resolved, s.options.ResolveStage(t, ct))
+				case map[string]any:
+					it := copyMap(t)
+					if st, ok := it["stage"].(string); ok {
+						it["stage"] = s.options.ResolveStage(st, ct)
+					}
+					resolved = append(resolved, it)
+				default:
+					resolved = append(resolved, raw)
+				}
+			}
+			params["stages"] = resolved
+		}
+		task = copyMap(task)
+		task["params"] = params
+	}
+	spec, err := BuildScheduledTaskCommand(task, defaults)
+	if err != nil {
+		name := taskName(task)
+		e.recordError(name, err)
+		e.actions = append(e.actions, buildFightAction(name, configuredFightStage(task), nil, "", err, ""))
+		return false
+	}
+	name, start := taskName(task), len(e.actions)
+	if spec.TaskConfig != nil || len(spec.Args) == 0 {
+		stage := ""
+		if spec.TaskConfig != nil {
+			stage = configuredFightStage(task)
+		}
+		stopped, _ := s.runFightAttempt(ctx, e, task, spec, name, stage)
+		if stopped {
+			return true
+		}
+		e.countFightActions(start)
+		return !s.delay(ctx, 2*time.Second)
+	}
+	entries := parseStageEntries(spec.Args[0])
+	if len(entries) == 0 {
+		stopped, _ := s.runFightAttempt(ctx, e, task, spec, name, "")
+		if stopped {
+			return true
+		}
+		e.countFightActions(start)
+		return !s.delay(ctx, 2*time.Second)
+	}
+
+	sanityDepleted, stopped := false, false
+	for i, entry := range entries {
+		if s.stopRequested(ctx) {
+			stopped = true
+			break
+		}
+		display := fmt.Sprintf("%s (%s)", name, entry.Stage)
+		if sanityDepleted {
+			e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, "理智已耗尽"))
+			continue
+		}
+		if s.options.StageOpenChecker != nil {
+			if open, reason := s.options.StageOpenChecker.IsStageOpen(entry.Stage, s.connectionDefaults().ClientType); !open {
+				e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, firstNonEmptyString(reason, "关卡今日未开放")))
+				continue
+			}
+		}
+		rest := spec.Args[1:]
+		args := []string{entry.Stage}
+		if entry.Times != "" {
+			if !slices.Contains(rest, "--times") {
+				args = append(args, "--times", entry.Times)
+			}
+			for j := 0; j < len(rest); j++ {
+				if strings.HasPrefix(rest[j], "--series=") {
+					continue
+				}
+				if rest[j] == "--series" {
+					j++
+					continue
+				}
+				args = append(args, rest[j])
+			}
+		} else {
+			args = append(args, rest...)
+		}
+		stageSpec := spec
+		stageSpec.Args = args
+		var depleted bool
+		stopped, depleted = s.runFightAttempt(ctx, e, task, stageSpec, display, entry.Stage)
+		if stopped {
+			break
+		}
+		if depleted {
+			sanityDepleted = true
+		}
+		if i < len(entries)-1 && !s.delay(ctx, 2*time.Second) {
+			stopped = true
+			break
+		}
+	}
+	e.countFightActions(start)
+	if stopped {
+		return true
+	}
+	return !s.delay(ctx, 2*time.Second)
+}
+
+func (s *Service) runFightAttempt(ctx context.Context, e *flowExecution, task map[string]any, spec CommandSpec, displayName, stage string) (stopped, depleted bool) {
+	checkpoint := ""
+	if s.options.FightCallbacks != nil {
+		checkpoint = s.options.FightCallbacks.Checkpoint(ctx)
+	}
+	stdout, stderr, runErr := s.runSpec(ctx, spec, task)
+	if s.stopRequested(ctx) {
+		return true, false
+	}
+	if runErr != nil {
+		action := buildFightAction(displayName, stage, nil, stdout+stderr, runErr, "")
+		e.addFightAction(action)
+		return false, action.SanityDepleted
+	}
+	e.reports = append(e.reports, GetFightReportResults(task, stage, stdout, stderr)...)
+	summary := s.recordSummary(e, displayName, stdout)
+	summary = s.mergeFightCallbacks(e, ctx, checkpoint, displayName, summary)
+	s.recordDrops(summary, e.scheduleID)
+	action := buildFightAction(displayName, stage, summary, stdout+stderr, nil, "")
+	e.addFightAction(action)
+	return false, action.SanityDepleted
+}
+
+func (s *Service) recordSummary(e *flowExecution, name, stdout string) *TaskSummary {
+	if stdout == "" {
+		return nil
+	}
+	sm := ParseTaskSummary(name, stdout)
+	if sm != nil {
+		e.summaries = append(e.summaries, *sm)
+	}
+	return sm
+}
+
+func (s *Service) mergeFightCallbacks(e *flowExecution, ctx context.Context, checkpoint, name string, summary *TaskSummary) *TaskSummary {
+	if checkpoint == "" || s.options.FightCallbacks == nil {
+		return summary
+	}
+	res := s.options.FightCallbacks.Summary(ctx, checkpoint)
+	if res == nil {
+		return summary
+	}
+	created := summary == nil
+	if created {
+		summary = &TaskSummary{Task: name}
+	}
+	if summary.Stage == "" && res.Stage != "" {
+		summary.Stage = res.Stage
+	}
+	if len(res.Items) > 0 {
+		summary.DropItems = slices.Clone(res.Items)
+		parts := make([]string, 0, len(res.Items))
+		for _, it := range res.Items {
+			parts = append(parts, it.Name+" × "+strconv.FormatFloat(it.Count, 'f', -1, 64))
+		}
+		summary.Drops = strings.Join(parts, ", ")
+	}
+	if res.SanityUsed > 0 {
+		summary.Sanity = res.SanityUsed
+	}
+	if res.Battles > 0 {
+		summary.Times = strconv.Itoa(res.Battles)
+	}
+	if created && !summaryHasContent(summary) {
+		return nil
+	}
+	if created {
+		e.summaries = append(e.summaries, *summary)
+	}
+	return summary
+}
+
+func (s *Service) recordDrops(summary *TaskSummary, scheduleID string) {
+	if summary == nil || summary.Stage == "" || s.options.DropRecorder == nil {
+		return
+	}
+	times := 1.0
+	if n, ok := configuredNumber(summary.Times); ok && n > 1 {
+		times = n
+	}
+	items := make([]any, 0, len(summary.DropItems))
+	for _, it := range summary.DropItems {
+		items = append(items, map[string]any{"name": it.Name, "count": it.Count})
+	}
+	med, _ := configuredNumber(summary.Medicine)
+	stone, _ := configuredNumber(summary.Stone)
+	payload := map[string]any{
+		"stage": summary.Stage, "times": times, "items": items,
+		"sanity": math.Max(0, summary.Sanity), "medicine": math.Max(0, med), "stone": math.Max(0, stone),
+	}
+	if err := s.options.DropRecorder.RecordDrops(payload); err != nil {
+		s.logger.Error("掉落记录保存失败", "scheduleId", scheduleID, "error", err.Error())
+	}
+}
+
+func configuredFightStage(task map[string]any) string {
+	params := taskParams(task)
+	if stages, ok := params["stages"].([]any); ok && len(stages) > 0 {
+		if st := stringField(jsval.Record(stages[0]), "stage"); st != "" {
+			return st
+		}
+	}
+	return stringField(params, "stage")
+}
+
+func parseStageEntries(input string) []NormalizedFightStage {
+	var out []NormalizedFightStage
+	for _, entry := range strings.Split(input, ",") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		stage, rawTimes, hasTimes := strings.Cut(entry, ":")
+		stage = strings.TrimSpace(stage)
+		if stage == "" {
+			continue
+		}
+		var times string
+		var timesRaw any
+		if hasTimes {
+			times = strings.TrimSpace(rawTimes)
+			timesRaw = times
+		}
+		out = append(out, NormalizedFightStage{Stage: stage, Times: times, TimesRaw: timesRaw})
+	}
+	return out
+}
+
+func stringList(v any) []string {
+	switch t := v.(type) {
+	case []string:
+		return slices.Clone(t)
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func uniqueNonEmpty(vals []string) []string {
+	out, seen := make([]string, 0, len(vals)), map[string]bool{}
+	for _, v := range vals {
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func stringListParam(params map[string]any, key string) []string {
+	var raw []string
+	if s, ok := params[key].(string); ok {
+		raw = strings.Split(s, ",")
+	} else {
+		raw = stringList(params[key])
+	}
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

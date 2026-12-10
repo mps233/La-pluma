@@ -17,9 +17,20 @@ import (
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
+	"github.com/mps233/la-pluma/go/internal/util/timefmt"
 )
 
-// DataOptions configures the mastery data service.
+const (
+	defaultClientType  = "Official"
+	minimumCLIVersion  = "0.7.8"
+	minimumCoreVersion = "6.21.4"
+)
+
+var (
+	clientTypeNames = map[string]string{"official": "Official", "bilibili": "Bilibili", "txwy": "txwy", "yostaren": "YostarEN", "yostarjp": "YostarJP", "yostarkr": "YostarKR"}
+	roleNames       = map[string]string{"PIONEER": "Pioneer", "WARRIOR": "Warrior", "SNIPER": "Sniper", "TANK": "Tank", "MEDIC": "Medic", "SUPPORT": "Support", "CASTER": "Caster", "SPECIAL": "Special"}
+)
+
 type DataOptions struct {
 	Paths    config.Paths
 	Logger   *slog.Logger
@@ -27,8 +38,6 @@ type DataOptions struct {
 	Material *MaterialDatabase
 }
 
-// DataService reads generated mastery data and joins it with OperBox, depot
-// and battle-data fixtures. It performs no MAA or device side effects.
 type DataService struct {
 	paths            config.Paths
 	logger           *slog.Logger
@@ -36,20 +45,31 @@ type DataService struct {
 	materialOverride *MaterialDatabase
 }
 
+type BattleRecord struct{ Name, NameEN, NameJP, NameKR, NameTW *string }
+type MaterialItem struct{ Name, IconID string }
+type MaterialDatabase struct{ Items map[string]MaterialItem }
+
+type CatalogOptions struct {
+	ClientType, Search string
+	Rarity             *int
+	Status             MasteryCandidateStatus
+	Limit              int
+}
+
+type OperatorDetailOptions struct {
+	ClientType    string
+	DeclaredLevel int
+}
+
 type operBoxOperator struct {
-	ID          string
-	Name        string
-	Rarity      *float64
-	Elite       *float64
-	Level       *float64
-	OwnTrue     bool
-	OwnNotFalse bool
+	ID, Name             string
+	Rarity, Elite, Level *float64
+	OwnTrue, OwnNotFalse bool
 }
 
 type operBoxFile struct {
-	Data      []operBoxOperator
-	AllOpers  []operBoxOperator
-	Timestamp *string
+	Data, AllOpers []operBoxOperator
+	Timestamp      *string
 }
 
 type depotFile struct {
@@ -57,594 +77,280 @@ type depotFile struct {
 	Timestamp *string
 }
 
-// BattleRecord is one battle_data.json character entry.
-type BattleRecord struct {
-	Name   *string
-	NameEN *string
-	NameJP *string
-	NameKR *string
-	NameTW *string
-}
-
-type battleDataFile struct {
-	Chars map[string]*BattleRecord
-}
-
-// MaterialItem is the subset of MaaResource item data used by mastery views.
-type MaterialItem struct {
-	Name   string
-	IconID string
-}
-
-// MaterialDatabase is the MaaResource item index used for icon/name fallbacks.
-type MaterialDatabase struct {
-	Items map[string]MaterialItem
-}
-
-// NewDataService returns a data service using config.Paths.
-func NewDataService(options DataOptions) *DataService {
-	logger := options.Logger
-	if logger == nil {
-		logger = slog.Default()
+func NewDataService(o DataOptions) *DataService {
+	s := &DataService{paths: o.Paths, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() }, materialOverride: o.Material}
+	if o.Logger != nil {
+		s.logger = o.Logger
 	}
-	now := options.Now
-	if now == nil {
-		now = func() time.Time { return time.Now().UTC() }
+	if o.Now != nil {
+		s.now = o.Now
 	}
-	return &DataService{
-		paths:            options.Paths,
-		logger:           logger,
-		now:              now,
-		materialOverride: options.Material,
-	}
+	return s
 }
 
-// MasteryDataPath is the generated mastery data file.
 func (s *DataService) MasteryDataPath() string {
 	return filepath.Join(s.paths.DataDir, "operator-mastery.json")
 }
+func (s *DataService) OperBoxPath() string { return s.paths.OperBoxPath() }
+func (s *DataService) DepotPath() string   { return s.paths.DepotPath() }
 
-// OperBoxPath is the OperBox snapshot file.
-func (s *DataService) OperBoxPath() string {
-	return s.paths.OperBoxPath()
-}
-
-// DepotPath is the depot snapshot file.
-func (s *DataService) DepotPath() string {
-	return s.paths.DepotPath()
-}
-
-func (s *DataService) battleDataPath() string {
-	return filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json")
-}
-
-func (s *DataService) itemIndexPath() string {
-	return filepath.Join(s.paths.MaaDataDir, "resource", "item_index.json")
-}
-
-func (s *DataService) itemTablePath() string {
-	return filepath.Join(s.paths.MaaDataDir, "resource", "gamedata", "excel", "item_table.json")
-}
-
-// NormalizeMasteryData mirrors normalizeMasteryData. It returns nil when the
-// root or operators table is not an object, or when no valid skills remain.
 func NormalizeMasteryData(raw any) *MasteryDataFile {
-	record, ok := asRecord(raw)
-	if !ok {
+	rec := jsval.Record(raw)
+	ops := jsval.Record(rec["operators"])
+	if ops == nil {
 		return nil
 	}
-	operators, ok := asRecord(record["operators"])
-	if !ok {
-		return nil
-	}
-
-	normalized := make(map[string]OperatorMastery, len(operators))
-	for id, rawOperator := range operators {
-		operator, ok := asRecord(rawOperator)
-		if !ok {
+	normalized := make(map[string]OperatorMastery, len(ops))
+	for id, rawOp := range ops {
+		op := jsval.Record(rawOp)
+		if op == nil {
 			continue
 		}
-		if _, ok := operator["id"].(string); !ok {
+		if _, ok := op["id"].(string); !ok {
 			continue
 		}
-		skills := make([]OperatorSkill, 0)
-		for _, rawSkill := range arrayItems(operator["skills"]) {
-			skill, ok := asRecord(rawSkill)
-			if !ok {
+		var skills []OperatorSkill
+		for _, rawSk := range jsval.Array(op["skills"]) {
+			sk := jsval.Record(rawSk)
+			skID, ok := sk["skillId"].(string)
+			idx, idxOK := jsval.FiniteNumberOrNull(sk["index"])
+			if !ok || !idxOK || idx < 1 {
 				continue
 			}
-			skillID, ok := skill["skillId"].(string)
-			if !ok {
-				continue
-			}
-			index, ok := jsval.FiniteNumberOrNull(skill["index"])
-			if !ok || index < 1 {
-				continue
-			}
-			mastery := make([]MasteryLevel, 0)
-			for _, rawLevel := range arrayItems(skill["mastery"]) {
-				level, ok := asRecord(rawLevel)
-				if !ok {
+			var levels []MasteryLevel
+			for _, rawLvl := range jsval.Array(sk["mastery"]) {
+				lvl := jsval.Record(rawLvl)
+				lvlNum, ok := jsval.FiniteNumberOrNull(lvl["level"])
+				if !ok || lvlNum < 1 {
 					continue
 				}
-				levelNumber, ok := jsval.FiniteNumberOrNull(level["level"])
-				if !ok || levelNumber < 1 {
-					continue
-				}
-				materials := make([]MasteryMaterial, 0)
-				for _, rawMaterial := range arrayItems(level["materials"]) {
-					material, ok := asRecord(rawMaterial)
-					if !ok || material["id"] == nil {
+				mats := []MasteryMaterial{}
+				for _, rawMat := range jsval.Array(lvl["materials"]) {
+					m := jsval.Record(rawMat)
+					cnt, ok := jsval.FiniteNumberOrNull(m["count"])
+					if m == nil || m["id"] == nil || !ok || cnt <= 0 {
 						continue
 					}
-					count, ok := jsval.FiniteNumberOrNull(material["count"])
-					if !ok || count <= 0 {
-						continue
-					}
-					name, ok := material["name"].(string)
-					if !ok || name == "" {
-						name = jsval.StringOrNullish(material["id"])
-					}
-					materials = append(materials, MasteryMaterial{
-						ID:    jsval.StringOrNullish(material["id"]),
-						Name:  name,
-						Count: count,
-					})
+					mid := jsval.StringOrNullish(m["id"])
+					mats = append(mats, MasteryMaterial{ID: mid, Name: nonEmptyStr(jsval.Text(m["name"]), mid), Count: cnt})
 				}
-				entry := MasteryLevel{Level: levelNumber, Materials: materials}
-				if unlock, ok := asRecord(level["unlock"]); ok {
-					normalizedUnlock := &MasteryUnlock{}
-					if phase, ok := unlock["phase"].(string); ok {
-						normalizedUnlock.Phase = &phase
-					}
-					if rawLevel, ok := jsval.FiniteNumberOrNull(unlock["level"]); ok {
-						if _, present := unlock["level"]; present {
-							normalizedUnlock.Level = &rawLevel
-						}
-					}
-					entry.Unlock = normalizedUnlock
+				entry := MasteryLevel{Level: lvlNum, Materials: mats}
+				if u := jsval.Record(lvl["unlock"]); u != nil {
+					entry.Unlock = &MasteryUnlock{Phase: optStr(u, "phase"), Level: optPresentNum(u, "level")}
 				}
-				mastery = append(mastery, entry)
+				levels = append(levels, entry)
 			}
-			if len(mastery) == 0 {
-				continue
+			if len(levels) > 0 {
+				skills = append(skills, OperatorSkill{Index: idx, SkillID: skID, Name: nonEmptyStr(jsval.Text(sk["name"]), skID), IconID: optStr(sk, "iconId"), Mastery: levels})
 			}
-			name, ok := skill["name"].(string)
-			if !ok || name == "" {
-				name = skillID
-			}
-			iconID, ok := skill["iconId"].(string)
-			skills = append(skills, OperatorSkill{
-				Index:   index,
-				SkillID: skillID,
-				Name:    name,
-				IconID:  optionalString(iconID, ok),
-				Mastery: mastery,
-			})
 		}
 		if len(skills) == 0 {
 			continue
 		}
-		name, ok := operator["name"].(string)
-		if !ok || name == "" {
-			name = id
-		}
-		profession, ok := operator["profession"].(string)
+		prof, ok := op["profession"].(string)
 		if !ok {
-			profession = "未知"
+			prof = "未知"
 		}
-		professionID, ok := operator["professionId"].(string)
+		profID, ok := op["professionId"].(string)
 		if !ok {
-			professionID = "UNKNOWN"
+			profID = "UNKNOWN"
 		}
-		normalized[id] = OperatorMastery{
-			ID:           id,
-			Name:         name,
-			Rarity:       finiteNumber(operator["rarity"]),
-			Profession:   profession,
-			ProfessionID: professionID,
-			Skills:       skills,
-		}
+		rarity, _ := jsval.FiniteNumberOrNull(op["rarity"])
+		normalized[id] = OperatorMastery{ID: id, Name: nonEmptyStr(jsval.Text(op["name"]), id), Rarity: rarity, Profession: prof, ProfessionID: profID, Skills: skills}
 	}
-
-	metadata, ok := asRecord(record["metadata"])
-	if !ok {
-		metadata = map[string]any{}
+	meta := jsval.Record(rec["metadata"])
+	if meta == nil {
+		meta = map[string]any{}
 	}
-	return &MasteryDataFile{Operators: normalized, Metadata: metadata}
+	return &MasteryDataFile{Operators: normalized, Metadata: meta}
 }
 
-func optionalString(value string, ok bool) *string {
-	if !ok {
-		return nil
-	}
-	return &value
-}
-
-func finiteNumber(value any) float64 {
-	parsed, ok := jsval.FiniteNumberOrNull(value)
-	if !ok {
-		return 0
-	}
-	return parsed
-}
-
-func arrayItems(value any) []any {
-	array, ok := asArray(value)
-	if !ok {
-		return nil
-	}
-	return array
-}
-
-// LoadMasteryData reads and normalizes operator-mastery.json. A missing or
-// empty file is AGENT_MASTERY_DATA_MISSING; unreadable or malformed data is
-// AGENT_MASTERY_DATA_UNAVAILABLE. Both are retryable 503 errors.
 func (s *DataService) LoadMasteryData() (*MasteryDataFile, error) {
 	path := s.MasteryDataPath()
 	raw, err := jsonstore.Read(path, nil)
 	if err != nil {
-		return nil, apperrors.WithStatus(
-			"AGENT_MASTERY_DATA_UNAVAILABLE",
-			"专精数据读取失败："+err.Error(),
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"path": path},
-		)
+		return nil, dataUnavailableErr(path, err)
 	}
-	normalized := NormalizeMasteryData(raw)
-	if normalized == nil {
-		return nil, apperrors.WithStatus(
-			"AGENT_MASTERY_DATA_MISSING",
-			"专精数据不可用，请重新安装或更新应用后重试",
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"path": path},
-		)
+	norm := NormalizeMasteryData(raw)
+	if norm == nil {
+		return nil, apperrors.WithStatus("AGENT_MASTERY_DATA_MISSING", "专精数据不可用，请重新安装或更新应用后重试", http.StatusServiceUnavailable, true, map[string]any{"path": path})
 	}
-	return normalized, nil
+	return norm, nil
 }
 
 func (s *DataService) loadOperBox() (*operBoxFile, error) {
 	path := s.OperBoxPath()
-	value, err := jsonstore.Read(path, map[string]any{})
+	val, err := jsonstore.Read(path, map[string]any{})
 	if err != nil {
-		return nil, apperrors.WithStatus(
-			"AGENT_MASTERY_DATA_UNAVAILABLE",
-			"专精数据读取失败："+err.Error(),
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"path": path},
-		)
+		return nil, dataUnavailableErr(path, err)
 	}
-	document, err := snapshot.DecodeOperBox(value)
+	doc, err := snapshot.DecodeOperBox(val)
 	if err != nil {
-		return nil, apperrors.WithStatus(
-			"AGENT_MASTERY_DATA_UNAVAILABLE",
-			"专精数据读取失败："+err.Error(),
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"path": path},
-		)
+		return nil, dataUnavailableErr(path, err)
 	}
-	result := &operBoxFile{}
-	for _, raw := range document.Data {
-		if operator, ok := normalizeOperBoxOperator(raw); ok {
-			result.Data = append(result.Data, operator)
-		}
-	}
-	for _, entry := range document.AllOpers {
-		if entry.ID == "" {
+	res := &operBoxFile{}
+	for _, raw := range doc.Data {
+		r := jsval.Record(raw)
+		id, ok := r["id"].(string)
+		if !ok {
 			continue
 		}
-		rarity := entry.Rarity
-		result.AllOpers = append(result.AllOpers, operBoxOperator{
-			ID:          entry.ID,
-			Name:        entry.Name,
-			Rarity:      &rarity,
-			OwnTrue:     entry.Own,
-			OwnNotFalse: entry.Own,
+		ownRaw, hasOwn := r["own"]
+		res.Data = append(res.Data, operBoxOperator{
+			ID: id, Name: jsval.Text(r["name"]), Rarity: optPresentNum(r, "rarity"), Elite: optPresentNum(r, "elite"), Level: optPresentNum(r, "level"),
+			OwnTrue: hasOwn && ownRaw == true, OwnNotFalse: !(hasOwn && ownRaw == false),
 		})
 	}
-	if document.Timestamp != "" {
-		timestamp := document.Timestamp
-		result.Timestamp = &timestamp
-	}
-	return result, nil
-}
-
-func normalizeOperBoxOperator(value any) (operBoxOperator, bool) {
-	record, ok := asRecord(value)
-	if !ok {
-		return operBoxOperator{}, false
-	}
-	id, ok := record["id"].(string)
-	if !ok {
-		return operBoxOperator{}, false
-	}
-	operator := operBoxOperator{ID: id}
-	if name, ok := record["name"].(string); ok {
-		operator.Name = name
-	}
-	if rarity, ok := jsval.FiniteNumberOrNull(record["rarity"]); ok {
-		if _, present := record["rarity"]; present {
-			operator.Rarity = &rarity
+	for _, e := range doc.AllOpers {
+		if e.ID != "" {
+			r := e.Rarity
+			res.AllOpers = append(res.AllOpers, operBoxOperator{ID: e.ID, Name: e.Name, Rarity: &r, OwnTrue: e.Own, OwnNotFalse: e.Own})
 		}
 	}
-	ownRaw, hasOwn := record["own"]
-	ownFalse := hasOwn && ownRaw == false
-	operator.OwnTrue = hasOwn && ownRaw == true
-	operator.OwnNotFalse = !ownFalse
-	if elite, ok := jsval.FiniteNumberOrNull(record["elite"]); ok {
-		if _, present := record["elite"]; present {
-			operator.Elite = &elite
-		}
+	if doc.Timestamp != "" {
+		ts := doc.Timestamp
+		res.Timestamp = &ts
 	}
-	if level, ok := jsval.FiniteNumberOrNull(record["level"]); ok {
-		if _, present := record["level"]; present {
-			operator.Level = &level
-		}
-	}
-	return operator, true
+	return res, nil
 }
 
 func (s *DataService) loadDepot() (*depotFile, error) {
 	path := s.DepotPath()
-	value, err := jsonstore.Read(path, map[string]any{})
+	val, err := jsonstore.Read(path, map[string]any{})
 	if err != nil {
-		return nil, apperrors.WithStatus(
-			"AGENT_MASTERY_DATA_UNAVAILABLE",
-			"专精数据读取失败："+err.Error(),
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"path": path},
-		)
+		return nil, dataUnavailableErr(path, err)
 	}
-	document, err := snapshot.DecodeDepot(value)
+	doc, err := snapshot.DecodeDepot(val)
 	if err != nil {
-		return nil, apperrors.WithStatus(
-			"AGENT_MASTERY_DATA_UNAVAILABLE",
-			"专精数据读取失败："+err.Error(),
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"path": path},
-		)
+		return nil, dataUnavailableErr(path, err)
 	}
-	result := &depotFile{Items: map[string]float64{}}
-	for _, item := range document.Items {
-		if item.ID == "" {
-			continue
+	res := &depotFile{Items: map[string]float64{}}
+	for _, it := range doc.Items {
+		if it.ID != "" {
+			res.Items[it.ID] = numberOr(it.Count, 0)
 		}
-		result.Items[item.ID] = numberOr(item.Count, 0)
 	}
-	if document.Timestamp != "" {
-		timestamp := document.Timestamp
-		result.Timestamp = &timestamp
+	if doc.Timestamp != "" {
+		ts := doc.Timestamp
+		res.Timestamp = &ts
 	}
-	return result, nil
+	return res, nil
 }
 
-func (s *DataService) loadBattleData() *battleDataFile {
-	value, err := jsonstore.Read(s.battleDataPath(), map[string]any{})
-	if err != nil {
-		return &battleDataFile{Chars: map[string]*BattleRecord{}}
+func (s *DataService) loadBattleData() map[string]*BattleRecord {
+	val, err := jsonstore.Read(filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json"), map[string]any{})
+	chars := jsval.Record(jsval.Record(val)["chars"])
+	if err != nil || chars == nil {
+		return map[string]*BattleRecord{}
 	}
-	record, ok := asRecord(value)
-	if !ok {
-		return &battleDataFile{Chars: map[string]*BattleRecord{}}
-	}
-	chars, ok := asRecord(record["chars"])
-	if !ok {
-		return &battleDataFile{Chars: map[string]*BattleRecord{}}
-	}
-	result := &battleDataFile{Chars: make(map[string]*BattleRecord, len(chars))}
+	out := make(map[string]*BattleRecord, len(chars))
 	for id, raw := range chars {
-		entry, ok := asRecord(raw)
-		if !ok {
-			result.Chars[id] = &BattleRecord{}
-			continue
-		}
-		battle := &BattleRecord{}
-		battle.Name = recordString(entry, "name")
-		battle.NameEN = recordString(entry, "name_en")
-		battle.NameJP = recordString(entry, "name_jp")
-		battle.NameKR = recordString(entry, "name_kr")
-		battle.NameTW = recordString(entry, "name_tw")
-		result.Chars[id] = battle
+		e := jsval.Record(raw)
+		out[id] = &BattleRecord{Name: optStr(e, "name"), NameEN: optStr(e, "name_en"), NameJP: optStr(e, "name_jp"), NameKR: optStr(e, "name_kr"), NameTW: optStr(e, "name_tw")}
 	}
-	return result
+	return out
 }
 
-func recordString(record map[string]any, key string) *string {
-	value, ok := record[key].(string)
-	if !ok {
-		return nil
-	}
-	return &value
-}
-
-// loadMaterialDatabase mirrors buildMaaMaterialDatabase for names and icons.
 func (s *DataService) loadMaterialDatabase() *MaterialDatabase {
 	if s.materialOverride != nil {
 		return s.materialOverride
 	}
-	indexValue, indexErr := jsonstore.Read(s.itemIndexPath(), map[string]any{})
-	tableValue, tableErr := jsonstore.Read(s.itemTablePath(), map[string]any{})
-	database := &MaterialDatabase{Items: map[string]MaterialItem{}}
-	if indexErr != nil {
-		return database
+	dir := filepath.Join(s.paths.MaaDataDir, "resource")
+	idxVal, err := jsonstore.Read(filepath.Join(dir, "item_index.json"), map[string]any{})
+	db := &MaterialDatabase{Items: map[string]MaterialItem{}}
+	index := jsval.Record(idxVal)
+	if err != nil || index == nil {
+		return db
 	}
-	index, ok := asRecord(indexValue)
-	if !ok {
-		return database
-	}
-	tableItems := map[string]any{}
-	if tableErr == nil {
-		if table, ok := asRecord(tableValue); ok {
-			if items, ok := asRecord(table["items"]); ok {
-				tableItems = items
-			}
-		}
-	}
+	tblVal, _ := jsonstore.Read(filepath.Join(dir, "gamedata", "excel", "item_table.json"), map[string]any{})
+	tableItems := jsval.Record(jsval.Record(tblVal)["items"])
 	for id, raw := range index {
-		item, _ := asRecord(raw)
-		tableItem, _ := asRecord(tableItems[id])
-		name := ""
-		if item != nil {
-			if value, ok := item["name"].(string); ok && value != "" {
-				name = value
-			}
+		it, ti := jsval.Record(raw), jsval.Record(tableItems[id])
+		db.Items[id] = MaterialItem{
+			Name:   nonEmptyStr(jsval.Text(it["name"]), jsval.Text(ti["name"]), "物品_"+id),
+			IconID: nonEmptyStr(jsval.Text(ti["iconId"]), id),
 		}
-		if name == "" && tableItem != nil {
-			if value, ok := tableItem["name"].(string); ok && value != "" {
-				name = value
-			}
-		}
-		if name == "" {
-			name = "物品_" + id
-		}
-		iconID := id
-		if tableItem != nil {
-			if value, ok := tableItem["iconId"].(string); ok && value != "" {
-				iconID = value
-			}
-		}
-		database.Items[id] = MaterialItem{Name: name, IconID: iconID}
 	}
-	return database
+	return db
 }
 
-type ownedMaps struct {
-	details  map[string]operBoxOperator
-	ownedIDs map[string]bool
-}
-
-func buildOwnedMaps(operBox *operBoxFile) ownedMaps {
-	result := ownedMaps{
-		details:  make(map[string]operBoxOperator, len(operBox.Data)),
-		ownedIDs: map[string]bool{},
-	}
-	for _, operator := range operBox.Data {
-		result.details[operator.ID] = operator
-	}
-	for _, operator := range operBox.AllOpers {
-		if operator.OwnTrue {
-			result.ownedIDs[operator.ID] = true
-		}
-	}
-	for id, operator := range result.details {
-		if operator.OwnNotFalse {
-			result.ownedIDs[id] = true
-		}
-	}
-	return result
-}
-
-func candidateFromRecord(
-	operator OperatorMastery,
-	owned ownedMaps,
-	battleChars map[string]*BattleRecord,
-	clientType string,
-) MasteryCandidate {
-	detail, hasDetail := owned.details[operator.ID]
-	ownedFlag := owned.ownedIDs[operator.ID]
-	ownedStateKnown := hasDetail || !ownedFlag
-	currentElite := 0.0
-	currentLevel := 0.0
-	if hasDetail {
-		if detail.Elite != nil {
-			currentElite = finiteNumber(*detail.Elite)
-		}
-		if detail.Level != nil {
-			currentLevel = finiteNumber(*detail.Level)
-		}
-	}
-	nameForMaa, _ := BattleName(battleChars[operator.ID], clientType)
-	name := operator.Name
-	if nameForMaa != nil && *nameForMaa != "" {
-		name = *nameForMaa
-	} else if hasDetail && detail.Name != "" {
-		name = detail.Name
-	}
-
-	var disabledReason *string
-	switch {
-	case !ownedFlag:
-		reason := "unowned"
-		disabledReason = &reason
-	case !ownedStateKnown:
-		reason := "state_unknown"
-		disabledReason = &reason
-	case currentElite < 2:
-		reason := "not_elite2"
-		disabledReason = &reason
-	case len(operator.Skills) == 0:
-		reason := "no_skills"
-		disabledReason = &reason
-	}
-
-	rarity := operator.Rarity
-	if hasDetail && detail.Rarity != nil && *detail.Rarity != 0 {
-		rarity = finiteNumber(*detail.Rarity)
-	}
-
-	return MasteryCandidate{
-		ID:              operator.ID,
-		Name:            name,
-		Rarity:          rarity,
-		Profession:      operator.Profession,
-		ProfessionID:    operator.ProfessionID,
-		CurrentElite:    currentElite,
-		CurrentLevel:    currentLevel,
-		Owned:           ownedFlag,
-		OwnedStateKnown: ownedStateKnown,
-		SkillCount:      len(operator.Skills),
-		Eligible:        disabledReason == nil,
-		DisabledReason:  disabledReason,
-	}
-}
-
-// BattleName selects the localized name for the active client.
-func BattleName(record *BattleRecord, clientType string) (*string, error) {
-	if record == nil {
+func BattleName(rec *BattleRecord, clientType string) (*string, error) {
+	if rec == nil {
 		return nil, nil
 	}
-	client, err := normalizeClientType(clientType)
+	ct, err := normalizeClientType(clientType)
 	if err != nil {
 		return nil, err
 	}
-	var value *string
-	switch client {
-	case "Official", "Bilibili":
-		value = record.Name
+	var v *string
+	switch ct {
 	case "txwy":
-		value = firstString(record.NameTW, record.Name)
+		v = firstPtr(rec.NameTW, rec.Name)
 	case "YostarEN":
-		value = firstString(record.NameEN, record.Name)
+		v = firstPtr(rec.NameEN, rec.Name)
 	case "YostarJP":
-		value = firstString(record.NameJP, record.Name)
+		v = firstPtr(rec.NameJP, rec.Name)
 	case "YostarKR":
-		value = firstString(record.NameKR, record.Name)
+		v = firstPtr(rec.NameKR, rec.Name)
 	default:
-		value = record.Name
+		v = rec.Name
 	}
-	if value == nil || *value == "" {
+	if v == nil || *v == "" {
 		return nil, nil
 	}
-	return value, nil
+	return v, nil
 }
 
-// CatalogOptions is the query for GetCandidates.
-type CatalogOptions struct {
-	ClientType string
-	Search     string
-	Rarity     *int
-	Status     MasteryCandidateStatus
-	Limit      int
+type ownedState struct {
+	name                   string
+	rarity, elite, level   float64
+	owned, ownedStateKnown bool
 }
 
-// GetCandidates lists operators that carry mastery data, filtered and sorted
-// like the Node catalog endpoint.
+func resolveOwnedState(op OperatorMastery, operBox *operBoxFile, battleChars map[string]*BattleRecord, clientType string) (ownedState, error) {
+	details := make(map[string]operBoxOperator, len(operBox.Data))
+	ownedIDs := map[string]bool{}
+	for _, o := range operBox.Data {
+		details[o.ID] = o
+		if o.OwnNotFalse {
+			ownedIDs[o.ID] = true
+		}
+	}
+	for _, o := range operBox.AllOpers {
+		if o.OwnTrue {
+			ownedIDs[o.ID] = true
+		}
+	}
+	return resolveOwnedFromMaps(op, details, ownedIDs, battleChars, clientType)
+}
+
+func resolveOwnedFromMaps(op OperatorMastery, details map[string]operBoxOperator, ownedIDs map[string]bool, battleChars map[string]*BattleRecord, clientType string) (ownedState, error) {
+	detail, hasDetail := details[op.ID]
+	ownedFlag := ownedIDs[op.ID]
+	st := ownedState{name: op.Name, rarity: op.Rarity, owned: ownedFlag, ownedStateKnown: hasDetail || !ownedFlag}
+	if hasDetail {
+		if detail.Elite != nil {
+			st.elite = *detail.Elite
+		}
+		if detail.Level != nil {
+			st.level = *detail.Level
+		}
+		if detail.Rarity != nil && *detail.Rarity != 0 {
+			st.rarity = *detail.Rarity
+		}
+	}
+	bn, err := BattleName(battleChars[op.ID], clientType)
+	if err != nil {
+		return st, err
+	}
+	if bn != nil && *bn != "" {
+		st.name = *bn
+	} else if hasDetail && detail.Name != "" {
+		st.name = detail.Name
+	}
+	return st, nil
+}
+
 func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateList, error) {
 	masteryData, err := s.LoadMasteryData()
 	if err != nil {
@@ -654,12 +360,23 @@ func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateLis
 	if err != nil {
 		return MasteryCandidateList{}, err
 	}
-	battleData := s.loadBattleData()
 	clientType, err := normalizeClientType(options.ClientType)
 	if err != nil {
 		return MasteryCandidateList{}, err
 	}
-	owned := buildOwnedMaps(operBox)
+	battleChars := s.loadBattleData()
+	details, ownedIDs := make(map[string]operBoxOperator, len(operBox.Data)), map[string]bool{}
+	for _, o := range operBox.Data {
+		details[o.ID] = o
+		if o.OwnNotFalse {
+			ownedIDs[o.ID] = true
+		}
+	}
+	for _, o := range operBox.AllOpers {
+		if o.OwnTrue {
+			ownedIDs[o.ID] = true
+		}
+	}
 	search := strings.ToLower(strings.TrimSpace(options.Search))
 	status := options.Status
 	if status == "" {
@@ -667,113 +384,82 @@ func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateLis
 	}
 	limit := 500
 	if options.Limit != 0 {
-		limit = clamp(options.Limit, 1, 1000)
+		limit = min(max(options.Limit, 1), 1000)
 	}
-
 	candidates := make([]MasteryCandidate, 0, len(masteryData.Operators))
-	for _, operator := range masteryData.Operators {
-		candidate := candidateFromRecord(operator, owned, battleData.Chars, clientType)
-		if search != "" &&
-			!strings.Contains(strings.ToLower(candidate.Name), search) &&
-			!strings.Contains(strings.ToLower(candidate.ID), search) {
+	for _, op := range masteryData.Operators {
+		st, _ := resolveOwnedFromMaps(op, details, ownedIDs, battleChars, clientType)
+		var reason *string
+		switch {
+		case !st.owned:
+			r := "unowned"
+			reason = &r
+		case !st.ownedStateKnown:
+			r := "state_unknown"
+			reason = &r
+		case st.elite < 2:
+			r := "not_elite2"
+			reason = &r
+		case len(op.Skills) == 0:
+			r := "no_skills"
+			reason = &r
+		}
+		cand := MasteryCandidate{
+			ID: op.ID, Name: st.name, Rarity: st.rarity, Profession: op.Profession, ProfessionID: op.ProfessionID,
+			CurrentElite: st.elite, CurrentLevel: st.level, Owned: st.owned, OwnedStateKnown: st.ownedStateKnown,
+			SkillCount: len(op.Skills), Eligible: reason == nil, DisabledReason: reason,
+		}
+		if (search != "" && !strings.Contains(strings.ToLower(cand.Name), search) && !strings.Contains(strings.ToLower(cand.ID), search)) ||
+			(options.Rarity != nil && *options.Rarity != 0 && cand.Rarity != float64(*options.Rarity)) ||
+			(status == CandidateStatusEligible && !cand.Eligible) ||
+			(status == CandidateStatusOwned && !cand.Owned) {
 			continue
 		}
-		if options.Rarity != nil && *options.Rarity != 0 && candidate.Rarity != float64(*options.Rarity) {
-			continue
-		}
-		switch status {
-		case CandidateStatusEligible:
-			if !candidate.Eligible {
-				continue
-			}
-		case CandidateStatusOwned:
-			if !candidate.Owned {
-				continue
-			}
-		}
-		candidates = append(candidates, candidate)
+		candidates = append(candidates, cand)
 	}
-
-	sortCandidates(candidates)
+	collator := collate.New(language.Chinese)
+	sort.SliceStable(candidates, func(i, j int) bool {
+		l, r := candidates[i], candidates[j]
+		if l.Eligible != r.Eligible {
+			return l.Eligible
+		}
+		if l.Rarity != r.Rarity {
+			return l.Rarity > r.Rarity
+		}
+		if c := collator.CompareString(l.Name, r.Name); c != 0 {
+			return c < 0
+		}
+		return l.ID < r.ID
+	})
 	total := len(candidates)
 	if limit < total {
 		candidates = candidates[:limit]
 	}
-
-	metadataLastUpdated := metadataString(masteryData.Metadata, "lastUpdated")
 	return MasteryCandidateList{
-		Operators: candidates,
-		Total:     total,
+		Operators: candidates, Total: total,
 		DataFreshness: CandidateFreshness{
 			Operbox: FreshnessEntry{Timestamp: operBox.Timestamp, AgeDays: ageDays(operBox.Timestamp, s.now())},
-			Mastery: MasteryFreshness{LastUpdated: metadataLastUpdated},
+			Mastery: MasteryFreshness{LastUpdated: metadataString(masteryData.Metadata, "lastUpdated")},
 		},
 	}, nil
 }
 
-func sortCandidates(candidates []MasteryCandidate) {
-	collator := collate.New(language.Chinese)
-	sort.SliceStable(candidates, func(i, j int) bool {
-		left, right := candidates[i], candidates[j]
-		if left.Eligible != right.Eligible {
-			return left.Eligible
-		}
-		if left.Rarity != right.Rarity {
-			return left.Rarity > right.Rarity
-		}
-		if compared := collator.CompareString(left.Name, right.Name); compared != 0 {
-			return compared < 0
-		}
-		return left.ID < right.ID
-	})
-}
-
-func metadataString(metadata map[string]any, key string) *string {
-	value, ok := metadata[key].(string)
-	if !ok || value == "" {
-		return nil
-	}
-	return &value
-}
-
-// OperatorDetailOptions is the query for GetOperatorDetail.
-type OperatorDetailOptions struct {
-	ClientType    string
-	DeclaredLevel int
-}
-
-// MaterialNodesForLevel joins one mastery level with depot counts.
-func MaterialNodesForLevel(level MasteryLevel, depotItems map[string]float64, database *MaterialDatabase) []MasteryMaterialNode {
+func MaterialNodesForLevel(level MasteryLevel, depotItems map[string]float64, db *MaterialDatabase) []MasteryMaterialNode {
 	nodes := make([]MasteryMaterialNode, 0, len(level.Materials))
-	for _, material := range level.Materials {
-		item := MaterialItem{}
-		if database != nil {
-			item = database.Items[material.ID]
+	for _, m := range level.Materials {
+		var it MaterialItem
+		if db != nil {
+			it = db.Items[m.ID]
 		}
-		name := item.Name
-		if name == "" {
-			name = material.Name
-		}
-		iconID := item.IconID
-		if iconID == "" {
-			iconID = material.ID
-		}
-		have := depotItems[material.ID]
+		have := depotItems[m.ID]
 		nodes = append(nodes, MasteryMaterialNode{
-			ID:          material.ID,
-			Name:        name,
-			IconID:      iconID,
-			Count:       material.Count,
-			Have:        have,
-			Needed:      material.Count,
-			StillNeeded: math.Max(0, material.Count-have),
+			ID: m.ID, Name: nonEmptyStr(it.Name, m.Name), IconID: nonEmptyStr(it.IconID, m.ID),
+			Count: m.Count, Have: have, Needed: m.Count, StillNeeded: math.Max(0, m.Count-have),
 		})
 	}
 	return nodes
 }
 
-// GetOperatorDetail returns one operator with every mastery level and the
-// advisory material gap for the declared current level.
 func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetailOptions) (MasteryOperatorDetail, error) {
 	masteryData, err := s.LoadMasteryData()
 	if err != nil {
@@ -787,110 +473,49 @@ func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetai
 	if err != nil {
 		return MasteryOperatorDetail{}, err
 	}
-	battleData := s.loadBattleData()
-	materialDatabase := s.loadMaterialDatabase()
-
-	operator, ok := masteryData.Operators[operatorID]
+	op, ok := masteryData.Operators[operatorID]
 	if !ok {
-		return MasteryOperatorDetail{}, apperrors.WithStatus(
-			"AGENT_MASTERY_OPERATOR_NOT_FOUND",
-			"未找到干员："+operatorID,
-			http.StatusNotFound,
-			false,
-			map[string]any{"operatorId": operatorID},
-		)
+		return MasteryOperatorDetail{}, apperrors.WithStatus("AGENT_MASTERY_OPERATOR_NOT_FOUND", "未找到干员："+operatorID, http.StatusNotFound, false, map[string]any{"operatorId": operatorID})
 	}
-
-	owned := buildOwnedMaps(operBox)
-	detail, hasDetail := owned.details[operatorID]
-	ownedFlag := owned.ownedIDs[operatorID]
-	ownedStateKnown := hasDetail || !ownedFlag
-	currentElite := 0.0
-	currentLevel := 0.0
-	if hasDetail {
-		if detail.Elite != nil {
-			currentElite = finiteNumber(*detail.Elite)
-		}
-		if detail.Level != nil {
-			currentLevel = finiteNumber(*detail.Level)
-		}
-	}
-	declaredLevel := clamp(options.DeclaredLevel, 0, 3)
 	clientType, err := normalizeClientType(options.ClientType)
 	if err != nil {
 		return MasteryOperatorDetail{}, err
 	}
-	displayName, err := BattleName(battleData.Chars[operatorID], clientType)
+	battleChars, matDB := s.loadBattleData(), s.loadMaterialDatabase()
+	st, err := resolveOwnedState(op, operBox, battleChars, clientType)
 	if err != nil {
 		return MasteryOperatorDetail{}, err
 	}
-	name := operator.Name
-	if displayName != nil && *displayName != "" {
-		name = *displayName
-	} else if hasDetail && detail.Name != "" {
-		name = detail.Name
+	maaName := op.Name
+	if rec := battleChars[operatorID]; rec != nil && rec.Name != nil && *rec.Name != "" {
+		maaName = *rec.Name
 	}
-	// MaaCore resolves plans against battle_data.json's official name. Prefer
-	// that exact string over character_table's copy.
-	maaName := operator.Name
-	if record := battleData.Chars[operatorID]; record != nil && record.Name != nil && *record.Name != "" {
-		maaName = *record.Name
-	}
-	rarity := operator.Rarity
-	if hasDetail && detail.Rarity != nil && *detail.Rarity != 0 {
-		rarity = finiteNumber(*detail.Rarity)
-	}
-
-	skills := make([]MasterySkillDetail, 0, len(operator.Skills))
-	for _, skill := range operator.Skills {
-		levels := make([]MasteryLevelDetail, 0, len(skill.Mastery))
-		for _, level := range skill.Mastery {
-			levels = append(levels, MasteryLevelDetail{
-				Level:         level.Level,
-				Materials:     level.Materials,
-				Unlock:        level.Unlock,
-				MaterialNodes: MaterialNodesForLevel(level, depot.Items, materialDatabase),
-			})
+	declared := min(max(options.DeclaredLevel, 0), 3)
+	skills := make([]MasterySkillDetail, 0, len(op.Skills))
+	for _, sk := range op.Skills {
+		levels := make([]MasteryLevelDetail, 0, len(sk.Mastery))
+		for _, lvl := range sk.Mastery {
+			levels = append(levels, MasteryLevelDetail{Level: lvl.Level, Materials: lvl.Materials, Unlock: lvl.Unlock, MaterialNodes: MaterialNodesForLevel(lvl, depot.Items, matDB)})
 		}
-		var nextLevel *MasteryLevelDetail
-		for index := range levels {
-			if levels[index].Level == float64(declaredLevel+1) {
-				nextLevel = &levels[index]
+		var nextLvl *MasteryLevelDetail
+		nextNodes := []MasteryMaterialNode{}
+		for i := range levels {
+			if levels[i].Level == float64(declared+1) {
+				nextLvl = &levels[i]
+				nextNodes = levels[i].MaterialNodes
 				break
 			}
 		}
-		nextNodes := []MasteryMaterialNode{}
-		if nextLevel != nil {
-			nextNodes = nextLevel.MaterialNodes
-		}
 		skills = append(skills, MasterySkillDetail{
-			Index:             skill.Index,
-			SkillID:           skill.SkillID,
-			Name:              skill.Name,
-			IconID:            skill.IconID,
-			Mastery:           skill.Mastery,
-			Levels:            levels,
-			NextLevel:         nextLevel,
-			NextMaterialNodes: nextNodes,
+			Index: sk.Index, SkillID: sk.SkillID, Name: sk.Name, IconID: sk.IconID,
+			Mastery: sk.Mastery, Levels: levels, NextLevel: nextLvl, NextMaterialNodes: nextNodes,
 		})
 	}
-
 	return MasteryOperatorDetail{
-		ID:   operator.ID,
-		Name: name,
-		// MaaCore matches plans by the official-server name in battle_data.json,
-		// never by the localized display name.
-		NameForMaa:      maaName,
-		Role:            roleFromProfession(operator.ProfessionID),
-		Rarity:          rarity,
-		Profession:      operator.Profession,
-		ProfessionID:    operator.ProfessionID,
-		CurrentElite:    currentElite,
-		CurrentLevel:    currentLevel,
-		Owned:           ownedFlag,
-		OwnedStateKnown: ownedStateKnown,
-		Skills:          skills,
-		ClientType:      clientType,
+		ID: op.ID, Name: st.name, NameForMaa: maaName, Role: roleFromProfession(op.ProfessionID),
+		Rarity: st.rarity, Profession: op.Profession, ProfessionID: op.ProfessionID,
+		CurrentElite: st.elite, CurrentLevel: st.level, Owned: st.owned, OwnedStateKnown: st.ownedStateKnown,
+		Skills: skills, ClientType: clientType,
 		DataFreshness: DetailFreshness{
 			Operbox: FreshnessEntry{Timestamp: operBox.Timestamp, AgeDays: ageDays(operBox.Timestamp, s.now())},
 			Depot:   FreshnessEntry{Timestamp: depot.Timestamp, AgeDays: ageDays(depot.Timestamp, s.now())},
@@ -899,33 +524,148 @@ func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetai
 	}, nil
 }
 
-// Preflight checks generated data and client normalization without touching a
-// device.
 func (s *DataService) Preflight(clientType string) (MasteryDataPreflight, error) {
-	normalizedClient, err := normalizeClientType(clientType)
+	ct, err := normalizeClientType(clientType)
 	if err != nil {
 		return MasteryDataPreflight{}, err
 	}
-	var masteryError *string
-	operatorCount := 0
-	if data, loadErr := s.LoadMasteryData(); loadErr != nil {
-		message := loadErr.Error()
-		if appErr, ok := apperrors.As(loadErr); ok {
-			message = appErr.Message
-		}
-		masteryError = &message
+	var masteryErr *string
+	opCount := 0
+	if data, err := s.LoadMasteryData(); err != nil {
+		msg := errorMessage(err)
+		masteryErr = &msg
 	} else {
-		operatorCount = len(data.Operators)
+		opCount = len(data.Operators)
 	}
 	return MasteryDataPreflight{
-		Supported: masteryError == nil,
-		MasteryData: MasteryDataPreflightDetails{
-			Available:     masteryError == nil,
-			OperatorCount: operatorCount,
-			Error:         masteryError,
-		},
-		ClientType:            normalizedClient,
-		MinimumMaaCliVersion:  minimumCLIVersion,
-		MinimumMaaCoreVersion: minimumCoreVersion,
+		Supported: masteryErr == nil, ClientType: ct, MinimumMaaCliVersion: minimumCLIVersion, MinimumMaaCoreVersion: minimumCoreVersion,
+		MasteryData: MasteryDataPreflightDetails{Available: masteryErr == nil, OperatorCount: opCount, Error: masteryErr},
 	}, nil
+}
+
+// --- Shared Value & Parsing Helpers ---
+
+func normalizeClientType(v string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(v))
+	if k == "" {
+		return defaultClientType, nil
+	}
+	if n, ok := clientTypeNames[k]; ok {
+		return n, nil
+	}
+	return "", apperrors.WithStatus("MAA_CLIENT_TYPE_INVALID", "不支持的客户端类型: "+v, 400, false, map[string]any{"clientType": v})
+}
+
+func roleFromProfession(profID string) *string {
+	if r, ok := roleNames[strings.ToUpper(profID)]; ok {
+		return &r
+	}
+	return nil
+}
+
+func parseTimestamp(v string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339Nano, timefmt.DateLayout, "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func ageDays(ts *string, now time.Time) *int {
+	if ts == nil || *ts == "" {
+		return nil
+	}
+	t, ok := parseTimestamp(*ts)
+	if !ok {
+		return nil
+	}
+	d := max(int(math.Round(now.Sub(t).Hours()/24)), 0)
+	return &d
+}
+
+func asRecord(v any) (map[string]any, bool) { r := jsval.Record(v); return r, r != nil }
+func asArray(v any) ([]any, bool)           { a := jsval.Array(v); return a, a != nil }
+func formatISO(t time.Time) string          { return timefmt.FormatMillis(t) }
+func dataUnavailableErr(path string, err error) error {
+	return apperrors.WithStatus("AGENT_MASTERY_DATA_UNAVAILABLE", "专精数据读取失败："+err.Error(), http.StatusServiceUnavailable, true, map[string]any{"path": path})
+}
+func optStr(r map[string]any, k string) *string {
+	if s, ok := r[k].(string); ok {
+		return &s
+	}
+	return nil
+}
+func metadataString(r map[string]any, k string) *string {
+	if s, ok := r[k].(string); ok && s != "" {
+		return &s
+	}
+	return nil
+}
+func optPresentNum(r map[string]any, k string) *float64 {
+	if _, ok := r[k]; !ok {
+		return nil
+	}
+	if n, ok := jsval.FiniteNumberOrNull(r[k]); ok {
+		return &n
+	}
+	return nil
+}
+func numberOr(v any, fb float64) float64 {
+	if n, ok := jsval.FiniteNumberOrNull(v); ok {
+		return n
+	}
+	return fb
+}
+func integerValue(v any) (int, bool) {
+	n, ok := jsval.FiniteNumberOrNull(v)
+	if !ok || n != math.Trunc(n) || n > math.MaxInt32 || n < math.MinInt32 {
+		return 0, false
+	}
+	return int(n), true
+}
+func boolNotFalse(v any) bool { b, ok := v.(bool); return !ok || b }
+func flexNumbers(v any) []*float64 {
+	arr := jsval.Array(v)
+	if arr == nil {
+		return nil
+	}
+	out := make([]*float64, len(arr))
+	for i, raw := range arr {
+		if n, ok := jsval.FiniteNumberOrNull(raw); ok {
+			out[i] = &n
+		}
+	}
+	return out
+}
+func firstPtr(vals ...*string) *string {
+	for _, v := range vals {
+		if v != nil {
+			return v
+		}
+	}
+	return nil
+}
+func nonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+func errorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	if appErr, ok := apperrors.As(err); ok {
+		return appErr.Message
+	}
+	return err.Error()
 }

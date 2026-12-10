@@ -1,29 +1,65 @@
-// Package mastery ports the Node operator-mastery data, queue, run and
-// scheduler services. It preserves the Agent API JSON field names and the
-// queue persistence path under config.Paths.DataDir. MAA execution, version
-// probes, log checkpoints, game-state probes, external-execution probes and
-// notifications are injected; this package never starts MAA by itself.
 package mastery
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/config"
+	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-// ServiceOptions wires the mastery data, queue, run and scheduler services.
-// Executor, Versions, Logs, GameState, ExternalExecution and Notifier are all
-// injected so tests never start MAA or touch a device.
-type ServiceOptions struct {
-	Paths    config.Paths
-	Logger   *slog.Logger
-	Now      func() time.Time
-	Material *MaterialDatabase
+const (
+	defaultStepTimeout  = 300 * time.Second
+	defaultLogMaxBytes  = 2 * 1024 * 1024
+	callbackMarker      = "Assistant::append_callback | "
+	defaultTickInterval = 60 * time.Second
+	transientRetryDelay = 60 * time.Second
+)
 
+var versionPattern = regexp.MustCompile(`^\d+(?:\.\d+)+`)
+
+type Executor interface {
+	RunTask(ctx context.Context, taskConfig map[string]any, wait bool) (domainrun.DTO, error)
+	Stop(ctx context.Context) error
+}
+type VersionProvider interface {
+	MAAVersion(ctx context.Context) (string, string, error)
+}
+type LogCheckpoint struct {
+	Path string
+	Size int64
+}
+type LogReader interface {
+	CreateCheckpoint(ctx context.Context) (*LogCheckpoint, error)
+	ReadSince(ctx context.Context, checkpoint *LogCheckpoint, maxBytes int64) (string, error)
+}
+type GameStateProbe interface {
+	GameRunning(ctx context.Context, clientType, profileID string) (bool, error)
+}
+type ExternalExecutionProbe interface {
+	ExternalExecutionActive(ctx context.Context) bool
+}
+type Notifier interface {
+	Notify(ctx context.Context, title, content, level string) error
+}
+
+type ServiceOptions struct {
+	Paths             config.Paths
+	Logger            *slog.Logger
+	Now               func() time.Time
+	Material          *MaterialDatabase
 	Executor          Executor
 	Versions          VersionProvider
 	Logs              LogReader
@@ -31,13 +67,10 @@ type ServiceOptions struct {
 	ExternalExecution ExternalExecutionProbe
 	Notifier          Notifier
 	Training          TrainingProbe
-
-	TickInterval time.Duration
-	StepTimeout  time.Duration
+	TickInterval      time.Duration
+	StepTimeout       time.Duration
 }
 
-// Service is the mastery service layer corresponding to the Node Agent
-// routes. It contains no HTTP handlers.
 type Service struct {
 	Data      *DataService
 	Queue     *QueueService
@@ -45,182 +78,611 @@ type Service struct {
 	Scheduler *SchedulerService
 }
 
-// NewService constructs the full mastery service graph.
-func NewService(options ServiceOptions) *Service {
-	data := NewDataService(DataOptions{
-		Paths:    options.Paths,
-		Logger:   options.Logger,
-		Now:      options.Now,
-		Material: options.Material,
-	})
-	queue := NewQueueService(QueueOptions{
-		Paths:  options.Paths,
-		Logger: options.Logger,
-		Now:    options.Now,
-	})
-	runs := NewRunService(RunOptions{
-		Executor:    options.Executor,
-		Versions:    options.Versions,
-		Logs:        options.Logs,
-		GameState:   options.GameState,
-		Logger:      options.Logger,
-		StepTimeout: options.StepTimeout,
-	})
-	scheduler := NewSchedulerService(queue, runs, SchedulerOptions{
-		Logger:            options.Logger,
-		Now:               options.Now,
-		TickInterval:      options.TickInterval,
-		ExternalExecution: options.ExternalExecution,
-		Notifier:          options.Notifier,
-		Training:          options.Training,
-	})
-	return &Service{Data: data, Queue: queue, Run: runs, Scheduler: scheduler}
+func NewService(o ServiceOptions) *Service {
+	data := NewDataService(DataOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, Material: o.Material})
+	queue := NewQueueService(QueueOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now})
+	runs := NewRunService(RunOptions{Executor: o.Executor, Versions: o.Versions, Logs: o.Logs, GameState: o.GameState, Logger: o.Logger, StepTimeout: o.StepTimeout})
+	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training})
+	return &Service{Data: data, Queue: queue, Run: runs, Scheduler: sched}
 }
 
-// Preflight combines generated-data and MAA-version checks.
 func (s *Service) Preflight(ctx context.Context, clientType string) (PreflightResponse, error) {
-	dataPreflight, err := s.Data.Preflight(clientType)
+	dp, err := s.Data.Preflight(clientType)
 	if err != nil {
 		return PreflightResponse{}, err
 	}
-	runtime := s.Run.CheckRuntimeSupport(ctx)
-	dataPreflight.Supported = dataPreflight.Supported && runtime.Supported
-	return PreflightResponse{MasteryDataPreflight: dataPreflight, Runtime: runtime}, nil
+	rt := s.Run.CheckRuntimeSupport(ctx)
+	dp.Supported = dp.Supported && rt.Supported
+	return PreflightResponse{MasteryDataPreflight: dp, Runtime: rt}, nil
 }
 
-// Catalog lists mastery candidates.
-func (s *Service) Catalog(options CatalogOptions) (MasteryCandidateList, error) {
-	return s.Data.GetCandidates(options)
+func (s *Service) Catalog(o CatalogOptions) (MasteryCandidateList, error) {
+	return s.Data.GetCandidates(o)
 }
-
-// OperatorDetail returns one operator with material gaps.
-func (s *Service) OperatorDetail(operatorID string, options OperatorDetailOptions) (MasteryOperatorDetail, error) {
-	return s.Data.GetOperatorDetail(operatorID, options)
+func (s *Service) OperatorDetail(id string, o OperatorDetailOptions) (MasteryOperatorDetail, error) {
+	return s.Data.GetOperatorDetail(id, o)
 }
-
-// Status returns the queue plus scheduler telemetry.
 func (s *Service) Status() (MasteryStatusResponse, error) {
-	status, err := s.Queue.Status()
+	st, err := s.Queue.Status()
 	if err != nil {
 		return MasteryStatusResponse{}, err
 	}
-	return MasteryStatusResponse{MasteryQueueStatus: status, Scheduler: s.Scheduler.Status()}, nil
+	return MasteryStatusResponse{MasteryQueueStatus: st, Scheduler: s.Scheduler.Status()}, nil
 }
-
-// AddItems appends mastery targets.
-func (s *Service) AddItems(inputs []AddItemInput, context CampaignContext) (AddItemsResult, error) {
-	return s.Queue.AddItems(inputs, s.Data, context)
+func (s *Service) AddItems(in []AddItemInput, ctx CampaignContext) (AddItemsResult, error) {
+	return s.Queue.AddItems(in, s.Data, ctx)
 }
-
-// UpdateItem patches a target.
-func (s *Service) UpdateItem(id string, patch ItemPatch) (MasteryQueueItem, error) {
-	return s.Queue.UpdateItem(id, patch)
+func (s *Service) UpdateItem(id string, p ItemPatch) (MasteryQueueItem, error) {
+	return s.Queue.UpdateItem(id, p)
 }
-
-// RemoveItem deletes a target.
-func (s *Service) RemoveItem(id string) error {
-	return s.Queue.RemoveItem(id)
+func (s *Service) RemoveItem(id string) error                     { return s.Queue.RemoveItem(id) }
+func (s *Service) Reorder(o []string) ([]MasteryQueueItem, error) { return s.Queue.Reorder(o) }
+func (s *Service) UpdateSettings(p map[string]any) (QueueSettings, error) {
+	return s.Queue.UpdateSettings(p)
 }
-
-// Reorder rewrites queue order.
-func (s *Service) Reorder(order []string) ([]MasteryQueueItem, error) {
-	return s.Queue.Reorder(order)
+func (s *Service) PauseCampaign(r *string) (MasteryQueueStatus, error) {
+	return s.Queue.PauseCampaign(r)
 }
+func (s *Service) RetryItem(id string) (MasteryQueueItem, error) { return s.Queue.RetryItem(id) }
+func (s *Service) RecoverOnStartup() error                       { return s.Queue.RecoverOnStartup() }
+func (s *Service) StartScheduler(ctx context.Context)            { s.Scheduler.Start(ctx) }
+func (s *Service) StopScheduler()                                { s.Scheduler.Stop() }
+func (s *Service) SchedulerStatus() SchedulerStatus              { return s.Scheduler.Status() }
 
-// UpdateSettings merges settings overrides.
-func (s *Service) UpdateSettings(patch map[string]any) (QueueSettings, error) {
-	return s.Queue.UpdateSettings(patch)
-}
-
-// StartCampaign performs the route's preflight gate and arms the queue. It
-// returns immediately; the first scheduler tick runs in the background like
-// the Node route's void runMasterySchedulerTick().
-func (s *Service) StartCampaign(ctx context.Context, campaignContext CampaignContext) (MasteryQueueStatus, error) {
-	dataPreflight, err := s.Data.Preflight(derefString(campaignContext.ClientType))
+func (s *Service) StartCampaign(ctx context.Context, cctx CampaignContext) (MasteryQueueStatus, error) {
+	dp, err := s.Data.Preflight(derefString(cctx.ClientType))
 	if err != nil {
 		return MasteryQueueStatus{}, err
 	}
-	runtime := s.Run.CheckRuntimeSupport(ctx)
-	if !dataPreflight.Supported || !runtime.Supported {
-		message := "专精运行前检查未通过"
-		if runtime.Reason != nil && *runtime.Reason != "" {
-			message = *runtime.Reason
-		} else if dataPreflight.MasteryData.Error != nil && *dataPreflight.MasteryData.Error != "" {
-			message = *dataPreflight.MasteryData.Error
-		}
-		return MasteryQueueStatus{}, apperrors.WithStatus(
-			"AGENT_MASTERY_UNSUPPORTED_VERSION",
-			message,
-			http.StatusConflict,
-			true,
-			map[string]any{"dataPreflight": dataPreflight, "runtime": runtime},
-		)
+	rt := s.Run.CheckRuntimeSupport(ctx)
+	if !dp.Supported || !rt.Supported {
+		msg := nonEmptyStr(derefString(rt.Reason), derefString(dp.MasteryData.Error), "专精运行前检查未通过")
+		return MasteryQueueStatus{}, apperrors.WithStatus("AGENT_MASTERY_UNSUPPORTED_VERSION", msg, http.StatusConflict, true, map[string]any{"dataPreflight": dp, "runtime": rt})
 	}
-	status, err := s.Queue.StartCampaign(campaignContext)
+	st, err := s.Queue.StartCampaign(cctx)
 	if err != nil {
 		return MasteryQueueStatus{}, err
 	}
 	go s.Scheduler.Tick(context.Background())
-	return status, nil
+	return st, nil
 }
 
-// PauseCampaign stops starting new steps.
-func (s *Service) PauseCampaign(reason *string) (MasteryQueueStatus, error) {
-	return s.Queue.PauseCampaign(reason)
-}
-
-// ResumeCampaign resumes and immediately ticks in the background.
 func (s *Service) ResumeCampaign() (MasteryQueueStatus, error) {
-	status, err := s.Queue.ResumeCampaign()
+	st, err := s.Queue.ResumeCampaign()
 	if err != nil {
 		return MasteryQueueStatus{}, err
 	}
 	go s.Scheduler.Tick(context.Background())
-	return status, nil
+	return st, nil
 }
 
-// StopCampaign stops the current MAA task on a best-effort basis and then
-// resets the queue to idle. In-game training is never canceled by this call.
 func (s *Service) StopCampaign(ctx context.Context) (MasteryQueueStatus, error) {
-	// Mark stopping first so a tick that unwinds with a stop error cannot write
-	// the target back to queued/blocked after the campaign is idle.
-	if err := s.Queue.MarkStopping(); err != nil {
-		s.logger().Warn("标记专精队列停止中失败", "error", err)
-	}
-	if err := s.Run.Stop(ctx); err != nil {
-		s.logger().Warn("停止专精 MAA 任务失败", "error", err)
-	}
+	_ = s.Queue.MarkStopping()
+	_ = s.Run.Stop(ctx)
 	return s.Queue.StopCampaign()
 }
 
-// RetryItem returns a blocked target to the queue.
-func (s *Service) RetryItem(id string) (MasteryQueueItem, error) {
-	return s.Queue.RetryItem(id)
+// --- Run Service ---
+
+type RunOptions struct {
+	Executor    Executor
+	Versions    VersionProvider
+	Logs        LogReader
+	GameState   GameStateProbe
+	Logger      *slog.Logger
+	StepTimeout time.Duration
 }
 
-// RecoverOnStartup marks active campaign/item state as interrupted.
-func (s *Service) RecoverOnStartup() error {
-	return s.Queue.RecoverOnStartup()
+type TaskBuildOptions struct{ StartGameEnabled, CloseDown bool }
+type StepOptions struct {
+	StartGameEnabled bool
+	ProfileID        string
 }
 
-// StartScheduler launches the periodic tick loop.
-func (s *Service) StartScheduler(ctx context.Context) {
-	s.Scheduler.Start(ctx)
+type RunService struct {
+	executor    Executor
+	versions    VersionProvider
+	logs        LogReader
+	gameState   GameStateProbe
+	logger      *slog.Logger
+	stepTimeout time.Duration
 }
 
-// StopScheduler stops the periodic tick loop.
-func (s *Service) StopScheduler() {
-	s.Scheduler.Stop()
-}
-
-// SchedulerStatus exposes the tick telemetry.
-func (s *Service) SchedulerStatus() SchedulerStatus {
-	return s.Scheduler.Status()
-}
-
-func (s *Service) logger() *slog.Logger {
-	if s.Run != nil && s.Run.logger != nil {
-		return s.Run.logger
+func NewRunService(o RunOptions) *RunService {
+	s := &RunService{executor: o.Executor, versions: o.Versions, logs: o.Logs, gameState: o.GameState, logger: slog.Default(), stepTimeout: defaultStepTimeout}
+	if o.Logger != nil {
+		s.logger = o.Logger
 	}
-	return slog.Default()
+	if o.StepTimeout > 0 {
+		s.stepTimeout = o.StepTimeout
+	}
+	return s
+}
+
+func ParseVersion(v string) []int {
+	text := strings.TrimLeft(strings.TrimSpace(v), "vV")
+	m := versionPattern.FindString(text)
+	if m == "" {
+		return nil
+	}
+	parts := strings.Split(m, ".")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.ParseInt(p, 10, 32)
+		if err != nil {
+			return nil
+		}
+		out = append(out, int(n))
+	}
+	return out
+}
+
+func CompareVersions(actual, minimum []int) int {
+	if actual == nil {
+		return -1
+	}
+	n := max(len(actual), len(minimum))
+	for i := range n {
+		l, r := 0, 0
+		if i < len(actual) {
+			l = actual[i]
+		}
+		if i < len(minimum) {
+			r = minimum[i]
+		}
+		if l != r {
+			return l - r
+		}
+	}
+	return 0
+}
+
+func (s *RunService) CheckRuntimeSupport(ctx context.Context) RuntimeSupport {
+	fail := func(msg string) RuntimeSupport {
+		return RuntimeSupport{MinimumCLI: minimumCLIVersion, MinimumCore: minimumCoreVersion, Reason: &msg}
+	}
+	if s.versions == nil {
+		return fail("无法读取 MAA 版本：未配置 MAA 版本读取器")
+	}
+	cli, core, err := s.versions.MAAVersion(ctx)
+	if err != nil {
+		return fail("无法读取 MAA 版本：" + errorMessage(err))
+	}
+	ok := CompareVersions(ParseVersion(cli), ParseVersion(minimumCLIVersion)) >= 0 && CompareVersions(ParseVersion(core), ParseVersion(minimumCoreVersion)) >= 0
+	var reason *string
+	if !ok {
+		msg := fmt.Sprintf("需要 maa-cli %s+ / MaaCore %s+，当前为 %s / %s", minimumCLIVersion, minimumCoreVersion, nonEmptyStr(cli, "未知"), nonEmptyStr(core, "未知"))
+		reason = &msg
+	}
+	return RuntimeSupport{Supported: ok, CLI: cli, Core: core, MinimumCLI: minimumCLIVersion, MinimumCore: minimumCoreVersion, Reason: reason}
+}
+
+func maaOperatorName(item MasteryQueueItem) string {
+	return nonEmptyStr(item.NameForMaa, item.OperatorName)
+}
+
+func BuildOperProgressTaskConfig(item MasteryQueueItem, stepTarget int, clientType string, o TaskBuildOptions) (map[string]any, error) {
+	ct, err := normalizeClientType(clientType)
+	if err != nil {
+		return nil, err
+	}
+	sm := []int{0, 0, 0}
+	if item.SkillIndex >= 1 && item.SkillIndex <= 3 {
+		sm[item.SkillIndex-1] = stepTarget
+	}
+	tasks := make([]any, 0, 3)
+	if o.CloseDown {
+		tasks = append(tasks, map[string]any{"name": "关闭游戏", "type": "CloseDown", "params": map[string]any{"client_type": ct}})
+	}
+	tasks = append(tasks, map[string]any{"name": "启动游戏", "type": "StartUp", "params": map[string]any{"client_type": ct, "start_game_enabled": o.StartGameEnabled}})
+	plan := map[string]any{"name": maaOperatorName(item), "skill_mastery": sm}
+	if item.Role != nil && *item.Role != "" {
+		plan["role"] = *item.Role
+	}
+	tasks = append(tasks, map[string]any{"name": fmt.Sprintf("专精 %s %s M%d", item.OperatorName, item.SkillName, stepTarget), "type": "OperProgress", "params": map[string]any{"plans": []any{plan}}})
+	return map[string]any{"client_type": ct, "tasks": tasks}, nil
+}
+
+func ExtractResultDetail(logOutput string, item MasteryQueueItem) ResultDetail {
+	var all, matching []map[string]any
+	maaName := maaOperatorName(item)
+	for _, line := range strings.Split(logOutput, "\n") {
+		idx := strings.Index(line, callbackMarker)
+		if idx == -1 {
+			continue
+		}
+		rest := line[idx+len(callbackMarker):]
+		jIdx := strings.IndexByte(rest, '{')
+		if jIdx == -1 {
+			continue
+		}
+		dec := json.NewDecoder(strings.NewReader(rest[jIdx:]))
+		dec.UseNumber()
+		var parsed any
+		if dec.Decode(&parsed) != nil {
+			continue
+		}
+		rec := jsval.Record(parsed)
+		if rec["what"] != "OperProgressDetail" {
+			continue
+		}
+		det := jsval.Record(rec["details"])
+		all = append(all, det)
+		if name, _ := det["name"].(string); name == "" || name == maaName {
+			matching = append(matching, det)
+		}
+	}
+	var chosen map[string]any
+	if len(matching) > 0 {
+		chosen = matching[len(matching)-1]
+	} else if len(all) > 0 {
+		chosen = all[len(all)-1]
+	} else {
+		return ResultDetail{ResultDetail: "Unknown"}
+	}
+	rd, ok := chosen["result_detail"].(string)
+	if !ok {
+		rd = "Unknown"
+	}
+	return ResultDetail{ResultDetail: rd, Result: optStr(chosen, "result"), SkillMastery: flexNumbers(chosen["skill_mastery"]), LogCheckpointPresent: true}
+}
+
+func (s *RunService) ExecuteStep(ctx context.Context, item MasteryQueueItem, clientType string, opts StepOptions) (StepOutcome, error) {
+	if item.ConfirmedLevel >= item.TargetLevel {
+		return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_ALREADY_COMPLETED", "该专精目标已经完成", http.StatusConflict, false, map[string]any{"itemId": item.ID})
+	}
+	stepTarget := min(item.TargetLevel, item.ConfirmedLevel+1)
+	sup := s.CheckRuntimeSupport(ctx)
+	if !sup.Supported {
+		return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_UNSUPPORTED_VERSION", nonEmptyStr(derefString(sup.Reason), "当前 MAA 版本不支持专精任务"), http.StatusConflict, true, map[string]any{"cli": sup.CLI, "core": sup.Core, "minimumCli": sup.MinimumCLI, "minimumCore": sup.MinimumCore})
+	}
+	closeDown := false
+	if opts.StartGameEnabled && s.gameState != nil {
+		if running, err := s.gameState.GameRunning(ctx, clientType, nonEmptyStr(opts.ProfileID, "default")); err == nil {
+			closeDown = running
+		}
+	}
+	tc, err := BuildOperProgressTaskConfig(item, stepTarget, clientType, TaskBuildOptions{StartGameEnabled: opts.StartGameEnabled, CloseDown: closeDown})
+	if err != nil {
+		return StepOutcome{}, err
+	}
+	if s.executor == nil {
+		return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_EXECUTION_UNAVAILABLE", "专精执行器未配置", http.StatusServiceUnavailable, true, map[string]any{"itemId": item.ID})
+	}
+	var cp *LogCheckpoint
+	if s.logs != nil {
+		cp, _ = s.logs.CreateCheckpoint(ctx)
+	}
+	stepCtx, cancel := ctx, func() {}
+	if s.stepTimeout > 0 {
+		stepCtx, cancel = context.WithTimeout(ctx, s.stepTimeout)
+	}
+	defer cancel()
+	dto, runErr := s.executor.RunTask(stepCtx, tc, true)
+	timedOut := errors.Is(stepCtx.Err(), context.DeadlineExceeded)
+	logText := ""
+	if s.logs != nil && cp != nil {
+		rCtx, rCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		logText, _ = s.logs.ReadSince(rCtx, cp, defaultLogMaxBytes)
+		rCancel()
+	}
+	if logText == "" {
+		var b strings.Builder
+		collectText(&b, dto.Result)
+		collectText(&b, dto.TaskResults)
+		logText = b.String()
+	}
+	parsed := ExtractResultDetail(logText, item)
+	outcome := StepOutcome{ResultDetail: parsed.ResultDetail, Result: parsed.Result, SkillMastery: parsed.SkillMastery, LogCheckpointPresent: parsed.LogCheckpointPresent}
+	if dto.RunID != "" {
+		id := dto.RunID
+		outcome.RunID = &id
+	}
+	if timedOut {
+		sCtx, sCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = s.executor.Stop(sCtx)
+		sCancel()
+		msg := "专精步骤超时，已停止 MAA 任务"
+		if parsed.LogCheckpointPresent {
+			outcome.Message = &msg
+			return outcome, nil
+		}
+		return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_STEP_TIMEOUT", msg, http.StatusConflict, true, map[string]any{"itemId": item.ID, "stepTarget": stepTarget, "timeoutMs": s.stepTimeout.Milliseconds()})
+	}
+	if runErr != nil {
+		msg := errorMessage(runErr)
+		if parsed.LogCheckpointPresent {
+			outcome.Message = &msg
+			return outcome, nil
+		}
+		if appErr, ok := apperrors.As(runErr); ok && appErr.Code == "MAA_EXECUTION_BUSY" {
+			return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_EXECUTION_BUSY", "MAA 正在被其他任务使用，稍后重试", http.StatusConflict, true, map[string]any{"itemId": item.ID})
+		}
+		var st interface{ Stopped() bool }
+		if (errors.As(runErr, &st) && st.Stopped()) || errors.Is(ctx.Err(), context.Canceled) {
+			return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_STOPPED", "专精步骤已停止，结果需要复核", http.StatusConflict, true, map[string]any{"itemId": item.ID, "runId": dto.RunID})
+		}
+		return StepOutcome{}, runErr
+	}
+	return outcome, nil
+}
+
+func (s *RunService) Stop(ctx context.Context) error {
+	if s.executor == nil {
+		return nil
+	}
+	return s.executor.Stop(ctx)
+}
+
+func collectText(b *strings.Builder, v any) {
+	switch t := v.(type) {
+	case string:
+		b.WriteString(t)
+		b.WriteByte('\n')
+	case []any:
+		for _, it := range t {
+			collectText(b, it)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			collectText(b, t[k])
+		}
+	}
+}
+
+// --- Scheduler Service ---
+
+type SchedulerOptions struct {
+	Logger            *slog.Logger
+	Now               func() time.Time
+	TickInterval      time.Duration
+	ExternalExecution ExternalExecutionProbe
+	Notifier          Notifier
+	Training          TrainingProbe
+}
+
+type SchedulerService struct {
+	queue        *QueueService
+	runs         *RunService
+	logger       *slog.Logger
+	now          func() time.Time
+	tickInterval time.Duration
+	probe        ExternalExecutionProbe
+	notifier     Notifier
+	training     TrainingProbe
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	running      bool
+	tickInFlight bool
+	lastTickAt   *string
+	lastTickErr  *string
+}
+
+func NewSchedulerService(q *QueueService, r *RunService, o SchedulerOptions) *SchedulerService {
+	s := &SchedulerService{
+		queue: q, runs: r, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() },
+		tickInterval: defaultTickInterval, probe: o.ExternalExecution, notifier: o.Notifier, training: o.Training,
+	}
+	if o.Logger != nil {
+		s.logger = o.Logger
+	}
+	if o.Now != nil {
+		s.now = o.Now
+	}
+	if o.TickInterval > 0 {
+		s.tickInterval = o.TickInterval
+	}
+	return s
+}
+
+func (s *SchedulerService) Start(ctx context.Context) {
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return
+	}
+	rCtx, cancel := context.WithCancel(ctx)
+	s.cancel, s.running = cancel, true
+	interval := s.tickInterval
+	s.mu.Unlock()
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		s.Tick(rCtx)
+		for {
+			select {
+			case <-rCtx.Done():
+				return
+			case <-t.C:
+				s.Tick(rCtx)
+			}
+		}
+	}()
+}
+
+func (s *SchedulerService) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.running = false
+}
+
+func (s *SchedulerService) Status() SchedulerStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return SchedulerStatus{Running: s.running, TickMS: s.tickInterval.Milliseconds(), LastTickAt: s.lastTickAt, LastTickError: s.lastTickErr, TickInFlight: s.tickInFlight}
+}
+
+func (s *SchedulerService) ResetForTests() {
+	s.Stop()
+	s.mu.Lock()
+	s.tickInFlight, s.lastTickAt, s.lastTickErr = false, nil, nil
+	s.mu.Unlock()
+}
+
+func (s *SchedulerService) Tick(ctx context.Context) {
+	s.mu.Lock()
+	if s.tickInFlight {
+		s.mu.Unlock()
+		return
+	}
+	now := formatISO(s.now())
+	s.tickInFlight, s.lastTickAt = true, &now
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.tickInFlight = false
+		s.mu.Unlock()
+	}()
+	if err := s.tick(ctx); err != nil {
+		s.handleTickError(ctx, err)
+	}
+}
+
+func (s *SchedulerService) tick(ctx context.Context) error {
+	status, err := s.queue.Status()
+	if err != nil || status.Campaign.Status != CampaignRunning || (s.probe != nil && s.probe.ExternalExecutionActive(ctx)) {
+		return err
+	}
+	item := status.NextActionableItem
+	if status.ActiveItem != nil && actionPhases[status.ActiveItem.Phase] {
+		item = status.ActiveItem
+	}
+	if item == nil {
+		_, err = s.queue.AdvanceCampaign()
+		return err
+	}
+	if executingPhases[item.Phase] {
+		return nil
+	}
+	if item.Phase == PhaseBlocked || item.Phase == PhaseFailed {
+		msg := blockedMsg(item)
+		if status.Campaign.Settings.OnItemBlocked == "pause" {
+			if err := s.queue.MarkCampaignBlocked(msg); err != nil {
+				return err
+			}
+			s.notifyBlocked(ctx, *item, status.Campaign.Settings, msg)
+			return nil
+		}
+		_, err = s.queue.AdvanceCampaign()
+		return err
+	}
+	if item.Phase == PhaseTraining && s.training != nil && nextProbeReached(item, s.now()) {
+		if st, ok := s.training.TrainingState(ctx); ok {
+			if st.TraineeID != "" && st.TraineeID != item.OperatorID {
+				_, err = s.queue.MarkTrainingInterrupted(item.ID, "训练室正在训练其他干员："+nonEmptyStr(st.TraineeName, st.TraineeID))
+				return err
+			}
+			if st.TraineeID == item.OperatorID && st.RemainSecs > 0 && st.SlotState != 2 {
+				_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(time.Duration(st.RemainSecs)*time.Second+2*time.Minute))
+				return err
+			}
+		}
+	}
+	if !nextProbeReached(item, s.now()) {
+		return nil
+	}
+	settings, err := s.queue.Settings()
+	if err != nil {
+		return err
+	}
+	outcome, err := s.runs.ExecuteStep(ctx, *item, nonEmptyStr(derefString(status.Campaign.ClientType), defaultClientType), StepOptions{
+		StartGameEnabled: settings.AutoStartGame, ProfileID: nonEmptyStr(derefString(status.Campaign.ClientProfileID), "default"),
+	})
+	if err != nil {
+		return err
+	}
+	updated, err := s.queue.ApplyStepOutcome(item.ID, outcome, settings)
+	if err != nil {
+		return err
+	}
+	if updated.Phase == PhaseCompleted && settings.NotifyOnComplete {
+		s.notify(ctx, "专精目标完成", updated.OperatorName+" · "+updated.SkillName+" 已确认达到 M"+strconv.Itoa(updated.TargetLevel), "success")
+	}
+	if updated.Phase == PhaseBlocked || updated.Phase == PhaseFailed {
+		msg := blockedMsg(&updated)
+		s.notifyBlocked(ctx, updated, settings, msg)
+		if settings.OnItemBlocked == "pause" {
+			return s.queue.MarkCampaignBlocked(msg)
+		}
+	}
+	adv, err := s.queue.AdvanceCampaign()
+	if err != nil {
+		return err
+	}
+	switch adv.Campaign.Status {
+	case CampaignCompleted:
+		s.notify(ctx, "专精队列完成", "所有专精目标已处理完成", "success")
+	case CampaignBlocked:
+		s.notify(ctx, "专精队列已暂停", nonEmptyStr(derefString(adv.Campaign.PausedReason), "所有剩余目标都需要人工处理"), "warning")
+	}
+	return nil
+}
+
+func (s *SchedulerService) handleTickError(ctx context.Context, err error) {
+	msg := errorMessage(err)
+	s.mu.Lock()
+	s.lastTickErr = &msg
+	s.mu.Unlock()
+	status, err2 := s.queue.Status()
+	if err2 != nil || status.Campaign.Status != CampaignRunning {
+		return
+	}
+	active := status.ActiveItem
+	if active == nil {
+		active = status.NextActionableItem
+	}
+	if active == nil {
+		return
+	}
+	code := ""
+	if appErr, ok := apperrors.As(err); ok {
+		code = appErr.Code
+	}
+	reset, resetErr := s.queue.ResetItemAfterTransientError(active.ID, TransientReset{
+		Code: nonEmptyStr(code, "AGENT_MASTERY_TRANSIENT_ERROR"), Message: msg, RetryAt: formatISO(s.now().Add(transientRetryDelay)),
+	})
+	if code == "AGENT_MASTERY_UNSUPPORTED_VERSION" || code == "AGENT_MASTERY_DATA_MISSING" || code == "AGENT_MASTERY_DATA_UNAVAILABLE" {
+		_ = s.queue.MarkCampaignBlocked(msg)
+		s.notify(ctx, "专精队列已暂停", msg, "warning")
+	} else if resetErr == nil && reset.ConsecutiveFailures >= 5 {
+		reason := "专精步骤连续失败，已暂停自动执行"
+		_ = s.queue.MarkCampaignBlocked(reason)
+		s.notify(ctx, "专精队列已暂停", reason, "warning")
+	}
+}
+
+func nextProbeReached(item *MasteryQueueItem, now time.Time) bool {
+	if item.NextProbeAt == nil || *item.NextProbeAt == "" {
+		return true
+	}
+	t, ok := parseTimestamp(*item.NextProbeAt)
+	return !ok || !now.Before(t)
+}
+
+func blockedMsg(it *MasteryQueueItem) string {
+	if it.Blocked != nil && it.Blocked.Message != "" {
+		return it.Blocked.Message
+	}
+	return "专精目标受阻"
+}
+
+func (s *SchedulerService) notifyBlocked(ctx context.Context, it MasteryQueueItem, st QueueSettings, reason string) {
+	if st.NotifyOnBlocked {
+		s.notify(ctx, "专精目标受阻", it.OperatorName+" · "+it.SkillName+"："+reason, "warning")
+	}
+}
+
+func (s *SchedulerService) notify(ctx context.Context, title, content, level string) {
+	if s.notifier != nil {
+		_ = s.notifier.Notify(ctx, title, content, level)
+	}
 }

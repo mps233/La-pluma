@@ -2,17 +2,37 @@ package agentrun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"sort"
 
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/timefmt"
 )
 
-// ErrActionStopped reports that an action ended because a stop was requested.
-// Execute settles such a run as stopped instead of failed.
+type parentRunKey struct{}
+type scopeKey struct{}
+
+func WithParentRun(ctx context.Context, runID string) context.Context {
+	if runID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, parentRunKey{}, runID)
+}
+
+func ParentRunID(ctx context.Context) string {
+	v, _ := ctx.Value(parentRunKey{}).(string)
+	return v
+}
+
+func ScopeFrom(ctx context.Context) (*Scope, bool) {
+	sc, ok := ctx.Value(scopeKey{}).(*Scope)
+	return sc, ok
+}
+
 var ErrActionStopped = errors.New("agent action stopped")
 
-// Request describes a run to begin or replay.
 type Request struct {
 	OperationID    string
 	IdempotencyKey *string
@@ -23,16 +43,11 @@ type Request struct {
 	TaskResults    []any
 }
 
-// Scope is the single writer for one run's lifecycle. Transport decodes and
-// validates its input, then delegates here so accepted, failed, stopped, and
-// manual continuation semantics have one owner.
 type Scope struct {
 	service *Service
 	initial agentrun.DTO
 }
 
-// Open begins a run. replayed reports that an identical idempotent request
-// already owns the run, in which case the action must not run again.
 func (s *Service) Open(request Request) (*Scope, bool, error) {
 	dto, replayed, err := s.begin(request)
 	if err != nil {
@@ -41,8 +56,6 @@ func (s *Service) Open(request Request) (*Scope, bool, error) {
 	return &Scope{service: s, initial: dto}, replayed, nil
 }
 
-// Scope returns the scope for an existing run. It is false after the run has
-// been pruned from the store.
 func (s *Service) Scope(runID string) (*Scope, bool) {
 	dto, ok := s.Get(runID)
 	if !ok {
@@ -51,72 +64,55 @@ func (s *Service) Scope(runID string) (*Scope, bool) {
 	return &Scope{service: s, initial: dto}, true
 }
 
-// RunID is the run this scope owns.
 func (sc *Scope) RunID() string { return sc.initial.RunID }
 
-// Run returns the latest snapshot of the run.
 func (sc *Scope) Run() (agentrun.DTO, bool) {
 	if run, ok := sc.service.Get(sc.RunID()); ok {
 		return run, true
 	}
-	if sc.initial.RunID != "" {
-		return sc.initial, true
-	}
-	return agentrun.DTO{}, false
+	return sc.initial, sc.initial.RunID != ""
 }
 
-// Progress records partial progress and completed task results.
 func (sc *Scope) Progress(progress any, taskResults []any) (agentrun.DTO, error) {
 	return sc.service.updateProgress(sc.RunID(), progress, taskResults)
 }
 
-// Start moves the run to running. A run that cannot start is failed so it
-// cannot stay active forever; the transition error is still returned.
 func (sc *Scope) Start() (agentrun.DTO, error) {
 	run, err := sc.service.startForExecution(sc.RunID())
 	if err == nil {
 		return run, nil
 	}
-	if current, ok := sc.service.Get(sc.RunID()); ok && (current.State.Terminal() || current.State == agentrun.StatusStopping) {
-		return current, err
+	if cur, ok := sc.service.Get(sc.RunID()); ok && (cur.State.Terminal() || cur.State == agentrun.StatusStopping) {
+		return cur, err
 	}
 	failed, _ := sc.service.fail(sc.RunID(), err)
 	if failed.RunID == "" {
-		if current, ok := sc.service.Get(sc.RunID()); ok {
-			return current, err
+		if cur, ok := sc.service.Get(sc.RunID()); ok {
+			return cur, err
 		}
 	}
 	return failed, err
 }
 
-// Execute starts the run, invokes action with a context that carries the run
-// id, and settles the run as succeeded, failed, or stopped. The returned run is
-// the settled snapshot.
 func (sc *Scope) Execute(ctx context.Context, action func(context.Context) (any, error)) (agentrun.DTO, error) {
 	run, err := sc.Start()
 	if err != nil {
 		return run, err
 	}
-	actionCtx := withScope(WithParentRun(ctx, sc.RunID()), sc)
-	result, actionErr := action(actionCtx)
-
-	current, ok := sc.service.Get(sc.RunID())
+	result, actionErr := action(context.WithValue(WithParentRun(ctx, sc.RunID()), scopeKey{}, sc))
+	cur, ok := sc.service.Get(sc.RunID())
 	if !ok {
-		current = run
+		cur = run
 	}
-	if current.State.Terminal() {
-		if current.State == agentrun.StatusStopped {
-			return current, nil
+	if cur.State.Terminal() {
+		if cur.State == agentrun.StatusStopped {
+			return cur, nil
 		}
-		return current, failureError(current)
+		return cur, failureError(cur)
 	}
 	if actionErr != nil {
-		if isActionStopError(actionErr) || current.State == agentrun.StatusStopping {
-			stopped, stopErr := sc.service.stop(sc.RunID(), map[string]any{"message": actionErr.Error()})
-			if stopErr != nil {
-				return agentrun.DTO{}, stopErr
-			}
-			return stopped, nil
+		if isActionStopError(actionErr) || cur.State == agentrun.StatusStopping {
+			return sc.service.stop(sc.RunID(), map[string]any{"message": actionErr.Error()})
 		}
 		failed, failErr := sc.service.fail(sc.RunID(), actionErr)
 		if failErr != nil {
@@ -124,75 +120,54 @@ func (sc *Scope) Execute(ctx context.Context, action func(context.Context) (any,
 		}
 		return failed, actionErr
 	}
-	if current.State == agentrun.StatusStopping {
-		stopped, stopErr := sc.service.stop(sc.RunID(), result)
-		if stopErr != nil {
-			return agentrun.DTO{}, stopErr
-		}
-		return stopped, nil
+	if cur.State == agentrun.StatusStopping {
+		return sc.service.stop(sc.RunID(), result)
 	}
-	completed, err := sc.service.complete(sc.RunID(), result)
-	if err != nil {
-		return agentrun.DTO{}, err
-	}
-	return completed, nil
+	return sc.service.complete(sc.RunID(), result)
 }
 
-// Outcome is the transport-neutral result of one manual step: it either
-// finished, stopped, or waits for the next continuation.
 type Outcome struct {
 	Result   any
 	Stopped  bool
 	Finished bool
 }
 
-// Settle applies a manual step outcome. A nil Result completes the run; a
-// stopped step stops it, a finished step completes it, and any other result
-// moves the run to waiting and stores the result for the next continuation.
 func (sc *Scope) Settle(outcome Outcome, actionErr error) error {
-	if current, ok := sc.service.Get(sc.RunID()); ok && current.State.Terminal() {
-		if current.State == agentrun.StatusStopped {
+	if cur, ok := sc.service.Get(sc.RunID()); ok && cur.State.Terminal() {
+		if cur.State == agentrun.StatusStopped {
 			return nil
 		}
-		return failureError(current)
+		return failureError(cur)
 	}
 	if actionErr != nil {
 		if isActionStopError(actionErr) {
-			_, stopErr := sc.service.stop(sc.RunID(), map[string]any{"message": actionErr.Error()})
-			return stopErr
+			_, err := sc.service.stop(sc.RunID(), map[string]any{"message": actionErr.Error()})
+			return err
 		}
-		if _, failErr := sc.service.fail(sc.RunID(), actionErr); failErr != nil {
-			return failErr
+		if _, err := sc.service.fail(sc.RunID(), actionErr); err != nil {
+			return err
 		}
 		return actionErr
 	}
-	if outcome.Result == nil {
+	switch {
+	case outcome.Result == nil:
 		_, err := sc.service.complete(sc.RunID(), nil)
 		return err
-	}
-	if outcome.Stopped {
+	case outcome.Stopped:
 		_, err := sc.service.stop(sc.RunID(), outcome.Result)
 		return err
-	}
-	if outcome.Finished {
+	case outcome.Finished:
 		_, err := sc.service.complete(sc.RunID(), outcome.Result)
 		return err
-	}
-	if _, err := sc.service.markWaiting(sc.RunID()); err != nil {
+	default:
+		if _, err := sc.service.markWaiting(sc.RunID()); err != nil {
+			return err
+		}
+		_, err := sc.service.setAcceptedResult(sc.RunID(), outcome.Result)
 		return err
 	}
-	_, err := sc.service.setAcceptedResult(sc.RunID(), outcome.Result)
-	return err
 }
 
-// StopRequest describes how to stop a run. CancelResult is stored when the run
-// has not started yet; StopResult is stored for an active run. StopProcess
-// interrupts external work after the run is marked stopping. Its error is
-// logged and the run still settles as stopped unless AbortOnProcessError is
-// set, in which case the caller decides what a failed interruption means.
-// Force sends accepted runs through the stopping escalation instead of
-// canceling them immediately, which the global stop path needs so a
-// just-accepted run cannot race past the process stop.
 type StopRequest struct {
 	CancelResult        any
 	StopResult          any
@@ -201,7 +176,6 @@ type StopRequest struct {
 	Force               bool
 }
 
-// StopOutcome reports which stop path a run took.
 type StopOutcome struct {
 	Run             agentrun.DTO
 	AlreadyTerminal bool
@@ -209,11 +183,7 @@ type StopOutcome struct {
 	NotStoppable    bool
 }
 
-// Stop cancels an accepted run or stops an active one. An accepted run is
-// canceled without calling StopProcess and releases its idempotency key so the
-// request can be retried; a forced stop escalates it through the process stop
-// instead and keeps the key.
-func (sc *Scope) Stop(ctx context.Context, request StopRequest) (StopOutcome, error) {
+func (sc *Scope) Stop(ctx context.Context, req StopRequest) (StopOutcome, error) {
 	run, ok := sc.service.Get(sc.RunID())
 	if !ok {
 		return StopOutcome{}, notFoundError(sc.RunID())
@@ -221,8 +191,8 @@ func (sc *Scope) Stop(ctx context.Context, request StopRequest) (StopOutcome, er
 	if run.State.Terminal() {
 		return StopOutcome{Run: run, AlreadyTerminal: true}, nil
 	}
-	if run.State == agentrun.StatusAccepted && !request.Force {
-		stopped, err := sc.service.stop(sc.RunID(), request.CancelResult)
+	if run.State == agentrun.StatusAccepted && !req.Force {
+		stopped, err := sc.service.stop(sc.RunID(), req.CancelResult)
 		if err != nil {
 			return StopOutcome{}, err
 		}
@@ -233,32 +203,28 @@ func (sc *Scope) Stop(ctx context.Context, request StopRequest) (StopOutcome, er
 	}
 	stopping, err := sc.service.markStopping(sc.RunID())
 	if err != nil {
-		current, _ := sc.service.Get(sc.RunID())
-		return StopOutcome{Run: current, NotStoppable: true}, nil
+		cur, _ := sc.service.Get(sc.RunID())
+		return StopOutcome{Run: cur, NotStoppable: true}, nil
 	}
-	if request.StopProcess != nil {
-		if err := request.StopProcess(ctx); err != nil {
-			if request.AbortOnProcessError {
+	if req.StopProcess != nil {
+		if err := req.StopProcess(ctx); err != nil {
+			if req.AbortOnProcessError {
 				return StopOutcome{Run: stopping}, err
 			}
 			sc.service.logger.Warn("agent run stop callback failed", "runId", sc.RunID(), "error", err)
 		}
 	}
-	stopped, err := sc.service.stop(sc.RunID(), request.StopResult)
+	stopped, err := sc.service.stop(sc.RunID(), req.StopResult)
 	if err != nil {
 		return StopOutcome{}, err
 	}
 	return StopOutcome{Run: stopped}, nil
 }
 
-// Interrupt marks the run interrupted for a deliberate shutdown. The startup
-// resumer may continue a supported flow; a user stop goes through Stop instead.
 func (sc *Scope) Interrupt(reason string) (agentrun.DTO, error) {
 	return sc.service.interrupt(sc.RunID(), reason)
 }
 
-// isActionStopError reports whether an action ended because a stop was
-// requested rather than because it failed.
 func isActionStopError(err error) bool {
 	if err == nil {
 		return false
@@ -267,12 +233,8 @@ func isActionStopError(err error) bool {
 		return true
 	}
 	if appErr, ok := apperrors.As(err); ok {
-		if appErr.Code == "COPILOT_PLAN_STOPPED" {
-			return true
-		}
-		if stopped, _ := appErr.Details["stopped"].(bool); stopped {
-			return true
-		}
+		stopped, _ := appErr.Details["stopped"].(bool)
+		return appErr.Code == "COPILOT_PLAN_STOPPED" || stopped
 	}
 	return false
 }
@@ -282,4 +244,91 @@ func failureError(run agentrun.DTO) error {
 		return apperrors.WithStatus(run.Error.Code, run.Error.Message, run.Error.StatusCode, run.Error.Retryable, run.Error.Details)
 	}
 	return apperrors.New("AGENT_RUN_FAILED", "Agent run 执行失败")
+}
+
+// --- Startup resume candidates ---
+
+type ResumeCandidate struct {
+	RunID       string
+	OperationID string
+	Input       any
+	Metadata    any
+	Trigger     any
+	Progress    any
+	TaskResults []any
+	Error       *agentrun.Failure
+	Sequence    int64
+	CreatedAt   string
+}
+
+func (s *Service) ResumeCandidates() []ResumeCandidate {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	candidates := make([]ResumeCandidate, 0)
+	for _, rec := range s.runs {
+		r := rec.Run
+		if r.Status != agentrun.StatusInterrupted || r.Error == nil || r.Error.Code != "AGENT_RUN_INTERRUPTED" {
+			continue
+		}
+		if reason, _ := r.Error.Details["reason"].(string); reason != "server_restart" && reason != "server_shutdown" {
+			continue
+		}
+		if _, ok := r.Error.Details["resumedBy"]; ok {
+			continue
+		}
+		if _, ok := r.Error.Details["resumeSkipped"]; ok {
+			continue
+		}
+		var taskResults []any
+		if r.TaskResults != nil {
+			taskResults = make([]any, len(r.TaskResults))
+			for i, item := range r.TaskResults {
+				taskResults[i] = cloneJSON(item)
+			}
+		}
+		candidates = append(candidates, ResumeCandidate{
+			RunID: r.RunID, OperationID: r.OperationID, Input: cloneJSON(r.Input), Metadata: cloneJSON(r.Metadata),
+			Trigger: cloneJSON(r.Trigger), Progress: cloneJSON(r.Progress), TaskResults: taskResults,
+			Error: r.Error, Sequence: rec.Sequence, CreatedAt: r.CreatedAt,
+		})
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Sequence < candidates[j].Sequence })
+	return candidates
+}
+
+func (s *Service) MarkResumed(runID, resumedBy string) error {
+	return s.markResumeDetail(runID, "resumedBy", resumedBy)
+}
+func (s *Service) MarkResumeSkipped(runID, reason string) error {
+	return s.markResumeDetail(runID, "resumeSkipped", reason)
+}
+
+func (s *Service) markResumeDetail(runID, key, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.runs[runID]
+	if !ok || rec.Run.Status != agentrun.StatusInterrupted || rec.Run.Error == nil {
+		return nil
+	}
+	if rec.Run.Error.Details == nil {
+		rec.Run.Error.Details = map[string]any{}
+	}
+	rec.Run.Error.Details[key] = value
+	rec.Run.UpdatedAt = timefmt.FormatMillis(s.now())
+	return s.persistLocked()
+}
+
+func cloneJSON(value any) any {
+	if value == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return value
+	}
+	var out any
+	if json.Unmarshal(data, &out) != nil {
+		return value
+	}
+	return out
 }

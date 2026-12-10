@@ -1,0 +1,518 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	platformconfig "github.com/mps233/la-pluma/go/internal/config"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
+)
+
+const (
+	DefaultProfileName        = "default"
+	DefaultADBAddress         = "127.0.0.1:16384"
+	DefaultClientType         = "Official"
+	darwinADBPath             = "/opt/homebrew/bin/adb"
+	fallbackADBPath           = "adb"
+	CodeConfigTypeInvalid     = "AGENT_CONFIG_TYPE_INVALID"
+	CodeConfigLoadFailed      = "AGENT_CONFIG_LOAD_FAILED"
+	CodeConfigSaveFailed      = "AGENT_CONFIG_SAVE_FAILED"
+	CodeConfigListFailed      = "AGENT_CONFIG_LIST_FAILED"
+	CodeConfigDeleteFailed    = "AGENT_CONFIG_DELETE_FAILED"
+	CodeProfileIDInvalid      = "AGENT_VALIDATION_PROFILE_ID_INVALID"
+	CodeProfileSaveFailed     = "MAA_PROFILE_SAVE_FAILED"
+	CodeCLIConfigReadFailed   = "MAA_CLI_CONFIG_READ_FAILED"
+	CodeCLIConfigWriteFailed  = "MAA_CLI_CONFIG_WRITE_FAILED"
+	CodeMaaCoreChannelInvalid = "MAA_CORE_CHANNEL_INVALID"
+)
+
+var (
+	profileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	coreChannelNames   = map[string]string{"stable": "Stable", "beta": "Beta", "alpha": "Alpha"}
+	allowedConfigTypes = map[string]struct{}{
+		"activity-cache": {}, "auto-update": {}, "automation-tasks": {},
+		"combat-tasks": {}, "notification": {}, "roguelike-tasks": {}, "training-queue": {},
+	}
+)
+
+// --- Connection ---
+
+type ConnectionDefaults struct {
+	ADBPath, Address, ClientType string
+}
+
+type ResolvedConnection struct {
+	ADBPath, Address, ClientType, TouchMode string
+	AutoReconnect                           bool
+}
+
+func ConnectionDefaultsFromEnv(getenv func(string) string, goos string) ConnectionDefaults {
+	read := func(k string) string {
+		if getenv == nil {
+			return ""
+		}
+		return strings.TrimSpace(getenv(k))
+	}
+	adb := read("ADB_PATH")
+	if adb == "" {
+		adb = fallbackADBPath
+		if goos == "darwin" {
+			adb = darwinADBPath
+		}
+	}
+	addr, ct := read("ADB_ADDRESS"), read("MAA_CLIENT_TYPE")
+	if addr == "" {
+		addr = DefaultADBAddress
+	}
+	if ct == "" {
+		ct = DefaultClientType
+	}
+	return ConnectionDefaults{ADBPath: adb, Address: addr, ClientType: ct}
+}
+
+func DefaultConnectionDefaults() ConnectionDefaults {
+	return ConnectionDefaultsFromEnv(os.Getenv, runtime.GOOS)
+}
+
+func ResolveConnection(profile, overrides map[string]any) (ResolvedConnection, error) {
+	return ResolveConnectionWithDefaults(profile, overrides, DefaultConnectionDefaults())
+}
+
+func ResolveConnectionWithDefaults(profile, overrides map[string]any, defaults ConnectionDefaults) (ResolvedConnection, error) {
+	src := profile
+	if conn, ok := profile["connection"].(map[string]any); ok {
+		src = conn
+	}
+	firstStr := func(m map[string]any, keys ...string) string {
+		for _, k := range keys {
+			if v, ok := m[k].(string); ok && v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	firstBool := func(m map[string]any, keys ...string) (bool, bool) {
+		for _, k := range keys {
+			if v, ok := m[k].(bool); ok {
+				return v, true
+			}
+		}
+		return false, false
+	}
+	ovrStr := func(dst *string, keys ...string) {
+		for _, k := range keys {
+			if v, ok := overrides[k].(string); ok {
+				if t := strings.TrimSpace(v); t != "" {
+					*dst = t
+					return
+				}
+			}
+		}
+	}
+	res := ResolvedConnection{
+		ADBPath: firstStr(src, "adb_path", "adbPath"), Address: firstStr(src, "address"),
+		ClientType: firstStr(src, "client_type", "clientType"),
+	}
+	autoReconnect, hasAuto := firstBool(src, "auto_reconnect", "autoReconnect")
+	if !hasAuto {
+		if b, ok := profile["behavior"].(map[string]any); ok {
+			autoReconnect, hasAuto = firstBool(b, "auto_reconnect", "autoReconnect")
+		}
+	}
+	if ioMap, ok := profile["instance_options"].(map[string]any); ok {
+		res.TouchMode = firstStr(ioMap, "touch_mode", "touchMode")
+	}
+	if res.TouchMode == "" {
+		res.TouchMode = firstStr(src, "touch_mode", "touchMode")
+	}
+	ovrStr(&res.ADBPath, "adbPath", "adb_path")
+	ovrStr(&res.Address, "address")
+	ovrStr(&res.ClientType, "clientType", "client_type")
+	ovrStr(&res.TouchMode, "touchMode", "touch_mode")
+	if v, ok := firstBool(overrides, "autoReconnect", "auto_reconnect"); ok {
+		res.AutoReconnect = v
+	} else if hasAuto {
+		res.AutoReconnect = autoReconnect
+	}
+	if res.ADBPath == "" {
+		res.ADBPath = defaults.ADBPath
+	}
+	if res.Address == "" {
+		res.Address = defaults.Address
+	}
+	if res.ClientType == "" {
+		res.ClientType = defaults.ClientType
+	}
+	return res, nil
+}
+
+// --- Profiles ---
+
+func ValidateProfileName(name string) (string, error) {
+	if !profileNamePattern.MatchString(name) {
+		return "", apperrors.WithStatus(CodeProfileIDInvalid, "连接配置名称不合法", http.StatusBadRequest, false, map[string]any{"profileId": name})
+	}
+	return name, nil
+}
+
+type Profiles struct {
+	Dir      string
+	Defaults *ConnectionDefaults
+}
+
+func NewProfiles(maaConfigDir string) *Profiles {
+	return &Profiles{Dir: filepath.Join(maaConfigDir, "profiles")}
+}
+
+func (p *Profiles) pathFor(name string) (string, error) {
+	norm, err := ValidateProfileName(name)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Clean(p.Dir)
+	path := filepath.Join(dir, norm+".toml")
+	if filepath.Dir(path) != dir {
+		return "", apperrors.WithStatus(CodeProfileIDInvalid, "连接配置名称不合法", http.StatusBadRequest, false, map[string]any{"profileId": name})
+	}
+	return path, nil
+}
+
+func (p *Profiles) Load(name string) (map[string]any, error) {
+	path, err := p.pathFor(name)
+	if err != nil {
+		return nil, err
+	}
+	fallback := func() map[string]any {
+		d := DefaultConnectionDefaults()
+		if p.Defaults != nil {
+			d = *p.Defaults
+		}
+		return map[string]any{"adb_path": d.ADBPath, "address": d.Address, "config": "CompatMac"}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fallback(), nil
+	}
+	var profile map[string]any
+	if toml.Unmarshal(data, &profile) != nil {
+		return fallback(), nil
+	}
+	if profile == nil {
+		return map[string]any{}, nil
+	}
+	src := profile
+	if conn, ok := profile["connection"].(map[string]any); ok {
+		src = conn
+	}
+	res := cloneMap(src)
+	if b, ok := profile["behavior"].(map[string]any); ok {
+		if v, has := b["auto_reconnect"]; has {
+			if _, exists := res["auto_reconnect"]; !exists {
+				res["auto_reconnect"] = v
+			}
+		}
+	}
+	if ioMap, ok := profile["instance_options"].(map[string]any); ok {
+		if v, has := ioMap["touch_mode"]; has && jsval.Truthy(v) {
+			res["touch_mode"] = v
+		}
+	}
+	return res, nil
+}
+
+func (p *Profiles) Save(name string, value map[string]any) error {
+	path, err := p.pathFor(name)
+	if err != nil {
+		return err
+	}
+	saveErr := func(e error) error {
+		return apperrors.WithStatus(CodeProfileSaveFailed, "保存配置失败: "+e.Error(), http.StatusInternalServerError, false, nil)
+	}
+	existing := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		if err := toml.Unmarshal(data, &existing); err != nil {
+			return saveErr(err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return saveErr(err)
+	}
+	merged, err := mergeMaaProfileConnection(existing, value)
+	if err != nil {
+		return saveErr(err)
+	}
+	encoded, err := toml.Marshal(merged)
+	if err != nil {
+		return saveErr(err)
+	}
+	if err := jsonstore.WriteRaw(path, encoded); err != nil {
+		return saveErr(err)
+	}
+	return nil
+}
+
+func (p *Profiles) MergeConnection(profile, connection map[string]any) map[string]any {
+	m, _ := mergeMaaProfileConnection(profile, connection)
+	return m
+}
+
+func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]any, error) {
+	if profile == nil {
+		profile = map[string]any{}
+	}
+	if connection == nil {
+		connection = map[string]any{}
+	}
+	rawConn := any(connection)
+	if v, ok := connection["connection"]; ok {
+		rawConn = v
+	}
+	updates, ok := rawConn.(map[string]any)
+	if !ok {
+		return nil, errors.New("connection 配置格式不合法")
+	}
+	existingConn := map[string]any{}
+	if v, ok := profile["connection"]; ok && v != nil {
+		rec, ok := v.(map[string]any)
+		if !ok {
+			return nil, errors.New("现有 connection section 格式不合法")
+		}
+		existingConn = rec
+	}
+	mergedConn := map[string]any{}
+	for k, v := range existingConn {
+		if k != "auto_reconnect" && k != "touch_mode" {
+			mergedConn[k] = v
+		}
+	}
+	var autoReconnect, touchMode any
+	var hasAuto, hasTouch bool
+	for k, v := range updates {
+		if v == nil {
+			continue
+		}
+		switch k {
+		case "auto_reconnect":
+			autoReconnect, hasAuto = v, true
+		case "touch_mode":
+			touchMode, hasTouch = v, true
+		default:
+			mergedConn[k] = v
+		}
+	}
+	res := cloneMap(profile)
+	res["connection"] = mergedConn
+	setSection := func(section, key string, val any) {
+		sec, _ := profile[section].(map[string]any)
+		cp := cloneMap(sec)
+		cp[key] = val
+		res[section] = cp
+	}
+	if hasAuto {
+		setSection("behavior", "auto_reconnect", autoReconnect)
+	}
+	if hasTouch {
+		setSection("instance_options", "touch_mode", touchMode)
+	}
+	return res, nil
+}
+
+// --- CLI Config ---
+
+type CLIConfig struct {
+	Dir string
+}
+
+func NewCLIConfig(maaConfigDir string) *CLIConfig { return &CLIConfig{Dir: maaConfigDir} }
+
+func NormalizeMaaCoreChannel(channel any) (string, error) {
+	disp := "undefined"
+	if channel != nil {
+		disp = fmt.Sprint(channel)
+	}
+	if norm, ok := coreChannelNames[strings.ToLower(strings.TrimSpace(disp))]; ok {
+		return norm, nil
+	}
+	return "", apperrors.WithStatus(CodeMaaCoreChannelInvalid, "不支持的 MaaCore 更新渠道: "+disp, http.StatusBadRequest, false, nil)
+}
+
+func BuildMaaCliConfigWithChannel(cfg map[string]any, channel any) (map[string]any, error) {
+	norm, err := NormalizeMaaCoreChannel(channel)
+	if err != nil {
+		return nil, err
+	}
+	res := cloneMap(cfg)
+	existing, _ := res["core"].(map[string]any)
+	core := cloneMap(existing)
+	core["channel"] = norm
+	res["core"] = core
+	return res, nil
+}
+
+func (c *CLIConfig) path() string { return filepath.Join(c.Dir, "cli.toml") }
+
+func (c *CLIConfig) read() (map[string]any, error) {
+	data, err := os.ReadFile(c.path())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return map[string]any{}, nil
+		}
+		return nil, apperrors.WithStatus(CodeCLIConfigReadFailed, "读取 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	var cfg map[string]any
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return nil, apperrors.WithStatus(CodeCLIConfigReadFailed, "读取 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	return cfg, nil
+}
+
+func (c *CLIConfig) GetCoreChannel() (string, error) {
+	cfg, err := c.read()
+	if err != nil {
+		return "", err
+	}
+	if core, ok := cfg["core"].(map[string]any); ok {
+		if ch, ok := core["channel"].(string); ok {
+			return ch, nil
+		}
+	}
+	return "Stable", nil
+}
+
+func (c *CLIConfig) SetCoreChannel(channel any) (string, error) {
+	norm, err := NormalizeMaaCoreChannel(channel)
+	if err != nil {
+		return "", err
+	}
+	cfg, err := c.read()
+	if err != nil {
+		return "", err
+	}
+	updated, err := BuildMaaCliConfigWithChannel(cfg, norm)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := toml.Marshal(updated)
+	if err == nil {
+		err = jsonstore.WriteRaw(c.path(), encoded)
+	}
+	if err != nil {
+		return "", apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	return norm, nil
+}
+
+// --- User Config Storage ---
+
+type Storage struct {
+	paths platformconfig.Paths
+}
+
+func NewStorage(paths platformconfig.Paths) *Storage { return &Storage{paths: paths} }
+
+func ValidateConfigType(configType string) (string, error) {
+	if _, ok := allowedConfigTypes[configType]; !ok {
+		return "", apperrors.WithStatus(CodeConfigTypeInvalid, "配置类型不合法", http.StatusBadRequest, false, map[string]any{"configType": configType})
+	}
+	return configType, nil
+}
+
+func (s *Storage) pathFor(configType string) (string, error) {
+	norm, err := ValidateConfigType(configType)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Clean(s.paths.UserConfigDir())
+	p := filepath.Join(dir, norm+".json")
+	if filepath.Dir(p) != dir {
+		return "", apperrors.WithStatus(CodeConfigTypeInvalid, "配置类型不合法", http.StatusBadRequest, false, map[string]any{"configType": configType})
+	}
+	return p, nil
+}
+
+func (s *Storage) Load(configType string) (map[string]any, error) {
+	p, err := s.pathFor(configType)
+	if err != nil {
+		return nil, err
+	}
+	v, err := jsonstore.Read(p, nil)
+	if err != nil {
+		return nil, apperrors.WithStatus(CodeConfigLoadFailed, "读取配置失败", http.StatusInternalServerError, true, nil)
+	}
+	if v == nil {
+		return nil, nil
+	}
+	rec, ok := v.(map[string]any)
+	if !ok {
+		return nil, apperrors.WithStatus(CodeConfigLoadFailed, "读取配置失败", http.StatusInternalServerError, true, nil)
+	}
+	return rec, nil
+}
+
+func (s *Storage) Save(configType string, value any) error {
+	p, err := s.pathFor(configType)
+	if err != nil {
+		return err
+	}
+	if jsonstore.Write(p, value, true) != nil {
+		return apperrors.WithStatus(CodeConfigSaveFailed, "保存配置失败", http.StatusInternalServerError, true, nil)
+	}
+	return nil
+}
+
+func (s *Storage) Delete(configType string) error {
+	p, err := s.pathFor(configType)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Lstat(p); err == nil && info.IsDir() {
+		return apperrors.WithStatus(CodeConfigDeleteFailed, "删除配置失败", http.StatusInternalServerError, true, nil)
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return apperrors.WithStatus(CodeConfigDeleteFailed, "删除配置失败", http.StatusInternalServerError, true, nil)
+	}
+	return nil
+}
+
+func (s *Storage) List() ([]string, error) {
+	dir := s.paths.UserConfigDir()
+	if jsonstore.EnsureDir(dir) != nil {
+		return nil, apperrors.WithStatus(CodeConfigListFailed, "获取配置列表失败", http.StatusInternalServerError, true, nil)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, apperrors.WithStatus(CodeConfigListFailed, "获取配置列表失败", http.StatusInternalServerError, true, nil)
+	}
+	types := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			ct := strings.TrimSuffix(e.Name(), ".json")
+			if _, ok := allowedConfigTypes[ct]; ok {
+				types = append(types, ct)
+			}
+		}
+	}
+	sort.Strings(types)
+	return types, nil
+}
+
+func cloneMap(src map[string]any) map[string]any {
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}

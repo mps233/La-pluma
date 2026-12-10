@@ -1,19 +1,19 @@
-// Package adb wraps the external `adb` executable used to reach Android
-// devices and emulators. It does not reimplement the ADB wire protocol:
-// every operation invokes the configured executable with an explicit
-// argument vector, applies a bounded context, and translates failures into
-// stable application errors. Callers that need the ADB protocol itself must
-// use the real binary; nothing here talks to the adb server directly.
 package adb
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -21,79 +21,75 @@ import (
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
-// Stable ADB error codes. They are part of the package contract and must not
-// change when messages or HTTP status mappings are adjusted.
 const (
 	CodeADBNotFound      = "ADB_NOT_FOUND"
 	CodeADBCommandFailed = "ADB_COMMAND_FAILED"
 	CodeADBTimeout       = "ADB_TIMEOUT"
+	DefaultTimeout       = 15 * time.Second
+	commandWaitDelay     = 2 * time.Second
+	markerLoad           = "@@LA_PLUMA_LOAD@@"
+	markerMem            = "@@LA_PLUMA_MEM@@"
+	markerDisk           = "@@LA_PLUMA_DISK@@"
+	markerTemp           = "@@LA_PLUMA_TEMP@@"
+	markerTop            = "@@LA_PLUMA_TOP@@"
 )
 
-// DefaultTimeout bounds a single ADB invocation. It is long enough for a
-// screencap on a slow emulator and short enough that a wedged adb server does
-// not block callers indefinitely. Node uses per-operation timeouts between
-// 5s and 15s; a single conservative bound covers the same window.
-const DefaultTimeout = 15 * time.Second
+var (
+	pngSignature = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+	topCPU       = regexp.MustCompile(`(\d+)%cpu`)
+	topIdle      = regexp.MustCompile(`(\d+)%idle`)
+	memLine      = regexp.MustCompile(`^(\w+):\s+(\d+)`)
+	tempLine     = regexp.MustCompile(`temperature:\s*(\d+)`)
+)
 
-// commandWaitDelay bounds how long Wait may wait for inherited pipes after the
-// process exits or the context deadline fires. Without it, a grandchild that
-// keeps stdout open can block Run past the context timeout.
-const commandWaitDelay = 2 * time.Second
-
-var pngSignature = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
-
-// Client invokes a specific adb executable. Path may be a bare command name,
-// a Windows absolute path containing spaces, or any other path accepted by
-// exec.CommandContext. Timeout applies to each method call; zero or negative
-// values fall back to DefaultTimeout.
 type Client struct {
 	Path    string
 	Timeout time.Duration
 }
 
-// Device is one line of `adb devices -l`.
 type Device struct {
-	Serial      string
-	State       string
-	Product     string
-	Model       string
-	Device      string
-	TransportID string
-	// Raw preserves the trimmed source line, including attributes that have
-	// no dedicated field (for example usb).
-	Raw string
+	Serial, State, Product, Model, Device, TransportID, Raw string
 }
 
-// New returns a Client for path with the default timeout. The path is
-// validated when an operation runs, so construction cannot fail.
-func New(path string) *Client {
-	return &Client{Path: path, Timeout: DefaultTimeout}
+type DeviceStats struct {
+	Load1M      *float64 `json:"load1m"`
+	Load5M      *float64 `json:"load5m"`
+	Load15M     *float64 `json:"load15m"`
+	CPUPct      *int     `json:"cpuPct"`
+	MemTotalKB  int      `json:"memTotalKb"`
+	MemUsedKB   int      `json:"memUsedKb"`
+	MemFreeKB   int      `json:"memFreeKb"`
+	MemTotal    string   `json:"memTotal"`
+	MemUsed     string   `json:"memUsed"`
+	MemFree     string   `json:"memFree"`
+	MemPct      *int     `json:"memPct"`
+	SwapTotalKB int      `json:"swapTotalKb"`
+	SwapUsedKB  int      `json:"swapUsedKb"`
+	DiskTotal   string   `json:"diskTotal"`
+	DiskUsed    string   `json:"diskUsed"`
+	DiskFree    string   `json:"diskFree"`
+	DiskPct     *int     `json:"diskPct"`
+	Temp        *int     `json:"temp"`
 }
 
-// Devices lists visible devices and emulators via `adb devices -l`.
+func New(path string) *Client { return &Client{Path: path, Timeout: DefaultTimeout} }
+
 func (c *Client) Devices(ctx context.Context) ([]Device, error) {
-	output, err := c.run(ctx, "devices", "-l")
+	out, err := c.run(ctx, "devices", "-l")
 	if err != nil {
 		return nil, err
 	}
-	return parseDevices(string(output)), nil
+	return parseDevices(string(out)), nil
 }
 
-// Connect runs `adb connect address` and returns the trimmed command output.
-// ADB reports some connection failures on stdout with exit code 0, so callers
-// must inspect the returned text as well as the error.
 func (c *Client) Connect(ctx context.Context, address string) (string, error) {
 	if err := validateToken("address", "ADB 地址", address); err != nil {
 		return "", err
 	}
-	output, err := c.run(ctx, "connect", address)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(output)), nil
+	out, err := c.run(ctx, "connect", address)
+	return strings.TrimSpace(string(out)), err
 }
 
-// Disconnect runs `adb disconnect address`.
 func (c *Client) Disconnect(ctx context.Context, address string) error {
 	if err := validateToken("address", "ADB 地址", address); err != nil {
 		return err
@@ -102,235 +98,49 @@ func (c *Client) Disconnect(ctx context.Context, address string) error {
 	return err
 }
 
-// ExecOut runs `adb -s serial args...` and returns raw stdout bytes. It is used
-// for binary-producing commands such as `exec-out screencap -p`.
 func (c *Client) ExecOut(ctx context.Context, serial string, args ...string) ([]byte, error) {
 	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
 		return nil, err
 	}
-	command := make([]string, 0, len(args)+2)
-	command = append(command, "-s", serial)
-	command = append(command, args...)
-	return c.run(ctx, command...)
+	return c.run(ctx, append([]string{"-s", serial}, args...)...)
 }
 
-// Shell runs `adb -s serial shell args...` and returns trimmed stdout.
 func (c *Client) Shell(ctx context.Context, serial string, args ...string) (string, error) {
 	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
 		return "", err
 	}
-	command := make([]string, 0, len(args)+3)
-	command = append(command, "-s", serial, "shell")
-	command = append(command, args...)
-	output, err := c.run(ctx, command...)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(output)), nil
+	out, err := c.run(ctx, append([]string{"-s", serial, "shell"}, args...)...)
+	return strings.TrimSpace(string(out)), err
 }
 
-// Screenshot captures the current screen with
-// `adb -s serial exec-out screencap -p` and returns the PNG bytes.
 func (c *Client) Screenshot(ctx context.Context, serial string) ([]byte, error) {
 	data, err := c.ExecOut(ctx, serial, "exec-out", "screencap", "-p")
 	if err != nil {
 		return nil, err
 	}
 	if len(data) == 0 {
-		return nil, apperrors.WithStatus(CodeADBCommandFailed, "ADB 截图返回了空数据", http.StatusBadGateway, true, map[string]any{
-			"serial": serial,
-			"reason": "empty_output",
-		})
+		return nil, apperrors.WithStatus(CodeADBCommandFailed, "ADB 截图返回了空数据", http.StatusBadGateway, true, map[string]any{"serial": serial, "reason": "empty_output"})
 	}
 	if !bytes.HasPrefix(data, pngSignature) {
-		return nil, apperrors.WithStatus(CodeADBCommandFailed, "ADB 截图返回了无效的 PNG 数据", http.StatusBadGateway, true, map[string]any{
-			"serial":       serial,
-			"reason":       "invalid_png_signature",
-			"outputLength": len(data),
-		})
+		return nil, apperrors.WithStatus(CodeADBCommandFailed, "ADB 截图返回了无效的 PNG 数据", http.StatusBadGateway, true, map[string]any{"serial": serial, "reason": "invalid_png_signature", "outputLength": len(data)})
 	}
 	return data, nil
 }
 
-// Input runs `adb -s serial shell input args...` and returns trimmed stdout.
 func (c *Client) Input(ctx context.Context, serial string, args ...string) (string, error) {
-	command := make([]string, 0, len(args)+1)
-	command = append(command, "input")
-	command = append(command, args...)
-	return c.Shell(ctx, serial, command...)
+	return c.Shell(ctx, serial, append([]string{"input"}, args...)...)
 }
 
-// Forward runs `adb -s serial forward local remote`.
 func (c *Client) Forward(ctx context.Context, serial, local, remote string) error {
-	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
-		return err
-	}
-	if err := validateToken("local", "ADB 本地端口", local); err != nil {
-		return err
-	}
-	if err := validateToken("remote", "ADB 远程端口", remote); err != nil {
-		return err
+	for _, check := range [][3]string{{"serial", "ADB 设备标识", serial}, {"local", "ADB 本地端口", local}, {"remote", "ADB 远程端口", remote}} {
+		if err := validateToken(check[0], check[1], check[2]); err != nil {
+			return err
+		}
 	}
 	_, err := c.run(ctx, "-s", serial, "forward", local, remote)
 	return err
 }
 
-// run executes one argument vector without ever constructing a shell string,
-// normalizes context failures, and maps process failures to app errors.
-func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	path := c.path()
-	if err := validatePath(path); err != nil {
-		return nil, err
-	}
-	timeout := c.timeout()
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	command := exec.CommandContext(runCtx, path, args...)
-	command.WaitDelay = commandWaitDelay
-	var stdout, stderr bytes.Buffer
-	command.Stdout = &stdout
-	command.Stderr = &stderr
-
-	runErr := command.Run()
-	if runErr == nil {
-		return stdout.Bytes(), nil
-	}
-
-	stderrText := strings.TrimSpace(stderr.String())
-	if stderrors.Is(runErr, fs.ErrNotExist) || stderrors.Is(runErr, exec.ErrNotFound) {
-		return nil, apperrors.WithStatus(CodeADBNotFound,
-			fmt.Sprintf("找不到 ADB 可执行文件：%s", path),
-			http.StatusServiceUnavailable, false,
-			map[string]any{"path": path, "error": runErr.Error()})
-	}
-
-	details := map[string]any{"path": path, "args": args}
-	if stderrText != "" {
-		details["stderr"] = stderrText
-	}
-
-	if runCtx.Err() == context.DeadlineExceeded {
-		details["timeout"] = timeout.String()
-		message := fmt.Sprintf("ADB 命令执行超时（%s）", timeout)
-		if stderrText != "" {
-			message = fmt.Sprintf("%s：%s", message, stderrText)
-		}
-		details["error"] = runErr.Error()
-		return nil, apperrors.WithStatus(CodeADBTimeout, message, http.StatusGatewayTimeout, true, details)
-	}
-
-	if runCtx.Err() == context.Canceled || ctx.Err() == context.Canceled {
-		details["error"] = runErr.Error()
-		return nil, apperrors.WithStatus(CodeADBCommandFailed, "ADB 命令已取消", http.StatusBadGateway, false, details)
-	}
-
-	exitCode := -1
-	var exitErr *exec.ExitError
-	if stderrors.As(runErr, &exitErr) {
-		exitCode = exitErr.ExitCode()
-	}
-	details["exitCode"] = exitCode
-	message := "ADB 命令执行失败"
-	if stderrText != "" {
-		message = fmt.Sprintf("%s：%s", message, stderrText)
-	}
-	details["error"] = runErr.Error()
-	// A command that started and exited is usually a transient device or
-	// server condition; a start failure (bad executable, permissions) is not.
-	return nil, apperrors.WithStatus(CodeADBCommandFailed, message, http.StatusBadGateway, exitCode >= 0, details)
-}
-
-func (c *Client) path() string {
-	if c == nil {
-		return ""
-	}
-	return c.Path
-}
-
-func (c *Client) timeout() time.Duration {
-	if c == nil || c.Timeout <= 0 {
-		return DefaultTimeout
-	}
-	return c.Timeout
-}
-
-// validatePath accepts command names and paths, including Windows paths with
-// spaces, but rejects empty paths and control characters that cannot appear in
-// a real executable path or would corrupt diagnostics.
-func validatePath(path string) error {
-	if strings.TrimSpace(path) == "" {
-		return apperrors.Validation(CodeADBCommandFailed, "ADB 路径不能为空", map[string]any{"field": "path"})
-	}
-	for _, r := range path {
-		if r == 0 || unicode.IsControl(r) {
-			return apperrors.Validation(CodeADBCommandFailed, "ADB 路径包含非法字符", map[string]any{"field": "path"})
-		}
-	}
-	return nil
-}
-
-// validateToken rejects empty or whitespace-bearing single-argument values
-// such as serials, addresses, and port specs. Arguments are never passed
-// through a shell, so only values that ADB itself cannot represent are
-// rejected here.
-func validateToken(field, label, value string) error {
-	if strings.TrimSpace(value) == "" {
-		return apperrors.Validation(CodeADBCommandFailed, label+"不能为空", map[string]any{"field": field})
-	}
-	for _, r := range value {
-		if r == 0 || unicode.IsControl(r) || unicode.IsSpace(r) {
-			return apperrors.Validation(CodeADBCommandFailed, label+"包含非法字符", map[string]any{"field": field})
-		}
-	}
-	return nil
-}
-
-// parseDevices parses `adb devices -l` output. The header, blank lines, and
-// lines without fields are ignored. Attributes after the state are key:value
-// tokens; unknown keys remain available in Raw.
-func parseDevices(output string) []Device {
-	var devices []Device
-	for _, rawLine := range strings.Split(output, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "List of devices attached") || strings.HasPrefix(line, "(no serial number)") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		device := Device{Serial: fields[0], State: "unknown", Raw: line}
-		if len(fields) > 1 {
-			device.State = fields[1]
-		}
-		if len(fields) > 2 {
-			for _, attribute := range fields[2:] {
-				key, value, ok := strings.Cut(attribute, ":")
-				if !ok || key == "" {
-					continue
-				}
-				switch key {
-				case "product":
-					device.Product = value
-				case "model":
-					device.Model = value
-				case "device":
-					device.Device = value
-				case "transport_id":
-					device.TransportID = value
-				}
-			}
-		}
-		devices = append(devices, device)
-	}
-	return devices
-}
-
-// Push runs `adb -s serial push local remote`.
 func (c *Client) Push(ctx context.Context, serial, local, remote string) error {
 	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
 		return err
@@ -345,22 +155,16 @@ func (c *Client) Push(ctx context.Context, serial, local, remote string) error {
 	return err
 }
 
-// Reverse runs `adb -s serial reverse remote local`.
 func (c *Client) Reverse(ctx context.Context, serial, remote, local string) error {
-	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
-		return err
-	}
-	if err := validateToken("remote", "ADB 远程套接字", remote); err != nil {
-		return err
-	}
-	if err := validateToken("local", "ADB 本地端口", local); err != nil {
-		return err
+	for _, check := range [][3]string{{"serial", "ADB 设备标识", serial}, {"remote", "ADB 远程套接字", remote}, {"local", "ADB 本地端口", local}} {
+		if err := validateToken(check[0], check[1], check[2]); err != nil {
+			return err
+		}
 	}
 	_, err := c.run(ctx, "-s", serial, "reverse", remote, local)
 	return err
 }
 
-// RemoveReverse removes one reverse tunnel.
 func (c *Client) RemoveReverse(ctx context.Context, serial, remote string) error {
 	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
 		return err
@@ -372,7 +176,6 @@ func (c *Client) RemoveReverse(ctx context.Context, serial, remote string) error
 	return err
 }
 
-// RemoveForward removes one forward tunnel.
 func (c *Client) RemoveForward(ctx context.Context, serial, local string) error {
 	if err := validateToken("serial", "ADB 设备标识", serial); err != nil {
 		return err
@@ -382,4 +185,298 @@ func (c *Client) RemoveForward(ctx context.Context, serial, local string) error 
 	}
 	_, err := c.run(ctx, "-s", serial, "forward", "--remove", local)
 	return err
+}
+
+func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	path, timeout := "", DefaultTimeout
+	if c != nil {
+		path = c.Path
+		if c.Timeout > 0 {
+			timeout = c.Timeout
+		}
+	}
+	if err := validatePath(path); err != nil {
+		return nil, err
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, path, args...)
+	cmd.WaitDelay = commandWaitDelay
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+	if runErr == nil {
+		return stdout.Bytes(), nil
+	}
+	stderrText := strings.TrimSpace(stderr.String())
+	if stderrors.Is(runErr, fs.ErrNotExist) || stderrors.Is(runErr, exec.ErrNotFound) {
+		return nil, apperrors.WithStatus(CodeADBNotFound, fmt.Sprintf("找不到 ADB 可执行文件：%s", path), http.StatusServiceUnavailable, false, map[string]any{"path": path, "error": runErr.Error()})
+	}
+	details := map[string]any{"path": path, "args": args, "error": runErr.Error()}
+	if stderrText != "" {
+		details["stderr"] = stderrText
+	}
+	if runCtx.Err() == context.DeadlineExceeded {
+		details["timeout"] = timeout.String()
+		msg := fmt.Sprintf("ADB 命令执行超时（%s）", timeout)
+		if stderrText != "" {
+			msg += "：" + stderrText
+		}
+		return nil, apperrors.WithStatus(CodeADBTimeout, msg, http.StatusGatewayTimeout, true, details)
+	}
+	if runCtx.Err() == context.Canceled || ctx.Err() == context.Canceled {
+		return nil, apperrors.WithStatus(CodeADBCommandFailed, "ADB 命令已取消", http.StatusBadGateway, false, details)
+	}
+	exitCode := -1
+	var exitErr *exec.ExitError
+	if stderrors.As(runErr, &exitErr) {
+		exitCode = exitErr.ExitCode()
+	}
+	details["exitCode"] = exitCode
+	msg := "ADB 命令执行失败"
+	if stderrText != "" {
+		msg += "：" + stderrText
+	}
+	return nil, apperrors.WithStatus(CodeADBCommandFailed, msg, http.StatusBadGateway, exitCode >= 0, details)
+}
+
+func validatePath(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return apperrors.Validation(CodeADBCommandFailed, "ADB 路径不能为空", map[string]any{"field": "path"})
+	}
+	for _, r := range path {
+		if r == 0 || unicode.IsControl(r) {
+			return apperrors.Validation(CodeADBCommandFailed, "ADB 路径包含非法字符", map[string]any{"field": "path"})
+		}
+	}
+	return nil
+}
+
+func validateToken(field, label, value string) error {
+	if strings.TrimSpace(value) == "" {
+		return apperrors.Validation(CodeADBCommandFailed, label+"不能为空", map[string]any{"field": field})
+	}
+	for _, r := range value {
+		if r == 0 || unicode.IsControl(r) || unicode.IsSpace(r) {
+			return apperrors.Validation(CodeADBCommandFailed, label+"包含非法字符", map[string]any{"field": field})
+		}
+	}
+	return nil
+}
+
+func parseDevices(output string) []Device {
+	var devices []Device
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "List of devices attached") || strings.HasPrefix(line, "(no serial number)") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		d := Device{Serial: fields[0], State: "unknown", Raw: line}
+		if len(fields) > 1 {
+			d.State = fields[1]
+		}
+		for _, attr := range fields[min(len(fields), 2):] {
+			k, v, ok := strings.Cut(attr, ":")
+			if !ok {
+				continue
+			}
+			switch k {
+			case "product":
+				d.Product = v
+			case "model":
+				d.Model = v
+			case "device":
+				d.Device = v
+			case "transport_id":
+				d.TransportID = v
+			}
+		}
+		devices = append(devices, d)
+	}
+	return devices
+}
+
+// --- Device Stats ---
+
+func (c *Client) DeviceStats(ctx context.Context, serial string) (*DeviceStats, error) {
+	script := "echo " + markerLoad + "; cat /proc/loadavg; echo " + markerMem + "; cat /proc/meminfo | head -4; echo " + markerDisk +
+		"; df -h /data | tail -1; echo " + markerTemp + "; dumpsys battery | grep temperature; echo " + markerTop + "; top -b -n 1 -d 0.3 | head -5"
+	out, err := c.Shell(ctx, serial, script)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeviceStats(out), nil
+}
+
+func ParseDeviceStats(output string) *DeviceStats {
+	section := func(start, end string) string {
+		i := strings.Index(output, start)
+		if i < 0 {
+			return ""
+		}
+		s := output[i+len(start):]
+		if end != "" {
+			if j := strings.Index(s, end); j >= 0 {
+				s = s[:j]
+			}
+		}
+		return strings.TrimSpace(s)
+	}
+	stats := &DeviceStats{}
+	loadParts := strings.Fields(section(markerLoad, markerMem))
+	for i, dst := range []**float64{&stats.Load1M, &stats.Load5M, &stats.Load15M} {
+		if i < len(loadParts) {
+			if v, err := strconv.ParseFloat(loadParts[i], 64); err == nil {
+				*dst = &v
+			}
+		}
+	}
+	topRaw := section(markerTop, "")
+	if m, idle := topCPU.FindStringSubmatch(topRaw), topIdle.FindStringSubmatch(topRaw); m != nil && idle != nil {
+		total, _ := strconv.Atoi(m[1])
+		idleVal, _ := strconv.Atoi(idle[1])
+		if total > 0 {
+			v := int(float64(total-idleVal)/float64(total)*100 + 0.5)
+			stats.CPUPct = &v
+		}
+	}
+	mem := map[string]int{}
+	for _, line := range strings.Split(section(markerMem, markerDisk), "\n") {
+		if m := memLine.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			mem[m[1]], _ = strconv.Atoi(m[2])
+		}
+	}
+	stats.MemTotalKB, stats.MemFreeKB = mem["MemTotal"], mem["MemAvailable"]
+	if stats.MemFreeKB == 0 {
+		stats.MemFreeKB = mem["MemFree"]
+	}
+	stats.MemUsedKB = stats.MemTotalKB - stats.MemFreeKB
+	stats.SwapTotalKB, stats.SwapUsedKB = mem["SwapTotal"], mem["SwapTotal"]-mem["SwapFree"]
+	stats.MemTotal, stats.MemUsed, stats.MemFree = formatKB(stats.MemTotalKB), formatKB(stats.MemUsedKB), formatKB(stats.MemFreeKB)
+	if stats.MemTotalKB > 0 {
+		v := int(float64(stats.MemUsedKB)/float64(stats.MemTotalKB)*100 + 0.5)
+		stats.MemPct = &v
+	}
+	if disk := strings.Fields(section(markerDisk, markerTemp)); len(disk) >= 6 {
+		stats.DiskTotal, stats.DiskUsed, stats.DiskFree = disk[1], disk[2], disk[3]
+		if v, err := strconv.Atoi(strings.TrimSuffix(disk[4], "%")); err == nil {
+			stats.DiskPct = &v
+		}
+	}
+	if m := tempLine.FindStringSubmatch(section(markerTemp, markerTop)); m != nil {
+		raw, _ := strconv.Atoi(m[1])
+		v := raw / 10
+		stats.Temp = &v
+	}
+	return stats
+}
+
+func formatKB(kb int) string {
+	switch {
+	case kb >= 1_048_576:
+		return fmt.Sprintf("%.1fG", float64(kb)/1_048_576)
+	case kb >= 1024:
+		return fmt.Sprintf("%dM", int(float64(kb)/1024+0.5))
+	default:
+		return fmt.Sprintf("%dK", kb)
+	}
+}
+
+// --- Windows Emulator Discovery ---
+
+type EmulatorInstallation struct {
+	ADBPath, Label, Source string
+}
+type emulatorSpec struct {
+	names    []string
+	label    string
+	adbFiles []string
+}
+type windowsProcess struct {
+	Name           string `json:"Name"`
+	ExecutablePath string `json:"ExecutablePath"`
+}
+
+var windowsEmulatorSpecs = []emulatorSpec{
+	{[]string{"HD-Player.exe"}, "BlueStacks", []string{"HD-Adb.exe", "adb.exe"}},
+	{[]string{"dnplayer.exe"}, "LDPlayer", []string{"adb.exe"}},
+	{[]string{"Nox.exe", "NoxVMHandle.exe"}, "夜神模拟器", []string{"nox_adb.exe", "adb.exe"}},
+	{[]string{"MuMuPlayer.exe", "MuMuNxDevice.exe"}, "MuMu 模拟器", []string{"adb.exe", "shell/adb.exe"}},
+	{[]string{"MEmu.exe", "MEmuHeadless.exe"}, "逍遥模拟器", []string{"adb.exe", "MEmuHyperv/adb.exe"}},
+}
+
+func DiscoverEmulatorADBs(ctx context.Context) []EmulatorInstallation {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	var filters []string
+	for _, s := range windowsEmulatorSpecs {
+		for _, n := range s.names {
+			filters = append(filters, "Name='"+n+"'")
+		}
+	}
+	cmd := "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter \"" + strings.Join(filters, " OR ") + "\" | Select-Object Name, ExecutablePath | ConvertTo-Json -Compress"
+	runCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).Output()
+	if err != nil {
+		return nil
+	}
+	return emulatorInstallations(parseWindowsProcesses(out), func(p string) bool { info, err := os.Stat(p); return err == nil && info.Mode().IsRegular() })
+}
+
+func parseWindowsProcesses(output []byte) []windowsProcess {
+	trimmed := strings.TrimSpace(string(output))
+	if trimmed == "" {
+		return nil
+	}
+	var procs []windowsProcess
+	if json.Unmarshal([]byte(trimmed), &procs) == nil {
+		return procs
+	}
+	var single windowsProcess
+	if json.Unmarshal([]byte(trimmed), &single) == nil && (single.Name != "" || single.ExecutablePath != "") {
+		return []windowsProcess{single}
+	}
+	return nil
+}
+
+func emulatorInstallations(processes []windowsProcess, isRegularFile func(string) bool) []EmulatorInstallation {
+	seen, out := map[string]bool{}, make([]EmulatorInstallation, 0)
+	for _, proc := range processes {
+		if strings.TrimSpace(proc.ExecutablePath) == "" {
+			continue
+		}
+		var spec *emulatorSpec
+		for i := range windowsEmulatorSpecs {
+			for _, name := range windowsEmulatorSpecs[i].names {
+				if strings.EqualFold(name, proc.Name) {
+					spec = &windowsEmulatorSpecs[i]
+					break
+				}
+			}
+		}
+		if spec == nil {
+			continue
+		}
+		exe := filepath.Clean(proc.ExecutablePath)
+		for _, root := range []string{filepath.Dir(exe), filepath.Dir(filepath.Dir(exe))} {
+			for _, f := range spec.adbFiles {
+				cand := filepath.Join(root, filepath.FromSlash(f))
+				key := strings.ToLower(filepath.Clean(cand))
+				if !seen[key] && isRegularFile(cand) {
+					seen[key] = true
+					out = append(out, EmulatorInstallation{ADBPath: cand, Label: spec.label, Source: "emulator-adb"})
+				}
+			}
+		}
+	}
+	return out
 }

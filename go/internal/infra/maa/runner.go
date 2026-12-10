@@ -3,32 +3,42 @@ package maa
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/mps233/la-pluma/go/internal/infra/process"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 const (
-	defaultGrace   = 3 * time.Second
-	maxStdoutBytes = 5 * 1024 * 1024
-	maxStderrBytes = 1024 * 1024
-	maxLineChars   = 4000
+	defaultGrace       = 3 * time.Second
+	maxStdoutBytes     = 5 * 1024 * 1024
+	maxStderrBytes     = 1024 * 1024
+	maxLineChars       = 4000
+	maxFailureLogBytes = 512 * 1024
+	failedOperMarker   = "parse_groups | Failed to parse oper"
 )
 
-// Runner owns the maa CLI process. It deliberately does not own the execution
-// lease: callers must acquire internal/app/execution before starting a task.
+var (
+	copilotURIPattern       = regexp.MustCompile(`(?i)^prts://([1-9][0-9]*)$`)
+	operEliteFailurePattern = regexp.MustCompile(`(?i)parse_oper_usage\s*\|\s*Oper (.+?)\s+has higher elite requirement:\s*(\d+)\s*,\s*but elite requirement is set to\s*(\d+)`)
+)
+
 type Runner struct {
 	mu      sync.Mutex
 	path    string
 	logPath string
 	current *Task
 }
-
 type ExecOptions struct {
 	TaskName string
 	Wait     bool
@@ -36,7 +46,6 @@ type ExecOptions struct {
 	Env      []string
 	OnLine   func(stream, line string)
 }
-
 type Result struct {
 	ExitCode int
 	Stdout   string
@@ -45,7 +54,6 @@ type Result struct {
 	Err      error
 	Duration time.Duration
 }
-
 type Task struct {
 	name      string
 	process   *process.Process
@@ -57,76 +65,48 @@ type Task struct {
 	stopped   bool
 }
 
-func New(path string) *Runner {
-	return &Runner{path: path}
-}
-
+func New(path string) *Runner { return &Runner{path: path} }
 func (r *Runner) Path() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.path
 }
-
-// SetPath changes the executable used by the next MAA command. It does not
-// interrupt a running task.
-func (r *Runner) SetPath(path string) {
-	r.mu.Lock()
-	r.path = path
-	r.mu.Unlock()
-}
-
-// SetLogPath sets MaaCore's asst.log path. It is used after a non-zero exit to
-// explain what MaaCore rejected; an empty path keeps the generic exit-code
-// message.
+func (r *Runner) SetPath(path string) { r.mu.Lock(); r.path = path; r.mu.Unlock() }
 func (r *Runner) SetLogPath(path string) {
 	r.mu.Lock()
 	r.logPath = strings.TrimSpace(path)
 	r.mu.Unlock()
 }
 
-func (r *Runner) Exec(ctx context.Context, command string, args []string, options ExecOptions) (*Task, error) {
+func (r *Runner) Exec(ctx context.Context, command string, args []string, opts ExecOptions) (*Task, error) {
 	r.mu.Lock()
-	executable := r.path
-	if strings.TrimSpace(executable) == "" {
+	exe := r.path
+	if strings.TrimSpace(exe) == "" {
 		r.mu.Unlock()
 		return nil, apperrors.WithStatus("MAA_CLI_NOT_FOUND", "MAA CLI 路径为空", 503, false, nil)
 	}
 	if r.current != nil && r.current.Running() {
-		current := r.current
+		cur := r.current
 		r.mu.Unlock()
-		return nil, apperrors.WithStatus("MAA_TASK_BUSY", "MAA 正在执行："+current.name, 409, true, map[string]any{"taskName": current.name})
+		return nil, apperrors.WithStatus("MAA_TASK_BUSY", "MAA 正在执行："+cur.name, 409, true, map[string]any{"taskName": cur.name})
 	}
 	r.mu.Unlock()
 
-	fullArgs := append([]string{command}, args...)
-	stdout := &boundedBuffer{limit: maxStdoutBytes}
-	stderr := &boundedBuffer{limit: maxStderrBytes}
-	stdoutLog := &lineWriter{stream: "stdout", onLine: options.OnLine}
-	stderrLog := &lineWriter{stream: "stderr", onLine: options.OnLine}
+	stdout, stderr := &boundedBuffer{limit: maxStdoutBytes}, &boundedBuffer{limit: maxStderrBytes}
+	stdoutLog, stderrLog := &lineWriter{stream: "stdout", onLine: opts.OnLine}, &lineWriter{stream: "stderr", onLine: opts.OnLine}
 	logOffset := r.failureLogOffset()
-
-	env := options.Env
+	env := opts.Env
 	if env == nil {
 		env = os.Environ()
 	}
-	child, err := process.Start(executable, fullArgs, process.Options{
-		Dir:      options.Dir,
-		Env:      env,
-		Detached: true,
-		Stdout:   io.MultiWriter(stdout, stdoutLog),
-		Stderr:   io.MultiWriter(stderr, stderrLog),
+	child, err := process.Start(exe, append([]string{command}, args...), process.Options{
+		Dir: opts.Dir, Env: env, Detached: true,
+		Stdout: io.MultiWriter(stdout, stdoutLog), Stderr: io.MultiWriter(stderr, stderrLog),
 	})
 	if err != nil {
-		return nil, apperrors.WithStatus("MAA_CLI_NOT_FOUND", "无法启动 MAA CLI: "+err.Error(), 503, false, map[string]any{"path": executable, "error": err.Error()})
+		return nil, apperrors.WithStatus("MAA_CLI_NOT_FOUND", "无法启动 MAA CLI: "+err.Error(), 503, false, map[string]any{"path": exe, "error": err.Error()})
 	}
-	task := &Task{
-		name:      options.TaskName,
-		process:   child,
-		logOffset: logOffset,
-		startedAt: time.Now(),
-		done:      make(chan struct{}),
-		result:    Result{},
-	}
+	task := &Task{name: opts.TaskName, process: child, logOffset: logOffset, startedAt: time.Now(), done: make(chan struct{})}
 	r.mu.Lock()
 	r.current = task
 	r.mu.Unlock()
@@ -136,35 +116,32 @@ func (r *Runner) Exec(ctx context.Context, command string, args []string, option
 		stdoutLog.Close()
 		stderrLog.Close()
 		task.mu.Lock()
-		exitCode := child.ExitCode()
-		task.result.ExitCode = exitCode
-		task.result.Stdout = stdout.String()
-		task.result.Stderr = stderr.String()
-		task.result.Duration = time.Since(task.startedAt)
-		task.result.Stopped = task.stopped
-		if waitErr != nil && exitCode < 0 {
+		code := child.ExitCode()
+		task.result = Result{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), Duration: time.Since(task.startedAt), Stopped: task.stopped}
+		if waitErr != nil && code < 0 {
 			task.result.Err = apperrors.WithStatus("MAA_PROCESS_EXITED", "MAA 进程异常退出", 503, true, map[string]any{"error": waitErr.Error()})
-		} else if exitCode != 0 && !task.stopped {
-			failure := classifyMAAFailure(exitCode, stderr.String(), r.readFailureLog(task.logOffset))
-			details := map[string]any{"exitCode": exitCode, "stdout": stdout.String(), "stderr": stderr.String()}
-			if failure.Kind != "" {
-				details["failureKind"] = failure.Kind
+		} else if code != 0 && !task.stopped {
+			f := classifyMAAFailure(code, task.result.Stderr, r.readFailureLog(task.logOffset))
+			details := map[string]any{"exitCode": code, "stdout": task.result.Stdout, "stderr": task.result.Stderr}
+			if f.Kind != "" {
+				details["failureKind"] = f.Kind
 			}
-			for key, value := range failure.Details {
-				details[key] = value
+			for k, v := range f.Details {
+				details[k] = v
 			}
-			if path := r.failureLogPath(); path != "" {
-				details["logPath"] = path
+			if lp := r.failureLogPath(); lp != "" {
+				details["logPath"] = lp
 			}
-			task.result.Err = apperrors.WithStatus("MAA_COMMAND_FAILED", failure.Message, 500, failure.Retryable, details)
+			task.result.Err = apperrors.WithStatus("MAA_COMMAND_FAILED", f.Message, 500, f.Retryable, details)
 		}
 		task.mu.Unlock()
 		close(task.done)
-		r.clear(task)
+		r.mu.Lock()
+		if r.current == task {
+			r.current = nil
+		}
+		r.mu.Unlock()
 	}()
-
-	// Stop the task if the caller's context is cancelled. The waiter is
-	// detached from the task's lifecycle and exits when the task does.
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -172,50 +149,34 @@ func (r *Runner) Exec(ctx context.Context, command string, args []string, option
 		case <-task.done:
 		}
 	}()
-
-	if options.Wait {
-		result := task.Wait(ctx)
-		return task, result.Err
+	if opts.Wait {
+		res := task.Wait(ctx)
+		return task, res.Err
 	}
 	return task, nil
-}
-
-func (r *Runner) clear(task *Task) {
-	r.mu.Lock()
-	if r.current == task {
-		r.current = nil
-	}
-	r.mu.Unlock()
 }
 
 func (r *Runner) Current() (*Task, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.current == nil {
-		return nil, false
-	}
-	return r.current, true
+	return r.current, r.current != nil
 }
 
 func (r *Runner) Stop(ctx context.Context, grace time.Duration) error {
-	r.mu.Lock()
-	task := r.current
-	r.mu.Unlock()
-	if task == nil {
+	task, ok := r.Current()
+	if !ok {
 		return nil
 	}
 	return task.Stop(ctx, grace)
 }
 
 func (t *Task) Name() string { return t.name }
-
 func (t *Task) PID() int {
 	if t == nil || t.process == nil {
 		return 0
 	}
 	return t.process.PID()
 }
-
 func (t *Task) Running() bool {
 	if t == nil {
 		return false
@@ -227,7 +188,6 @@ func (t *Task) Running() bool {
 		return true
 	}
 }
-
 func (t *Task) Wait(ctx context.Context) Result {
 	if t == nil {
 		return Result{}
@@ -240,15 +200,9 @@ func (t *Task) Wait(ctx context.Context) Result {
 	defer t.mu.Unlock()
 	return t.result
 }
-
 func (t *Task) Stop(ctx context.Context, grace time.Duration) error {
-	if t == nil {
+	if t == nil || !t.Running() {
 		return nil
-	}
-	select {
-	case <-t.done:
-		return nil
-	default:
 	}
 	t.mu.Lock()
 	t.stopped = true
@@ -256,10 +210,10 @@ func (t *Task) Stop(ctx context.Context, grace time.Duration) error {
 	err := t.process.Terminate(grace)
 	select {
 	case <-t.done:
+		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return err
 }
 
 type boundedBuffer struct {
@@ -273,20 +227,13 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	defer b.mu.Unlock()
 	_, _ = b.buf.Write(p)
 	if b.limit > 0 && b.buf.Len() > b.limit {
-		data := b.buf.Bytes()
-		keep := data[len(data)-b.limit:]
-		copied := append([]byte(nil), keep...)
+		keep := append([]byte(nil), b.buf.Bytes()[b.buf.Len()-b.limit:]...)
 		b.buf.Reset()
-		_, _ = b.buf.Write(copied)
+		_, _ = b.buf.Write(keep)
 	}
 	return len(p), nil
 }
-
-func (b *boundedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
+func (b *boundedBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
 
 type lineWriter struct {
 	mu      sync.Mutex
@@ -300,21 +247,19 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	w.pending = append(w.pending, p...)
 	for {
-		index := bytes.IndexByte(w.pending, '\n')
-		if index < 0 {
+		i := bytes.IndexByte(w.pending, '\n')
+		if i < 0 {
 			if len(w.pending) > maxLineChars {
 				w.emit(string(w.pending[:maxLineChars]))
 				w.pending = w.pending[maxLineChars:]
 			}
 			break
 		}
-		line := string(w.pending[:index])
-		w.pending = w.pending[index+1:]
-		w.emit(line)
+		w.emit(string(w.pending[:i]))
+		w.pending = w.pending[i+1:]
 	}
 	return len(p), nil
 }
-
 func (w *lineWriter) Close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -323,11 +268,206 @@ func (w *lineWriter) Close() {
 		w.pending = nil
 	}
 }
-
 func (w *lineWriter) emit(line string) {
-	line = strings.TrimSuffix(line, "\r")
-	if w.onLine == nil || line == "" {
-		return
+	if line = strings.TrimSuffix(line, "\r"); w.onLine != nil && line != "" {
+		w.onLine(w.stream, line)
 	}
-	w.onLine(w.stream, line)
+}
+
+// --- Copilot cache invalidation ---
+
+func CopilotIDsFromArgs(args []string) []int {
+	ids, seen := make([]int, 0, len(args)), map[int]struct{}{}
+	for _, arg := range args {
+		if m := copilotURIPattern.FindStringSubmatch(strings.TrimSpace(arg)); m != nil {
+			if id, err := strconv.Atoi(m[1]); err == nil && id > 0 {
+				if _, dup := seen[id]; !dup {
+					seen[id] = struct{}{}
+					ids = append(ids, id)
+				}
+			}
+		}
+	}
+	return ids
+}
+
+func InvalidateCopilotCache(cacheDir string, ids []int) int {
+	if cacheDir = strings.TrimSpace(cacheDir); cacheDir == "" || len(ids) == 0 {
+		return 0
+	}
+	removed, seen := 0, map[int]struct{}{}
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		if os.Remove(filepath.Join(cacheDir, "copilot", fmt.Sprintf("%d.json", id))) == nil {
+			removed++
+		}
+	}
+	return removed
+}
+
+// --- Failure classification ---
+
+type maaFailure struct {
+	Message   string
+	Retryable bool
+	Kind      string
+	Details   map[string]any
+}
+
+type failedOperEntry struct {
+	Name         string `json:"name"`
+	Requirements struct {
+		Elite      *int `json:"elite"`
+		Level      *int `json:"level"`
+		Module     *int `json:"module"`
+		SkillLevel *int `json:"skill_level"`
+	} `json:"requirements"`
+	Skill *int `json:"skill"`
+}
+
+func classifyMAAFailure(exitCode int, stderr, logText string) maaFailure {
+	if f, ok := classifyCopilotOperFailure(logText); ok {
+		return f
+	}
+	if strings.Contains(logText, "CopilotConfig parse failed") {
+		return maaFailure{Message: "作业文件中的干员或关卡要求不合法，作业配置错误；请更换作业或反馈作业作者。", Kind: "copilot_config_invalid"}
+	}
+	ls, ll := strings.ToLower(stderr), strings.ToLower(logText)
+	switch {
+	case strings.Contains(ls, "unrecognized subcommand") || strings.Contains(ls, "unexpected argument"):
+		return maaFailure{Message: "maa-cli 不接受该任务命令，请检查任务配置或更新 maa-cli", Kind: "invalid_command"}
+	case strings.Contains(ls, "invalid params") || strings.Contains(ll, "invalid params"):
+		return maaFailure{Message: "MAA 拒绝了任务参数，请先热更新 MAA 资源或检查作业配置", Kind: "invalid_params"}
+	case strings.Contains(ls, "network error") || strings.Contains(ls, "unexpected end of file"):
+		return maaFailure{Message: "MAA 检查资源更新时网络失败，请稍后重试", Retryable: true, Kind: "network"}
+	default:
+		return maaFailure{Message: fmt.Sprintf("MAA 退出码 %d", exitCode), Retryable: true, Kind: "exit_code"}
+	}
+}
+
+func classifyCopilotOperFailure(logText string) (maaFailure, bool) {
+	matches := operEliteFailurePattern.FindAllStringSubmatch(logText, -1)
+	if len(matches) == 0 {
+		return maaFailure{}, false
+	}
+	m := matches[len(matches)-1]
+	name := sanitizeLogValue(m[1], 80)
+	req, _ := strconv.Atoi(m[2])
+	decl, _ := strconv.Atoi(m[3])
+	details := map[string]any{"oper": name, "requiredElite": req, "declaredElite": decl}
+	cause := ""
+	if entry, ok := parseFailedOperEntry(logText); ok {
+		if entry.Name != "" {
+			name = sanitizeLogValue(entry.Name, 80)
+			details["oper"] = name
+		}
+		mod, sl, sk := 0, 0, 1
+		if entry.Requirements.Module != nil {
+			mod = *entry.Requirements.Module
+			details["module"] = mod
+		}
+		if entry.Requirements.SkillLevel != nil {
+			sl = *entry.Requirements.SkillLevel
+			details["skillLevel"] = sl
+		}
+		if entry.Skill != nil {
+			sk = *entry.Skill
+			details["skill"] = sk
+		}
+		switch {
+		case mod > 0 && decl < 2:
+			cause = "配置了模组却只写精一（模组需要精二）"
+		case sl > 7 && decl < 2:
+			cause = "技能专精要求精二，却只写精一"
+		case sl > 4 && decl < 1:
+			cause = "技能等级要求精一，却只写精零"
+		case sk > 2 && decl < 2:
+			cause = "三技能要求精二，却只写精一"
+		case sk == 2 && decl < 1:
+			cause = "二技能要求精一，却只写精零"
+		}
+	}
+	eliteLbl := func(v int) string {
+		if labels := []string{"零", "一", "二"}; v >= 0 && v < len(labels) {
+			return labels[v]
+		}
+		return strconv.Itoa(v)
+	}
+	msg := fmt.Sprintf("「%s」需要精%s，但作业只写了精%s，作业配置错误；请更换作业或反馈作业作者。", name, eliteLbl(req), eliteLbl(decl))
+	if cause != "" {
+		msg = fmt.Sprintf("「%s」%s，作业配置错误；请更换作业或反馈作业作者。", name, cause)
+	}
+	return maaFailure{Message: msg, Kind: "copilot_oper_requirement", Details: details}, true
+}
+
+func parseFailedOperEntry(logText string) (failedOperEntry, bool) {
+	i := strings.LastIndex(logText, failedOperMarker)
+	if i < 0 {
+		return failedOperEntry{}, false
+	}
+	payload := logText[i+len(failedOperMarker):]
+	if len(payload) > 16*1024 {
+		payload = payload[:16*1024]
+	}
+	var entry failedOperEntry
+	err := json.NewDecoder(strings.NewReader(payload)).Decode(&entry)
+	return entry, err == nil
+}
+
+func sanitizeLogValue(v string, limit int) string {
+	v = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.TrimSpace(v))
+	if runes := []rune(v); limit > 0 && len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return v
+}
+
+func (r *Runner) failureLogPath() string { r.mu.Lock(); defer r.mu.Unlock(); return r.logPath }
+
+func (r *Runner) failureLogOffset() int64 {
+	if p := r.failureLogPath(); p != "" {
+		if info, err := os.Stat(p); err == nil {
+			return info.Size()
+		}
+	}
+	return 0
+}
+
+func (r *Runner) readFailureLog(offset int64) string {
+	p := r.failureLogPath()
+	if p == "" {
+		return ""
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	size, start := info.Size(), offset
+	if start < 0 || start > size {
+		start = 0
+	}
+	if size-start > maxFailureLogBytes {
+		start = size - maxFailureLogBytes
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return ""
+	}
+	data, _ := io.ReadAll(io.LimitReader(f, maxFailureLogBytes))
+	return string(data)
 }

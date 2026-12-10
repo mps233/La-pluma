@@ -25,37 +25,61 @@ import (
 	"github.com/mps233/la-pluma/go/internal/infra/httpclient"
 )
 
-// sensebotDeviceID ports ArkMowers/arknights-mower's SecuritySm.get_d_id
-// (MIT). It returns the "B..." device id required by the Hypergryph login
-// endpoints. The protocol is third-party and may change without notice.
+const (
+	sensebotDeviceURL = "https://fp-it.portal101.cn/deviceprofile/v4"
+	smOrganization    = "UWXspnCCJN4sfYlNfqps"
+	smAppID           = "default"
+	smPublicKey       = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCmxMNr7n8ZeT0tE1R9j/mPixoinPkeM+k4VGIn/s0k7N5rJAfnZ0eMER+QhwFvshzo0LNmeUkpR8uIlU/GEVr8mN28sKmwd2gpygqj0ePnBmOW4v0ZVwbSYK+izkhVFk2V/doLoMbWy6b+UnA8mkjvg0iYWRByfRsK2gdl7llqCwIDAQAB"
+)
+
+type browserKV struct {
+	Key   string
+	Value any
+}
+type desRule struct {
+	Encrypt    bool
+	Key        string
+	Obfuscated string
+}
+
+var (
+	browserEnv = []browserKV{
+		{"plugins", "MicrosoftEdgePDFPluginPortableDocumentFormatinternal-pdf-viewer1,MicrosoftEdgePDFViewermhjfbmdgcfjbbpaeojofohoefgiehjai1"},
+		{"ua", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36 Edg/129.0.0.0"},
+		{"canvas", "259ffe69"}, {"timezone", -480}, {"platform", "Win32"},
+		{"url", "https://www.skland.com/"}, {"referer", ""}, {"res", "1920_1080_24_1.25"},
+		{"clientSize", "0_0_1080_1920_1920_1080_1920_1080"}, {"status", "0011"},
+	}
+	desRules = map[string]desRule{
+		"appId": {true, "uy7mzc4h", "xx"}, "box": {false, "", "jf"}, "canvas": {true, "snrn887t", "yk"},
+		"clientSize": {true, "cpmjjgsu", "zx"}, "organization": {true, "78moqjfc", "dp"}, "os": {true, "je6vk6t4", "pj"},
+		"platform": {true, "pakxhcd2", "gm"}, "plugins": {true, "v51m3pzl", "kq"}, "pmf": {true, "2mdeslu3", "vw"},
+		"protocol": {false, "", "protocol"}, "referer": {true, "y7bmrjlc", "ab"}, "res": {true, "whxqm2a7", "hf"},
+		"rtype": {true, "x8o2h2bl", "lo"}, "sdkver": {true, "9q3dcxp2", "sc"}, "status": {true, "2jbrxxw4", "an"},
+		"subVersion": {true, "eo3i2puh", "ns"}, "svm": {true, "fzj3kaeh", "qr"}, "time": {true, "q2t3odsk", "nb"},
+		"timezone": {true, "1uv05lj5", "as"}, "tn": {true, "x9nzj1bp", "py"}, "trees": {true, "acfs0xo4", "pi"},
+		"ua": {true, "k92crp1t", "bj"}, "url": {true, "y95hjkoo", "cf"}, "version": {false, "", "version"}, "vpw": {true, "r9924ab5", "ca"},
+	}
+)
+
 func sensebotDeviceID(ctx context.Context, httpClient *http.Client) (string, error) {
 	if httpClient == nil {
 		httpClient = httpclient.New(20 * time.Second)
 	}
 	uid := newUUID()
-	priID := md5Hex(uid)[:16]
-	publicKey, err := parseSensebotPublicKey()
+	pubKey, err := parseSensebotPublicKey()
 	if err != nil {
 		return "", err
 	}
-	encryptedUID, err := rsa.EncryptPKCS1v15(rand.Reader, publicKey, []byte(uid))
+	encUID, err := rsa.EncryptPKCS1v15(rand.Reader, pubKey, []byte(uid))
 	if err != nil {
 		return "", err
 	}
-	target := buildSensebotTarget(uid)
-	desTarget := encryptSensebotTarget(target)
-	gzipped := gzipBytes([]byte(orderedJSON(desTarget)))
-	payload := aesCBCEncryptHex([]byte(priID), gzipped)
-	body := map[string]any{
-		"appId":        "default",
-		"compress":     2,
-		"data":         payload,
-		"encode":       5,
-		"ep":           base64.StdEncoding.EncodeToString(encryptedUID),
-		"organization": smConfig.Organization,
-		"os":           "web",
-	}
-	raw, err := json.Marshal(body)
+	gzipped := gzipBytes([]byte(orderedJSON(encryptSensebotTarget(buildSensebotTargetAt(uid, time.Now(), newUUID(), newUUID())))))
+	raw, err := json.Marshal(map[string]any{
+		"appId": "default", "compress": 2, "data": aesCBCEncryptHex([]byte(md5Hex(uid)[:16]), gzipped),
+		"encode": 5, "ep": base64.StdEncoding.EncodeToString(encUID), "organization": smOrganization, "os": "web",
+	})
 	if err != nil {
 		return "", err
 	}
@@ -70,36 +94,32 @@ func sensebotDeviceID(ctx context.Context, httpClient *http.Client) (string, err
 		return "", fmt.Errorf("sensebot: %w", err)
 	}
 	defer resp.Body.Close()
-	var result struct {
+	var res struct {
 		Code   int `json:"code"`
 		Detail struct {
 			DeviceID string `json:"deviceId"`
 		} `json:"detail"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return "", fmt.Errorf("sensebot decode: %w", err)
 	}
-	if result.Code != 1100 || result.Detail.DeviceID == "" {
-		return "", fmt.Errorf("sensebot rejected device profile (code %d)", result.Code)
+	if res.Code != 1100 || res.Detail.DeviceID == "" {
+		return "", fmt.Errorf("sensebot rejected device profile (code %d)", res.Code)
 	}
-	return "B" + result.Detail.DeviceID, nil
+	return "B" + res.Detail.DeviceID, nil
 }
 
 func parseSensebotPublicKey() (*rsa.PublicKey, error) {
-	der, err := base64.StdEncoding.DecodeString(smConfig.PublicKey)
+	der, err := base64.StdEncoding.DecodeString(smPublicKey)
 	if err != nil {
 		return nil, err
 	}
 	if parsed, err := x509.ParsePKIXPublicKey(der); err == nil {
-		if key, ok := parsed.(*rsa.PublicKey); ok {
-			return key, nil
+		if k, ok := parsed.(*rsa.PublicKey); ok {
+			return k, nil
 		}
 	}
-	key, err := x509.ParsePKCS1PublicKey(der)
-	if err != nil {
-		return nil, err
-	}
-	return key, nil
+	return x509.ParsePKCS1PublicKey(der)
 }
 
 func buildSensebotTarget(uid string) []browserKV {
@@ -107,76 +127,53 @@ func buildSensebotTarget(uid string) []browserKV {
 }
 
 func buildSensebotTargetAt(uid string, now time.Time, vpw, trees string) []browserKV {
-	target := make([]browserKV, 0, len(browserEnv)+16)
-	target = append(target, browserEnv...)
-	target = append(target,
-		browserKV{"vpw", vpw},
-		browserKV{"svm", now.UnixMilli()},
-		browserKV{"trees", trees},
-		browserKV{"pmf", now.UnixMilli()},
-		browserKV{"protocol", 102},
-		browserKV{"organization", smConfig.Organization},
-		browserKV{"appId", smConfig.AppID},
-		browserKV{"os", "web"},
-		browserKV{"version", "3.0.0"},
-		browserKV{"sdkver", "3.0.0"},
-		browserKV{"box", ""},
-		browserKV{"rtype", "all"},
-		browserKV{"smid", sensebotSMIDAt(uid, now)},
-		browserKV{"subVersion", "1.0.0"},
-		browserKV{"time", 0},
+	ms := now.UnixMilli()
+	smidPrefix := fmt.Sprintf("%04d%02d%02d%02d%02d%02d%s00", now.Year(), int(now.Month()), now.Day(), now.Hour(), now.Minute(), now.Second(), md5Hex(uid))
+	target := append(append([]browserKV(nil), browserEnv...),
+		browserKV{"vpw", vpw}, browserKV{"svm", ms}, browserKV{"trees", trees}, browserKV{"pmf", ms},
+		browserKV{"protocol", 102}, browserKV{"organization", smOrganization}, browserKV{"appId", smAppID},
+		browserKV{"os", "web"}, browserKV{"version", "3.0.0"}, browserKV{"sdkver", "3.0.0"}, browserKV{"box", ""},
+		browserKV{"rtype", "all"}, browserKV{"smid", smidPrefix + md5Hex("smsk_web_" + smidPrefix)[:14] + "0"},
+		browserKV{"subVersion", "1.0.0"}, browserKV{"time", 0},
 	)
-	target = append(target, browserKV{"tn", sensebotTN(target)})
-	return target
+	return append(target, browserKV{"tn", sensebotTN(target)})
 }
 
 func sensebotTN(target []browserKV) string {
 	order := make([]int, len(target))
-	for index := range order {
-		order[index] = index
+	for i := range order {
+		order[i] = i
 	}
-	sort.SliceStable(order, func(i, j int) bool {
-		return target[order[i]].Key < target[order[j]].Key
-	})
-	var builder strings.Builder
-	for _, index := range order {
-		switch value := target[index].Value.(type) {
+	sort.SliceStable(order, func(i, j int) bool { return target[order[i]].Key < target[order[j]].Key })
+	var b strings.Builder
+	for _, i := range order {
+		switch v := target[i].Value.(type) {
 		case int:
-			builder.WriteString(strconv.Itoa(value * 10000))
+			b.WriteString(strconv.Itoa(v * 10000))
 		case int64:
-			builder.WriteString(strconv.FormatInt(value*10000, 10))
+			b.WriteString(strconv.FormatInt(v*10000, 10))
 		case string:
-			builder.WriteString(value)
+			b.WriteString(v)
 		default:
-			builder.WriteString(fmt.Sprint(value))
+			b.WriteString(fmt.Sprint(v))
 		}
 	}
-	return md5Hex(builder.String())
-}
-
-func sensebotSMIDAt(uid string, now time.Time) string {
-	prefix := fmt.Sprintf("%04d%02d%02d%02d%02d%02d", now.Year(), int(now.Month()), now.Day(), now.Hour(), now.Minute(), now.Second())
-	value := prefix + md5Hex(uid) + "00"
-	smsk := md5Hex("smsk_web_" + value)[:14]
-	return value + smsk + "0"
+	return md5Hex(b.String())
 }
 
 func encryptSensebotTarget(target []browserKV) []browserKV {
-	result := make([]browserKV, 0, len(target))
-	for _, entry := range target {
-		rule, ok := desRules[entry.Key]
+	res := make([]browserKV, 0, len(target))
+	for _, e := range target {
+		rule, ok := desRules[e.Key]
 		if !ok {
-			result = append(result, entry)
-			continue
+			res = append(res, e)
+		} else if !rule.Encrypt {
+			res = append(res, browserKV{rule.Obfuscated, e.Value})
+		} else {
+			res = append(res, browserKV{rule.Obfuscated, base64.StdEncoding.EncodeToString(desECBEncrypt([]byte(rule.Key), []byte(fmt.Sprint(e.Value))))})
 		}
-		if !rule.Encrypt {
-			result = append(result, browserKV{rule.Obfuscated, entry.Value})
-			continue
-		}
-		encrypted := desECBEncrypt([]byte(rule.Key), []byte(fmt.Sprint(entry.Value)))
-		result = append(result, browserKV{rule.Obfuscated, base64.StdEncoding.EncodeToString(encrypted)})
 	}
-	return result
+	return res
 }
 
 func desECBEncrypt(key, plain []byte) []byte {
@@ -187,61 +184,57 @@ func desECBEncrypt(key, plain []byte) []byte {
 	data := append(append([]byte{}, plain...), make([]byte, 8)...)
 	size := len(data) / 8 * 8
 	out := make([]byte, size)
-	for index := 0; index < size; index += 8 {
-		block.Encrypt(out[index:index+8], data[index:index+8])
+	for i := 0; i < size; i += 8 {
+		block.Encrypt(out[i:i+8], data[i:i+8])
 	}
 	return out
 }
 
 func orderedJSON(entries []browserKV) string {
-	var builder strings.Builder
-	builder.WriteByte('{')
-	for index, entry := range entries {
-		if index > 0 {
-			builder.WriteString(", ")
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, e := range entries {
+		if i > 0 {
+			b.WriteString(", ")
 		}
-		builder.WriteString(pyJSONString(entry.Key))
-		builder.WriteString(": ")
-		switch value := entry.Value.(type) {
+		b.WriteString(pyJSONString(e.Key) + ": ")
+		switch v := e.Value.(type) {
 		case string:
-			builder.WriteString(pyJSONString(value))
+			b.WriteString(pyJSONString(v))
 		case int:
-			builder.WriteString(strconv.Itoa(value))
+			b.WriteString(strconv.Itoa(v))
 		case int64:
-			builder.WriteString(strconv.FormatInt(value, 10))
+			b.WriteString(strconv.FormatInt(v, 10))
 		case float64:
-			builder.WriteString(strconv.FormatFloat(value, 'f', -1, 64))
+			b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
 		case bool:
-			builder.WriteString(strconv.FormatBool(value))
+			b.WriteString(strconv.FormatBool(v))
 		default:
-			builder.WriteString(pyJSONString(fmt.Sprint(value)))
+			b.WriteString(pyJSONString(fmt.Sprint(v)))
 		}
 	}
-	builder.WriteByte('}')
-	return builder.String()
+	b.WriteByte('}')
+	return b.String()
 }
 
-func pyJSONString(value string) string {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
-	return strings.TrimSuffix(buffer.String(), "\n")
+func pyJSONString(v string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-// gzipBytes mirrors SecuritySm.GZIP: the compressed bytes are base64 encoded
-// before AES encryption, not encrypted as raw gzip.
 func gzipBytes(data []byte) []byte {
-	var buffer bytes.Buffer
-	writer, err := gzip.NewWriterLevel(&buffer, 2)
+	var buf bytes.Buffer
+	w, err := gzip.NewWriterLevel(&buf, 2)
 	if err != nil {
 		return nil
 	}
-	writer.Header.ModTime = time.Time{}
-	_, _ = writer.Write(data)
-	_ = writer.Close()
-	encoded := base64.StdEncoding.EncodeToString(buffer.Bytes())
-	return []byte(encoded)
+	w.Header.ModTime = time.Time{}
+	_, _ = w.Write(data)
+	_ = w.Close()
+	return []byte(base64.StdEncoding.EncodeToString(buf.Bytes()))
 }
 
 func aesCBCEncryptHex(key, plain []byte) string {
@@ -249,27 +242,25 @@ func aesCBCEncryptHex(key, plain []byte) string {
 	if err != nil {
 		return ""
 	}
-	iv := []byte("0102030405060708")
 	data := append(append([]byte{}, plain...), 0)
 	for len(data)%aes.BlockSize != 0 {
 		data = append(data, 0)
 	}
 	out := make([]byte, len(data))
-	cipher.NewCBCEncrypter(block, iv).CryptBlocks(out, data)
+	cipher.NewCBCEncrypter(block, []byte("0102030405060708")).CryptBlocks(out, data)
 	return hex.EncodeToString(out)
 }
 
 func newUUID() string {
-	var bytes [16]byte
-	if _, err := io.ReadFull(rand.Reader, bytes[:]); err != nil {
+	var b [16]byte
+	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
 		return ""
 	}
-	bytes[6] = (bytes[6] & 0x0f) | 0x40
-	bytes[8] = (bytes[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[0:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:16])
+	b[6], b[8] = (b[6]&0x0f)|0x40, (b[8]&0x3f)|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-func md5Hex(value string) string {
-	sum := md5.Sum([]byte(value))
+func md5Hex(v string) string {
+	sum := md5.Sum([]byte(v))
 	return hex.EncodeToString(sum[:])
 }

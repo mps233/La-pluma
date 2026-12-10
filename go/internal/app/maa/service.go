@@ -1,11 +1,13 @@
 package maa
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,34 +26,21 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
-const dynamicTaskDir = "_lapluma"
+const (
+	dynamicTaskDir    = "_lapluma"
+	sanitySearchLimit = 16 * 1024 * 1024
+)
 
-// isCopilotCommand reports whether a maa command downloads PRTS copilot files
-// into maa-cli's cache.
-func isCopilotCommand(command string) bool {
-	switch command {
-	case "copilot", "ssscopilot", "paradoxcopilot":
-		return true
-	default:
-		return false
-	}
-}
+var sanityMarker = []byte("SanityBeforeStage")
 
-// Service executes MAA CLI commands through the shared execution lease and
-// records every accepted side effect as a durable Agent run.
 type Service struct {
-	cfg       config.Config
-	logger    *slog.Logger
-	runner    *infraMaa.Runner
-	execution *execution.Manager
-	runs      *runapp.Service
-
-	mu     sync.Mutex
-	onLine func(stream, line string)
-
-	// sanityCache holds the last sanity scan. /tasks/status carries the reading and is polled every
-	// 2 s while a task runs, so without a cache each poll would read up to 16 MiB of asst.log. The
-	// file's size and mtime decide whether the previous scan is still current.
+	cfg           config.Config
+	logger        *slog.Logger
+	runner        *infraMaa.Runner
+	execution     *execution.Manager
+	runs          *runapp.Service
+	mu            sync.Mutex
+	onLine        func(stream, line string)
 	sanityMu      sync.Mutex
 	sanitySize    int64
 	sanityModTime time.Time
@@ -71,25 +60,39 @@ type RunRequest struct {
 	Metadata       any
 	Trigger        any
 	IdempotencyKey *string
-	// OnFinish runs once after the command completes (including background runs).
-	OnFinish func()
+	OnFinish       func()
 }
 
-func NewService(cfg config.Config, logger *slog.Logger, runner *infraMaa.Runner, executionManager *execution.Manager, runs *runapp.Service) *Service {
+type RunTaskOptions struct {
+	Address      string
+	UserResource bool
+}
+
+type StartGameOptions struct {
+	ClientType       string
+	Address          string
+	AccountName      string
+	StartGameEnabled bool
+	Wait             bool
+	IdempotencyKey   *string
+}
+
+type StopResult struct {
+	Success bool
+	Message string
+	Err     error
+}
+
+func NewService(cfg config.Config, logger *slog.Logger, runner *infraMaa.Runner, execMgr *execution.Manager, runs *runapp.Service) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{cfg: cfg, logger: logger, runner: runner, execution: executionManager, runs: runs}
+	return &Service{cfg: cfg, logger: logger, runner: runner, execution: execMgr, runs: runs}
 }
 
-// DefaultAddress is the configured ADB address fallback.
 func (s *Service) DefaultAddress() string {
-	return s.defaultAddress()
-}
-
-func (s *Service) defaultAddress() string {
-	if value := strings.TrimSpace(s.cfg.Tuning.ADBAddress); value != "" {
-		return value
+	if v := strings.TrimSpace(s.cfg.Tuning.ADBAddress); v != "" {
+		return v
 	}
 	return "127.0.0.1:16384"
 }
@@ -106,58 +109,81 @@ func (s *Service) lineHandler() func(stream, line string) {
 	return s.onLine
 }
 
-func (s *Service) Run(ctx context.Context, request RunRequest) (domainrun.DTO, bool, error) {
-	if strings.TrimSpace(request.Command) == "" {
+func (s *Service) runProcess(ctx context.Context, runID string, req RunRequest) (infraMaa.Result, error) {
+	lease, err := s.execution.Acquire(ctx, execution.Request{
+		Source: req.TaskType, TaskName: stringPtr(req.TaskName), Command: stringPtr(req.Command), RunID: stringPtr(runID),
+	})
+	if err != nil {
+		return infraMaa.Result{}, err
+	}
+	defer lease.Release()
+	task, err := s.runner.Exec(ctx, req.Command, req.Args, infraMaa.ExecOptions{
+		TaskName: req.TaskName, Wait: true, Dir: s.cfg.Paths.MaaConfigDir, Env: os.Environ(), OnLine: s.lineHandler(),
+	})
+	if err != nil {
+		return infraMaa.Result{}, err
+	}
+	res := task.Wait(ctx)
+	return res, res.Err
+}
+
+func commandResult(r infraMaa.Result) map[string]any {
+	return map[string]any{"exitCode": r.ExitCode, "stdout": r.Stdout, "stderr": r.Stderr}
+}
+
+func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool, error) {
+	if strings.TrimSpace(req.Command) == "" {
 		return domainrun.DTO{}, false, apperrors.Validation("MAA_COMMAND_REQUIRED", "MAA 命令不能为空", nil)
 	}
-	// maa-cli reuses <cache>/copilot/<id>.json without checking the remote
-	// content. Drop the cached copies for the requested copilots so an edited
-	// job is fetched again instead of replaying its old formation.
-	if isCopilotCommand(request.Command) {
-		infraMaa.InvalidateCopilotCache(s.cfg.Paths.MaaCacheDir, infraMaa.CopilotIDsFromArgs(request.Args))
+	if req.Command == "copilot" || req.Command == "ssscopilot" || req.Command == "paradoxcopilot" {
+		infraMaa.InvalidateCopilotCache(s.cfg.Paths.MaaCacheDir, infraMaa.CopilotIDsFromArgs(req.Args))
 	}
 	if parentRunID := runapp.ParentRunID(ctx); parentRunID != "" {
-		return s.runUnderParent(ctx, parentRunID, request)
+		return s.runUnderParent(ctx, parentRunID, req)
 	}
-	operationID := request.OperationID
-	if operationID == "" {
-		operationID = "run_task"
+	opID := req.OperationID
+	if opID == "" {
+		opID = "run_task"
 	}
 	scope, replayed, err := s.runs.Open(runapp.Request{
-		OperationID:    operationID,
-		IdempotencyKey: request.IdempotencyKey,
-		Input:          request.Input,
-		Metadata:       request.Metadata,
-		Trigger:        request.Trigger,
+		OperationID: opID, IdempotencyKey: req.IdempotencyKey, Input: req.Input, Metadata: req.Metadata, Trigger: req.Trigger,
 	})
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
+	run, _ := scope.Run()
 	if replayed {
-		run, _ := scope.Run()
 		return run, true, nil
 	}
-
-	run, _ := scope.Run()
-	if request.Wait {
-		return s.execute(ctx, scope, request)
+	exec := func(c context.Context) (domainrun.DTO, bool, error) {
+		if req.OnFinish != nil {
+			defer req.OnFinish()
+		}
+		dto, err := scope.Execute(c, func(actionCtx context.Context) (any, error) {
+			res, err := s.runProcess(actionCtx, scope.RunID(), req)
+			if err != nil {
+				return nil, err
+			}
+			return commandResult(res), nil
+		})
+		return dto, false, err
+	}
+	if req.Wait {
+		return exec(ctx)
 	}
 	go func() {
-		execCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		if _, _, err := s.execute(execCtx, scope, request); err != nil {
+		if _, _, err := exec(bgCtx); err != nil {
 			s.logger.Warn("background MAA task failed", "run_id", run.RunID, "error", err)
 		}
 	}()
 	return run, false, nil
 }
 
-// runUnderParent executes an MAA command inside an outer tracked action. The
-// parent run owns the idempotency key, stop link and terminal state; the MAA
-// command only contributes a task result.
-func (s *Service) runUnderParent(ctx context.Context, parentRunID string, request RunRequest) (domainrun.DTO, bool, error) {
-	if request.OnFinish != nil {
-		defer request.OnFinish()
+func (s *Service) runUnderParent(ctx context.Context, parentRunID string, req RunRequest) (domainrun.DTO, bool, error) {
+	if req.OnFinish != nil {
+		defer req.OnFinish()
 	}
 	scope, ok := runapp.ScopeFrom(ctx)
 	if !ok || scope.RunID() != parentRunID {
@@ -173,130 +199,40 @@ func (s *Service) runUnderParent(ctx context.Context, parentRunID string, reques
 	if parent.State.Terminal() {
 		return parent, false, apperrors.WithStatus("AGENT_RUN_NOT_RUNNING", "父级 Agent run 已结束", 409, false, map[string]any{"runId": parentRunID, "state": parent.State})
 	}
-	lease, err := s.execution.Acquire(ctx, execution.Request{
-		Source:   request.TaskType,
-		TaskName: stringPtr(request.TaskName),
-		Command:  stringPtr(request.Command),
-		RunID:    &parentRunID,
-	})
+	appendResult := func(state string, cause error) (domainrun.DTO, error) {
+		entry := map[string]any{"taskName": req.TaskName, "taskType": req.TaskType, "command": req.Command, "state": state}
+		if cause != nil {
+			entry["error"] = cause.Error()
+		}
+		return scope.Progress(nil, append(append([]any{}, parent.TaskResults...), entry))
+	}
+	res, err := s.runProcess(ctx, parentRunID, req)
 	if err != nil {
+		_, _ = appendResult("failed", err)
 		return parent, false, err
 	}
-	defer lease.Release()
-
-	task, err := s.runner.Exec(ctx, request.Command, request.Args, infraMaa.ExecOptions{
-		TaskName: request.TaskName,
-		Wait:     true,
-		Dir:      s.cfg.Paths.MaaConfigDir,
-		Env:      os.Environ(),
-		OnLine:   s.lineHandler(),
-	})
-	if err != nil {
-		_, _ = s.appendParentTaskResult(scope, parent, request, "failed", err)
-		return parent, false, err
-	}
-	result := task.Wait(ctx)
-	if result.Err != nil {
-		_, _ = s.appendParentTaskResult(scope, parent, request, "failed", result.Err)
-		return parent, false, result.Err
-	}
-	updated, err := s.appendParentTaskResult(scope, parent, request, "succeeded", nil)
+	updated, err := appendResult("succeeded", nil)
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
-	// The scheduler parses this command's stdout for fight summaries and drop
-	// records; without it every scheduled fight records nothing. The parent
-	// run's stored Result stays the outer flow summary, so the command output
-	// rides on the returned snapshot only.
-	updated.Result = commandResult(result)
+	updated.Result = commandResult(res)
 	return updated, false, nil
 }
 
-// commandResult is the executor result convention shared with execute: the
-// caller needs the child process output, not only the run lifecycle.
-func commandResult(result infraMaa.Result) map[string]any {
-	return map[string]any{
-		"exitCode": result.ExitCode,
-		"stdout":   result.Stdout,
-		"stderr":   result.Stderr,
-	}
-}
-
-func (s *Service) appendParentTaskResult(scope *runapp.Scope, parent domainrun.DTO, request RunRequest, state string, cause error) (domainrun.DTO, error) {
-	results := append([]any{}, parent.TaskResults...)
-	entry := map[string]any{
-		"taskName": request.TaskName,
-		"taskType": request.TaskType,
-		"command":  request.Command,
-		"state":    state,
-	}
-	if cause != nil {
-		entry["error"] = cause.Error()
-	}
-	results = append(results, entry)
-	return scope.Progress(nil, results)
-}
-
-func (s *Service) execute(ctx context.Context, scope *runapp.Scope, request RunRequest) (domainrun.DTO, bool, error) {
-	if request.OnFinish != nil {
-		defer request.OnFinish()
-	}
-	run, err := scope.Execute(ctx, func(actionCtx context.Context) (any, error) {
-		lease, leaseErr := s.execution.Acquire(actionCtx, execution.Request{
-			Source:   request.TaskType,
-			TaskName: stringPtr(request.TaskName),
-			Command:  stringPtr(request.Command),
-			RunID:    stringPtr(scope.RunID()),
-		})
-		if leaseErr != nil {
-			return nil, leaseErr
-		}
-		defer lease.Release()
-
-		task, execErr := s.runner.Exec(actionCtx, request.Command, request.Args, infraMaa.ExecOptions{
-			TaskName: request.TaskName,
-			Wait:     true,
-			Dir:      s.cfg.Paths.MaaConfigDir,
-			Env:      os.Environ(),
-			OnLine:   s.lineHandler(),
-		})
-		if execErr != nil {
-			return nil, execErr
-		}
-		result := task.Wait(actionCtx)
-		if result.Err != nil {
-			return nil, result.Err
-		}
-		return commandResult(result), nil
-	})
-	return run, false, err
-}
-
-// RunTaskOptions overrides the device target for a dynamic task. Empty values
-// fall back to ADB_ADDRESS and the local emulator default.
-type RunTaskOptions struct {
-	Address string
-	// UserResource loads tasks from MaaConfigDir/resource in addition to the
-	// installed resource. Activity chapter navigation needs this overlay.
-	UserResource bool
-}
-
-// RunTask writes a MAA dynamic task file and executes it with `maa run
-// --batch`. The temporary file lives under the MAA tasks directory and is
-// removed after the run.
 func (s *Service) RunTask(ctx context.Context, input any, wait bool, idempotencyKey *string) (domainrun.DTO, bool, error) {
 	return s.RunTaskWithOptions(ctx, input, wait, idempotencyKey, RunTaskOptions{})
 }
 
-// RunTaskWithOptions is RunTask with an explicit device address.
 func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, idempotencyKey *string, options RunTaskOptions) (domainrun.DTO, bool, error) {
-	configMap, ok := input.(map[string]any)
+	cfgMap, ok := input.(map[string]any)
 	if !ok {
 		return domainrun.DTO{}, false, apperrors.Validation("AGENT_VALIDATION_TASK_CONFIG_INVALID", "taskConfig 必须是对象", nil)
 	}
-	taskName, taskType := taskIdentity(configMap)
-	taskID := fmt.Sprintf("task_%d_%s", time.Now().UnixNano(), randomSuffix())
-	taskContent, err := buildTaskFile(configMap)
+	taskName, taskType := taskIdentity(cfgMap)
+	var suffix [4]byte
+	_, _ = rand.Read(suffix[:])
+	taskID := fmt.Sprintf("task_%d_%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
+	content, err := buildTaskFile(cfgMap)
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
@@ -305,151 +241,85 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 		return domainrun.DTO{}, false, apperrors.WithStatus("MAA_TASK_FILE_FAILED", "无法创建动态任务目录", 500, false, map[string]any{"error": err.Error()})
 	}
 	taskPath := filepath.Join(dir, taskID+".json")
-	if err := jsonstore.Write(taskPath, taskContent, true); err != nil {
+	if err := jsonstore.Write(taskPath, content, true); err != nil {
 		return domainrun.DTO{}, false, apperrors.WithStatus("MAA_TASK_FILE_FAILED", "无法写入动态任务文件", 500, false, map[string]any{"error": err.Error()})
 	}
-	var cleanupOnce sync.Once
-	cleanup := func() { cleanupOnce.Do(func() { _ = os.Remove(taskPath) }) }
-	address := strings.TrimSpace(options.Address)
-	if address == "" {
-		address = s.defaultAddress()
+	var once sync.Once
+	cleanup := func() { once.Do(func() { _ = os.Remove(taskPath) }) }
+	addr := strings.TrimSpace(options.Address)
+	if addr == "" {
+		addr = s.DefaultAddress()
 	}
-	args := []string{"--batch", filepath.ToSlash(filepath.Join(dynamicTaskDir, taskID)), "--addr", address}
+	args := []string{"--batch", filepath.ToSlash(filepath.Join(dynamicTaskDir, taskID)), "--addr", addr}
 	if options.UserResource {
 		args = append(args, "--user-resource")
 	}
 	run, replayed, err := s.Run(ctx, RunRequest{
-		OperationID:    "run_task",
-		Command:        "run",
-		Args:           args,
-		TaskName:       taskName,
-		TaskType:       taskType,
-		Wait:           wait,
-		Input:          input,
-		Metadata:       map[string]any{"taskName": taskName, "taskType": taskType},
-		IdempotencyKey: idempotencyKey,
-		OnFinish:       cleanup,
+		OperationID: "run_task", Command: "run", Args: args, TaskName: taskName, TaskType: taskType,
+		Wait: wait, Input: input, Metadata: map[string]any{"taskName": taskName, "taskType": taskType},
+		IdempotencyKey: idempotencyKey, OnFinish: cleanup,
 	})
 	if err != nil || replayed {
 		cleanup()
-		if err != nil {
-			return domainrun.DTO{}, false, err
-		}
 	}
-	return run, replayed, nil
-}
-
-// StartGameOptions carries the connection and launch intent for a start-game
-// request. StartGameEnabled=false means "initialize MAA only"; it must not
-// launch the game.
-type StartGameOptions struct {
-	ClientType       string
-	Address          string
-	AccountName      string
-	StartGameEnabled bool
-	Wait             bool
-	IdempotencyKey   *string
+	return run, replayed, err
 }
 
 func (s *Service) StartGame(ctx context.Context, wait bool, idempotencyKey *string) (domainrun.DTO, bool, error) {
-	return s.StartGameWithOptions(ctx, StartGameOptions{
-		ClientType:       "Official",
-		StartGameEnabled: true,
-		Wait:             wait,
-		IdempotencyKey:   idempotencyKey,
-	})
+	return s.StartGameWithOptions(ctx, StartGameOptions{ClientType: "Official", StartGameEnabled: true, Wait: wait, IdempotencyKey: idempotencyKey})
 }
 
-// StartGameWithOptions mirrors the Node route: the startup command launches a
-// closed game, while a dynamic StartUp task with start_game_enabled=false only
-// initializes the MAA connection.
-func (s *Service) StartGameWithOptions(ctx context.Context, options StartGameOptions) (domainrun.DTO, bool, error) {
-	clientType := strings.TrimSpace(options.ClientType)
-	if clientType == "" {
-		clientType = "Official"
+func (s *Service) StartGameWithOptions(ctx context.Context, o StartGameOptions) (domainrun.DTO, bool, error) {
+	ct, addr, acct := strings.TrimSpace(o.ClientType), strings.TrimSpace(o.Address), strings.TrimSpace(o.AccountName)
+	if ct == "" {
+		ct = "Official"
 	}
-	address := strings.TrimSpace(options.Address)
-	if address == "" {
-		address = s.defaultAddress()
+	if addr == "" {
+		addr = s.DefaultAddress()
 	}
-	accountName := strings.TrimSpace(options.AccountName)
-
-	if options.StartGameEnabled {
-		args := []string{clientType, "--addr", address}
-		if accountName != "" {
-			args = append(args, "--account-name", accountName)
+	if o.StartGameEnabled {
+		args := []string{ct, "--addr", addr}
+		if acct != "" {
+			args = append(args, "--account-name", acct)
 		}
 		return s.Run(ctx, RunRequest{
-			OperationID:    "start_game",
-			Command:        "startup",
-			Args:           args,
-			TaskName:       "启动游戏",
-			TaskType:       "StartUp",
-			Wait:           options.Wait,
-			Input:          map[string]any{"action": "start-game", "clientType": clientType, "address": address, "accountName": accountName, "startGameEnabled": true},
+			OperationID: "start_game", Command: "startup", Args: args, TaskName: "启动游戏", TaskType: "StartUp", Wait: o.Wait,
+			Input:          map[string]any{"action": "start-game", "clientType": ct, "address": addr, "accountName": acct, "startGameEnabled": true},
 			Metadata:       map[string]any{"taskName": "启动游戏", "taskType": "agent"},
-			IdempotencyKey: options.IdempotencyKey,
+			IdempotencyKey: o.IdempotencyKey,
 		})
 	}
-
 	params := map[string]any{"start_game_enabled": false}
-	if accountName != "" {
-		params["account_name"] = accountName
+	if acct != "" {
+		params["account_name"] = acct
 	}
-	taskConfig := map[string]any{
-		"name":        "启动游戏",
-		"type":        "StartUp",
-		"client_type": clientType,
-		"params":      params,
-	}
-	return s.RunTaskWithOptions(ctx, taskConfig, options.Wait, options.IdempotencyKey, RunTaskOptions{Address: address})
+	return s.RunTaskWithOptions(ctx, map[string]any{"name": "启动游戏", "type": "StartUp", "client_type": ct, "params": params}, o.Wait, o.IdempotencyKey, RunTaskOptions{Address: addr})
 }
 
-// QueryCommand runs a read-only MAA command without creating an Agent run.
-// Use it for metadata such as `maa version`, not for device side effects.
 func (s *Service) QueryCommand(ctx context.Context, command string, args []string) (infraMaa.Result, error) {
-	task, err := s.runner.Exec(ctx, command, args, infraMaa.ExecOptions{
-		Wait:   true,
-		Dir:    s.cfg.Paths.MaaConfigDir,
-		Env:    os.Environ(),
-		OnLine: s.lineHandler(),
-	})
+	task, err := s.runner.Exec(ctx, command, args, infraMaa.ExecOptions{Wait: true, Dir: s.cfg.Paths.MaaConfigDir, Env: os.Environ(), OnLine: s.lineHandler()})
 	if err != nil {
 		return infraMaa.Result{}, err
 	}
-	result := task.Wait(ctx)
-	return result, result.Err
+	res := task.Wait(ctx)
+	return res, res.Err
 }
 
-// StopResult reports whether an MAA task was actually running when stop was
-// requested. The HTTP layer exposes this as task.success to the shared client.
-type StopResult struct {
-	Success bool
-	Message string
-	Err     error
-}
-
-// StopCurrent stops the current MAA process and settles its Agent run.
 func (s *Service) StopCurrent(ctx context.Context) StopResult {
 	current, hasRun := s.runs.Current()
 	task, hasTask := s.runner.Current()
-	running := hasTask && task != nil && task.Running()
-	activeRun := hasRun && !current.State.Terminal()
-	scope, hasScope := s.runs.Scope(current.RunID)
-	if hasScope && activeRun {
+	running, activeRun := hasTask && task != nil && task.Running(), hasRun && !current.State.Terminal()
+	if scope, ok := s.runs.Scope(current.RunID); ok && activeRun {
 		if _, err := scope.Stop(ctx, runapp.StopRequest{
 			StopResult: map[string]any{"stopped": true},
 			StopProcess: func(stopCtx context.Context) error {
 				return s.runner.Stop(stopCtx, 3*time.Second)
 			},
-			AbortOnProcessError: true,
-			Force:               true,
+			AbortOnProcessError: true, Force: true,
 		}); err != nil {
 			return StopResult{Message: "终止失败: " + err.Error(), Err: err}
 		}
 	} else if err := s.runner.Stop(ctx, 3*time.Second); err != nil {
-		// No active run to settle, but a terminal run may still own a stray
-		// process, so the global stop path always reaches the runner.
 		return StopResult{Message: "终止失败: " + err.Error(), Err: err}
 	}
 	if running || activeRun {
@@ -458,121 +328,159 @@ func (s *Service) StopCurrent(ctx context.Context) StopResult {
 	return StopResult{Message: "当前没有正在运行的任务"}
 }
 
-func (s *Service) Stop(ctx context.Context) error {
-	return s.StopCurrent(ctx).Err
+func (s *Service) Stop(ctx context.Context) error { return s.StopCurrent(ctx).Err }
+
+func (s *Service) LatestSanity(_ context.Context) (results.SanityReading, bool, error) {
+	f, err := os.Open(filepath.Join(s.cfg.Paths.MaaStateDir, "debug", "asst.log"))
+	if err != nil {
+		return results.SanityReading{}, false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return results.SanityReading{}, false, err
+	}
+	size, mtime := info.Size(), info.ModTime()
+	s.sanityMu.Lock()
+	if s.sanityValid && s.sanitySize == size && s.sanityModTime.Equal(mtime) {
+		r, ok := s.sanityReading, s.sanityOK
+		s.sanityMu.Unlock()
+		return r, ok, nil
+	}
+	s.sanityMu.Unlock()
+	reading, ok, err := scanLatestSanity(f, size)
+	if err != nil {
+		return results.SanityReading{}, false, err
+	}
+	s.sanityMu.Lock()
+	s.sanitySize, s.sanityModTime, s.sanityReading, s.sanityOK, s.sanityValid = size, mtime, reading, ok, true
+	s.sanityMu.Unlock()
+	return reading, ok, nil
+}
+
+func scanLatestSanity(file *os.File, size int64) (results.SanityReading, bool, error) {
+	if size <= 0 {
+		return results.SanityReading{}, false, nil
+	}
+	window := size
+	if window > sanitySearchLimit {
+		window = sanitySearchLimit
+	}
+	buf, offset, read := make([]byte, window), size-window, int64(0)
+	for read < window {
+		n, err := file.ReadAt(buf[read:], offset+read)
+		read += int64(n)
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return results.SanityReading{}, false, err
+		}
+	}
+	buf = buf[:read]
+	for end := len(buf); end > 0; {
+		idx := bytes.LastIndex(buf[:end], sanityMarker)
+		if idx < 0 {
+			break
+		}
+		start := bytes.LastIndexByte(buf[:idx], '\n') + 1
+		lineEnd := len(buf)
+		if next := bytes.IndexByte(buf[idx:], '\n'); next >= 0 {
+			lineEnd = idx + next
+		}
+		if reading, ok := results.LatestSanityState(string(buf[start:lineEnd])); ok {
+			return reading, true, nil
+		}
+		end = idx
+	}
+	return results.SanityReading{}, false, nil
 }
 
 func buildTaskFile(input map[string]any) (map[string]any, error) {
-	tasksInput, hasTasks := input["tasks"]
-	tasks := []any{}
-	if hasTasks {
-		array, ok := asAnyArray(tasksInput)
+	tasks := []any{input}
+	if raw, has := input["tasks"]; has {
+		arr, ok := asAnyArray(raw)
 		if !ok {
 			return nil, apperrors.Validation("AGENT_VALIDATION_TASK_CONFIG_INVALID", "taskConfig.tasks 必须是数组", nil)
 		}
-		tasks = array
-	} else {
-		tasks = []any{input}
+		tasks = arr
 	}
-	normalized := make([]any, 0, len(tasks))
+	norm := make([]any, 0, len(tasks))
 	for _, item := range tasks {
 		task, ok := item.(map[string]any)
 		if !ok {
 			return nil, apperrors.Validation("AGENT_VALIDATION_TASK_CONFIG_INVALID", "任务配置必须是对象", nil)
 		}
-		params := defaultMap(task["params"])
+		params, _ := task["params"].(map[string]any)
+		if params == nil {
+			params = map[string]any{}
+		}
 		if task["type"] == "StartUp" {
-			if _, exists := params["start_game_enabled"]; !exists {
+			if _, ok := params["start_game_enabled"]; !ok {
 				params["start_game_enabled"] = true
 			}
 		}
-		entry := map[string]any{
-			"name":   task["name"],
-			"type":   task["type"],
-			"params": params,
-		}
-		for _, key := range []string{"strategy", "condition", "variants"} {
-			if value, ok := task[key]; ok {
-				entry[key] = value
+		entry := map[string]any{"name": task["name"], "type": task["type"], "params": params}
+		for _, k := range []string{"strategy", "condition", "variants"} {
+			if v, ok := task[k]; ok {
+				entry[k] = v
 			}
 		}
 		if entry["name"] == nil || entry["name"] == "" || entry["type"] == nil || entry["type"] == "" {
 			return nil, apperrors.Validation("AGENT_VALIDATION_TASK_CONFIG_INVALID", "任务 name 和 type 不能为空", nil)
 		}
-		normalized = append(normalized, entry)
+		norm = append(norm, entry)
 	}
-	output := map[string]any{"tasks": normalized}
-	if clientType, ok := input["client_type"].(string); ok && clientType != "" {
-		output["client_type"] = clientType
-	} else if clientType, ok := input["clientType"].(string); ok && clientType != "" {
-		output["client_type"] = clientType
+	out := map[string]any{"tasks": norm}
+	for _, k := range []string{"client_type", "clientType"} {
+		if ct, ok := input[k].(string); ok && ct != "" {
+			out["client_type"] = ct
+			break
+		}
 	}
-	return output, nil
+	return out, nil
 }
 
 func taskIdentity(input map[string]any) (string, string) {
-	name := "MAA 任务"
-	taskType := "Custom"
+	src := input
 	if tasks, ok := asAnyArray(input["tasks"]); ok && len(tasks) > 0 {
 		if first, ok := tasks[0].(map[string]any); ok {
-			if value, ok := first["name"].(string); ok && value != "" {
-				name = value
-			}
-			if value, ok := first["type"].(string); ok && value != "" {
-				taskType = value
-			}
-		}
-	} else {
-		if value, ok := input["name"].(string); ok && value != "" {
-			name = value
-		}
-		if value, ok := input["type"].(string); ok && value != "" {
-			taskType = value
+			src = first
 		}
 	}
-	return name, taskType
-}
-
-func defaultMap(value any) map[string]any {
-	if record, ok := value.(map[string]any); ok {
-		return record
+	name, _ := src["name"].(string)
+	typ, _ := src["type"].(string)
+	if name == "" {
+		name = "MAA 任务"
 	}
-	return map[string]any{}
+	if typ == "" {
+		typ = "Custom"
+	}
+	return name, typ
 }
 
-func stringPtr(value string) *string {
-	if value == "" {
+func stringPtr(v string) *string {
+	if v == "" {
 		return nil
 	}
-	return &value
-}
-
-func randomSuffix() string {
-	var bytes [4]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		return "0000"
-	}
-	return hex.EncodeToString(bytes[:])
+	return &v
 }
 
 func asAnyArray(value any) ([]any, bool) {
 	if value == nil {
 		return nil, false
 	}
-	rv := reflect.ValueOf(value)
-	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
-		return nil, false
-	}
 	if typed, ok := value.([]any); ok {
 		return typed, true
+	}
+	if k := reflect.ValueOf(value).Kind(); k != reflect.Slice && k != reflect.Array {
+		return nil, false
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, false
 	}
-	var result []any
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, false
-	}
-	return result, true
+	var res []any
+	err = json.Unmarshal(data, &res)
+	return res, err == nil
 }

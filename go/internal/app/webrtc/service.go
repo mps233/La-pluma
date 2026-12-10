@@ -2,11 +2,15 @@ package webrtc
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,202 +24,136 @@ import (
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
-const defaultDeviceID = "mumu-la-pluma"
+const (
+	defaultDeviceID = "mumu-la-pluma"
+	defaultTURNPort = 3478
+	turnRealm       = "la-pluma"
+)
 
 type StartRequest struct {
-	ADBPath       string
-	Address       string
-	DeviceID      string
-	ServerPath    string
-	ServerVersion string
-	MaxSize       int
-	MaxFPS        int
-	BitRate       int
+	ADBPath, Address, DeviceID, ServerPath, ServerVersion string
+	MaxSize, MaxFPS, BitRate                              int
 }
 
-type Service struct {
-	cfg    config.Config
-	logger *slog.Logger
-
-	mu      sync.Mutex
-	current *activeRuntime
-
-	turnMu          sync.Mutex
-	turnServer      *turn.Server
-	turnCredentials *turnCredentials
-
-	adbPath       string
-	address       string
-	deviceID      string
-	serverPath    string
-	serverVersion string
-	maxSize       int
-	maxFPS        int
-	bitRate       int
+type turnCredentials struct {
+	port               int
+	publicIP           net.IP
+	username, password string
 }
 
 type activeRuntime struct {
-	session   *scrcpy.Session
-	publisher *scwebrtc.Publisher
-	adbPath   string
-	address   string
-	deviceID  string
-	maxSize   int
-	maxFPS    int
-	bitRate   int
-	startedAt time.Time
+	session                    *scrcpy.Session
+	publisher                  *scwebrtc.Publisher
+	adbPath, address, deviceID string
+	maxSize, maxFPS, bitRate   int
+	startedAt                  time.Time
+}
+
+type Service struct {
+	cfg             config.Config
+	logger          *slog.Logger
+	mu              sync.Mutex
+	current         *activeRuntime
+	turnMu          sync.Mutex
+	turnServer      *turn.Server
+	turnCredentials *turnCredentials
+	adbPath         string
+	address         string
+	deviceID        string
+	serverPath      string
+	serverVersion   string
+	maxSize         int
+	maxFPS          int
+	bitRate         int
 }
 
 func New(cfg config.Config, logger *slog.Logger) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	defaults := config.DefaultTuning()
-	adbPath := cfg.Tuning.ADBPath
-	if adbPath == "" {
-		adbPath = defaults.ADBPath
-	}
-	address := cfg.Tuning.ADBAddress
-	if address == "" {
-		address = defaults.ADBAddress
-	}
-	deviceID := cfg.Tuning.WebRTCDeviceID
-	if deviceID == "" {
-		deviceID = defaultDeviceID
-	}
-	version := cfg.Tuning.ScrcpyServerVersion
-	if version == "" {
-		version = "5.0.1"
-	}
-	serverPath := resolveServerPath(cfg.Tuning.ScrcpyServerPath)
+	d := config.DefaultTuning()
 	return &Service{
-		cfg:           cfg,
-		logger:        logger,
-		adbPath:       adbPath,
-		address:       address,
-		deviceID:      deviceID,
-		serverPath:    serverPath,
-		serverVersion: version,
-		maxSize:       1280,
-		maxFPS:        30,
-		bitRate:       4_000_000,
+		cfg: cfg, logger: logger,
+		adbPath:       firstNonEmpty(cfg.Tuning.ADBPath, d.ADBPath),
+		address:       firstNonEmpty(cfg.Tuning.ADBAddress, d.ADBAddress),
+		deviceID:      firstNonEmpty(cfg.Tuning.WebRTCDeviceID, defaultDeviceID),
+		serverPath:    resolveServerPath(cfg.Tuning.ScrcpyServerPath),
+		serverVersion: firstNonEmpty(cfg.Tuning.ScrcpyServerVersion, "5.0.1"),
+		maxSize:       1280, maxFPS: 30, bitRate: 4_000_000,
 	}
 }
 
 func resolveServerPath(configured string) string {
-	if value := strings.TrimSpace(configured); value != "" {
-		return value
+	if v := strings.TrimSpace(configured); v != "" {
+		return v
 	}
-	candidates := []string{
-		"resources/scrcpy-server-v5.0.1",
-		"resources/scrcpy-server",
-		"../resources/scrcpy-server-v5.0.1",
-		"../resources/scrcpy-server",
+	cands := []string{"resources/scrcpy-server-v5.0.1", "resources/scrcpy-server", "../resources/scrcpy-server-v5.0.1", "../resources/scrcpy-server"}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		cands = append(cands, filepath.Join(dir, "scrcpy-server"), filepath.Join(dir, "resources", "scrcpy-server"), filepath.Join(dir, "..", "resources", "scrcpy-server"))
 	}
-	if executable, err := os.Executable(); err == nil {
-		dir := filepath.Dir(executable)
-		candidates = append(candidates,
-			filepath.Join(dir, "scrcpy-server"),
-			filepath.Join(dir, "resources", "scrcpy-server"),
-			filepath.Join(dir, "..", "resources", "scrcpy-server"),
-		)
-	}
-	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			absolute, absErr := filepath.Abs(candidate)
-			if absErr == nil {
-				return absolute
+	for _, c := range cands {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			if abs, err := filepath.Abs(c); err == nil {
+				return abs
 			}
-			return candidate
+			return c
 		}
 	}
 	return ""
 }
 
-func (s *Service) Start(ctx context.Context, request StartRequest) (map[string]any, error) {
+func (s *Service) Start(ctx context.Context, req StartRequest) (map[string]any, error) {
 	s.ensureTURN()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	adbPath := firstNonEmpty(request.ADBPath, s.adbPath)
-	address := firstNonEmpty(request.Address, s.address)
-	deviceID := firstNonEmpty(request.DeviceID, s.deviceID)
-	serverPath := firstNonEmpty(request.ServerPath, s.serverPath)
-	maxSize := positive(request.MaxSize, s.maxSize)
-	maxFPS := positive(request.MaxFPS, s.maxFPS)
-	bitRate := positive(request.BitRate, s.bitRate)
+	adbPath, addr, devID, srvPath := firstNonEmpty(req.ADBPath, s.adbPath), firstNonEmpty(req.Address, s.address), firstNonEmpty(req.DeviceID, s.deviceID), firstNonEmpty(req.ServerPath, s.serverPath)
+	maxSize, maxFPS, bitRate := positive(req.MaxSize, s.maxSize), positive(req.MaxFPS, s.maxFPS), positive(req.BitRate, s.bitRate)
 	if s.current != nil {
-		changed := (request.MaxSize > 0 && maxSize != s.current.maxSize) ||
-			(request.MaxFPS > 0 && maxFPS != s.current.maxFPS) ||
-			(request.BitRate > 0 && bitRate != s.current.bitRate) ||
-			(request.ADBPath != "" && adbPath != s.current.adbPath) ||
-			(request.Address != "" && address != s.current.address) ||
-			(request.DeviceID != "" && deviceID != s.current.deviceID)
+		changed := (req.MaxSize > 0 && maxSize != s.current.maxSize) || (req.MaxFPS > 0 && maxFPS != s.current.maxFPS) ||
+			(req.BitRate > 0 && bitRate != s.current.bitRate) || (req.ADBPath != "" && adbPath != s.current.adbPath) ||
+			(req.Address != "" && addr != s.current.address) || (req.DeviceID != "" && devID != s.current.deviceID)
 		if !changed {
 			return s.statusLocked(), nil
 		}
-		previous := s.current
+		s.current.publisher.Close()
+		_ = s.current.session.Close()
 		s.current = nil
-		previous.publisher.Close()
-		_ = previous.session.Close()
 	}
-	if serverPath == "" {
+	if srvPath == "" {
 		return nil, fmt.Errorf("找不到 scrcpy-server jar；请设置 LA_PLUMA_SCRCPY_SERVER_PATH")
 	}
 	client := adb.New(adbPath)
-	if err := ensureDevice(ctx, client, address); err != nil {
+	if err := ensureDevice(ctx, client, addr); err != nil {
 		return nil, err
 	}
 	session := scrcpy.New(scrcpy.Options{
-		ADB:           client,
-		Serial:        address,
-		ServerPath:    serverPath,
-		ServerVersion: firstNonEmpty(request.ServerVersion, s.serverVersion),
-		BitRate:       bitRate,
-		MaxSize:       maxSize,
-		MaxFPS:        maxFPS,
-		Control:       true,
-		Audio:         false,
-		Logger:        s.logger,
+		ADB: client, Serial: addr, ServerPath: srvPath, ServerVersion: firstNonEmpty(req.ServerVersion, s.serverVersion),
+		BitRate: bitRate, MaxSize: maxSize, MaxFPS: maxFPS, Control: true, Logger: s.logger,
 	})
 	if err := session.Start(ctx); err != nil {
 		return nil, err
 	}
-	publisher, err := scwebrtc.New(session, s.logger)
+	pub, err := scwebrtc.New(session, s.logger)
 	if err != nil {
 		session.Close()
 		return nil, err
 	}
-	publisher.SetOnEnded(func() { s.handleVideoEnded(publisher) })
-	go publisher.FeedVideo()
-	s.current = &activeRuntime{
-		session:   session,
-		publisher: publisher,
-		adbPath:   adbPath,
-		address:   address,
-		deviceID:  deviceID,
-		maxSize:   maxSize,
-		maxFPS:    maxFPS,
-		bitRate:   bitRate,
-		startedAt: time.Now(),
-	}
-	startWidth, startHeight := session.FrameSize()
-	s.logger.Info("webrtc start", "address", address, "device_id", deviceID, "width", startWidth, "height", startHeight)
+	pub.SetOnEnded(func() { s.handleVideoEnded(pub) })
+	go pub.FeedVideo()
+	s.current = &activeRuntime{session: session, publisher: pub, adbPath: adbPath, address: addr, deviceID: devID, maxSize: maxSize, maxFPS: maxFPS, bitRate: bitRate, startedAt: time.Now()}
 	return s.statusLocked(), nil
 }
 
-// handleVideoEnded clears a session whose scrcpy stream died, so /status stops
-// reporting a live preview and the next Start can create a fresh session.
-func (s *Service) handleVideoEnded(publisher *scwebrtc.Publisher) {
+func (s *Service) handleVideoEnded(pub *scwebrtc.Publisher) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.current == nil || s.current.publisher != publisher {
+	if s.current == nil || s.current.publisher != pub {
 		return
 	}
-	publisher.Close()
+	pub.Close()
 	_ = s.current.session.Close()
 	s.current = nil
-	s.logger.Warn("webrtc session ended after video failure")
 }
 
 func (s *Service) Stop(ctx context.Context) error {
@@ -240,27 +178,24 @@ func (s *Service) currentSession() (*scrcpy.Session, error) {
 	return s.current.session, nil
 }
 
-// GetClipboard requests the device clipboard from the active preview.
 func (s *Service) GetClipboard(ctx context.Context) (string, error) {
-	session, err := s.currentSession()
+	sess, err := s.currentSession()
 	if err != nil {
 		return "", err
 	}
-	text, err := session.GetClipboard(ctx)
+	text, err := sess.GetClipboard(ctx)
 	if err != nil {
 		return "", apperrors.WithStatus("WEBRTC_CLIPBOARD_READ_FAILED", "读取设备剪贴板失败", 502, true, map[string]any{"error": err.Error()})
 	}
 	return text, nil
 }
 
-// SetClipboard writes text to the device clipboard; paste asks the device to
-// inject a paste keyevent after setting it.
 func (s *Service) SetClipboard(ctx context.Context, text string, paste bool) error {
-	session, err := s.currentSession()
+	sess, err := s.currentSession()
 	if err != nil {
 		return err
 	}
-	if err := session.SetClipboard(ctx, text, paste); err != nil {
+	if err := sess.SetClipboard(ctx, text, paste); err != nil {
 		return apperrors.WithStatus("WEBRTC_CLIPBOARD_WRITE_FAILED", "写入设备剪贴板失败", 502, true, map[string]any{"error": err.Error()})
 	}
 	return nil
@@ -282,148 +217,225 @@ func (s *Service) Status() map[string]any {
 }
 
 func (s *Service) statusLocked() map[string]any {
-	running := s.current != nil
-	installed := s.serverPath != ""
-	if info, err := os.Stat(s.serverPath); err != nil || info.IsDir() {
-		installed = false
-	}
-	status := map[string]any{
-		"installed":     installed,
-		"serverRunning": running,
-		"signalingUrl":  "/webrtc-signaling",
-		"deviceId":      s.deviceID,
-		"devices":       []string{},
-		"serverVersion": s.serverVersion,
+	info, err := os.Stat(s.serverPath)
+	installed := s.serverPath != "" && err == nil && !info.IsDir()
+	st := map[string]any{
+		"installed": installed, "serverRunning": s.current != nil, "signalingUrl": "/webrtc-signaling",
+		"deviceId": s.deviceID, "devices": []string{}, "serverVersion": s.serverVersion,
 	}
 	if s.current != nil {
-		status["deviceId"] = s.current.deviceID
-		status["address"] = s.current.address
-		width, height := s.current.session.FrameSize()
-		status["width"] = width
-		status["height"] = height
-		status["viewers"] = s.current.publisher.PeerCount()
-		status["startedAt"] = s.current.startedAt.UTC().Format(time.RFC3339)
-		status["devices"] = []string{s.current.address}
+		w, h := s.current.session.FrameSize()
+		st["deviceId"], st["address"], st["width"], st["height"] = s.current.deviceID, s.current.address, w, h
+		st["viewers"], st["startedAt"], st["devices"] = s.current.publisher.PeerCount(), s.current.startedAt.UTC().Format(time.RFC3339), []string{s.current.address}
 	}
-	return status
+	return st
 }
 
-// SetConnection updates the default ADB path and address used by later
-// previews and screenshots. A running preview keeps its own session.
 func (s *Service) SetConnection(adbPath, address string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if value := strings.TrimSpace(adbPath); value != "" {
-		s.adbPath = value
+	if v := strings.TrimSpace(adbPath); v != "" {
+		s.adbPath = v
 	}
-	if value := strings.TrimSpace(address); value != "" {
-		s.address = value
+	if v := strings.TrimSpace(address); v != "" {
+		s.address = v
 	}
 }
 
-func (s *Service) defaultADBPath() string {
+func (s *Service) connectionFor(adbPath, address string) (string, string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.adbPath
-}
-
-func (s *Service) effectiveAddress() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	address := s.address
+	defADB, defAddr := s.adbPath, s.address
 	if s.current != nil {
-		address = s.current.address
+		defAddr = s.current.address
 	}
-	return address
+	s.mu.Unlock()
+	return firstNonEmpty(adbPath, defADB), firstNonEmpty(address, defAddr)
 }
 
-// DevicesWithConnection lists online devices with an optional ADB override.
 func (s *Service) DevicesWithConnection(ctx context.Context, adbPath string) ([]string, error) {
-	client := adb.New(firstNonEmpty(adbPath, s.defaultADBPath()))
-	devices, err := client.Devices(ctx)
+	p, _ := s.connectionFor(adbPath, "")
+	devices, err := adb.New(p).Devices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]string, 0, len(devices))
-	for _, device := range devices {
-		if device.State == "device" {
-			result = append(result, device.Serial)
+	out := make([]string, 0, len(devices))
+	for _, d := range devices {
+		if d.State == "device" {
+			out = append(out, d.Serial)
 		}
 	}
-	return result, nil
+	return out, nil
 }
 
-// DeviceStatsWithConnection reads device stats with optional connection
-// overrides. Empty values fall back to the service defaults.
 func (s *Service) DeviceStatsWithConnection(ctx context.Context, adbPath, address string) (*adb.DeviceStats, error) {
-	return adb.New(firstNonEmpty(adbPath, s.defaultADBPath())).DeviceStats(ctx, firstNonEmpty(address, s.effectiveAddress()))
+	p, a := s.connectionFor(adbPath, address)
+	return adb.New(p).DeviceStats(ctx, a)
 }
 
 func (s *Service) Screenshot(ctx context.Context) ([]byte, error) {
 	return s.ScreenshotWithConnection(ctx, "", "")
 }
 
-// ScreenshotWithConnection captures a frame with optional connection
-// overrides. Empty values fall back to the service defaults.
 func (s *Service) ScreenshotWithConnection(ctx context.Context, adbPath, address string) ([]byte, error) {
-	return adb.New(firstNonEmpty(adbPath, s.defaultADBPath())).Screenshot(ctx, firstNonEmpty(address, s.effectiveAddress()))
+	p, a := s.connectionFor(adbPath, address)
+	return adb.New(p).Screenshot(ctx, a)
 }
 
-// SnapshotWithConnection captures a base64 snapshot with optional connection
-// overrides.
 func (s *Service) SnapshotWithConnection(ctx context.Context, deviceID, adbPath, address string) (map[string]any, error) {
-	image, err := s.ScreenshotWithConnection(ctx, adbPath, address)
+	img, err := s.ScreenshotWithConnection(ctx, adbPath, address)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"deviceId":   firstNonEmpty(deviceID, s.deviceID),
-		"image":      base64.StdEncoding.EncodeToString(image),
-		"mediaType":  "image/png",
-		"size":       len(image),
-		"capturedAt": time.Now().UTC().Format(time.RFC3339),
+		"deviceId": firstNonEmpty(deviceID, s.deviceID), "image": base64.StdEncoding.EncodeToString(img),
+		"mediaType": "image/png", "size": len(img), "capturedAt": time.Now().UTC().Format(time.RFC3339),
 	}, nil
 }
 
 func ensureDevice(ctx context.Context, client *adb.Client, address string) error {
-	devices, err := client.Devices(ctx)
-	if err != nil {
-		return err
-	}
-	for _, device := range devices {
-		if device.Serial == address && device.State == "device" {
-			return nil
+	hasOnline := func() (bool, error) {
+		devs, err := client.Devices(ctx)
+		if err != nil {
+			return false, err
 		}
+		for _, d := range devs {
+			if d.Serial == address && d.State == "device" {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	if ok, err := hasOnline(); err != nil || ok {
+		return err
 	}
 	if strings.Contains(address, ":") {
 		if _, err := client.Connect(ctx, address); err != nil {
 			return err
 		}
-		devices, err = client.Devices(ctx)
-		if err != nil {
+		if ok, err := hasOnline(); err != nil || ok {
 			return err
-		}
-		for _, device := range devices {
-			if device.Serial == address && device.State == "device" {
-				return nil
-			}
 		}
 	}
 	return fmt.Errorf("ADB 设备不可用: %s", address)
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
+// --- Embedded TURN ---
+
+func (s *Service) ensureTURN() {
+	s.turnMu.Lock()
+	defer s.turnMu.Unlock()
+	if (s.turnServer != nil && s.turnCredentials != nil) || s.cfg.Tuning.TurnDisabled {
+		return
+	}
+	t := s.cfg.Tuning
+	port := positive(t.TurnPort, defaultTURNPort)
+	user := firstNonEmpty(t.TurnUsername, "la-pluma")
+	pass := t.TurnPassword
+	if pass == "" {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err == nil {
+			pass = hex.EncodeToString(b[:])
+		} else {
+			pass = "la-pluma-turn"
+		}
+	}
+	pubIP := net.ParseIP(t.TurnPublicIP)
+	if pubIP == nil {
+		pubIP = localIPv4()
+	}
+	if pubIP == nil {
+		return
+	}
+	ln, err := net.ListenPacket("udp4", fmt.Sprintf("0.0.0.0:%d", port))
+	if err != nil {
+		return
+	}
+	authKey := turn.GenerateAuthKey(user, turnRealm, pass)
+	srv, err := turn.NewServer(turn.ServerConfig{
+		Realm: turnRealm,
+		AuthHandler: func(attr *turn.RequestAttributes) (string, []byte, bool) {
+			if attr.Username != user {
+				return "", nil, false
+			}
+			return user, authKey, true
+		},
+		PacketConnConfigs: []turn.PacketConnConfig{{
+			PacketConn:            ln,
+			RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{RelayAddress: pubIP, Address: "0.0.0.0"},
+		}},
+	})
+	if err != nil {
+		_ = ln.Close()
+		return
+	}
+	s.turnServer, s.turnCredentials = srv, &turnCredentials{port, pubIP, user, pass}
+}
+
+func (s *Service) ICEServers() []any {
+	s.mu.Lock()
+	running := s.current != nil
+	s.mu.Unlock()
+	if running {
+		s.ensureTURN()
+	}
+	s.turnMu.Lock()
+	srv, creds := s.turnServer, s.turnCredentials
+	s.turnMu.Unlock()
+	if srv == nil || creds == nil {
+		return []any{}
+	}
+	host := net.JoinHostPort(creds.publicIP.String(), strconv.Itoa(creds.port))
+	return []any{map[string]any{"urls": []string{"turn:" + host + "?transport=udp", "stun:" + host}, "username": creds.username, "credential": creds.password}}
+}
+
+func (s *Service) stopTURN() {
+	s.turnMu.Lock()
+	srv := s.turnServer
+	s.turnServer, s.turnCredentials = nil, nil
+	s.turnMu.Unlock()
+	if srv != nil {
+		_ = srv.Close()
+	}
+}
+
+func localIPv4() net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip != nil && !ip.IsLoopback() && ip.To4() != nil {
+				return ip
+			}
+		}
+	}
+	return nil
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if t := strings.TrimSpace(v); t != "" {
+			return t
 		}
 	}
 	return ""
 }
 
-func positive(value, fallback int) int {
-	if value > 0 {
-		return value
+func positive(v, fb int) int {
+	if v > 0 {
+		return v
 	}
-	return fallback
+	return fb
 }

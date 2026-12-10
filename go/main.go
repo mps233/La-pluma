@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,17 +36,19 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
-const desktopPort = 32123
-
-func desktopHost() string {
-	host := strings.TrimSpace(os.Getenv("LA_PLUMA_HOST"))
-	if host == "" {
-		return "127.0.0.1"
-	}
-	return host
-}
+const (
+	desktopPort             = 32123
+	desktopSettingsFileName = "desktop-settings.json"
+)
 
 var activeDesktop *desktopRuntime
+
+func desktopHost() string {
+	if host := strings.TrimSpace(os.Getenv("LA_PLUMA_HOST")); host != "" {
+		return host
+	}
+	return "127.0.0.1"
+}
 
 func main() {
 	mygo.App.SetName("La Pluma")
@@ -53,26 +56,19 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		os.Exit(0)
 	}
-	mygo.App.OnWindowAllClosed(func() {
-		// Keep the scheduler and device service alive in the tray.
-	})
-	// A second launch and a Dock click must recover the window after the user
-	// closed it; both events arrive on this process, not on a new one.
-	mygo.App.OnSecondInstance(func([]string, string) {
+	show := func() {
 		if activeDesktop != nil {
 			activeDesktop.showWindow()
 		}
-	})
-	mygo.App.OnActivate(func(hasVisibleWindows bool) {
-		if !hasVisibleWindows && activeDesktop != nil {
-			activeDesktop.showWindow()
+	}
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnSecondInstance(func([]string, string) { show() })
+	mygo.App.OnActivate(func(hasVisible bool) {
+		if !hasVisible {
+			show()
 		}
 	})
-	mygo.App.OnDidBecomeActive(func() {
-		if activeDesktop != nil {
-			activeDesktop.showWindow()
-		}
-	})
+	mygo.App.OnDidBecomeActive(show)
 	mygo.App.WhenReady(startDesktop)
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "la pluma:", err)
@@ -80,16 +76,11 @@ func main() {
 	}
 }
 
-// abortStartup exits instead of returning into a windowless event loop. A
-// failed listen or app.New would otherwise leave a process that holds the
-// single-instance lock with no window and no tray icon.
-func abortStartup(logger *slog.Logger, message string, err error) {
-	logger.Error(message, "error", err)
+func abortStartup(logger *slog.Logger, msg string, err error) {
+	logger.Error(msg, "error", err)
 	mygo.App.Exit(1)
 }
 
-// rotatingFileWriter keeps the desktop log bounded. HTTP access logs are
-// appended per request, so an unbounded file would grow without limit.
 type rotatingFileWriter struct {
 	path    string
 	maxSize int64
@@ -100,25 +91,21 @@ type rotatingFileWriter struct {
 }
 
 func newRotatingFileWriter(path string, maxSize int64, keep int) (*rotatingFileWriter, error) {
-	writer := &rotatingFileWriter{path: path, maxSize: maxSize, keep: keep}
-	if err := writer.open(); err != nil {
-		return nil, err
-	}
-	return writer, nil
+	w := &rotatingFileWriter{path: path, maxSize: maxSize, keep: keep}
+	return w, w.open()
 }
 
 func (w *rotatingFileWriter) open() error {
-	file, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	info, err := file.Stat()
+	info, err := f.Stat()
 	if err != nil {
-		_ = file.Close()
+		_ = f.Close()
 		return err
 	}
-	w.file = file
-	w.size = info.Size()
+	w.file, w.size = f, info.Size()
 	return nil
 }
 
@@ -131,11 +118,22 @@ func (w *rotatingFileWriter) Write(data []byte) (int, error) {
 		}
 	}
 	if w.maxSize > 0 && w.size > 0 && w.size+int64(len(data)) > w.maxSize {
-		w.rotate()
+		_ = w.file.Close()
+		w.file = nil
+		if w.keep > 0 {
+			for i := w.keep - 1; i >= 1; i-- {
+				_ = os.Rename(fmt.Sprintf("%s.%d", w.path, i), fmt.Sprintf("%s.%d", w.path, i+1))
+			}
+			_ = os.Rename(w.path, w.path+".1")
+		} else {
+			_ = os.Remove(w.path)
+		}
+		w.size = 0
+		_ = w.open()
 	}
-	written, err := w.file.Write(data)
-	w.size += int64(written)
-	return written, err
+	n, err := w.file.Write(data)
+	w.size += int64(n)
+	return n, err
 }
 
 func (w *rotatingFileWriter) Close() error {
@@ -147,21 +145,6 @@ func (w *rotatingFileWriter) Close() error {
 	err := w.file.Close()
 	w.file = nil
 	return err
-}
-
-func (w *rotatingFileWriter) rotate() {
-	_ = w.file.Close()
-	w.file = nil
-	if w.keep > 0 {
-		for index := w.keep - 1; index >= 1; index-- {
-			_ = os.Rename(fmt.Sprintf("%s.%d", w.path, index), fmt.Sprintf("%s.%d", w.path, index+1))
-		}
-		_ = os.Rename(w.path, w.path+".1")
-	} else {
-		_ = os.Remove(w.path)
-	}
-	w.size = 0
-	_ = w.open()
 }
 
 type desktopRuntime struct {
@@ -181,21 +164,17 @@ func (r *desktopRuntime) currentToken() string {
 	if r.tokenHolder == nil {
 		return ""
 	}
-	if token, ok := r.tokenHolder.Load().(string); ok {
-		return token
-	}
-	return ""
+	tok, _ := r.tokenHolder.Load().(string)
+	return tok
 }
 
 func startDesktop() {
 	applySavedMAAExecutable()
 	resolveDesktopMAA()
 	logOutput := io.Writer(os.Stderr)
-	logPath := ""
 	if logsDir, err := mygo.App.Path(mygo.PathLogs); err == nil {
-		logPath = filepath.Join(logsDir, "la-pluma.log")
-		if writer, err := newRotatingFileWriter(logPath, 10<<20, 3); err == nil {
-			logOutput = io.MultiWriter(os.Stderr, writer)
+		if w, err := newRotatingFileWriter(filepath.Join(logsDir, "la-pluma.log"), 10<<20, 3); err == nil {
+			logOutput = io.MultiWriter(os.Stderr, w)
 		}
 	}
 	logger := slog.New(slog.NewTextHandler(logOutput, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -213,61 +192,49 @@ func startDesktop() {
 	}
 	resources, _ := mygo.App.Path(mygo.PathResources)
 	seedDataDir(resources, filepath.Join(userData, "data"))
+
 	clientDist := os.Getenv("LA_PLUMA_CLIENT_DIST")
 	if clientDist == "" {
-		if candidate := filepath.Join(resources, "client"); directoryExists(candidate) {
-			clientDist = candidate
-		} else if candidate := filepath.Join(resources, "dist"); directoryExists(candidate) {
-			clientDist = candidate
-		} else if candidate := filepath.Join("..", "client", "dist"); directoryExists(candidate) {
-			clientDist = candidate
+		for _, c := range []string{filepath.Join(resources, "client"), filepath.Join(resources, "dist"), filepath.Join("..", "client", "dist")} {
+			if directoryExists(c) {
+				clientDist = c
+				break
+			}
 		}
 	}
 	clientDist = resolveClientDist(clientDist)
-	scrcpyServer := os.Getenv("LA_PLUMA_SCRCPY_SERVER_PATH")
-	if scrcpyServer == "" {
-		candidate := filepath.Join(resources, "scrcpy-server")
-		if fileExists(candidate) {
-			scrcpyServer = candidate
-			_ = os.Setenv("LA_PLUMA_SCRCPY_SERVER_PATH", scrcpyServer)
+	if os.Getenv("LA_PLUMA_SCRCPY_SERVER_PATH") == "" {
+		if cand := filepath.Join(resources, "scrcpy-server"); fileExists(cand) {
+			_ = os.Setenv("LA_PLUMA_SCRCPY_SERVER_PATH", cand)
 		}
 	}
+
 	tokenSettings := loadDesktopSettings()
 	token := strings.TrimSpace(os.Getenv("LA_PLUMA_TOKEN"))
 	tokenFromEnv := token != ""
 	if token == "" {
-		savedToken, savedErr := normalizeDesktopAccessToken(tokenSettings.AccessToken)
-		if savedErr == nil {
-			token = savedToken
+		if saved, err := normalizeDesktopAccessToken(tokenSettings.AccessToken); err == nil {
+			token = saved
 		} else {
-			token, err = randomHex(16)
-			if err != nil {
+			if token, err = randomHex(16); err != nil {
 				abortStartup(logger, "token", err)
 				return
 			}
 			tokenSettings.AccessToken = token
-			if saveErr := saveDesktopSettings(tokenSettings); saveErr != nil {
-				logger.Warn("persist access token", "error", saveErr)
+			if err := saveDesktopSettings(tokenSettings); err != nil {
+				logger.Warn("persist access token", "error", err)
 			}
 		}
 	}
 	tokenHolder := &atomic.Value{}
 	tokenHolder.Store(token)
 
-	defaultPaths := config.DefaultPaths(".")
-	defaultPaths.DataDir = filepath.Join(userData, "data")
-	defaultPaths.CacheDir = cacheDir
-	defaultPaths.ClientDist = clientDist
+	paths := config.DefaultPaths(".")
+	paths.DataDir, paths.CacheDir, paths.ClientDist = filepath.Join(userData, "data"), cacheDir, clientDist
 	host := desktopHost()
 	cfg := config.Config{
-		Host:          host,
-		Port:          desktopPort,
-		BasePath:      "/",
-		Token:         token,
-		LogBufferSize: 5000,
-		MAACLIPath:    strings.TrimSpace(os.Getenv("MAA_CLI_PATH")),
-		Tuning:        config.LoadTuning(os.Getenv),
-		Paths:         defaultPaths,
+		Host: host, Port: desktopPort, BasePath: "/", Token: token, LogBufferSize: 5000,
+		MAACLIPath: strings.TrimSpace(os.Getenv("MAA_CLI_PATH")), Tuning: config.LoadTuning(os.Getenv), Paths: paths,
 	}
 	application, err := app.New(cfg, logger)
 	if err != nil {
@@ -275,9 +242,8 @@ func startDesktop() {
 		return
 	}
 	application.ResumeInterruptedFlows(context.Background(), logger)
-	options := bootstrap.ServerOptions(application, logger)
-	options = append(options, httpapi.WithTokenSource(func() string { return tokenHolder.Load().(string) }))
-	handler := httpapi.New(cfg, logger, options...).Handler()
+	opts := append(bootstrap.ServerOptions(application, logger), httpapi.WithTokenSource(func() string { return tokenHolder.Load().(string) }))
+	handler := httpapi.New(cfg, logger, opts...).Handler()
 
 	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, desktopPort))
 	if err != nil {
@@ -285,69 +251,39 @@ func startDesktop() {
 		abortStartup(logger, "listen", fmt.Errorf("port %d: %w", desktopPort, err))
 		return
 	}
-	runtimeState := &desktopRuntime{
-		app:         application,
-		listener:    listener,
-		tokenHolder: tokenHolder,
-		tokenEnv:    tokenFromEnv,
-		// The embedded window always loads loopback, even when the server is
-		// bound to all interfaces for a phone on the LAN.
+	rt := &desktopRuntime{
+		app: application, listener: listener, tokenHolder: tokenHolder, tokenEnv: tokenFromEnv,
 		baseURL: fmt.Sprintf("http://127.0.0.1:%d/", desktopPort),
-	}
-	runtimeState.server = &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		server:  &http.Server{Handler: handler, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second},
 	}
 	go func() {
-		logger.Info("desktop server", "bind", listener.Addr().String(), "url", runtimeState.baseURL, "data_dir", cfg.Paths.DataDir)
-		if err := runtimeState.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Info("desktop server", "bind", listener.Addr().String(), "url", rt.baseURL, "data_dir", cfg.Paths.DataDir)
+		if err := rt.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("desktop server", "error", err)
 		}
 	}()
-
-	// Drop service workers and HTTP caches left by an older build: the
-	// desktop shell serves the app same-origin, and a stale worker would
-	// otherwise keep an old UI alive. Local storage (token, prefs) stays.
 	_ = mygo.DefaultSession().ClearData(mygo.SiteDataServiceWorkers | mygo.SiteDataCaches)
-
-	activeDesktop = runtimeState
-	runtimeState.showWindow()
-	runtimeState.setupTray(logger)
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
-		runtimeState.close(logger)
-	})
+	activeDesktop = rt
+	rt.showWindow()
+	rt.setupTray(logger)
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { rt.close(logger) })
 }
 
 func (r *desktopRuntime) setupTray(logger *slog.Logger) {
-	tray, err := mygo.NewTray(mygo.TrayOptions{
-		Icon:           trayIcon(),
-		IconIsTemplate: runtime.GOOS == "darwin",
-		ToolTip:        "La Pluma",
-	})
+	tray, err := mygo.NewTray(mygo.TrayOptions{Icon: trayIcon(), IconIsTemplate: runtime.GOOS == "darwin", ToolTip: "La Pluma"})
 	if err != nil {
 		logger.Warn("tray", "error", err)
 		return
 	}
 	r.tray = tray
-	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "状态面板", Click: func(*mygo.MenuItem, *mygo.Window) {
-			r.togglePanel()
-		}},
-		{Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) {
-			r.showWindow()
-		}},
+	tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "状态面板", Click: func(*mygo.MenuItem, *mygo.Window) { r.togglePanel() }},
+		{Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { r.showWindow() }},
 		mygo.Separator(),
-		{Label: "退出 La Pluma", Click: func(*mygo.MenuItem, *mygo.Window) {
-			r.close(logger)
-			mygo.App.Quit()
-		}},
-	})
-	tray.SetMenu(menu)
+		{Label: "退出 La Pluma", Click: func(*mygo.MenuItem, *mygo.Window) { r.close(logger); mygo.App.Quit() }},
+	}))
 	if runtime.GOOS != "linux" {
-		tray.OnClick(func() {
-			r.togglePanel()
-		})
+		tray.OnClick(func() { r.togglePanel() })
 	}
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { tray.Destroy() })
 }
@@ -371,45 +307,26 @@ func (r *desktopRuntime) close(logger *slog.Logger) {
 }
 
 func preloadScript(token string) string {
-	return fmt.Sprintf(`try {
-  localStorage.setItem('laPlumaToken', %q);
-  window.__LA_PLUMA_DESKTOP__ = true;
-} catch (error) {}`, token)
+	return fmt.Sprintf("try {\n  localStorage.setItem('laPlumaToken', %q);\n  window.__LA_PLUMA_DESKTOP__ = true;\n} catch (error) {}", token)
 }
 
 func randomHex(size int) (string, error) {
-	bytes := make([]byte, size)
-	if _, err := rand.Read(bytes); err != nil {
-		return "", err
-	}
-	const hexChars = "0123456789abcdef"
-	out := make([]byte, size*2)
-	for index, value := range bytes {
-		out[index*2] = hexChars[value>>4]
-		out[index*2+1] = hexChars[value&0x0f]
-	}
-	return string(out), nil
+	b := make([]byte, size)
+	_, err := rand.Read(b)
+	return hex.EncodeToString(b), err
 }
 
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
-}
+func fileExists(path string) bool      { info, err := os.Stat(path); return err == nil && !info.IsDir() }
+func directoryExists(path string) bool { info, err := os.Stat(path); return err == nil && info.IsDir() }
 
 func resolveClientDist(candidate string) string {
 	if candidate == "" {
-		return candidate
+		return ""
 	}
-	absolute, err := filepath.Abs(candidate)
-	if err == nil {
-		return absolute
+	if abs, err := filepath.Abs(candidate); err == nil {
+		return abs
 	}
 	return candidate
-}
-
-func directoryExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
 
 func trayIcon() []byte {
@@ -421,42 +338,32 @@ func trayIcon() []byte {
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
 			dx, dy := float64(x)-15.5, float64(y)-15.5
-			distance := dx*dx + dy*dy
-			if distance < 13*13 && distance > 10*10 || distance < 9*9 && distance > 6*6 || distance < 4*4 && distance > 2*2 {
+			d := dx*dx + dy*dy
+			if (d < 169 && d > 100) || (d < 81 && d > 36) || (d < 16 && d > 4) {
 				img.Set(x, y, ink)
 			}
 		}
 	}
-	var buffer bytes.Buffer
-	_ = png.Encode(&buffer, img)
-	return buffer.Bytes()
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
 }
 
-// DesktopBridge exposes desktop-only capabilities to the trusted loopback
-// page. It is intentionally narrow: no arbitrary command execution.
 type DesktopBridge struct{}
 
 func (DesktopBridge) ChooseExecutable(kind string) (string, error) {
-	title := "选择可执行文件"
-	switch kind {
-	case "adb":
-		title = "选择 ADB 可执行文件"
-	case "maa":
-		title = "选择 MAA CLI 可执行文件"
+	titles := map[string]string{"adb": "选择 ADB 可执行文件", "maa": "选择 MAA CLI 可执行文件"}
+	title := titles[kind]
+	if title == "" {
+		title = "选择可执行文件"
 	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Title:   title,
-		Filters: []mygo.FileFilter{{Name: "可执行文件", Extensions: []string{"*"}}},
-	})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Filters: []mygo.FileFilter{{Name: "可执行文件", Extensions: []string{"*"}}}})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
 	return paths[0], nil
 }
 
-// SetExecutable persists the path chosen in the desktop settings and applies
-// it to the running services. ADB is saved into the default MAA profile so the
-// MAA CLI and the Go execution adapters read the same connection.
 func (DesktopBridge) SetExecutable(kind, path string) error {
 	path = strings.TrimSpace(path)
 	if path == "" || !fileExists(path) {
@@ -467,9 +374,9 @@ func (DesktopBridge) SetExecutable(kind, path string) error {
 	}
 	switch kind {
 	case "maa":
-		settings := loadDesktopSettings()
-		settings.MAAExecutable = path
-		if err := saveDesktopSettings(settings); err != nil {
+		s := loadDesktopSettings()
+		s.MAAExecutable = path
+		if err := saveDesktopSettings(s); err != nil {
 			return err
 		}
 		activeDesktop.app.MAA.SetPath(path)
@@ -490,119 +397,82 @@ func (DesktopBridge) SetExecutable(kind, path string) error {
 		if err := activeDesktop.app.Profiles.Save(configapp.DefaultProfileName, merged); err != nil {
 			return err
 		}
-		address, _ := profile["address"].(string)
-		activeDesktop.app.WebRTC.SetConnection(path, address)
+		addr, _ := profile["address"].(string)
+		activeDesktop.app.WebRTC.SetConnection(path, addr)
 		return nil
 	default:
 		return errors.New("不支持的可执行文件类型")
 	}
 }
 
-func (DesktopBridge) OpenDataDir() error {
-	path, err := mygo.App.Path(mygo.PathUserData)
+func openAppPath(kind mygo.PathName) error {
+	p, err := mygo.App.Path(kind)
 	if err != nil {
 		return err
 	}
-	return mygo.Shell.OpenPath(path)
+	return mygo.Shell.OpenPath(p)
 }
 
-func (DesktopBridge) OpenLogs() error {
-	path, err := mygo.App.Path(mygo.PathLogs)
-	if err != nil {
-		return err
-	}
-	return mygo.Shell.OpenPath(path)
-}
-
+func (DesktopBridge) OpenDataDir() error         { return openAppPath(mygo.PathUserData) }
+func (DesktopBridge) OpenLogs() error            { return openAppPath(mygo.PathLogs) }
+func (DesktopBridge) GetAutostart() bool         { return mygo.App.OpenAtLogin() }
+func (DesktopBridge) SetAutostart(en bool) error { return mygo.App.SetOpenAtLogin(en) }
 func (DesktopBridge) Notify(title, body string) error {
-	notification := mygo.NewNotification(mygo.NotificationOptions{
-		ID:    "la-pluma-" + title,
-		Title: title,
-		Body:  body,
-	})
-	return notification.Show()
-}
-
-func (DesktopBridge) GetAutostart() bool {
-	return mygo.App.OpenAtLogin()
-}
-
-func (DesktopBridge) SetAutostart(enabled bool) error {
-	return mygo.App.SetOpenAtLogin(enabled)
+	return mygo.NewNotification(mygo.NotificationOptions{ID: "la-pluma-" + title, Title: title, Body: body}).Show()
 }
 
 func (DesktopBridge) AppInfo() map[string]any {
 	userData, _ := mygo.App.Path(mygo.PathUserData)
-	return map[string]any{
-		"name":     "La Pluma",
-		"version":  "0.1.0",
-		"platform": runtime.GOOS,
-		"userData": userData,
-	}
+	return map[string]any{"name": "La Pluma", "version": "0.1.0", "platform": runtime.GOOS, "userData": userData}
 }
 
-// GetAccessToken returns the token the loopback server currently accepts and
-// where it came from. The token is shown in the desktop settings so the user
-// can use the same value on a phone or another browser.
 func (DesktopBridge) GetAccessToken() (map[string]any, error) {
 	if activeDesktop == nil {
 		return nil, errors.New("桌面服务尚未就绪")
 	}
-	source := "settings"
+	src := "settings"
 	if activeDesktop.tokenEnv {
-		source = "env"
+		src = "env"
 	}
-	return map[string]any{"token": activeDesktop.currentToken(), "source": source}, nil
+	return map[string]any{"token": activeDesktop.currentToken(), "source": src}, nil
 }
 
-// SetAccessToken validates and persists a user-chosen token and applies it to
-// the running loopback server immediately. The caller updates the page's
-// stored token after this returns so the next request uses the new value.
 func (DesktopBridge) SetAccessToken(value string) (string, error) {
-	if activeDesktop == nil {
+	if activeDesktop == nil || activeDesktop.tokenHolder == nil {
 		return "", errors.New("桌面服务尚未就绪")
 	}
 	if activeDesktop.tokenEnv {
 		return "", errors.New("访问令牌由环境变量 LA_PLUMA_TOKEN 设置，无法在应用内修改")
 	}
-	if activeDesktop.tokenHolder == nil {
-		return "", errors.New("桌面服务尚未就绪")
-	}
 	token, err := normalizeDesktopAccessToken(value)
 	if err != nil {
 		return "", err
 	}
-	settings := loadDesktopSettings()
-	settings.AccessToken = token
-	if err := saveDesktopSettings(settings); err != nil {
+	s := loadDesktopSettings()
+	s.AccessToken = token
+	if err := saveDesktopSettings(s); err != nil {
 		return "", err
 	}
 	activeDesktop.tokenHolder.Store(token)
 	return token, nil
 }
 
-// normalizeDesktopAccessToken keeps the token usable in HTTP headers and
-// compatible with the browser input: visible ASCII only, 6–128 characters.
 func normalizeDesktopAccessToken(value string) (string, error) {
-	token := strings.TrimSpace(value)
-	token = strings.TrimSpace(strings.TrimPrefix(token, "Bearer "))
+	token := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(value), "Bearer "))
 	if token == "" {
 		return "", errors.New("访问令牌不能为空")
 	}
 	if len(token) < 6 || len(token) > 128 {
 		return "", errors.New("访问令牌需要 6–128 个字符")
 	}
-	for _, char := range token {
-		if char < 0x21 || char > 0x7e {
+	for _, c := range token {
+		if c < 0x21 || c > 0x7e {
 			return "", errors.New("访问令牌只能使用可见的 ASCII 字符，且不能包含空格")
 		}
 	}
 	return token, nil
 }
 
-// seedDataDir copies static game data shipped under resources/seed into the
-// user data directory. Existing files are never overwritten, and
-// account-specific snapshots are not part of the seed.
 func seedDataDir(resources, dataDir string) {
 	seedDir := filepath.Join(resources, "seed")
 	entries, err := os.ReadDir(seedDir)
@@ -610,74 +480,51 @@ func seedDataDir(resources, dataDir string) {
 		return
 	}
 	_ = os.MkdirAll(dataDir, 0o700)
-	for _, entry := range entries {
-		if entry.IsDir() {
+	for _, e := range entries {
+		if e.IsDir() {
 			continue
 		}
-		source := filepath.Join(seedDir, entry.Name())
-		target := filepath.Join(dataDir, entry.Name())
-		if _, err := os.Stat(target); err == nil {
+		dst := filepath.Join(dataDir, e.Name())
+		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		data, err := os.ReadFile(source)
-		if err != nil {
-			continue
+		if data, err := os.ReadFile(filepath.Join(seedDir, e.Name())); err == nil {
+			_ = jsonstore.WriteRaw(dst, data)
 		}
-		_ = jsonstore.WriteRaw(target, data)
 	}
 }
 
-// showWindow opens the main window, or reopens it after the user closed it.
-// The scheduler and device services stay alive in the tray meanwhile.
 func (r *desktopRuntime) showWindow() {
 	if r.window != nil {
 		r.window.Show()
 		r.window.Focus()
 		return
 	}
-	titleBarStyle := mygo.TitleBarDefault
-	var trafficLightPosition *mygo.Point
+	style := mygo.TitleBarDefault
+	var tlPos *mygo.Point
 	if runtime.GOOS == "darwin" {
-		titleBarStyle = mygo.TitleBarHiddenInset
-		trafficLightPosition = &mygo.Point{X: 22, Y: 22}
+		style, tlPos = mygo.TitleBarHiddenInset, &mygo.Point{X: 22, Y: 22}
 	}
-	window := mygo.NewWindow(mygo.WindowOptions{
-		Title: "La Pluma",
-		// A fresh query bypasses a WKWebView document cache that may still
-		// point at asset hashes from an earlier build.
-		URL:                  fmt.Sprintf("%s?desktop=%d", r.baseURL, time.Now().UnixMilli()),
-		Width:                1180,
-		Height:               800,
-		MinWidth:             980,
-		MinHeight:            680,
-		BackgroundColor:      "#101318",
-		StateKey:             "main",
-		TitleBarStyle:        titleBarStyle,
-		TrafficLightPosition: trafficLightPosition,
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title: "La Pluma", URL: fmt.Sprintf("%s?desktop=%d", r.baseURL, time.Now().UnixMilli()),
+		Width: 1180, Height: 800, MinWidth: 980, MinHeight: 680, BackgroundColor: "#101318", StateKey: "main",
+		TitleBarStyle: style, TrafficLightPosition: tlPos,
 		Page: mygo.PageOptions{
-			TrustedOrigins:       []string{r.baseURL[:len(r.baseURL)-1]},
-			BackgroundThrottling: mygo.ThrottlingOff,
-			Autoplay:             mygo.AutoplayAllow,
-			PreloadScript:        preloadScript(r.currentToken()),
+			TrustedOrigins: []string{r.baseURL[:len(r.baseURL)-1]}, BackgroundThrottling: mygo.ThrottlingOff,
+			Autoplay: mygo.AutoplayAllow, PreloadScript: preloadScript(r.currentToken()),
 		},
 	})
 	if runtime.GOOS == "darwin" {
-		// The sidebar frame is inset 0.75rem (12 DIPs) from the window edge and
-		// shares the cards' 1rem (16) continuous corner, so the concentric
-		// window corner is 16 + 12 = 28 DIPs.
-		roundWindowCorners(window, 16+12)
+		roundWindowCorners(win, 28)
 	}
-	window.OnClosed(func() {
-		if r.window == window {
+	win.OnClosed(func() {
+		if r.window == win {
 			r.window = nil
 		}
 	})
-	r.window = window
+	r.window = win
 }
 
-// stopAllTasks stops the scheduler flow, the mastery campaign and the current
-// MAA process. The tray button must not leave a scheduled flow or the mastery
-// tick loop to start the next MAA task a few seconds later.
 func (r *desktopRuntime) stopAllTasks(ctx context.Context) {
 	if r.app == nil {
 		return
@@ -691,87 +538,65 @@ func (r *desktopRuntime) stopAllTasks(ctx context.Context) {
 	}
 }
 
-const desktopSettingsFileName = "desktop-settings.json"
-
 type desktopSettings struct {
 	MAAExecutable string `json:"maaExecutable,omitempty"`
 	AccessToken   string `json:"accessToken,omitempty"`
 }
 
 func desktopSettingsPath() (string, error) {
-	userData, err := mygo.App.Path(mygo.PathUserData)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(userData, desktopSettingsFileName), nil
+	d, err := mygo.App.Path(mygo.PathUserData)
+	return filepath.Join(d, desktopSettingsFileName), err
 }
 
 func loadDesktopSettings() desktopSettings {
-	path, err := desktopSettingsPath()
+	p, err := desktopSettingsPath()
 	if err != nil {
 		return desktopSettings{}
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(p)
 	if err != nil {
 		return desktopSettings{}
 	}
-	var settings desktopSettings
-	if err := json.Unmarshal(data, &settings); err != nil {
-		return desktopSettings{}
-	}
-	return settings
+	var s desktopSettings
+	_ = json.Unmarshal(data, &s)
+	return s
 }
 
-func saveDesktopSettings(settings desktopSettings) error {
-	path, err := desktopSettingsPath()
+func saveDesktopSettings(s desktopSettings) error {
+	p, err := desktopSettingsPath()
 	if err != nil {
 		return err
 	}
-	return jsonstore.Write(path, settings, true)
+	return jsonstore.Write(p, s, true)
 }
 
-// applySavedMAAExecutable lets a path chosen in the desktop settings survive a
-// restart. An explicit environment override still wins.
 func applySavedMAAExecutable() {
 	if strings.TrimSpace(os.Getenv("MAA_CLI_PATH")) != "" {
 		return
 	}
-	path := strings.TrimSpace(loadDesktopSettings().MAAExecutable)
-	if path == "" || !fileExists(path) {
-		return
+	if p := strings.TrimSpace(loadDesktopSettings().MAAExecutable); p != "" && fileExists(p) {
+		_ = os.Setenv("MAA_CLI_PATH", p)
 	}
-	_ = os.Setenv("MAA_CLI_PATH", path)
 }
 
-// resolveDesktopMAA makes a GUI-launched app find maa even when Finder or the
-// Windows start menu did not inherit the user's shell PATH.
 func resolveDesktopMAA() {
 	if strings.TrimSpace(os.Getenv("MAA_CLI_PATH")) != "" {
 		return
 	}
-	if path, err := exec.LookPath("maa"); err == nil && path != "" {
-		_ = os.Setenv("MAA_CLI_PATH", path)
+	if p, err := exec.LookPath("maa"); err == nil && p != "" {
+		_ = os.Setenv("MAA_CLI_PATH", p)
 		return
 	}
 	home, _ := os.UserHomeDir()
-	candidates := []string{}
-	switch runtime.GOOS {
-	case "darwin":
-		candidates = []string{"/opt/homebrew/bin/maa", "/usr/local/bin/maa", filepath.Join(home, ".local", "bin", "maa")}
-	case "windows":
-		candidates = []string{
-			filepath.Join(home, ".local", "bin", "maa.exe"),
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "maa", "maa.exe"),
-		}
-	default:
-		candidates = []string{"/usr/local/bin/maa", "/usr/bin/maa", filepath.Join(home, ".local", "bin", "maa")}
+	cands := []string{"/usr/local/bin/maa", "/usr/bin/maa", filepath.Join(home, ".local", "bin", "maa")}
+	if runtime.GOOS == "darwin" {
+		cands = []string{"/opt/homebrew/bin/maa", "/usr/local/bin/maa", filepath.Join(home, ".local", "bin", "maa")}
+	} else if runtime.GOOS == "windows" {
+		cands = []string{filepath.Join(home, ".local", "bin", "maa.exe"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "maa", "maa.exe")}
 	}
-	for _, candidate := range candidates {
-		if candidate == "" {
-			continue
-		}
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			_ = os.Setenv("MAA_CLI_PATH", candidate)
+	for _, c := range cands {
+		if c != "" && fileExists(c) {
+			_ = os.Setenv("MAA_CLI_PATH", c)
 			return
 		}
 	}
@@ -783,24 +608,17 @@ func (r *desktopRuntime) togglePanel() {
 		return
 	}
 	r.panel = mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray:      r.tray,
-		Placement: mygo.PlacementBottom,
-		Gap:       4,
-		Width:     320,
-		Height:    230,
-		Focusable: true,
-		Shadow:    true,
-		Popover:   true,
-		Content:   ui.View(r.panelView),
+		Tray: r.tray, Placement: mygo.PlacementBottom, Gap: 4, Width: 320, Height: 230,
+		Focusable: true, Shadow: true, Popover: true, Content: ui.View(r.panelView),
 	})
 	r.panel.OnClosed(func() { r.panel = nil })
 }
 
 func (r *desktopRuntime) panelView(c *ui.Context) {
 	theme := c.Theme()
-	column := ui.Column(c).Fill().Padding(16).Gap(10)
-	column.Radius(10).Material(glass.Glass{Tint: ui.RGBA(theme.Surface.R, theme.Surface.G, theme.Surface.B, 0.72)})
-	column.Children(func() {
+	col := ui.Column(c).Fill().Padding(16).Gap(10)
+	col.Radius(10).Material(glass.Glass{Tint: ui.RGBA(theme.Surface.R, theme.Surface.G, theme.Surface.B, 0.72)})
+	col.Children(func() {
 		ui.Text(c, "La Pluma").FontSize(17).Bold()
 		status := "空闲"
 		if task := r.app.TaskStatus(); task.IsRunning {
@@ -832,15 +650,8 @@ func (r *desktopRuntime) panelView(c *ui.Context) {
 			})
 		})
 		ui.Row(c).Gap(8).Children(func() {
-			ui.Button(c.Key("logs"), "打开日志").OnClick(func() {
-				if logs, err := mygo.App.Path(mygo.PathLogs); err == nil {
-					_ = mygo.Shell.OpenPath(logs)
-				}
-			})
-			ui.Button(c.Key("quit"), "退出").OnClick(func() {
-				r.close(slog.Default())
-				mygo.App.Quit()
-			})
+			ui.Button(c.Key("logs"), "打开日志").OnClick(func() { _ = openAppPath(mygo.PathLogs) })
+			ui.Button(c.Key("quit"), "退出").OnClick(func() { r.close(slog.Default()); mygo.App.Quit() })
 		})
 	})
 }

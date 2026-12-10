@@ -1,22 +1,16 @@
-// Package results ports the MaaCore callback and task-result parsers used by
-// the Node scheduler. Parsers are pure: they never start MAA or touch a
-// device, and they tolerate the incomplete lines produced by incremental log
-// checkpoints.
 package results
 
 import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-const (
-	// CallbackMarker prefixes structured MaaCore callback lines.
-	CallbackMarker = "Assistant::append_callback | "
-)
+const CallbackMarker = "Assistant::append_callback | "
 
 type CallbackPayload struct {
 	What      string         `json:"what,omitempty"`
@@ -25,128 +19,106 @@ type CallbackPayload struct {
 	Details   map[string]any `json:"details,omitempty"`
 	Callback  string         `json:"callback,omitempty"`
 }
-
-// ParseMaaCallbackPayloads parses every structured callback line in a log
-// window. Incomplete final lines are ignored.
-func ParseMaaCallbackPayloads(logOutput any) []CallbackPayload {
-	events := make([]CallbackPayload, 0)
-	for _, line := range strings.Split(jsval.StringOrNullish(logOutput), "\n") {
-		markerIndex := strings.Index(line, CallbackMarker)
-		if markerIndex == -1 {
-			continue
-		}
-
-		callback := line[markerIndex+len(CallbackMarker):]
-		jsonIndex := strings.Index(callback, "{")
-		if jsonIndex == -1 {
-			continue
-		}
-
-		var parsed any
-		if err := decodeCallbackJSON([]byte(callback[jsonIndex:]), &parsed); err != nil {
-			continue
-		}
-		record := jsval.Record(parsed)
-		if record == nil {
-			continue
-		}
-
-		payload := CallbackPayload{Callback: strings.TrimSpace(callback[:jsonIndex])}
-		if value, ok := record["what"].(string); ok {
-			payload.What = value
-		}
-		if value, ok := record["taskchain"].(string); ok {
-			payload.Taskchain = value
-		}
-		if value, ok := record["class"].(string); ok {
-			payload.Class = value
-		}
-		if value, ok := record["details"].(map[string]any); ok {
-			payload.Details = value
-		}
-		events = append(events, payload)
-	}
-	return events
-}
-
-func decodeCallbackJSON(data []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return io.ErrUnexpectedEOF
-		}
-		return err
-	}
-	return nil
-}
-
-// SanityReading is the newest current/max sanity MaaCore reported.
 type SanityReading struct {
 	Current  float64 `json:"current"`
 	Max      float64 `json:"max"`
 	ReportAt string  `json:"reportAt"`
 }
-
-// LatestSanityState returns the newest SanityBeforeStage reading in a log window, in log order.
-// Only fight callbacks report it; a log with no fight in the window has none.
-func LatestSanityState(logOutput any) (SanityReading, bool) {
-	var latest SanityReading
-	found := false
-	for _, payload := range ParseMaaCallbackPayloads(logOutput) {
-		if payload.What != "SanityBeforeStage" {
-			continue
-		}
-		details := jsval.Record(payload.Details)
-		current, okCurrent := lookupNumber(details, "current_sanity")
-		max, okMax := lookupNumber(details, "max_sanity")
-		if !okCurrent || !okMax || max <= 0 {
-			continue
-		}
-		latest = SanityReading{
-			Current:  current,
-			Max:      max,
-			ReportAt: jsval.StringOrNullish(details["report_time"]),
-		}
-		found = true
-	}
-	return latest, found
-}
-
-// FightDropItem is one aggregated drop inside a fight window.
 type FightDropItem struct {
 	ItemID string  `json:"itemId"`
 	Name   string  `json:"name"`
 	Count  float64 `json:"count"`
 }
-
-// FightCallbackSummary collapses MaaCore fight callbacks from one window.
-// StageDrops.stats[].addQuantity is the per-battle delta while quantity is the
-// cumulative owned count, so stats wins over drops when both are present.
 type FightCallbackSummary struct {
 	Stage      string
 	Items      []FightDropItem
 	SanityUsed float64
 	Battles    int
 }
+type RecruitCallbackSummary struct {
+	Observed, NoPermit, NoRefresh, Failed, Completed bool
+	StartedCount, CollectedCount, ExpeditedCount     int
+	RefreshCount, HighestLevel                       int
+	PreservedTags                                    []string
+}
+type InfrastCallbackSummary struct {
+	Observed, RewardCollected, RotationApplied, DroneUsed bool
+	ClueExchange, TrainingContinued, TrainingCompleted    bool
+	TrainingProcessing, Failed, Entered                   bool
+	ObservedFacilities                                    []string
+	CluesReceived, CluesSent                              int
+}
+type MallCallbackSummary struct {
+	Observed, CreditCollected, NoMoney, VisitLimited bool
+	NoFriends, Failed, Entered                       bool
+	VisitedCount, PurchasedCount                     int
+}
 
-// SummarizeFightCallbacks mirrors the Node summarizeFightCallbacks: it reads
-// the stage, the drop deltas and the sanity MaaCore reported for this window.
+func ParseMaaCallbackPayloads(logOutput any) []CallbackPayload {
+	events := make([]CallbackPayload, 0)
+	for _, line := range strings.Split(jsval.StringOrNullish(logOutput), "\n") {
+		mi := strings.Index(line, CallbackMarker)
+		if mi < 0 {
+			continue
+		}
+		cb := line[mi+len(CallbackMarker):]
+		ji := strings.Index(cb, "{")
+		if ji < 0 {
+			continue
+		}
+		dec := json.NewDecoder(bytes.NewReader([]byte(cb[ji:])))
+		dec.UseNumber()
+		var parsed, extra any
+		if dec.Decode(&parsed) != nil || dec.Decode(&extra) != io.EOF {
+			continue
+		}
+		rec := jsval.Record(parsed)
+		if rec == nil {
+			continue
+		}
+		p := CallbackPayload{Callback: strings.TrimSpace(cb[:ji])}
+		p.What, _ = rec["what"].(string)
+		p.Taskchain, _ = rec["taskchain"].(string)
+		p.Class, _ = rec["class"].(string)
+		p.Details, _ = rec["details"].(map[string]any)
+		events = append(events, p)
+	}
+	return events
+}
+
+func lookupNumber(rec map[string]any, key string) (float64, bool) {
+	if rec == nil {
+		return 0, false
+	}
+	v, ok := rec[key]
+	if !ok {
+		return 0, false
+	}
+	return jsval.FiniteNumberOrNull(v)
+}
+
+func LatestSanityState(logOutput any) (SanityReading, bool) {
+	var latest SanityReading
+	found := false
+	for _, p := range ParseMaaCallbackPayloads(logOutput) {
+		if p.What != "SanityBeforeStage" {
+			continue
+		}
+		d := jsval.Record(p.Details)
+		cur, ok1 := lookupNumber(d, "current_sanity")
+		max, ok2 := lookupNumber(d, "max_sanity")
+		if ok1 && ok2 && max > 0 {
+			latest, found = SanityReading{Current: cur, Max: max, ReportAt: jsval.StringOrNullish(d["report_time"])}, true
+		}
+	}
+	return latest, found
+}
+
 func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 	var summary FightCallbackSummary
-	items := make([]FightDropItem, 0, 4)
-	index := make(map[string]int)
-	sanityCost := float64(0)
-	// FightTimes.times_finished restarts at 0 only when a new Fight chain
-	// starts; its final value is the battle count for the whole chain.
-	lastFinished := float64(0)
-	sanityBefore, sanityAfter := float64(0), float64(0)
-	haveBefore, haveAfter := false, false
-
+	items, idx := make([]FightDropItem, 0, 4), map[string]int{}
+	var sanityCost, lastFinished, before, after float64
+	var haveBefore, haveAfter bool
 	addItem := func(raw any) {
 		item := jsval.Record(raw)
 		if item == nil {
@@ -159,89 +131,240 @@ func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 		if !ok || count <= 0 {
 			return
 		}
-		itemID := jsval.StringOrNullish(coalesceField(item, "itemId", "id"))
-		name := jsval.StringOrNullish(coalesceField(item, "itemName", "name"))
+		itemID := jsval.StringOrNullish(coalesce(item, "itemId", "id"))
+		name := jsval.StringOrNullish(coalesce(item, "itemName", "name"))
 		if name == "" {
 			name = itemID
 		}
 		key := itemID + "\x00" + name
-		if position, exists := index[key]; exists {
-			items[position].Count += count
+		if pos, exists := idx[key]; exists {
+			items[pos].Count += count
 			return
 		}
-		index[key] = len(items)
+		idx[key] = len(items)
 		items = append(items, FightDropItem{ItemID: itemID, Name: name, Count: count})
 	}
-
-	for _, payload := range ParseMaaCallbackPayloads(logOutput) {
-		details := jsval.Record(payload.Details)
-		switch payload.What {
+	for _, p := range ParseMaaCallbackPayloads(logOutput) {
+		d := jsval.Record(p.Details)
+		switch p.What {
 		case "StageDrops":
-			stageDetails := jsval.Record(details["stage"])
-			if code, ok := stageDetails["stageCode"].(string); ok && code != "" {
+			if code, ok := jsval.Record(d["stage"])["stageCode"].(string); ok && code != "" {
 				summary.Stage = code
 			}
-			stats := jsval.Array(details["stats"])
-			if len(stats) > 0 {
-				for _, entry := range stats {
-					addItem(entry)
-				}
-			} else {
-				for _, entry := range jsval.Array(details["drops"]) {
-					addItem(entry)
-				}
+			list := jsval.Array(d["stats"])
+			if len(list) == 0 {
+				list = jsval.Array(d["drops"])
+			}
+			for _, e := range list {
+				addItem(e)
 			}
 		case "FightTimes":
-			// MaaCore reports the plugin before every battle and repeats the
-			// final report. times_finished is the battle count finished so far
-			// (it jumps by the series size on 连战), and sanity_cost is the cost
-			// of that whole series, so only an increase adds cost.
-			cost, okCost := lookupNumber(details, "sanity_cost")
+			cost, okCost := lookupNumber(d, "sanity_cost")
 			if !okCost || cost <= 0 {
 				continue
 			}
-			finished, okFinished := lookupNumber(details, "times_finished")
-			if !okFinished {
+			fin, okFin := lookupNumber(d, "times_finished")
+			if !okFin {
 				sanityCost += cost
 				lastFinished++
-				continue
-			}
-			if finished <= lastFinished {
-				continue
-			}
-			lastFinished = finished
-			if finished > 0 {
-				sanityCost += cost
+			} else if fin > lastFinished {
+				lastFinished = fin
+				if fin > 0 {
+					sanityCost += cost
+				}
 			}
 		case "SanityBeforeStage":
-			if current, ok := lookupNumber(details, "current_sanity"); ok {
+			if cur, ok := lookupNumber(d, "current_sanity"); ok {
 				if !haveBefore {
-					sanityBefore = current
-					haveBefore = true
+					before, haveBefore = cur, true
 				}
-				sanityAfter = current
-				haveAfter = true
+				after, haveAfter = cur, true
 			}
 		}
 	}
-
-	switch {
-	case sanityCost > 0:
+	if sanityCost > 0 {
 		summary.SanityUsed = sanityCost
-	case haveBefore && haveAfter && sanityBefore > sanityAfter:
-		summary.SanityUsed = sanityBefore - sanityAfter
+	} else if haveBefore && haveAfter && before > after {
+		summary.SanityUsed = before - after
 	}
-	summary.Items = items
-	summary.Battles = int(lastFinished)
+	summary.Items, summary.Battles = items, int(lastFinished)
 	return summary
 }
 
-// coalesceField returns the first present, non-empty string field.
-func coalesceField(record map[string]any, keys ...string) any {
-	for _, key := range keys {
-		if value, exists := record[key]; exists && value != nil {
-			return value
+func coalesce(m map[string]any, keys ...string) any {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			return v
 		}
 	}
 	return nil
+}
+
+func chainEvents(logOutput any, chain string) ([]CallbackPayload, map[string]int, []string) {
+	var events []CallbackPayload
+	counts := map[string]int{}
+	var names []string
+	for _, p := range ParseMaaCallbackPayloads(logOutput) {
+		if p.Taskchain != chain {
+			continue
+		}
+		events = append(events, p)
+		if p.Callback == "SubTaskStart" {
+			if name := strings.TrimSpace(jsval.StringOrNullish(jsval.Record(p.Details)["task"])); name != "" {
+				counts[name]++
+				names = append(names, name)
+			}
+		}
+	}
+	return events, counts, names
+}
+
+func uniqueStrings(vals []string) []string {
+	seen, out := make(map[string]struct{}, len(vals)), make([]string, 0, len(vals))
+	for _, v := range vals {
+		if v != "" {
+			if _, ok := seen[v]; !ok {
+				seen[v] = struct{}{}
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+func SummarizeRecruitCallbacks(logOutput any, preserveTags []string) RecruitCallbackSummary {
+	events, counts, _ := chainEvents(logOutput, "Recruit")
+	s := RecruitCallbackSummary{
+		Observed: len(events) > 0, StartedCount: counts["RecruitConfirm"], CollectedCount: counts["RecruitFinish"],
+		ExpeditedCount: counts["RecruitNowConfirm"], NoPermit: counts["RecruitNoPermit"] > 0, NoRefresh: counts["RecruitNoRefresh"] > 0,
+	}
+	if !s.Observed {
+		return s
+	}
+	var detected []string
+	for _, e := range events {
+		switch {
+		case e.Callback == "TaskChainError":
+			s.Failed = true
+		case e.Callback == "TaskChainCompleted":
+			s.Completed = true
+		case e.Callback == "SubTaskExtraInfo" && e.What == "RecruitTagsRefreshed":
+			s.RefreshCount++
+		case e.Callback == "SubTaskExtraInfo" && e.What == "RecruitResult":
+			if lvl, ok := lookupNumber(jsval.Record(e.Details), "level"); ok && int(lvl) > s.HighestLevel {
+				s.HighestLevel = int(lvl)
+			}
+		case e.Callback == "SubTaskExtraInfo" && e.What == "RecruitPreservedTag":
+			for _, v := range jsval.Array(jsval.Record(e.Details)["tags"]) {
+				if t, ok := v.(string); ok && t != "" {
+					detected = append(detected, t)
+				}
+			}
+		}
+	}
+	detected = uniqueStrings(detected)
+	if cfg := uniqueStrings(preserveTags); len(cfg) > 0 {
+		detSet := map[string]bool{}
+		for _, d := range detected {
+			detSet[d] = true
+		}
+		var matched []string
+		for _, tag := range cfg {
+			if detSet[tag] {
+				matched = append(matched, tag)
+			}
+		}
+		if len(matched) > 0 {
+			s.PreservedTags = matched
+			return s
+		}
+	}
+	s.PreservedTags = detected
+	return s
+}
+
+var (
+	facilityTaskClasses = [][2]string{
+		{"InfrastMfgTask", "Mfg"}, {"InfrastTradeTask", "Trade"}, {"InfrastPowerTask", "Power"},
+		{"InfrastControlTask", "Control"}, {"InfrastReceptionTask", "Reception"}, {"InfrastOfficeTask", "Office"},
+		{"InfrastRecycleTask", "Recycle"}, {"InfrastDormTask", "Dorm"}, {"InfrastProcessingTask", "Processing"},
+		{"InfrastTrainingTask", "Training"}, {"InfrastAssistantChangeTask", "AssistantChange"},
+	}
+	clueSentPattern         = regexp.MustCompile(`^ClueGiveTo\d+(?:st|nd|rd|th)Confirm$`)
+	trainingContinuePattern = regexp.MustCompile(`^InfrastTrainingContinue\d+$`)
+)
+
+func SummarizeInfrastCallbacks(logOutput any) InfrastCallbackSummary {
+	events, counts, names := chainEvents(logOutput, "Infrast")
+	s := InfrastCallbackSummary{Observed: len(events) > 0}
+	if !s.Observed {
+		return s
+	}
+	var facs []string
+	for _, e := range events {
+		if e.Callback == "TaskChainError" {
+			s.Failed = true
+		} else if e.Callback == "SubTaskStart" {
+			for _, f := range facilityTaskClasses {
+				if strings.Contains(e.Class, f[0]) {
+					facs = append(facs, f[1])
+					break
+				}
+			}
+		}
+	}
+	s.ObservedFacilities = uniqueStrings(facs)
+	s.RewardCollected = counts["InfrastReward"] > 0
+	s.RotationApplied = counts["InfrastRotationClick"]+counts["InfrastConfirmButton"]+counts["InfrastDormConfirmButton"] > 0
+	s.DroneUsed = counts["DroneConfirm"] > 0
+	s.CluesReceived = counts["GetSelfClue"] + counts["GetFriendClue"] + counts["InfrastReceptionMessageBoard-Received"]
+	s.ClueExchange = counts["InfrastClueQuickInsertConfirm"]+counts["UnlockClues"]+counts["EndOfClueExchange"] > 0
+	s.TrainingCompleted = counts["InfrastTrainingCompleted"] > 0
+	s.TrainingProcessing = counts["InfrastTrainingProcessing"] > 0
+	for _, name := range names {
+		if clueSentPattern.MatchString(name) {
+			s.CluesSent++
+		}
+		if trainingContinuePattern.MatchString(name) {
+			s.TrainingContinued = true
+		}
+	}
+	s.Entered = len(s.ObservedFacilities) > 0 || counts["InfrastEnteredFlag"]+counts["InfrastNotification"] > 0
+	return s
+}
+
+func SummarizeMallCallbacks(logOutput any) MallCallbackSummary {
+	events, counts, _ := chainEvents(logOutput, "Mall")
+	s := MallCallbackSummary{
+		Observed: len(events) > 0, CreditCollected: counts["CollectCredit"] > 0,
+		NoMoney: counts["CreditShop-NoMoney"] > 0, VisitLimited: counts["VisitLimited"] > 0, NoFriends: counts["NoFriends"] > 0,
+	}
+	if !s.Observed {
+		return s
+	}
+	prev := ""
+	for _, e := range events {
+		switch e.Callback {
+		case "TaskChainError":
+			s.Failed = true
+		case "SubTaskStart":
+			task := strings.TrimSpace(jsval.StringOrNullish(jsval.Record(e.Details)["task"]))
+			if task == "VisitNext" || task == "VisitNextOcr" {
+				if !(task == "VisitNextOcr" && prev == "VisitNext") {
+					s.VisitedCount++
+				}
+				prev = task
+			} else if task != "" {
+				prev = ""
+			}
+			if task == "CreditShop-Bought" {
+				if times, ok := lookupNumber(jsval.Record(e.Details), "exec_times"); !ok || int(times) == 1 {
+					s.PurchasedCount++
+				}
+			}
+		}
+	}
+	s.Entered = s.VisitedCount > 0 || s.CreditCollected ||
+		counts["FriendsList"]+counts["StartToVisit"]+counts["Mall"]+counts["CreditStoreOcr"]+counts["CreditShop-BuyIt"]+counts["CreditShop-Bought"] > 0
+	return s
 }

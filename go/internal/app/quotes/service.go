@@ -1,8 +1,3 @@
-// Package quotes ports the operator quote service and its HTTP routes.
-//
-// Quotes are stored as a single JSON array in Paths.DataDir/operatorQuotes.json.
-// An absent or damaged file falls back to the built-in quotes, matching the
-// Node service.
 package quotes
 
 import (
@@ -23,36 +18,20 @@ import (
 
 const dataFileName = "operatorQuotes.json"
 
-// OperatorQuote is the public JSON shape used by the client.
 type OperatorQuote struct {
 	OperatorID string `json:"operatorId"`
 	Operator   string `json:"operator"`
 	Quote      string `json:"quote"`
 }
 
-// OperatorIDs maps a display name to the character avatar id. Entries added by
-// a user without an id keep an empty operatorId, exactly like the Node route.
 var OperatorIDs = map[string]string{
-	"阿米娅":  "char_002_amiya",
-	"凯尔希":  "char_003_kalts",
-	"陈":    "char_010_chen",
-	"煌":    "char_017_huang",
-	"德克萨斯": "char_102_texas",
-	"能天使":  "char_103_angel",
-	"推进之王": "char_112_siege",
-	"W":    "char_113_cqbw",
-	"星熊":   "char_136_hsguma",
-	"拉普兰德": "char_140_whitew",
-	"银灰":   "char_172_svrash",
-	"艾雅法拉": "char_180_amgoat",
-	"塞雷娅":  "char_202_demkni",
-	"令":    "char_2023_ling",
-	"棘刺":   "char_293_thorns",
-	"史尔特尔": "char_350_surtr",
-	"澄闪":   "char_377_gdglow",
+	"阿米娅": "char_002_amiya", "凯尔希": "char_003_kalts", "陈": "char_010_chen", "煌": "char_017_huang",
+	"德克萨斯": "char_102_texas", "能天使": "char_103_angel", "推进之王": "char_112_siege", "W": "char_113_cqbw",
+	"星熊": "char_136_hsguma", "拉普兰德": "char_140_whitew", "银灰": "char_172_svrash", "艾雅法拉": "char_180_amgoat",
+	"塞雷娅": "char_202_demkni", "令": "char_2023_ling", "棘刺": "char_293_thorns", "史尔特尔": "char_350_surtr",
+	"澄闪": "char_377_gdglow",
 }
 
-// DefaultQuotes mirrors the built-in fallback list in operatorQuotesService.ts.
 var DefaultQuotes = []OperatorQuote{
 	{OperatorID: OperatorIDs["阿米娅"], Operator: "阿米娅", Quote: "今天也请多指教"},
 	{OperatorID: OperatorIDs["凯尔希"], Operator: "凯尔希", Quote: "作战记录已归档"},
@@ -73,127 +52,88 @@ var DefaultQuotes = []OperatorQuote{
 	{OperatorID: OperatorIDs["澄闪"], Operator: "澄闪", Quote: "信号稳定，可以开始"},
 }
 
-// Options configures a Service. Zero values fall back to slog.Default,
-// time.Now and math/rand/v2.
 type Options struct {
 	Paths  config.Paths
 	Logger *slog.Logger
 	Now    func() time.Time
-	// Random must return an int in [0, n). It is injectable for tests.
 	Random func(n int) int
 }
 
-// Service owns the quotes file. Mutations are serialized so concurrent
-// read-modify-write requests cannot lose entries.
 type Service struct {
-	path   string
-	logger *slog.Logger
-	now    func() time.Time
-	random func(n int) int
-
+	path     string
+	logger   *slog.Logger
+	now      func() time.Time
+	random   func(n int) int
 	mutateMu sync.Mutex
 }
 
-// New returns a Service using the default clock and random source.
 func New(paths config.Paths, logger *slog.Logger) *Service {
 	return NewWithOptions(Options{Paths: paths, Logger: logger})
 }
 
-// NewWithOptions returns a fully configurable Service.
 func NewWithOptions(options Options) *Service {
-	logger := options.Logger
-	if logger == nil {
-		logger = slog.Default()
+	s := &Service{path: filepath.Join(options.Paths.DataDir, "operatorQuotes.json"), logger: slog.Default(), now: time.Now, random: rand.IntN}
+	if options.Logger != nil {
+		s.logger = options.Logger
 	}
-	now := options.Now
-	if now == nil {
-		now = time.Now
+	if options.Now != nil {
+		s.now = options.Now
 	}
-	random := options.Random
-	if random == nil {
-		random = rand.IntN
+	if options.Random != nil {
+		s.random = options.Random
 	}
-	return &Service{
-		path:   filepath.Join(options.Paths.DataDir, dataFileName),
-		logger: logger,
-		now:    now,
-		random: random,
-	}
+	return s
 }
 
-// Load reads and normalizes the quotes file. A missing, empty, corrupt or
-// fully invalid file yields a copy of DefaultQuotes.
 func (s *Service) Load() []OperatorQuote {
 	value, err := jsonstore.Read(s.path, nil)
 	if err != nil {
 		s.logger.Error("读取干员台词数据失败", "error", err)
-		return cloneQuotes(DefaultQuotes)
+		return append([]OperatorQuote(nil), DefaultQuotes...)
 	}
-	quotes := NormalizeQuotes(value)
-	if len(quotes) > 0 {
+	if quotes := NormalizeQuotes(value); len(quotes) > 0 {
 		return quotes
 	}
-	return cloneQuotes(DefaultQuotes)
+	return append([]OperatorQuote(nil), DefaultQuotes...)
 }
 
-// SaveQuotes atomically writes the quotes array.
 func (s *Service) SaveQuotes(quotes []OperatorQuote) error {
 	if err := jsonstore.Write(s.path, quotes, true); err != nil {
-		return apperrors.WithStatus(
-			"OPERATOR_QUOTES_SAVE_FAILED",
-			"保存干员台词数据失败",
-			http.StatusInternalServerError,
-			false,
-			map[string]any{"path": s.path, "error": err.Error()},
-		)
+		return apperrors.WithStatus("OPERATOR_QUOTES_SAVE_FAILED", "保存干员台词数据失败", http.StatusInternalServerError, false, map[string]any{"path": s.path, "error": err.Error()})
 	}
 	return nil
 }
 
-// GetAllQuotes returns the current list.
-func (s *Service) GetAllQuotes() []OperatorQuote {
-	return s.Load()
-}
+func (s *Service) GetAllQuotes() []OperatorQuote { return s.Load() }
 
-// GetDailyQuote picks the quote for the local day-of-year, like the Node
-// implementation. The fallback list is never empty, so division is safe.
 func (s *Service) GetDailyQuote() OperatorQuote {
-	quotes := s.Load()
-	now := s.now()
+	quotes, now := s.Load(), s.now()
 	start := time.Date(now.Year(), time.January, 0, 0, 0, 0, 0, now.Location())
-	dayOfYear := int(math.Floor(now.Sub(start).Hours() / 24))
-	if dayOfYear < 0 {
-		dayOfYear = 0
-	}
-	return quotes[dayOfYear%len(quotes)]
+	day := max(int(math.Floor(now.Sub(start).Hours()/24)), 0)
+	return quotes[day%len(quotes)]
 }
 
-// GetRandomQuote returns a random quote.
 func (s *Service) GetRandomQuote() OperatorQuote {
 	quotes := s.Load()
-	index := s.random(len(quotes))
-	if index < 0 || index >= len(quotes) {
-		index = 0
+	idx := s.random(len(quotes))
+	if idx < 0 || idx >= len(quotes) {
+		idx = 0
 	}
-	return quotes[index]
+	return quotes[idx]
 }
 
-// GetQuoteByOperator finds the first quote for an exact operator name.
 func (s *Service) GetQuoteByOperator(operator string) (OperatorQuote, bool) {
-	for _, quote := range s.Load() {
-		if quote.Operator == operator {
-			return quote, true
+	for _, q := range s.Load() {
+		if q.Operator == operator {
+			return q, true
 		}
 	}
 	return OperatorQuote{}, false
 }
 
-// AddQuote appends a quote. The route always passes an empty operatorId, but
-// callers may supply one.
 func (s *Service) AddQuote(quote OperatorQuote) ([]OperatorQuote, error) {
 	s.mutateMu.Lock()
 	defer s.mutateMu.Unlock()
-
 	quotes := append(s.Load(), quote)
 	if err := s.SaveQuotes(quotes); err != nil {
 		return nil, err
@@ -201,34 +141,29 @@ func (s *Service) AddQuote(quote OperatorQuote) ([]OperatorQuote, error) {
 	return quotes, nil
 }
 
-// UpdateQuote replaces the quote text of the first matching operator.
 func (s *Service) UpdateQuote(operator, newQuote string) (OperatorQuote, bool, error) {
 	s.mutateMu.Lock()
 	defer s.mutateMu.Unlock()
-
 	quotes := s.Load()
-	for index := range quotes {
-		if quotes[index].Operator == operator {
-			quotes[index].Quote = newQuote
+	for i := range quotes {
+		if quotes[i].Operator == operator {
+			quotes[i].Quote = newQuote
 			if err := s.SaveQuotes(quotes); err != nil {
 				return OperatorQuote{}, false, err
 			}
-			return quotes[index], true, nil
+			return quotes[i], true, nil
 		}
 	}
 	return OperatorQuote{}, false, nil
 }
 
-// DeleteQuote removes every quote of the given operator.
 func (s *Service) DeleteQuote(operator string) ([]OperatorQuote, error) {
 	s.mutateMu.Lock()
 	defer s.mutateMu.Unlock()
-
-	quotes := s.Load()
-	filtered := make([]OperatorQuote, 0, len(quotes))
-	for _, quote := range quotes {
-		if quote.Operator != operator {
-			filtered = append(filtered, quote)
+	filtered := []OperatorQuote{}
+	for _, q := range s.Load() {
+		if q.Operator != operator {
+			filtered = append(filtered, q)
 		}
 	}
 	if err := s.SaveQuotes(filtered); err != nil {
@@ -237,44 +172,30 @@ func (s *Service) DeleteQuote(operator string) ([]OperatorQuote, error) {
 	return filtered, nil
 }
 
-// NormalizeQuotes mirrors normalizeQuotes in the Node service: non-object
-// entries are dropped, fields are coerced to trimmed strings, known operator
-// names gain their avatar id, and entries without an operator or quote are
-// dropped.
 func NormalizeQuotes(value any) []OperatorQuote {
 	items, ok := value.([]any)
 	if !ok {
 		return []OperatorQuote{}
 	}
+	orDefault := func(v, fb any) any {
+		if jsval.Truthy(v) {
+			return v
+		}
+		return fb
+	}
 	quotes := make([]OperatorQuote, 0, len(items))
 	for _, item := range items {
-		record, ok := item.(map[string]any)
+		rec, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
-		operator := strings.TrimSpace(jsval.StringJSON(orDefault(record["operator"], "")))
-		operatorID := strings.TrimSpace(jsval.StringJSON(orDefault(record["operatorId"], OperatorIDs[operator])))
-		quote := strings.TrimSpace(jsval.StringJSON(orDefault(record["quote"], "")))
-		if operator == "" || quote == "" {
+		op := strings.TrimSpace(jsval.StringJSON(orDefault(rec["operator"], "")))
+		q := strings.TrimSpace(jsval.StringJSON(orDefault(rec["quote"], "")))
+		if op == "" || q == "" {
 			continue
 		}
-		quotes = append(quotes, OperatorQuote{
-			OperatorID: operatorID,
-			Operator:   operator,
-			Quote:      quote,
-		})
+		opID := strings.TrimSpace(jsval.StringJSON(orDefault(rec["operatorId"], OperatorIDs[op])))
+		quotes = append(quotes, OperatorQuote{OperatorID: opID, Operator: op, Quote: q})
 	}
 	return quotes
-}
-
-func cloneQuotes(quotes []OperatorQuote) []OperatorQuote {
-	return append([]OperatorQuote(nil), quotes...)
-}
-
-// orDefault applies JavaScript `value || fallback` truthiness.
-func orDefault(value, fallback any) any {
-	if jsval.Truthy(value) {
-		return value
-	}
-	return fallback
 }

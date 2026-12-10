@@ -24,18 +24,17 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-const apiVersion = contract.APIVersion
-
 const (
-	screenFrameMaxWidth = 720
-	screenFrameCacheTTL = 500 * time.Millisecond
+	apiVersion           = contract.APIVersion
+	screenFrameMaxWidth  = 720
+	screenFrameCacheTTL  = 500 * time.Millisecond
+	maaCallbackTailBytes = 4 * 1024 * 1024
 )
 
 type Handler struct {
-	app     *app.App
-	logger  *slog.Logger
-	handler http.Handler
-
+	app        *app.App
+	logger     *slog.Logger
+	handler    http.Handler
 	frameMu    sync.Mutex
 	frameCache map[string]screenFrameCacheEntry
 }
@@ -50,152 +49,172 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		logger = slog.Default()
 	}
 	mux := http.NewServeMux()
-	handler := &Handler{app: application, logger: logger}
-
-	mux.HandleFunc("GET /status", handler.status)
-	mux.HandleFunc("GET /runs/current", handler.currentRun)
-	mux.HandleFunc("GET /runs/{runId}", handler.getRun)
-	mux.HandleFunc("POST /runs/{runId}/stop", handler.stopRun)
-	mux.HandleFunc("GET /tasks/status", handler.taskStatus)
-	mux.HandleFunc("POST /actions/start-game", handler.startGame)
-	mux.HandleFunc("POST /actions/run-task", handler.runTask)
-	mux.HandleFunc("POST /actions/fight", handler.fight)
-	mux.HandleFunc("POST /actions/stop", handler.stopActions)
-	mux.HandleFunc("GET /logs/recent", handler.recentLogs)
-	mux.HandleFunc("POST /logs/recent/clear", handler.clearLogs)
-	mux.HandleFunc("GET /logs/maa-callbacks", handler.maaCallbacks)
-	mux.HandleFunc("GET /config/user/{configType}", handler.loadUserConfig)
-	mux.HandleFunc("POST /config/user/{configType}", handler.saveUserConfig)
-	mux.HandleFunc("DELETE /config/user/{configType}", handler.deleteUserConfig)
-	mux.HandleFunc("GET /config/user", handler.listUserConfigs)
-	mux.HandleFunc("GET /config/maa/{profileName}", handler.loadMaaProfile)
-	mux.HandleFunc("POST /config/maa/{profileName}", handler.saveMaaProfile)
-	mux.HandleFunc("GET /config-directory", handler.configDirectory)
-	mux.HandleFunc("GET /drops/today", handler.dropsToday)
-	mux.HandleFunc("GET /drops/recent", handler.dropsRecent)
-	mux.HandleFunc("GET /drops/statistics", handler.dropsStatistics)
-	mux.HandleFunc("GET /training/operators", handler.trainingOperators)
-	mux.HandleFunc("GET /training/operator-counts", handler.trainingCounts)
-	mux.HandleFunc("GET /training/queue", handler.trainingQueue)
-	mux.HandleFunc("POST /training/queue", handler.addTrainingQueue)
-	mux.HandleFunc("DELETE /training/queue/{operatorId}", handler.removeTrainingQueue)
-	mux.HandleFunc("PUT /training/queue/order", handler.reorderTrainingQueue)
-	mux.HandleFunc("PUT /training/settings", handler.updateTrainingSettings)
-	mux.HandleFunc("POST /training/plan", handler.trainingPlan)
-	mux.HandleFunc("POST /actions/apply-training-plan", handler.applyTrainingPlan)
-	mux.HandleFunc("POST /actions/fetch-training-materials", handler.fetchTrainingMaterials)
-	mux.HandleFunc("GET /operator-mastery/preflight", handler.masteryPreflight)
-	mux.HandleFunc("GET /operator-mastery/catalog", handler.masteryCatalog)
-	mux.HandleFunc("GET /operator-mastery/operators/{operatorId}", handler.masteryOperator)
-	mux.HandleFunc("GET /operator-mastery/status", handler.masteryStatus)
-	mux.HandleFunc("POST /operator-mastery/items", handler.addMasteryItems)
-	mux.HandleFunc("PATCH /operator-mastery/items/{id}", handler.updateMasteryItem)
-	mux.HandleFunc("DELETE /operator-mastery/items/{id}", handler.removeMasteryItem)
-	mux.HandleFunc("PUT /operator-mastery/items/order", handler.reorderMasteryItems)
-	mux.HandleFunc("PUT /operator-mastery/settings", handler.updateMasterySettings)
-	mux.HandleFunc("POST /operator-mastery/start", handler.startMastery)
-	mux.HandleFunc("POST /operator-mastery/pause", handler.pauseMastery)
-	mux.HandleFunc("POST /operator-mastery/resume", handler.resumeMastery)
-	mux.HandleFunc("POST /operator-mastery/stop", handler.stopMastery)
-	mux.HandleFunc("POST /operator-mastery/items/{id}/retry", handler.retryMasteryItem)
-	// Skland routes are UI-only credential/data-source endpoints. They stay out
-	// of the Agent manifest because they exchange account credentials.
-	mux.HandleFunc("GET /skland/status", handler.sklandStatus)
-	mux.HandleFunc("GET /skland/snapshot", handler.sklandSnapshot)
-	mux.HandleFunc("POST /skland/login", handler.sklandLogin)
-	mux.HandleFunc("POST /skland/credentials", handler.saveSklandCredentials)
-	mux.HandleFunc("DELETE /skland/credentials", handler.clearSklandCredentials)
-	mux.HandleFunc("POST /skland/sync", handler.syncSkland)
-	mux.HandleFunc("GET /version", handler.version)
-	mux.HandleFunc("GET /activity", handler.activity)
-	mux.HandleFunc("GET /activity/preflight", handler.activityPreflight)
-	mux.HandleFunc("GET /activity/copilot-candidates", handler.activityCandidates)
-	mux.HandleFunc("GET /copilots/{id}", handler.getCopilot)
-	mux.HandleFunc("GET /copilot-sets/{id}", handler.getCopilotSet)
-	mux.HandleFunc("GET /copilot-sets/{id}/plan", handler.getCopilotSetPlan)
-	mux.HandleFunc("POST /copilot-sets/{id}/reset-progress", handler.resetCopilotProgress)
-	mux.HandleFunc("GET /copilot/search", handler.searchCopilots)
-	mux.HandleFunc("GET /schedules/status", handler.scheduleStatus)
-	mux.HandleFunc("GET /schedules/execution", handler.scheduleExecution)
-	mux.HandleFunc("POST /schedules", handler.setupSchedule)
-	mux.HandleFunc("DELETE /schedules/{scheduleId}", handler.stopSchedule)
-	mux.HandleFunc("POST /schedules/{scheduleId}/execute", handler.executeSchedule)
-	mux.HandleFunc("POST /actions/run-daily-flow", handler.runDailyFlow)
-	mux.HandleFunc("GET /notifications/config", handler.notificationConfig)
-	mux.HandleFunc("POST /notifications/config", handler.saveNotificationConfig)
-	mux.HandleFunc("POST /actions/test-notification-channel", handler.testNotificationChannel)
-	mux.HandleFunc("GET /stages/open-today", handler.openStages)
-	mux.HandleFunc("GET /data/operators", handler.operatorsData)
-	mux.HandleFunc("GET /data/operbox", handler.operboxData)
-	mux.HandleFunc("GET /data/depot", handler.depotData)
-	mux.HandleFunc("POST /preview/orientation", handler.previewOrientation)
-	mux.HandleFunc("POST /actions/test-connection", handler.testConnection)
-	mux.HandleFunc("GET /actions/discover-devices", handler.discoverDevices)
-	mux.HandleFunc("POST /actions/open-config-directory", handler.openConfigDirectory)
-	mux.HandleFunc("POST /actions/configure-auto-update", handler.configureAutoUpdate)
-	mux.HandleFunc("POST /actions/depot-recognition", handler.depotRecognition)
-	mux.HandleFunc("POST /actions/operbox-recognition", handler.operboxRecognition)
-	mux.HandleFunc("POST /activity/run", handler.activityRun)
-	mux.HandleFunc("GET /copilot-sets/{id}/manual/{runId}", handler.manualCopilotSession)
-	mux.HandleFunc("GET /paradox/search", handler.paradoxSearch)
-	mux.HandleFunc("POST /copilot-sets/{id}/execute", handler.executeCopilotSet)
-	mux.HandleFunc("POST /copilot-sets/{id}/manual/start", handler.startManualCopilotSet)
-	mux.HandleFunc("POST /actions/continue-copilot-set", handler.continueManualCopilotSet)
-	mux.HandleFunc("POST /actions/update-core", handler.updateCore)
-	mux.HandleFunc("POST /actions/update-cli", handler.updateCLI)
-	mux.HandleFunc("POST /actions/hot-update-resources", handler.hotUpdateResources)
-	mux.HandleFunc("GET /logs/files", handler.logFiles)
-	mux.HandleFunc("GET /logs/files/{filePath...}", handler.readLogFile)
-	mux.HandleFunc("POST /logs/cleanup", handler.cleanupLogs)
-	mux.HandleFunc("GET /device-stats", handler.deviceStats)
-	mux.HandleFunc("GET /clipboard", handler.getClipboard)
-	mux.HandleFunc("POST /clipboard", handler.setClipboard)
-	mux.HandleFunc("GET /custom-tools", handler.customTools)
-	mux.HandleFunc("POST /actions/run-custom-tool", handler.runCustomTool)
-	mux.HandleFunc("GET /screen/frame", handler.screenFrame)
-	mux.HandleFunc("POST /screen/screenshot", handler.screenScreenshot)
-	mux.HandleFunc("GET /webrtc/status", handler.webrtcStatus)
-	mux.HandleFunc("POST /webrtc/start", handler.webrtcStart)
-	mux.HandleFunc("POST /webrtc/stop", handler.webrtcStop)
-	mux.HandleFunc("GET /webrtc/devices", handler.webrtcDevices)
-	mux.HandleFunc("GET /webrtc/snapshot", handler.webrtcSnapshot)
-	mux.HandleFunc("GET /manifest", handler.manifest)
-	mux.HandleFunc("GET /openapi.json", handler.openapi)
-	handler.handler = mux
-	return handler
+	h := &Handler{app: application, logger: logger}
+	for pattern, fn := range map[string]http.HandlerFunc{
+		"GET /status":                                  h.status,
+		"GET /runs/current":                            h.currentRun,
+		"GET /runs/{runId}":                            h.getRun,
+		"POST /runs/{runId}/stop":                      h.stopRun,
+		"GET /tasks/status":                            h.taskStatus,
+		"POST /actions/start-game":                     h.startGame,
+		"POST /actions/run-task":                       h.runTask,
+		"POST /actions/fight":                          h.fight,
+		"POST /actions/stop":                           h.stopActions,
+		"GET /logs/recent":                             h.recentLogs,
+		"POST /logs/recent/clear":                      h.clearLogs,
+		"GET /logs/maa-callbacks":                      h.maaCallbacks,
+		"GET /config/user/{configType}":                h.loadUserConfig,
+		"POST /config/user/{configType}":               h.saveUserConfig,
+		"DELETE /config/user/{configType}":             h.deleteUserConfig,
+		"GET /config/user":                             h.listUserConfigs,
+		"GET /config/maa/{profileName}":                h.loadMaaProfile,
+		"POST /config/maa/{profileName}":               h.saveMaaProfile,
+		"GET /config-directory":                        h.configDirectory,
+		"GET /drops/today":                             h.dropsToday,
+		"GET /drops/recent":                            h.dropsRecent,
+		"GET /drops/statistics":                        h.dropsStatistics,
+		"GET /training/operators":                      h.trainingOperators,
+		"GET /training/operator-counts":                h.trainingCounts,
+		"GET /training/queue":                          h.trainingQueue,
+		"POST /training/queue":                         h.addTrainingQueue,
+		"DELETE /training/queue/{operatorId}":          h.removeTrainingQueue,
+		"PUT /training/queue/order":                    h.reorderTrainingQueue,
+		"PUT /training/settings":                       h.updateTrainingSettings,
+		"POST /training/plan":                          h.trainingPlan,
+		"POST /actions/apply-training-plan":            h.applyTrainingPlan,
+		"POST /actions/fetch-training-materials":       h.fetchTrainingMaterials,
+		"GET /operator-mastery/preflight":              h.masteryPreflight,
+		"GET /operator-mastery/catalog":                h.masteryCatalog,
+		"GET /operator-mastery/operators/{operatorId}": h.masteryOperator,
+		"GET /operator-mastery/status":                 h.masteryStatus,
+		"POST /operator-mastery/items":                 h.addMasteryItems,
+		"PATCH /operator-mastery/items/{id}":           h.updateMasteryItem,
+		"DELETE /operator-mastery/items/{id}":          h.removeMasteryItem,
+		"PUT /operator-mastery/items/order":            h.reorderMasteryItems,
+		"PUT /operator-mastery/settings":               h.updateMasterySettings,
+		"POST /operator-mastery/start":                 h.startMastery,
+		"POST /operator-mastery/pause":                 h.pauseMastery,
+		"POST /operator-mastery/resume":                h.resumeMastery,
+		"POST /operator-mastery/stop":                  h.stopMastery,
+		"POST /operator-mastery/items/{id}/retry":      h.retryMasteryItem,
+		"GET /skland/status":                           h.sklandStatus,
+		"GET /skland/snapshot":                         h.sklandSnapshot,
+		"POST /skland/login":                           h.sklandLogin,
+		"POST /skland/credentials":                     h.saveSklandCredentials,
+		"DELETE /skland/credentials":                   h.clearSklandCredentials,
+		"POST /skland/sync":                            h.syncSkland,
+		"GET /version":                                 h.version,
+		"GET /activity":                                h.activity,
+		"GET /activity/preflight":                      h.activityPreflight,
+		"GET /activity/copilot-candidates":             h.activityCandidates,
+		"GET /copilots/{id}":                           h.getCopilot,
+		"GET /copilot-sets/{id}":                       h.getCopilotSet,
+		"GET /copilot-sets/{id}/plan":                  h.getCopilotSetPlan,
+		"POST /copilot-sets/{id}/reset-progress":       h.resetCopilotProgress,
+		"GET /copilot/search":                          h.searchCopilots,
+		"GET /schedules/status":                        h.scheduleStatus,
+		"GET /schedules/execution":                     h.scheduleExecution,
+		"POST /schedules":                              h.setupSchedule,
+		"DELETE /schedules/{scheduleId}":               h.stopSchedule,
+		"POST /schedules/{scheduleId}/execute":         h.executeSchedule,
+		"POST /actions/run-daily-flow":                 h.runDailyFlow,
+		"GET /notifications/config":                    h.notificationConfig,
+		"POST /notifications/config":                   h.saveNotificationConfig,
+		"POST /actions/test-notification-channel":      h.testNotificationChannel,
+		"GET /stages/open-today":                       h.openStages,
+		"GET /data/operators":                          h.operatorsData,
+		"GET /data/operbox":                            h.operboxData,
+		"GET /data/depot":                              h.depotData,
+		"POST /preview/orientation":                    h.previewOrientation,
+		"POST /actions/test-connection":                h.testConnection,
+		"GET /actions/discover-devices":                h.discoverDevices,
+		"POST /actions/open-config-directory":          h.openConfigDirectory,
+		"POST /actions/configure-auto-update":          h.configureAutoUpdate,
+		"POST /actions/depot-recognition":              h.depotRecognition,
+		"POST /actions/operbox-recognition":            h.operboxRecognition,
+		"POST /activity/run":                           h.activityRun,
+		"GET /copilot-sets/{id}/manual/{runId}":        h.manualCopilotSession,
+		"GET /paradox/search":                          h.paradoxSearch,
+		"POST /copilot-sets/{id}/execute":              h.executeCopilotSet,
+		"POST /copilot-sets/{id}/manual/start":         h.startManualCopilotSet,
+		"POST /actions/continue-copilot-set":           h.continueManualCopilotSet,
+		"POST /actions/update-core":                    h.updateCore,
+		"POST /actions/update-cli":                     h.updateCLI,
+		"POST /actions/hot-update-resources":           h.hotUpdateResources,
+		"GET /logs/files":                              h.logFiles,
+		"GET /logs/files/{filePath...}":                h.readLogFile,
+		"POST /logs/cleanup":                           h.cleanupLogs,
+		"GET /device-stats":                            h.deviceStats,
+		"GET /clipboard":                               h.getClipboard,
+		"POST /clipboard":                              h.setClipboard,
+		"GET /custom-tools":                            h.customTools,
+		"POST /actions/run-custom-tool":                h.runCustomTool,
+		"GET /screen/frame":                            h.screenFrame,
+		"POST /screen/screenshot":                      h.screenScreenshot,
+		"GET /webrtc/status":                           h.webrtcStatus,
+		"POST /webrtc/start":                           h.webrtcStart,
+		"POST /webrtc/stop":                            h.webrtcStop,
+		"GET /webrtc/devices":                          h.webrtcDevices,
+		"GET /webrtc/snapshot":                         h.webrtcSnapshot,
+		"GET /manifest":                                h.manifest,
+		"GET /openapi.json":                            h.openapi,
+	} {
+		mux.HandleFunc(pattern, fn)
+	}
+	h.handler = mux
+	return h
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.handler.ServeHTTP(w, r)
-}
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.ServeHTTP(w, r) }
 
 func writeError(w http.ResponseWriter, err error) {
 	httpx.Failure(w, httpx.StatusFromError(err), httpx.FromError(err))
 }
 
-func parseBoundedInt(raw string, fallback, min, max int) int {
-	if raw == "" {
-		return fallback
-	}
-	value, err := strconv.Atoi(raw)
+func respond(w http.ResponseWriter, data any, err error) { respondMsg(w, data, "", err) }
+
+func respondMsg(w http.ResponseWriter, data any, msg string, err error) {
 	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.Success(w, http.StatusOK, data, msg, nil)
+}
+
+func parseBoundedInt(raw string, fallback, min, max int) int {
+	v, err := strconv.Atoi(raw)
+	if raw == "" || err != nil {
 		return fallback
 	}
-	if value < min {
-		return min
+	return maxInt(min, minInt(max, v))
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
 	}
-	if value > max {
-		return max
+	return b
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
 	}
-	return value
+	return b
+}
+
+func parsePositiveIntPtr(raw string) *int {
+	if v, err := strconv.Atoi(raw); raw != "" && err == nil && v > 0 {
+		return &v
+	}
+	return nil
 }
 
 func idempotencyKey(r *http.Request) *string {
-	value := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if value == "" {
-		return nil
+	if v := strings.TrimSpace(r.Header.Get("Idempotency-Key")); v != "" {
+		return &v
 	}
-	return &value
+	return nil
 }
 
 func decodeBody(r *http.Request) map[string]any {
@@ -209,8 +228,6 @@ func decodeBody(r *http.Request) map[string]any {
 	return body
 }
 
-// decodeOptionalJSON decodes a JSON request body when present, allowing an
-// empty body (io.EOF) while rejecting malformed JSON.
 func decodeOptionalJSON(r *http.Request, target any) error {
 	if r == nil || r.Body == nil {
 		return nil
@@ -232,41 +249,28 @@ func parseWaitForCompletion(body map[string]any, defaultValue bool) (bool, error
 	}
 	flag, ok := value.(bool)
 	if !ok {
-		return false, apperrors.Validation(
-			"AGENT_VALIDATION_WAIT_FOR_COMPLETION_INVALID",
-			"waitForCompletion 必须是布尔值",
-			map[string]any{"receivedType": fmt.Sprintf("%T", value)},
-		)
+		return false, apperrors.Validation("AGENT_VALIDATION_WAIT_FOR_COMPLETION_INVALID", "waitForCompletion 必须是布尔值", map[string]any{"receivedType": fmt.Sprintf("%T", value)})
 	}
 	return flag, nil
 }
 
-// resolveRequestConnectionFor merges query parameters under the JSON body,
-// matching resolveRequestConnection in the Node route.
 func (h *Handler) resolveRequestConnectionFor(r *http.Request, body map[string]any) (appconfig.ResolvedConnection, error) {
 	input := map[string]any{}
-	for key, values := range r.URL.Query() {
-		if len(values) > 0 {
-			input[key] = values[0]
+	for k, v := range r.URL.Query() {
+		if len(v) > 0 {
+			input[k] = v[0]
 		}
 	}
-	for key, value := range body {
-		input[key] = value
+	for k, v := range body {
+		input[k] = v
 	}
 	return h.resolveRequestConnection(input)
 }
 
 func (h *Handler) resolveRequestConnection(body map[string]any) (appconfig.ResolvedConnection, error) {
-	profileID := appconfig.DefaultProfileName
-	if value, ok := body["profileId"].(string); ok && strings.TrimSpace(value) != "" {
-		profileID = strings.TrimSpace(value)
-	}
+	profileID := firstNonEmpty(stringField(body, "profileId"), appconfig.DefaultProfileName)
 	if _, err := appconfig.ValidateProfileName(profileID); err != nil {
-		return appconfig.ResolvedConnection{}, apperrors.Validation(
-			"AGENT_VALIDATION_PROFILE_ID_INVALID",
-			"连接配置名称不合法",
-			map[string]any{"profileId": profileID},
-		)
+		return appconfig.ResolvedConnection{}, apperrors.Validation("AGENT_VALIDATION_PROFILE_ID_INVALID", "连接配置名称不合法", map[string]any{"profileId": profileID})
 	}
 	profile, err := h.app.Profiles.Load(profileID)
 	if err != nil {
@@ -274,23 +278,15 @@ func (h *Handler) resolveRequestConnection(body map[string]any) (appconfig.Resol
 	}
 	overrides := map[string]any{}
 	for _, key := range []string{"adbPath", "address", "clientType"} {
-		if value, ok := body[key]; ok {
-			overrides[key] = value
+		if v, ok := body[key]; ok {
+			overrides[key] = v
 		}
 	}
 	return appconfig.ResolveConnection(profile, overrides)
 }
 
-// executeTrackedOperation runs one action under the shared Agent run scope.
-// Decoding and validation stay with the endpoint; begin, start, stop, and
-// terminal transitions belong to agentrun.Scope.
 func (h *Handler) executeTrackedOperation(ctx context.Context, operationID string, input, metadata any, idem *string, action func(context.Context) (any, error)) (agentrun.DTO, bool, error) {
-	scope, replayed, err := h.app.Runs.Open(runapp.Request{
-		OperationID:    operationID,
-		IdempotencyKey: idem,
-		Input:          input,
-		Metadata:       metadata,
-	})
+	scope, replayed, err := h.app.Runs.Open(runapp.Request{OperationID: operationID, IdempotencyKey: idem, Input: input, Metadata: metadata})
 	if err != nil {
 		return agentrun.DTO{}, false, err
 	}
@@ -302,18 +298,8 @@ func (h *Handler) executeTrackedOperation(ctx context.Context, operationID strin
 	return run, false, err
 }
 
-// executeTrackedOperationBackground is the non-blocking form used by endpoints
-// that accept waitForCompletion=false. It returns the accepted run immediately
-// and lets the action finish on a context that survives the HTTP request, so a
-// long flow can be followed through /runs/current instead of holding the POST
-// open for its whole duration.
 func (h *Handler) executeTrackedOperationBackground(operationID string, input, metadata any, idem *string, action func(context.Context) (any, error)) (agentrun.DTO, bool, error) {
-	scope, replayed, err := h.app.Runs.Open(runapp.Request{
-		OperationID:    operationID,
-		IdempotencyKey: idem,
-		Input:          input,
-		Metadata:       metadata,
-	})
+	scope, replayed, err := h.app.Runs.Open(runapp.Request{OperationID: operationID, IdempotencyKey: idem, Input: input, Metadata: metadata})
 	if err != nil {
 		return agentrun.DTO{}, false, err
 	}
@@ -331,40 +317,46 @@ func (h *Handler) executeTrackedOperationBackground(operationID string, input, m
 	return run, false, nil
 }
 
+func (h *Handler) runTrackedHTTP(w http.ResponseWriter, r *http.Request, opID string, timeout time.Duration, input, metadata any, successMsg string, action func(context.Context) (any, error)) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	run, replayed, err := h.executeTrackedOperation(ctx, opID, input, metadata, idempotencyKey(r), action)
+	if err != nil {
+		if run.State == agentrun.StatusFailed || run.State == agentrun.StatusInterrupted {
+			sendRunFailureResponse(w, run)
+			return
+		}
+		writeError(w, err)
+		return
+	}
+	sendTrackedRunResponse(w, run, replayed, successMsg)
+}
+
 type fightStage struct {
 	Stage string
 	Times string
 }
 
 func normalizeFightStages(body map[string]any) []fightStage {
-	raw := []any{}
-	fallback := []any{map[string]any{"stage": body["stage"], "times": body["times"]}}
-	if value, ok := body["stages"]; ok && value != nil {
-		if array, ok := value.([]any); ok {
-			raw = array
-		} else {
-			raw = fallback
-		}
-	} else {
-		raw = fallback
+	raw, ok := body["stages"].([]any)
+	if !ok {
+		raw = []any{map[string]any{"stage": body["stage"], "times": body["times"]}}
 	}
 	stages := make([]fightStage, 0, len(raw))
 	for _, item := range raw {
 		switch typed := item.(type) {
 		case string:
-			stage := strings.TrimSpace(typed)
-			if stage != "" {
+			if stage := strings.TrimSpace(typed); stage != "" {
 				stages = append(stages, fightStage{Stage: stage})
 			}
 		case map[string]any:
-			stage, _ := typed["stage"].(string)
-			stage = strings.TrimSpace(stage)
+			stage := strings.TrimSpace(stringField(typed, "stage"))
 			if stage == "" {
 				continue
 			}
 			times := ""
-			if value, ok := typed["times"]; ok && value != nil {
-				times = jsval.StringJSON(value)
+			if v, ok := typed["times"]; ok && v != nil {
+				times = jsval.StringJSON(v)
 			}
 			stages = append(stages, fightStage{Stage: stage, Times: times})
 		}
@@ -372,7 +364,14 @@ func normalizeFightStages(body map[string]any) []fightStage {
 	return stages
 }
 
-var activityStageAliasPattern = regexp.MustCompile(`(?i)^hd-(\d+)$`)
+var (
+	activityStageAliasPattern = regexp.MustCompile(`(?i)^hd-(\d+)$`)
+	fightDropIDPattern        = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	copilotTitleStagePattern  = regexp.MustCompile(`^([A-Z]{2,4}-\d+[A-Z]?)`)
+	agentTaskCommandList      = contract.AgentTaskCommands()
+	agentTaskCommandSet       = stringSet(agentTaskCommandList)
+	agentQueryCommandSet      = stringSet([]string{"activity", "list"})
+)
 
 func (h *Handler) replaceActivityStage(stage, clientType string) string {
 	match := activityStageAliasPattern.FindStringSubmatch(strings.TrimSpace(stage))
@@ -386,18 +385,12 @@ func (h *Handler) replaceActivityStage(stage, clientType string) string {
 	return strings.TrimSpace(info.Code) + "-" + match[1]
 }
 
-var agentTaskCommandList = contract.AgentTaskCommands()
-
-var agentTaskCommandSet = stringSet(agentTaskCommandList)
-
-var agentQueryCommandSet = stringSet([]string{"activity", "list"})
-
 func stringSet(values []string) map[string]struct{} {
-	result := make(map[string]struct{}, len(values))
-	for _, value := range values {
-		result[value] = struct{}{}
+	res := make(map[string]struct{}, len(values))
+	for _, v := range values {
+		res[v] = struct{}{}
 	}
-	return result
+	return res
 }
 
 func normalizeTaskArgs(value any) ([]string, error) {
@@ -406,58 +399,53 @@ func normalizeTaskArgs(value any) ([]string, error) {
 	}
 	array, ok := value.([]any)
 	if !ok {
-		return nil, apperrors.Validation(
-			"AGENT_VALIDATION_ARGS_INVALID",
-			"args 必须是数组",
-			map[string]any{"receivedType": fmt.Sprintf("%T", value)},
-		)
+		return nil, apperrors.Validation("AGENT_VALIDATION_ARGS_INVALID", "args 必须是数组", map[string]any{"receivedType": fmt.Sprintf("%T", value)})
 	}
-	args := make([]string, 0, len(array))
-	for _, item := range array {
-		args = append(args, jsval.StringJSON(item))
+	args := make([]string, len(array))
+	for i, item := range array {
+		args[i] = jsval.StringJSON(item)
 	}
 	return args, nil
 }
-
-var fightDropIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 func normalizeFightDrops(value any) (map[string]any, error) {
 	if value == nil || value == "" {
 		return nil, nil
 	}
+	invalid := func() error {
+		return apperrors.Validation("AGENT_VALIDATION_DROPS_INVALID", "掉落目标格式应为物品 ID=数量，多个目标用逗号分隔", nil)
+	}
 	result := map[string]any{}
-	if record, ok := value.(map[string]any); ok {
-		for itemID, rawCount := range record {
-			count, valid := jsval.FiniteNumber(rawCount)
-			if !fightDropIDPattern.MatchString(itemID) || !valid || count <= 0 {
-				return nil, apperrors.Validation("AGENT_VALIDATION_DROPS_INVALID", "掉落目标格式应为物品 ID=数量，多个目标用逗号分隔", nil)
+	add := func(id string, raw any) error {
+		count, valid := jsval.FiniteNumber(raw)
+		if !fightDropIDPattern.MatchString(id) || !valid || count <= 0 {
+			return invalid()
+		}
+		result[id] = count
+		return nil
+	}
+	switch typed := value.(type) {
+	case map[string]any:
+		for k, v := range typed {
+			if err := add(k, v); err != nil {
+				return nil, err
 			}
-			result[itemID] = count
 		}
-		if len(result) == 0 {
-			return nil, nil
+	case string:
+		for _, entry := range strings.Split(typed, ",") {
+			if entry = strings.TrimSpace(entry); entry == "" {
+				continue
+			}
+			parts := strings.SplitN(entry, "=", 2)
+			if len(parts) != 2 {
+				return nil, invalid()
+			}
+			if err := add(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])); err != nil {
+				return nil, err
+			}
 		}
-		return result, nil
-	}
-	text, ok := value.(string)
-	if !ok {
-		return nil, apperrors.Validation("AGENT_VALIDATION_DROPS_INVALID", "掉落目标格式应为物品 ID=数量，多个目标用逗号分隔", nil)
-	}
-	for _, entry := range strings.Split(text, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		parts := strings.SplitN(entry, "=", 2)
-		if len(parts) != 2 {
-			return nil, apperrors.Validation("AGENT_VALIDATION_DROPS_INVALID", "掉落目标格式应为物品 ID=数量，多个目标用逗号分隔", nil)
-		}
-		itemID := strings.TrimSpace(parts[0])
-		count, valid := jsval.FiniteNumber(strings.TrimSpace(parts[1]))
-		if !fightDropIDPattern.MatchString(itemID) || !valid || count <= 0 {
-			return nil, apperrors.Validation("AGENT_VALIDATION_DROPS_INVALID", "掉落目标格式应为物品 ID=数量，多个目标用逗号分隔", nil)
-		}
-		result[itemID] = count
+	default:
+		return nil, invalid()
 	}
 	if len(result) == 0 {
 		return nil, nil
@@ -467,19 +455,14 @@ func normalizeFightDrops(value any) (map[string]any, error) {
 
 func buildDynamicFightTask(body map[string]any, stages []fightStage, connection appconfig.ResolvedConnection) (map[string]any, error) {
 	common := map[string]any{}
-	for _, mapping := range []struct{ from, to string }{
-		{"medicine", "medicine"},
-		{"medicineExpireDays", "medicine_expire_days"},
-		{"expiringMedicine", "expiring_medicine"},
-		{"stone", "stone"},
-		{"series", "series"},
+	for _, m := range [][2]string{
+		{"medicine", "medicine"}, {"medicineExpireDays", "medicine_expire_days"},
+		{"expiringMedicine", "expiring_medicine"}, {"stone", "stone"}, {"series", "series"},
 	} {
-		raw, exists := body[mapping.from]
-		if !exists || raw == nil || raw == "" {
-			continue
-		}
-		if number, ok := jsval.FiniteNumber(raw); ok {
-			common[mapping.to] = number
+		if raw := body[m[0]]; raw != nil && raw != "" {
+			if n, ok := jsval.FiniteNumber(raw); ok {
+				common[m[1]] = n
+			}
 		}
 	}
 	drops, err := normalizeFightDrops(body["drops"])
@@ -489,49 +472,30 @@ func buildDynamicFightTask(body map[string]any, stages []fightStage, connection 
 	if drops != nil {
 		common["drops"] = drops
 	}
-	if server, ok := body["server"].(string); ok && strings.TrimSpace(server) != "" {
-		common["server"] = strings.TrimSpace(server)
-	}
-	for _, mapping := range []struct{ from, to string }{
-		{"DrGrandet", "DrGrandet"},
-		{"reportToPenguin", "report_to_penguin"},
-		{"reportToYituliu", "report_to_yituliu"},
-	} {
-		if value, ok := body[mapping.from].(bool); ok {
-			common[mapping.to] = value
+	for _, m := range [][2]string{{"server", "server"}, {"penguinId", "penguin_id"}, {"yituliuId", "yituliu_id"}} {
+		if v := strings.TrimSpace(stringField(body, m[0])); v != "" {
+			common[m[1]] = v
 		}
 	}
-	for _, mapping := range []struct{ from, to string }{
-		{"penguinId", "penguin_id"},
-		{"yituliuId", "yituliu_id"},
-	} {
-		if value, ok := body[mapping.from].(string); ok && strings.TrimSpace(value) != "" {
-			common[mapping.to] = strings.TrimSpace(value)
+	for _, m := range [][2]string{{"DrGrandet", "DrGrandet"}, {"reportToPenguin", "report_to_penguin"}, {"reportToYituliu", "report_to_yituliu"}} {
+		if v, ok := body[m[0]].(bool); ok {
+			common[m[1]] = v
 		}
 	}
-
 	tasks := make([]any, 0, len(stages))
 	for _, stage := range stages {
 		params := map[string]any{"stage": stage.Stage}
-		for key, value := range common {
-			params[key] = value
+		for k, v := range common {
+			params[k] = v
 		}
 		if stage.Times != "" {
-			if number, ok := jsval.FiniteNumber(stage.Times); ok {
-				params["times"] = number
+			if n, ok := jsval.FiniteNumber(stage.Times); ok {
+				params["times"] = n
 			}
 		}
-		tasks = append(tasks, map[string]any{
-			"name":   "Agent: 理智作战 (" + stage.Stage + ")",
-			"type":   "Fight",
-			"params": params,
-		})
+		tasks = append(tasks, map[string]any{"name": "Agent: 理智作战 (" + stage.Stage + ")", "type": "Fight", "params": params})
 	}
-	task := map[string]any{
-		"name":  "Agent: 理智作战",
-		"type":  "Fight",
-		"tasks": tasks,
-	}
+	task := map[string]any{"name": "Agent: 理智作战", "type": "Fight", "tasks": tasks}
 	if connection.ClientType != "" {
 		task["client_type"] = connection.ClientType
 	}
@@ -539,30 +503,20 @@ func buildDynamicFightTask(body map[string]any, stages []fightStage, connection 
 }
 
 func buildFightPlan(body map[string]any, stages []fightStage, taskConfig map[string]any, connection appconfig.ResolvedConnection) map[string]any {
-	semanticStages := make([]any, 0, len(stages))
-	for _, stage := range stages {
-		semanticStages = append(semanticStages, map[string]any{"stage": stage.Stage, "times": stage.Times})
+	semanticStages := make([]any, len(stages))
+	for i, s := range stages {
+		semanticStages[i] = map[string]any{"stage": s.Stage, "times": s.Times}
 	}
 	semantic := map[string]any{
-		"stages":     semanticStages,
-		"medicine":   body["medicine"],
-		"stone":      body["stone"],
-		"series":     body["series"],
-		"drops":      body["drops"],
-		"clientType": connection.ClientType,
-		"server":     body["server"],
+		"stages": semanticStages, "medicine": body["medicine"], "stone": body["stone"],
+		"series": body["series"], "drops": body["drops"], "clientType": connection.ClientType, "server": body["server"],
 	}
-	if value, ok := body["medicineExpireDays"]; ok {
-		semantic["medicineExpireDays"] = value
+	for _, k := range []string{"medicineExpireDays", "expiringMedicine"} {
+		if v, ok := body[k]; ok {
+			semantic[k] = v
+		}
 	}
-	if value, ok := body["expiringMedicine"]; ok {
-		semantic["expiringMedicine"] = value
-	}
-	return map[string]any{
-		"command":    "run",
-		"taskConfig": taskConfig,
-		"semantic":   semantic,
-	}
+	return map[string]any{"command": "run", "taskConfig": taskConfig, "semantic": semantic}
 }
 
 func structMap(value any) map[string]any {
@@ -574,32 +528,26 @@ func structMap(value any) map[string]any {
 		return map[string]any{}
 	}
 	var record map[string]any
-	if err := json.Unmarshal(data, &record); err != nil {
+	if json.Unmarshal(data, &record) != nil {
 		return map[string]any{}
 	}
 	return record
 }
 
-func sendRunResponse(w http.ResponseWriter, run agentrun.DTO, replayed bool, accepted bool, extra map[string]any) {
-	message := "操作成功"
+func sendRunResponse(w http.ResponseWriter, run agentrun.DTO, replayed, accepted bool, extra map[string]any) {
+	msg := "操作成功"
 	if accepted {
-		message = "任务已接受"
+		msg = "任务已接受"
 	}
-	sendRunResponseMessage(w, run, replayed, accepted, extra, message)
+	sendRunResponseMessage(w, run, replayed, accepted, extra, msg)
 }
 
-func sendRunResponseMessage(w http.ResponseWriter, run agentrun.DTO, replayed bool, accepted bool, extra map[string]any, message string) {
+func sendRunResponseMessage(w http.ResponseWriter, run agentrun.DTO, replayed, accepted bool, extra map[string]any, message string) {
 	w.Header().Set("X-La-Pluma-Run-Id", run.RunID)
 	w.Header().Set("Idempotency-Replayed", strconv.FormatBool(replayed))
-	data := map[string]any{
-		"runId":   run.RunID,
-		"state":   run.State,
-		"pollUrl": run.Links.Self,
-		"stopUrl": run.Links.Stop,
-		"run":     run,
-	}
-	for key, value := range extra {
-		data[key] = value
+	data := map[string]any{"runId": run.RunID, "state": run.State, "pollUrl": run.Links.Self, "stopUrl": run.Links.Stop, "run": run}
+	for k, v := range extra {
+		data[k] = v
 	}
 	status := http.StatusOK
 	if accepted {
@@ -620,10 +568,7 @@ func sendTrackedRunResponse(w http.ResponseWriter, run agentrun.DTO, replayed bo
 }
 
 func sendRunFailureResponse(w http.ResponseWriter, run agentrun.DTO) {
-	code := "AGENT_RUN_FAILED"
-	message := "Agent run 执行失败"
-	status := http.StatusInternalServerError
-	retryable := false
+	code, message, status, retryable := "AGENT_RUN_FAILED", "Agent run 执行失败", http.StatusInternalServerError, false
 	details := map[string]any{}
 	if run.Error != nil {
 		code = firstNonEmpty(run.Error.Code, code)
@@ -632,40 +577,25 @@ func sendRunFailureResponse(w http.ResponseWriter, run agentrun.DTO) {
 			status = run.Error.StatusCode
 		}
 		retryable = run.Error.Retryable
-		for key, value := range run.Error.Details {
-			details[key] = value
+		for k, v := range run.Error.Details {
+			details[k] = v
 		}
 	}
-	details["runId"] = run.RunID
-	details["run"] = run
+	details["runId"], details["run"] = run.RunID, run
 	w.Header().Set("X-La-Pluma-Run-Id", run.RunID)
 	httpx.Failure(w, status, &httpx.APIError{Code: code, Message: message, Retryable: retryable, Details: details})
 }
 
-// maaCallbackTailBytes bounds the read of asst.log: the newest events live at the end of a log
-// that can grow past 40 MB, and a whole-file read on every status poll would stall the server.
-const maaCallbackTailBytes = 4 * 1024 * 1024
-
 func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
 		}
 	}
 	return ""
 }
 
-var copilotTitleStagePattern = regexp.MustCompile(`^([A-Z]{2,4}-\d+[A-Z]?)`)
-
-const (
-	copilotSearchLimit    = 10
-	copilotSearchPageSize = 50
-	copilotSearchMaxPages = 5
-)
-
-func stringField(record map[string]any, key string) string {
-	return jsval.Text(record[key])
-}
+func stringField(record map[string]any, key string) string { return jsval.Text(record[key]) }
 
 func mapField(value any) map[string]any {
 	if record := jsval.Record(value); record != nil {
@@ -675,12 +605,12 @@ func mapField(value any) map[string]any {
 }
 
 func injectConnectionOptions(options map[string]any, connection appconfig.ResolvedConnection) {
-	if _, exists := options["clientType"]; !exists {
-		if _, exists := options["client_type"]; !exists && connection.ClientType != "" {
+	if _, ok := options["clientType"]; !ok {
+		if _, ok := options["client_type"]; !ok && connection.ClientType != "" {
 			options["clientType"] = connection.ClientType
 		}
 	}
-	if _, exists := options["address"]; !exists && connection.Address != "" {
+	if _, ok := options["address"]; !ok && connection.Address != "" {
 		options["address"] = connection.Address
 	}
 }
@@ -689,16 +619,16 @@ func intSlice(value any) []int {
 	array := jsval.Array(value)
 	out := make([]int, 0, len(array))
 	for _, item := range array {
-		if parsed, ok := jsval.Numeric(item); ok {
-			out = append(out, int(parsed))
+		if n, ok := jsval.Numeric(item); ok {
+			out = append(out, int(n))
 		}
 	}
 	return out
 }
 
 func intField(record map[string]any, key string) int {
-	if value, ok := jsval.Numeric(record[key]); ok {
-		return int(value)
+	if n, ok := jsval.Numeric(record[key]); ok {
+		return int(n)
 	}
 	return 0
 }

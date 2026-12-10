@@ -3,10 +3,14 @@ package updates
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,112 +19,109 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
+	"github.com/mps233/la-pluma/go/internal/util/timefmt"
 )
 
 const (
-	coreUpdateTaskName  = "更新 MaaCore 与资源"
-	coreUpdateTaskType  = "core-update"
-	resourceTaskName    = "同步 MAA 资源"
-	resourceTaskType    = "resource-update"
-	cliUpdateTaskName   = "更新 MAA CLI"
-	cliUpdateTaskType   = "cli-update"
-	autoUpdateTaskName  = "自动更新 MAA"
-	autoUpdateLeaseName = "auto-update"
-)
-
-// Success messages returned by the Node actions. They are top-level response
-// messages, not data fields.
-const (
+	DryRunMessage            = "Dry run only"
 	HotUpdateSuccessMessage  = "资源文件更新成功"
 	coreUpdateDefaultMessage = "MaaCore 和资源已更新"
+	StaleResourceDays        = 14
+	ResourceStatusUnknown    = "unknown"
+	ResourceStatusStale      = "stale"
+	ResourceStatusCurrent    = "current"
 )
 
-// CommandRunner is the injected MAA CLI surface. The production adapter is
-// expected to wrap internal/app/maa.Service.Run, which owns the shared MAA
-// execution lease and Agent run tracking. Tests use fakes and never start a
-// real process.
 type CommandRunner interface {
 	RunCommand(ctx context.Context, command string, args []string, taskName, taskType string, wait bool) (domainrun.DTO, error)
 }
-
-// UntrackedRunner is an optional query-only command surface. Services that
-// implement it avoid creating an Agent run for metadata commands.
 type UntrackedRunner interface {
 	RunCommandUntracked(ctx context.Context, command string, args []string) (domainrun.DTO, error)
 }
-
-// SystemRunner runs non-MAA maintenance commands such as `brew upgrade`. It is
-// separate from CommandRunner because those commands are not maa-cli
-// subcommands. Tests inject a fake; the default uses os/exec.
 type SystemRunner interface {
-	Run(ctx context.Context, name string, args ...string) (stdout string, stderr string, err error)
+	Run(ctx context.Context, name string, args ...string) (stdout, stderr string, err error)
 }
-
-// OSRunner is the default SystemRunner.
 type OSRunner struct{}
 
-// Run implements SystemRunner.
 func (OSRunner) Run(ctx context.Context, name string, args ...string) (string, string, error) {
-	command := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	command.Stdout = &stdout
-	command.Stderr = &stderr
-	err := command.Run()
-	return stdout.String(), stderr.String(), err
+	cmd := exec.CommandContext(ctx, name, args...)
+	var out, errBuf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errBuf
+	err := cmd.Run()
+	return out.String(), errBuf.String(), err
 }
 
-// Options configures a Service. Zero values are safe except Runner: metadata
-// and update calls fail closed with MAA_CLI_NOT_FOUND when it is nil.
 type Options struct {
-	Paths        config.Paths
-	Logger       *slog.Logger
-	Runner       CommandRunner
-	SystemRunner SystemRunner
-	// MaaCLIPath is used to build the `maa self update` plan string. An empty
-	// value defaults to "maa".
-	MaaCLIPath string
-	// Platform returns the Node-style platform name (darwin, linux, win32).
-	// An empty function uses runtime.GOOS with windows mapped to win32.
-	Platform func() string
-	// IsDocker reports whether the process runs inside a container. It is used
-	// to downgrade CLI self-update failures that cannot succeed in an image.
-	IsDocker func() bool
-	// Now supplies the clock used for resource age calculations.
-	Now func() time.Time
-	// OnResourcesUpdated is called after a successful hot-update command so a
-	// caller can invalidate its resource cache, matching
-	// clearMaaResourceCache() in the Node service.
+	Paths              config.Paths
+	Logger             *slog.Logger
+	Runner             CommandRunner
+	SystemRunner       SystemRunner
+	MaaCLIPath         string
+	Platform           func() string
+	IsDocker           func() bool
+	Now                func() time.Time
 	OnResourcesUpdated func()
 }
 
-// Service ports resourceUpdateService.ts and the update actions from the
-// Agent API. It never starts MAA itself; the injected CommandRunner does.
 type Service struct {
-	paths      config.Paths
-	logger     *slog.Logger
-	runner     CommandRunner
-	system     SystemRunner
-	maaCLIPath string
-	platform   func() string
-	isDocker   func() bool
-	now        func() time.Time
-	onUpdated  func()
-
+	paths        config.Paths
+	logger       *slog.Logger
+	runner       CommandRunner
+	system       SystemRunner
+	maaCLIPath   string
+	platform     func() string
+	isDocker     func() bool
+	now          func() time.Time
+	onUpdated    func()
 	updateMu     sync.Mutex
 	activeUpdate *resourceUpdateCall
 	pathMu       sync.RWMutex
 }
 
-// SetMAACLIPath updates the MAA CLI executable path used when planning CLI
-// self-updates after the desktop app changes the executable at runtime.
+type resourceUpdateCall struct {
+	done   chan struct{}
+	result ResourceUpdateResult
+	err    error
+}
+
+func NewWithOptions(o Options) *Service {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.SystemRunner == nil {
+		o.SystemRunner = OSRunner{}
+	}
+	if o.MaaCLIPath == "" {
+		o.MaaCLIPath = "maa"
+	}
+	if o.Platform == nil {
+		o.Platform = func() string {
+			if runtime.GOOS == "windows" {
+				return "win32"
+			}
+			return runtime.GOOS
+		}
+	}
+	if o.IsDocker == nil {
+		o.IsDocker = func() bool { return config.DefaultTuning().IsDocker }
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	return &Service{
+		paths: o.Paths, logger: o.Logger, runner: o.Runner, system: o.SystemRunner,
+		maaCLIPath: o.MaaCLIPath, platform: o.Platform, isDocker: o.IsDocker, now: o.Now, onUpdated: o.OnResourcesUpdated,
+	}
+}
+
 func (s *Service) SetMAACLIPath(path string) {
-	trimmed := strings.TrimSpace(path)
-	if trimmed == "" {
-		trimmed = "maa"
+	if path = strings.TrimSpace(path); path == "" {
+		path = "maa"
 	}
 	s.pathMu.Lock()
-	s.maaCLIPath = trimmed
+	s.maaCLIPath = path
 	s.pathMu.Unlock()
 }
 
@@ -130,101 +131,52 @@ func (s *Service) getMAACLIPath() string {
 	return s.maaCLIPath
 }
 
-type resourceUpdateCall struct {
-	done   chan struct{}
-	result ResourceUpdateResult
-	err    error
+type ActionOutcome struct {
+	Data    any
+	Message string
+	DryRun  bool
 }
-
-// NewWithOptions returns a fully configurable Service.
-func NewWithOptions(options Options) *Service {
-	logger := options.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-	system := options.SystemRunner
-	if system == nil {
-		system = OSRunner{}
-	}
-	maaCLIPath := options.MaaCLIPath
-	if maaCLIPath == "" {
-		maaCLIPath = "maa"
-	}
-	platform := options.Platform
-	if platform == nil {
-		platform = defaultPlatform
-	}
-	isDocker := options.IsDocker
-	if isDocker == nil {
-		isDocker = func() bool { return config.DefaultTuning().IsDocker }
-	}
-	now := options.Now
-	if now == nil {
-		now = time.Now
-	}
-	return &Service{
-		paths:      options.Paths,
-		logger:     logger,
-		runner:     options.Runner,
-		system:     system,
-		maaCLIPath: maaCLIPath,
-		platform:   platform,
-		isDocker:   isDocker,
-		now:        now,
-		onUpdated:  options.OnResourcesUpdated,
-	}
-}
-
-// MaaVersionInfo mirrors getMaaVersion(true) in maaService.ts.
 type MaaVersionInfo struct {
 	Raw  string `json:"raw"`
 	CLI  string `json:"cli"`
 	Core string `json:"core"`
 }
-
-// GetVersion runs `maa version` and parses the version banner.
-func (s *Service) GetVersion(ctx context.Context) (MaaVersionInfo, error) {
-	if runner, ok := s.runner.(UntrackedRunner); ok {
-		run, err := runner.RunCommandUntracked(ctx, "version", []string{})
-		if err != nil {
-			return MaaVersionInfo{}, err
-		}
-		return parseVersionOutput(commandStdout(run)), nil
-	}
-	run, err := s.runMAA(ctx, "version", []string{}, "", "")
-	if err != nil {
-		return MaaVersionInfo{}, err
-	}
-	return parseVersionOutput(commandStdout(run)), nil
+type MaaResourceInfo struct {
+	LastUpdated *string `json:"lastUpdated"`
+	ModifiedAt  *string `json:"modifiedAt"`
+	AgeDays     *int    `json:"ageDays"`
+	Status      string  `json:"status"`
+	Message     string  `json:"message"`
+	Activity    any     `json:"activity"`
+	Gacha       any     `json:"gacha"`
 }
-
-// CoreUpdateStep is one command in an update-core plan.
+type HotUpdatePlan struct {
+	Action  string `json:"action"`
+	Command string `json:"command"`
+}
+type ResourceUpdateResult struct {
+	Output   string          `json:"output"`
+	Resource MaaResourceInfo `json:"resource"`
+	Plan     HotUpdatePlan   `json:"plan"`
+	Message  string          `json:"-"`
+}
 type CoreUpdateStep struct {
 	Action        string   `json:"action"`
 	TargetChannel string   `json:"targetChannel"`
 	Command       string   `json:"command"`
 	Args          []string `json:"args"`
 }
-
-// UpdateCorePlan is the dry-run plan for update-core. The Node route names the
-// plan action "update-core-and-resources" even though resources are refreshed
-// by the core command itself.
 type UpdateCorePlan struct {
 	Action            string           `json:"action"`
 	Steps             []CoreUpdateStep `json:"steps"`
 	ResourcesIncluded bool             `json:"resourcesIncluded"`
 }
-
-// RuntimeInfo is the getMaaVersion payload merged with the refreshed
-// resource, matching `{ ...runtime, resource }` in the Node route.
 type RuntimeInfo struct {
 	Raw      string `json:"raw"`
 	CLI      string `json:"cli"`
 	Core     string `json:"core"`
 	Resource any    `json:"resource"`
 }
-
-// UpdateCoreResult is the successful update-core payload.
 type UpdateCoreResult struct {
 	Plan             UpdateCorePlan `json:"plan"`
 	Channel          *string        `json:"channel"`
@@ -233,160 +185,212 @@ type UpdateCoreResult struct {
 	Runtime          RuntimeInfo    `json:"runtime"`
 	Message          string         `json:"-"`
 }
+type UpdateCLIPlan struct {
+	Action              string  `json:"action"`
+	Command             *string `json:"command"`
+	Platform            string  `json:"platform"`
+	SelfUpdateAvailable bool    `json:"selfUpdateAvailable"`
+}
+type UpdateCLIResult struct {
+	Output  string        `json:"output"`
+	Plan    UpdateCLIPlan `json:"plan"`
+	Message string        `json:"-"`
+}
+type AutoUpdateConfig struct {
+	Enabled    bool
+	Time       string
+	UpdateCore bool
+	UpdateCLI  bool
+}
 
-// PlanUpdateCore builds the dry-run plan for a version ("beta", "stable", or
-// anything else for the current channel).
+func PlanHotUpdateResources() HotUpdatePlan {
+	return HotUpdatePlan{Action: "hot-update-resources", Command: "hot-update"}
+}
+
 func PlanUpdateCore(version string) UpdateCorePlan {
-	return UpdateCorePlan{
-		Action:            "update-core-and-resources",
-		Steps:             []CoreUpdateStep{coreUpdateStep(version)},
-		ResourcesIncluded: true,
+	step := CoreUpdateStep{Action: "update-core", TargetChannel: "current", Command: "update", Args: []string{}}
+	if version == "beta" || version == "stable" {
+		step = CoreUpdateStep{Action: "update-core", TargetChannel: version, Command: "install", Args: []string{version, "--force"}}
+	}
+	return UpdateCorePlan{Action: "update-core-and-resources", Steps: []CoreUpdateStep{step}, ResourcesIncluded: true}
+}
+
+func (s *Service) UpdateCoreAction(ctx context.Context, version string, dryRun bool) (ActionOutcome, error) {
+	if dryRun {
+		return ActionOutcome{Data: map[string]any{"plan": PlanUpdateCore(version)}, Message: DryRunMessage, DryRun: true}, nil
+	}
+	res, err := s.UpdateCore(ctx, version)
+	return ActionOutcome{Data: res, Message: res.Message}, err
+}
+
+func (s *Service) UpdateCLIAction(ctx context.Context, dryRun bool) (ActionOutcome, error) {
+	if dryRun {
+		plan, err := s.PlanUpdateCLI(ctx)
+		return ActionOutcome{Data: map[string]any{"plan": plan}, Message: DryRunMessage, DryRun: true}, err
+	}
+	res, err := s.UpdateCLI(ctx)
+	return ActionOutcome{Data: res, Message: res.Message}, err
+}
+
+func (s *Service) HotUpdateResourcesAction(ctx context.Context, dryRun bool) (ActionOutcome, error) {
+	if dryRun {
+		return ActionOutcome{Data: map[string]any{"plan": PlanHotUpdateResources()}, Message: DryRunMessage, DryRun: true}, nil
+	}
+	res, err := s.HotUpdateResources(ctx)
+	return ActionOutcome{Data: res, Message: res.Message}, err
+}
+
+func (s *Service) runQuery(ctx context.Context, command string, args ...string) (domainrun.DTO, error) {
+	if r, ok := s.runner.(UntrackedRunner); ok {
+		return r.RunCommandUntracked(ctx, command, args)
+	}
+	return s.runMAA(ctx, command, args, "", "")
+}
+
+func (s *Service) GetVersion(ctx context.Context) (MaaVersionInfo, error) {
+	run, err := s.runQuery(ctx, "version")
+	if err != nil {
+		return MaaVersionInfo{}, err
+	}
+	trimmed := strings.TrimSpace(commandStream(run, "stdout"))
+	info := MaaVersionInfo{Raw: trimmed}
+	for _, line := range strings.Split(trimmed, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "maa-cli") {
+			info.CLI = strings.TrimSpace(strings.TrimPrefix(line, "maa-cli"))
+		} else if strings.HasPrefix(line, "MaaCore") {
+			info.Core = strings.TrimSpace(strings.TrimPrefix(line, "MaaCore"))
+		}
+	}
+	return info, nil
+}
+
+func BuildResourceInfo(versionData any, modifiedAt *time.Time, now time.Time) MaaResourceInfo {
+	src := jsval.Record(versionData)
+	var lastUpdated *string
+	if t, ok := jsval.TextOK(src["last_updated"]); ok {
+		lastUpdated = &t
+	}
+	var ageDays *int
+	status, msg := ResourceStatusUnknown, "无法读取资源版本，请重新同步资源"
+	if lastUpdated != nil {
+		if parsed, ok := parseResourceTimestamp(*lastUpdated); ok {
+			days := int(now.Sub(parsed) / (24 * time.Hour))
+			if days < 0 {
+				days = 0
+			}
+			ageDays = &days
+			if days > StaleResourceDays {
+				status, msg = ResourceStatusStale, fmt.Sprintf("资源已 %d 天未更新，建议立即同步", days)
+			} else {
+				status, msg = ResourceStatusCurrent, "资源版本正常"
+			}
+		}
+	}
+	var modified *string
+	if modifiedAt != nil {
+		f := modifiedAt.UTC().Format(timefmt.OffsetMillisLayout)
+		modified = &f
+	}
+	return MaaResourceInfo{
+		LastUpdated: lastUpdated, ModifiedAt: modified, AgeDays: ageDays, Status: status, Message: msg,
+		Activity: coalesceValue(src["activity"]), Gacha: coalesceValue(src["gacha"]),
 	}
 }
 
-func coreUpdateStep(version string) CoreUpdateStep {
-	switch version {
-	case "beta":
-		return CoreUpdateStep{
-			Action:        "update-core",
-			TargetChannel: "beta",
-			Command:       "install",
-			Args:          []string{"beta", "--force"},
-		}
-	case "stable":
-		return CoreUpdateStep{
-			Action:        "update-core",
-			TargetChannel: "stable",
-			Command:       "install",
-			Args:          []string{"stable", "--force"},
-		}
-	default:
-		return CoreUpdateStep{
-			Action:        "update-core",
-			TargetChannel: "current",
-			Command:       "update",
-			Args:          []string{},
-		}
+func (s *Service) GetResourceInfo(ctx context.Context) (MaaResourceInfo, error) {
+	run, err := s.runQuery(ctx, "dir", "resource")
+	if err != nil {
+		return MaaResourceInfo{}, err
 	}
+	dir := strings.TrimSpace(commandStream(run, "stdout"))
+	if dir == "" {
+		return MaaResourceInfo{}, fmt.Errorf("无法读取 MAA 资源目录")
+	}
+	path := filepath.Join(dir, "version.json")
+	info, err := os.Stat(path)
+	if err != nil {
+		return MaaResourceInfo{}, fmt.Errorf("读取资源版本失败: %w", err)
+	}
+	type sentinel struct{}
+	data, err := jsonstore.Read(path, sentinel{})
+	if err != nil {
+		return MaaResourceInfo{}, fmt.Errorf("解析资源版本失败: %w", err)
+	}
+	if _, missing := data.(sentinel); missing {
+		return MaaResourceInfo{}, fmt.Errorf("读取资源版本失败: 文件为空")
+	}
+	mtime := info.ModTime()
+	return BuildResourceInfo(data, &mtime, s.now()), nil
 }
 
-// UpdateCore runs maa install/update, persists the selected channel, then
-// reads the refreshed resource and runtime versions.
 func (s *Service) UpdateCore(ctx context.Context, version string) (UpdateCoreResult, error) {
 	plan := PlanUpdateCore(version)
 	step := plan.Steps[0]
-
-	run, err := s.runMAA(ctx, step.Command, step.Args, coreUpdateTaskName, coreUpdateTaskType)
+	run, err := s.runMAA(ctx, step.Command, step.Args, "更新 MaaCore 与资源", "core-update")
 	if err != nil {
 		details := map[string]any{"failedStep": "core", "coreUpdated": false}
 		if version != "" {
 			details["version"] = version
 		}
-		s.logger.Error("更新 MaaCore 失败", "error", errorMessage(err), "version", version)
-		return UpdateCoreResult{}, apperrors.WithStatus(
-			"AGENT_MAA_UPDATE_CORE_FAILED",
-			"MaaCore 更新失败: "+errorMessage(err),
-			500,
-			true,
-			details,
-		)
+		return UpdateCoreResult{}, apperrors.WithStatus("AGENT_MAA_UPDATE_CORE_FAILED", "MaaCore 更新失败: "+errorMessage(err), 500, true, details)
 	}
-	coreOutput := commandOutput(run)
-
-	channel, channelPersisted := s.persistChannel(version)
-
+	channel, persisted := s.persistChannel(version)
 	resource, err := s.GetResourceInfo(ctx)
 	if err != nil {
 		return UpdateCoreResult{}, s.resourceSyncError(ctx, version, err)
 	}
-	versionInfo, err := s.GetVersion(ctx)
+	verInfo, err := s.GetVersion(ctx)
 	if err != nil {
 		return UpdateCoreResult{}, s.resourceSyncError(ctx, version, err)
 	}
-
-	message := coreUpdateDefaultMessage
+	msg := coreUpdateDefaultMessage
 	if version != "" {
-		message = fmt.Sprintf("已切换到 %s 渠道并同步最新资源", version)
+		msg = fmt.Sprintf("已切换到 %s 渠道并同步最新资源", version)
 	}
 	return UpdateCoreResult{
-		Plan:             plan,
-		Channel:          channel,
-		ChannelPersisted: channelPersisted,
-		Steps: map[string]any{
-			"core": map[string]any{"success": true, "output": coreOutput},
-			"resources": map[string]any{
-				"success":  true,
-				"resource": resource,
-			},
-		},
-		Runtime: RuntimeInfo{
-			Raw:      versionInfo.Raw,
-			CLI:      versionInfo.CLI,
-			Core:     versionInfo.Core,
-			Resource: resource,
-		},
-		Message: message,
+		Plan: plan, Channel: channel, ChannelPersisted: persisted,
+		Steps:   map[string]any{"core": map[string]any{"success": true, "output": commandOutput(run)}, "resources": map[string]any{"success": true, "resource": resource}},
+		Runtime: RuntimeInfo{Raw: verInfo.Raw, CLI: verInfo.CLI, Core: verInfo.Core, Resource: resource},
+		Message: msg,
 	}, nil
 }
 
-// persistChannel mirrors the get/set channel block in the update-core route.
-// Channel persistence failures are warnings and never fail the update.
 func (s *Service) persistChannel(version string) (*string, bool) {
-	cliConfig := configapp.NewCLIConfig(s.paths.MaaConfigDir)
+	cfg := configapp.NewCLIConfig(s.paths.MaaConfigDir)
 	var (
-		channel string
-		err     error
+		ch  string
+		err error
 	)
 	if version == "beta" || version == "stable" {
-		channel, err = cliConfig.SetCoreChannel(version)
+		ch, err = cfg.SetCoreChannel(version)
 	} else {
-		channel, err = cliConfig.GetCoreChannel()
+		ch, err = cfg.GetCoreChannel()
 	}
 	if err != nil {
 		s.logger.Warn("持久化 MaaCore 更新渠道失败", "error", errorMessage(err), "version", version)
 		return nil, false
 	}
-	return &channel, true
+	return &ch, true
 }
 
-// resourceSyncError mirrors the catch block after a successful core update.
-// It still tries to report the runtime and resource state when available.
 func (s *Service) resourceSyncError(ctx context.Context, version string, cause error) error {
 	details := map[string]any{"failedStep": "resources", "coreUpdated": true}
 	if version != "" {
 		details["version"] = version
 	}
-
-	versionInfo, versionErr := s.GetVersion(ctx)
-	resource, resourceErr := s.GetResourceInfo(ctx)
-	var runtime any
-	if versionErr == nil {
-		var resourceValue any
-		if resourceErr == nil {
-			resourceValue = resource
+	var rt any
+	if ver, err := s.GetVersion(ctx); err == nil {
+		var resVal any
+		if res, err := s.GetResourceInfo(ctx); err == nil {
+			resVal = res
 		}
-		runtime = RuntimeInfo{
-			Raw:      versionInfo.Raw,
-			CLI:      versionInfo.CLI,
-			Core:     versionInfo.Core,
-			Resource: resourceValue,
-		}
+		rt = RuntimeInfo{Raw: ver.Raw, CLI: ver.CLI, Core: ver.Core, Resource: resVal}
 	}
-	details["runtime"] = runtime
-
-	s.logger.Error("MaaCore 已更新，但资源同步失败", "error", errorMessage(cause), "version", version)
-	return apperrors.WithStatus(
-		"AGENT_MAA_UPDATE_RESOURCE_FAILED",
-		"MaaCore 已更新，但资源同步失败: "+errorMessage(cause),
-		500,
-		true,
-		details,
-	)
+	details["runtime"] = rt
+	return apperrors.WithStatus("AGENT_MAA_UPDATE_RESOURCE_FAILED", "MaaCore 已更新，但资源同步失败: "+errorMessage(cause), 500, true, details)
 }
 
-// HotUpdateResources runs maa hot-update and returns the refreshed resource
-// info. Concurrent callers share one in-flight update, matching
-// activeResourceUpdate in the Node service.
 func (s *Service) HotUpdateResources(ctx context.Context) (ResourceUpdateResult, error) {
 	s.updateMu.Lock()
 	if active := s.activeUpdate; active != nil {
@@ -403,7 +407,6 @@ func (s *Service) HotUpdateResources(ctx context.Context) (ResourceUpdateResult,
 	s.updateMu.Unlock()
 
 	call.result, call.err = s.executeHotUpdate(ctx)
-
 	s.updateMu.Lock()
 	if s.activeUpdate == call {
 		s.activeUpdate = nil
@@ -415,123 +418,106 @@ func (s *Service) HotUpdateResources(ctx context.Context) (ResourceUpdateResult,
 
 func (s *Service) executeHotUpdate(ctx context.Context) (ResourceUpdateResult, error) {
 	plan := PlanHotUpdateResources()
-	run, err := s.runMAA(ctx, "hot-update", []string{}, resourceTaskName, resourceTaskType)
+	resErr := func(err error) error {
+		return apperrors.WithStatus("AGENT_MAA_RESOURCE_UPDATE_FAILED", "资源同步失败: "+errorMessage(err), 500, true, map[string]any{"failedStep": "resources"})
+	}
+	run, err := s.runMAA(ctx, "hot-update", []string{}, "同步 MAA 资源", "resource-update")
 	if err != nil {
-		return ResourceUpdateResult{Plan: plan}, resourceUpdateError(err)
+		return ResourceUpdateResult{Plan: plan}, resErr(err)
 	}
 	output := commandOutput(run)
-
 	if s.onUpdated != nil {
 		s.onUpdated()
 	}
-	resource, err := s.GetResourceInfo(ctx)
+	res, err := s.GetResourceInfo(ctx)
 	if err != nil {
-		return ResourceUpdateResult{Output: output, Plan: plan}, resourceUpdateError(err)
+		return ResourceUpdateResult{Output: output, Plan: plan}, resErr(err)
 	}
-	return ResourceUpdateResult{
-		Output:   output,
-		Resource: resource,
-		Plan:     plan,
-		Message:  HotUpdateSuccessMessage,
-	}, nil
+	return ResourceUpdateResult{Output: output, Resource: res, Plan: plan, Message: HotUpdateSuccessMessage}, nil
 }
 
-func resourceUpdateError(cause error) error {
-	return apperrors.WithStatus(
-		"AGENT_MAA_RESOURCE_UPDATE_FAILED",
-		"资源同步失败: "+errorMessage(cause),
-		500,
-		true,
-		map[string]any{"failedStep": "resources"},
-	)
-}
-
-// UpdateCLIPlan is the update-cli dry-run plan.
-type UpdateCLIPlan struct {
-	Action              string  `json:"action"`
-	Command             *string `json:"command"`
-	Platform            string  `json:"platform"`
-	SelfUpdateAvailable bool    `json:"selfUpdateAvailable"`
-}
-
-// UpdateCLIResult is the successful update-cli payload.
-type UpdateCLIResult struct {
-	Output  string        `json:"output"`
-	Plan    UpdateCLIPlan `json:"plan"`
-	Message string        `json:"-"`
-}
-
-// PlanUpdateCLI probes `maa self --help`, selects brew on non-Docker macOS,
-// and returns AGENT_MAA_CLI_UPDATE_UNSUPPORTED when no upgrade path exists.
 func (s *Service) PlanUpdateCLI(ctx context.Context) (UpdateCLIPlan, error) {
 	plan, _, err := s.planUpdateCLI(ctx)
 	return plan, err
 }
 
 func (s *Service) planUpdateCLI(ctx context.Context) (UpdateCLIPlan, bool, error) {
-	platform := s.platform()
-	docker := s.isDocker()
-	selfUpdateAvailable := s.canUseSelfUpdate(ctx)
-
-	cliPath := s.getMAACLIPath()
-	var command string
-	switch {
-	case platform == "darwin" && !docker:
-		command = "brew upgrade maa-cli"
-	case selfUpdateAvailable:
-		command = cliPath + " self update"
+	platform, docker, cliPath := s.platform(), s.isDocker(), s.getMAACLIPath()
+	selfAvail := false
+	if s.runner != nil {
+		_, err := s.runQuery(ctx, "self", "--help")
+		selfAvail = err == nil
 	}
-
-	plan := UpdateCLIPlan{
-		Action:              "update-cli",
-		Platform:            platform,
-		SelfUpdateAvailable: selfUpdateAvailable,
+	cmd := ""
+	if platform == "darwin" && !docker {
+		cmd = "brew upgrade maa-cli"
+	} else if selfAvail {
+		cmd = cliPath + " self update"
 	}
-	if command == "" {
-		return plan, docker, apperrors.WithStatus(
-			"AGENT_MAA_CLI_UPDATE_UNSUPPORTED",
-			"当前 maa-cli 构建没有 self 子命令，无法自动更新；请使用安装方式对应的包管理器升级",
-			409,
-			false,
-			map[string]any{
-				"platform":            platform,
-				"cliPath":             cliPath,
-				"selfUpdateAvailable": selfUpdateAvailable,
-			},
-		)
+	plan := UpdateCLIPlan{Action: "update-cli", Platform: platform, SelfUpdateAvailable: selfAvail}
+	if cmd == "" {
+		return plan, docker, apperrors.WithStatus("AGENT_MAA_CLI_UPDATE_UNSUPPORTED", "当前 maa-cli 构建没有 self 子命令，无法自动更新；请使用安装方式对应的包管理器升级", 409, false,
+			map[string]any{"platform": platform, "cliPath": cliPath, "selfUpdateAvailable": selfAvail})
 	}
-	plan.Command = &command
+	plan.Command = &cmd
 	return plan, docker, nil
 }
 
-// UpdateCLI executes the planned CLI upgrade. macOS outside Docker upgrades
-// through Homebrew; every other supported case runs `maa self update`.
+func (s *Service) execCLIPlan(ctx context.Context, plan UpdateCLIPlan) (string, error) {
+	if plan.Command != nil && *plan.Command == "brew upgrade maa-cli" {
+		stdout, stderr, err := s.system.Run(ctx, "brew", "upgrade", "maa-cli")
+		return firstNonEmpty(strings.TrimSpace(stdout), strings.TrimSpace(stderr)), err
+	}
+	run, err := s.runMAA(ctx, "self", []string{"update"}, "更新 MAA CLI", "cli-update")
+	return commandOutput(run), err
+}
+
 func (s *Service) UpdateCLI(ctx context.Context) (UpdateCLIResult, error) {
 	plan, docker, err := s.planUpdateCLI(ctx)
 	if err != nil {
 		return UpdateCLIResult{Plan: plan}, err
 	}
-
-	var output string
-	if plan.Command != nil && *plan.Command == "brew upgrade maa-cli" {
-		stdout, stderr, runErr := s.system.Run(ctx, "brew", "upgrade", "maa-cli")
-		if runErr != nil {
-			return UpdateCLIResult{Plan: plan}, cliUpdateError(runErr, plan)
-		}
-		output = firstNonEmpty(strings.TrimSpace(stdout), strings.TrimSpace(stderr))
-	} else {
-		run, runErr := s.runMAA(ctx, "self", []string{"update"}, cliUpdateTaskName, cliUpdateTaskType)
-		if runErr != nil {
-			return UpdateCLIResult{Plan: plan}, cliUpdateError(runErr, plan)
-		}
-		output = commandOutput(run)
+	output, err := s.execCLIPlan(ctx, plan)
+	if err != nil {
+		return UpdateCLIResult{Plan: plan}, cliUpdateError(err, plan)
 	}
-
-	message := "MAA CLI 更新完成"
+	msg := "MAA CLI 更新完成"
 	if docker {
-		message += "（Docker 环境）"
+		msg += "（Docker 环境）"
 	}
-	return UpdateCLIResult{Output: output, Plan: plan, Message: message}, nil
+	return UpdateCLIResult{Output: output, Plan: plan, Message: msg}, nil
+}
+
+func ParseAutoUpdateConfig(cfg map[string]any) AutoUpdateConfig {
+	return AutoUpdateConfig{
+		Enabled: jsval.Truthy(cfg["enabled"]), Time: jsval.Text(cfg["time"]),
+		UpdateCore: jsval.Truthy(cfg["updateCore"]), UpdateCLI: jsval.Truthy(cfg["updateCli"]),
+	}
+}
+
+func (s *Service) RunAutoUpdate(ctx context.Context, cfg map[string]any) error {
+	parsed := ParseAutoUpdateConfig(cfg)
+	if parsed.UpdateCore {
+		if _, err := s.runMAA(ctx, "update", []string{}, "自动更新 MAA", "auto-update"); err != nil {
+			return err
+		}
+	}
+	if parsed.UpdateCLI {
+		plan, docker, err := s.planUpdateCLI(ctx)
+		if err != nil {
+			if appErr, ok := apperrors.As(err); ok && appErr.Code == "AGENT_MAA_CLI_UPDATE_UNSUPPORTED" {
+				return nil
+			}
+			return err
+		}
+		if plan.Platform != "darwin" && plan.Platform != "linux" && plan.Platform != "win32" {
+			return nil
+		}
+		if _, err := s.execCLIPlan(ctx, plan); err != nil && !docker {
+			return cliUpdateError(err, plan)
+		}
+	}
+	return nil
 }
 
 func cliUpdateError(cause error, plan UpdateCLIPlan) error {
@@ -539,122 +525,12 @@ func cliUpdateError(cause error, plan UpdateCLIPlan) error {
 	if plan.Command != nil {
 		details["command"] = *plan.Command
 	}
-	return apperrors.WithStatus(
-		"AGENT_MAA_CLI_UPDATE_FAILED",
-		"MAA CLI 更新失败: "+errorMessage(cause),
-		500,
-		true,
-		details,
-	)
-}
-
-// canUseSelfUpdate probes whether this maa-cli build supports `self`. Uses
-// UntrackedRunner when available so dry-run planning never opens an AgentRun
-// or acquires the MAA execution lease.
-func (s *Service) canUseSelfUpdate(ctx context.Context) bool {
-	if s.runner == nil {
-		return false
-	}
-	if runner, ok := s.runner.(UntrackedRunner); ok {
-		_, err := runner.RunCommandUntracked(ctx, "self", []string{"--help"})
-		return err == nil
-	}
-	_, err := s.runMAA(ctx, "self", []string{"--help"}, "", "")
-	return err == nil
-}
-
-// AutoUpdateConfig is the plain-map auto-update payload. The scheduler owns
-// timer registration; this parser is shared by the update runner.
-type AutoUpdateConfig struct {
-	Enabled    bool
-	Time       string
-	UpdateCore bool
-	UpdateCLI  bool
-}
-
-// ParseAutoUpdateConfig mirrors the field coercion in setupAutoUpdate.
-func ParseAutoUpdateConfig(config map[string]any) AutoUpdateConfig {
-	if config == nil {
-		config = map[string]any{}
-	}
-	return AutoUpdateConfig{
-		Enabled:    jsval.Truthy(config["enabled"]),
-		Time:       jsval.Text(config["time"]),
-		UpdateCore: jsval.Truthy(config["updateCore"]),
-		UpdateCLI:  jsval.Truthy(config["updateCli"]),
-	}
-}
-
-// RunAutoUpdate is the scheduler AutoUpdater implementation. It runs the
-// configured core/resource update followed by the CLI update. Core failures
-// stop the run; CLI failures follow the Node scheduling behavior: unsupported
-// builds are skipped, Docker failures are logged, and other failures bubble up.
-func (s *Service) RunAutoUpdate(ctx context.Context, config map[string]any) error {
-	parsed := ParseAutoUpdateConfig(config)
-
-	if parsed.UpdateCore {
-		s.logger.Info("开始更新 MaaCore 与资源")
-		if _, err := s.runMAA(ctx, "update", []string{}, autoUpdateTaskName, autoUpdateLeaseName); err != nil {
-			s.logger.Error("自动更新失败", "error", errorMessage(err))
-			return err
-		}
-		s.logger.Info("MaaCore 与资源更新完成")
-	}
-
-	if parsed.UpdateCLI {
-		s.logger.Info("开始更新 MAA CLI")
-		if err := s.runAutoCLIUpdate(ctx); err != nil {
-			s.logger.Error("自动更新失败", "error", errorMessage(err))
-			return err
-		}
-	}
-
-	s.logger.Info("所有自动更新任务完成")
-	return nil
-}
-
-func (s *Service) runAutoCLIUpdate(ctx context.Context) error {
-	plan, docker, err := s.planUpdateCLI(ctx)
-	if err != nil {
-		if appErr, ok := apperrors.As(err); ok && appErr.Code == "AGENT_MAA_CLI_UPDATE_UNSUPPORTED" {
-			s.logger.Warn("当前 maa-cli 构建没有 self 子命令，跳过 CLI 更新", "platform", plan.Platform)
-			return nil
-		}
-		return err
-	}
-	// The scheduled auto-update path only supports brew on macOS and self
-	// update on Linux/Windows; other platforms are skipped with a warning.
-	if plan.Platform != "darwin" && plan.Platform != "linux" && plan.Platform != "win32" {
-		s.logger.Warn("当前平台不支持自动更新 MAA CLI", "platform", plan.Platform)
-		return nil
-	}
-
-	var runErr error
-	if plan.Command != nil && *plan.Command == "brew upgrade maa-cli" {
-		_, _, runErr = s.system.Run(ctx, "brew", "upgrade", "maa-cli")
-	} else {
-		_, runErr = s.runMAA(ctx, "self", []string{"update"}, cliUpdateTaskName, cliUpdateTaskType)
-	}
-	if runErr != nil {
-		if docker {
-			s.logger.Error("MAA CLI 更新失败", "error", errorMessage(runErr))
-			return nil
-		}
-		return cliUpdateError(runErr, plan)
-	}
-	s.logger.Info("MAA CLI 更新完成", "platform", plan.Platform)
-	return nil
+	return apperrors.WithStatus("AGENT_MAA_CLI_UPDATE_FAILED", "MAA CLI 更新失败: "+errorMessage(cause), 500, true, details)
 }
 
 func (s *Service) runMAA(ctx context.Context, command string, args []string, taskName, taskType string) (domainrun.DTO, error) {
 	if s.runner == nil {
-		return domainrun.DTO{}, apperrors.WithStatus(
-			"MAA_CLI_NOT_FOUND",
-			"MAA CLI 未配置",
-			503,
-			false,
-			nil,
-		)
+		return domainrun.DTO{}, apperrors.WithStatus("MAA_CLI_NOT_FOUND", "MAA CLI 未配置", 503, false, nil)
 	}
 	if args == nil {
 		args = []string{}
@@ -662,39 +538,65 @@ func (s *Service) runMAA(ctx context.Context, command string, args []string, tas
 	return s.runner.RunCommand(ctx, command, args, taskName, taskType, true)
 }
 
-func commandStdout(run domainrun.DTO) string {
-	return commandStream(run, "stdout")
-}
-
 func commandOutput(run domainrun.DTO) string {
 	return firstNonEmpty(commandStream(run, "stdout"), commandStream(run, "stderr"))
 }
 
 func commandStream(run domainrun.DTO, key string) string {
-	record, ok := run.Result.(map[string]any)
-	if !ok {
-		return ""
-	}
-	value, ok := record[key].(string)
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(value)
+	rec, _ := run.Result.(map[string]any)
+	v, _ := rec[key].(string)
+	return strings.TrimSpace(v)
 }
 
-func parseVersionOutput(output string) MaaVersionInfo {
-	trimmed := strings.TrimSpace(output)
-	info := MaaVersionInfo{Raw: trimmed}
-	for _, rawLine := range strings.Split(trimmed, "\n") {
-		line := strings.TrimSpace(rawLine)
-		switch {
-		case strings.HasPrefix(line, "maa-cli"):
-			info.CLI = strings.TrimSpace(strings.TrimPrefix(line, "maa-cli"))
-		case strings.HasPrefix(line, "MaaCore"):
-			info.Core = strings.TrimSpace(strings.TrimPrefix(line, "MaaCore"))
+func parseResourceTimestamp(value string) (time.Time, bool) {
+	norm := strings.Replace(value, " ", "T", 1)
+	if strings.HasSuffix(norm, ".000") {
+		norm = strings.TrimSuffix(norm, ".000") + "Z"
+	}
+	for _, c := range []struct {
+		layout string
+		loc    *time.Location
+	}{
+		{time.RFC3339Nano, time.UTC}, {"2006-01-02T15:04:05", time.Local},
+		{"2006-01-02T15:04:05.999999999", time.Local}, {timefmt.DateLayout, time.UTC},
+	} {
+		if t, err := time.ParseInLocation(c.layout, norm, c.loc); err == nil {
+			return t, true
 		}
 	}
-	return info
+	return time.Time{}, false
+}
+
+func coalesceValue(v any) any {
+	switch t := v.(type) {
+	case nil:
+		return nil
+	case bool:
+		if !t {
+			return nil
+		}
+	case string:
+		if t == "" {
+			return nil
+		}
+	case float64:
+		if t == 0 {
+			return nil
+		}
+	case int:
+		if t == 0 {
+			return nil
+		}
+	case int64:
+		if t == 0 {
+			return nil
+		}
+	case json.Number:
+		if n, err := strconv.ParseFloat(t.String(), 64); err == nil && n == 0 {
+			return nil
+		}
+	}
+	return v
 }
 
 func errorMessage(err error) string {
@@ -708,17 +610,10 @@ func errorMessage(err error) string {
 }
 
 func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
+	for _, v := range values {
+		if v != "" {
+			return v
 		}
 	}
 	return ""
-}
-
-func defaultPlatform() string {
-	if runtime.GOOS == "windows" {
-		return "win32"
-	}
-	return runtime.GOOS
 }

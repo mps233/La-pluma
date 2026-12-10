@@ -2,180 +2,411 @@ package customtools
 
 import (
 	"context"
+	"errors"
+	"math"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-// Executor is the single external dependency of the package. The MAA service
-// satisfies it; tests inject a fake. wait is forwarded unchanged to the
-// tracked Run lifecycle.
+type Definition struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	TaskNames   []string `json:"taskNames"`
+	ParamsKey   string   `json:"paramsKey,omitempty"`
+}
+type Tool struct {
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Description    string  `json:"description"`
+	RequiresParams bool    `json:"requiresParams"`
+	ParamsKey      *string `json:"paramsKey"`
+}
 type Executor interface {
 	RunTask(ctx context.Context, taskConfig map[string]any, wait bool) (domainrun.DTO, error)
 }
-
-// Options configures a Service. A missing Executor is allowed for read-only
-// listing and task-config validation; Run then returns a stable error.
 type Options struct {
 	Paths    config.Paths
 	Executor Executor
 }
-
-// Service owns custom tool definitions and turns validated client parameters
-// into MAA Custom task configs.
 type Service struct {
 	paths    config.Paths
 	executor Executor
 }
 
-// New returns a Service for the given paths and executor. Either argument may
-// be zero when only listing or validation is needed.
 func New(paths config.Paths, executor Executor) *Service {
-	return NewWithOptions(Options{Paths: paths, Executor: executor})
+	return &Service{paths: paths, executor: executor}
+}
+func NewWithOptions(o Options) *Service { return &Service{paths: o.Paths, executor: o.Executor} }
+
+func builtinDefinitions() []Definition {
+	return []Definition{
+		{"pixel-paint", "像素画填色", "按 24×24 点阵和色板序号自动填色。", []string{"MiniGame@PixelPaint@Begin"}, "pixel_paint"},
+		{"auto-raise-potential", "自动提升潜能", "从干员列表自动提升带提示标记的干员潜能。", []string{"MiniGame@AutoRaisePotential@Begin"}, "auto_raise_potential"},
+		{"material-synthesis", "缺口材料合成", "从缺少材料的弹窗进入加工站，递归合成下级材料。", []string{"MiniGame@MaterialSynthesis@Begin"}, ""},
+		{"cursed-relic", "刷傀影维多利亚皇冠", "反复开始傀影肉鸽探索，刷到维多利亚王冠后停止。", []string{"MiniGame@CursedRelic@Begin"}, ""},
+		{"event-shop-blacklist", "活动商店兑换", "自动购买活动商店商品，可配置不购买的商品名。", []string{"SS@Store@Begin"}, "event_shop"},
+	}
 }
 
-// NewWithOptions returns a fully configurable Service.
-func NewWithOptions(options Options) *Service {
-	return &Service{paths: options.Paths, executor: options.Executor}
-}
-
-// ListTools returns the client-facing tool list: built-in definitions merged
-// with JSON definitions from Paths.DataDir/custom-tools.
-func (s *Service) ListTools() ([]Tool, error) {
-	definitions, err := s.definitions()
+func (s *Service) definitions() ([]Definition, error) {
+	merged := builtinDefinitions()
+	custom, err := loadCustomDefinitions(s.paths.DataDir)
 	if err != nil {
 		return nil, err
 	}
-	tools := make([]Tool, 0, len(definitions))
-	for _, definition := range definitions {
-		tools = append(tools, toolFromDefinition(definition))
+	pos := make(map[string]int, len(merged))
+	for i := range merged {
+		pos[merged[i].ID] = i
+	}
+	for _, d := range custom {
+		if i, ok := pos[d.ID]; ok {
+			merged[i] = d
+		} else {
+			pos[d.ID] = len(merged)
+			merged = append(merged, d)
+		}
+	}
+	return merged, nil
+}
+
+const customToolsDir = "custom-tools"
+
+func loadCustomDefinitions(dataDir string) ([]Definition, error) {
+	dir := filepath.Join(dataDir, customToolsDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, apperrors.WithStatus("AGENT_CUSTOM_TOOL_DEFINITIONS_FAILED", "自定义工具目录读取失败", http.StatusInternalServerError, true, map[string]any{"path": dir, "error": err.Error()})
+	}
+	var defs []Definition
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") || !strings.EqualFold(filepath.Ext(name), ".json") {
+			continue
+		}
+		val, err := jsonstore.Read(filepath.Join(dir, name), nil)
+		if err != nil {
+			return nil, defErr(name, "JSON 解析失败: "+err.Error())
+		}
+		parsed, reason := parseDefinitionDocument(val, strings.TrimSuffix(name, filepath.Ext(name)))
+		if reason != "" {
+			return nil, defErr(name, reason)
+		}
+		defs = append(defs, parsed...)
+	}
+	return defs, nil
+}
+
+func defErr(file, reason string) *apperrors.Error {
+	return apperrors.WithStatus("AGENT_CUSTOM_TOOL_DEFINITION_INVALID", "自定义工具定义不合法: "+reason, http.StatusInternalServerError, false, map[string]any{"file": file, "reason": reason})
+}
+
+func parseDefinitionDocument(val any, fallbackID string) ([]Definition, string) {
+	switch t := val.(type) {
+	case []any:
+		return parseDefinitionList(t, "")
+	case map[string]any:
+		if rawTools, ok := t["tools"]; ok {
+			items, ok := toSlice(rawTools)
+			if !ok {
+				return nil, "tools 必须是数组"
+			}
+			return parseDefinitionList(items, "")
+		}
+		d, reason := parseDefinition(t, fallbackID)
+		if reason != "" {
+			return nil, reason
+		}
+		return []Definition{d}, ""
+	default:
+		return nil, "定义必须是对象或数组"
+	}
+}
+
+func parseDefinitionList(items []any, fallbackID string) ([]Definition, string) {
+	defs := make([]Definition, 0, len(items))
+	for i, item := range items {
+		rec, ok := toRecord(item)
+		if !ok {
+			return nil, "第 " + strconv.Itoa(i+1) + " 个定义必须是对象"
+		}
+		d, reason := parseDefinition(rec, fallbackID)
+		if reason != "" {
+			return nil, "第 " + strconv.Itoa(i+1) + " 个定义: " + reason
+		}
+		defs = append(defs, d)
+	}
+	if len(defs) == 0 {
+		return nil, "至少需要一个定义"
+	}
+	return defs, ""
+}
+
+func parseDefinition(rec map[string]any, fallbackID string) (Definition, string) {
+	d := Definition{
+		ID:          strings.TrimSpace(jsval.Text(rec["id"])),
+		Name:        strings.TrimSpace(jsval.Text(rec["name"])),
+		Description: strings.TrimSpace(jsval.Text(rec["description"])),
+	}
+	if d.ID == "" {
+		d.ID = fallbackID
+	}
+	if d.ID == "" {
+		return d, "缺少 id"
+	}
+	if d.Name == "" {
+		d.Name = d.ID
+	}
+	rawNames, ok := firstKey(rec, "taskNames", "task_names")
+	items, sliceOK := toSlice(rawNames)
+	if !ok || !sliceOK || len(items) == 0 {
+		return d, "taskNames 必须是非空字符串数组"
+	}
+	for _, it := range items {
+		s, ok := it.(string)
+		if s = strings.TrimSpace(s); !ok || s == "" {
+			return d, "taskNames 必须是非空字符串数组"
+		}
+		d.TaskNames = append(d.TaskNames, s)
+	}
+	if rawPK, ok := firstKey(rec, "paramsKey", "params_key"); ok && rawPK != nil {
+		s, ok := rawPK.(string)
+		if !ok {
+			return d, "paramsKey 必须是字符串"
+		}
+		d.ParamsKey = strings.TrimSpace(s)
+	}
+	return d, ""
+}
+
+func (s *Service) ListTools() ([]Tool, error) {
+	defs, err := s.definitions()
+	if err != nil {
+		return nil, err
+	}
+	tools := make([]Tool, len(defs))
+	for i, d := range defs {
+		tools[i] = Tool{ID: d.ID, Name: d.Name, Description: d.Description, RequiresParams: d.ParamsKey != ""}
+		if d.ParamsKey != "" {
+			k := d.ParamsKey
+			tools[i].ParamsKey = &k
+		}
 	}
 	return tools, nil
 }
 
-// BuildTaskConfig validates toolId and its parameters and returns the JSON
-// shape written to the MAA dynamic task file:
-//
-//	{"name": ..., "type": "Custom", "params": {...}}
 func (s *Service) BuildTaskConfig(toolID string, input any) (map[string]any, error) {
-	definitions, err := s.definitions()
+	defs, err := s.definitions()
 	if err != nil {
 		return nil, err
 	}
-
-	trimmedID := strings.TrimSpace(toolID)
-	var definition *Definition
-	allowed := make([]string, 0, len(definitions))
-	for index := range definitions {
-		allowed = append(allowed, definitions[index].ID)
-		if definition == nil && definitions[index].ID == trimmedID {
-			definition = &definitions[index]
+	trimmed := strings.TrimSpace(toolID)
+	var def *Definition
+	allowed := make([]string, len(defs))
+	for i := range defs {
+		allowed[i] = defs[i].ID
+		if def == nil && defs[i].ID == trimmed {
+			def = &defs[i]
 		}
 	}
-	if definition == nil {
-		return nil, notFoundError(toolID, allowed)
+	if def == nil {
+		return nil, apperrors.WithStatus("AGENT_CUSTOM_TOOL_NOT_FOUND", "未找到自定义工具: "+toolID, http.StatusNotFound, false, map[string]any{"toolId": toolID, "allowed": allowed})
 	}
-
-	source := map[string]any{}
-	if record, ok := toRecord(input); ok {
-		source = record
+	src, _ := toRecord(input)
+	if src == nil {
+		src = map[string]any{}
 	}
-
-	params := map[string]any{
-		"task_names": append([]string(nil), definition.TaskNames...),
-	}
-	switch definition.ID {
+	params := map[string]any{"task_names": append([]string(nil), def.TaskNames...)}
+	switch def.ID {
 	case "pixel-paint":
-		normalized, err := normalizePixelPaint(source)
+		norm, err := normalizePixelPaint(src)
 		if err != nil {
 			return nil, err
 		}
-		params["pixel_paint"] = normalized
+		params["pixel_paint"] = norm
 	case "auto-raise-potential":
-		params["auto_raise_potential"] = map[string]any{
-			"use_normal_token": jsval.Truthy(source["use_normal_token"]),
-		}
+		params["auto_raise_potential"] = map[string]any{"use_normal_token": jsval.Truthy(src["use_normal_token"])}
 	case "event-shop-blacklist":
-		normalized, err := normalizeBlacklist(source)
+		norm, err := normalizeBlacklist(src)
 		if err != nil {
 			return nil, err
 		}
-		params["event_shop"] = normalized
+		params["event_shop"] = norm
 	default:
-		if definition.ParamsKey != "" {
-			params[definition.ParamsKey] = cloneRecord(source)
+		if def.ParamsKey != "" {
+			params[def.ParamsKey] = cloneRecord(src)
 		}
 	}
-
-	return map[string]any{
-		"name":   definition.Name,
-		"type":   "Custom",
-		"params": params,
-	}, nil
+	return map[string]any{"name": def.Name, "type": "Custom", "params": params}, nil
 }
 
-// Plan builds the dry-run plan used by /actions/run-custom-tool. toolId is
-// echoed as supplied, matching the Node route.
 func (s *Service) Plan(toolID string, params any) (map[string]any, error) {
-	taskConfig, err := s.BuildTaskConfig(toolID, params)
+	cfg, err := s.BuildTaskConfig(toolID, params)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"action":     "run-custom-tool",
-		"toolId":     toolID,
-		"taskConfig": taskConfig,
-	}, nil
+	return map[string]any{"action": "run-custom-tool", "toolId": toolID, "taskConfig": cfg}, nil
 }
 
-// Run validates the request and executes it through the injected Executor.
-// The returned Run DTO is the same object the Agent API returns as `data`.
 func (s *Service) Run(ctx context.Context, toolID string, params any, wait bool) (domainrun.DTO, error) {
-	taskConfig, err := s.BuildTaskConfig(toolID, params)
+	cfg, err := s.BuildTaskConfig(toolID, params)
 	if err != nil {
 		return domainrun.DTO{}, err
 	}
 	if s.executor == nil {
-		return domainrun.DTO{}, apperrors.WithStatus(
-			"AGENT_CUSTOM_TOOL_EXECUTOR_UNAVAILABLE",
-			"自定义工具执行器不可用",
-			http.StatusServiceUnavailable,
-			true,
-			map[string]any{"toolId": strings.TrimSpace(toolID)},
-		)
+		return domainrun.DTO{}, apperrors.WithStatus("AGENT_CUSTOM_TOOL_EXECUTOR_UNAVAILABLE", "自定义工具执行器不可用", http.StatusServiceUnavailable, true, map[string]any{"toolId": strings.TrimSpace(toolID)})
 	}
-	return s.executor.RunTask(ctx, taskConfig, wait)
+	return s.executor.RunTask(ctx, cfg, wait)
 }
 
-func notFoundError(toolID string, allowed []string) *apperrors.Error {
-	return apperrors.WithStatus(
-		"AGENT_CUSTOM_TOOL_NOT_FOUND",
-		"未找到自定义工具: "+toolID,
-		http.StatusNotFound,
-		false,
-		map[string]any{"toolId": toolID, "allowed": allowed},
-	)
+func invalidParamsError(toolID, reason string) *apperrors.Error {
+	return apperrors.WithStatus("AGENT_CUSTOM_TOOL_PARAMS_INVALID", "工具参数不合法: "+reason, http.StatusBadRequest, false, map[string]any{"toolId": toolID, "reason": reason})
 }
 
-func invalidParamsError(toolID, reason string, extra map[string]any) *apperrors.Error {
-	details := map[string]any{"toolId": toolID, "reason": reason}
-	for key, value := range extra {
-		details[key] = value
+func normalizePixelPaint(src map[string]any) (map[string]any, error) {
+	const id = "pixel-paint"
+	groups, ok := toSlice(src["groups"])
+	if !ok || len(groups) == 0 {
+		return nil, invalidParamsError(id, "pixel_paint.groups 必须是非空数组")
 	}
-	return apperrors.WithStatus(
-		"AGENT_CUSTOM_TOOL_PARAMS_INVALID",
-		"工具参数不合法: "+reason,
-		http.StatusBadRequest,
-		false,
-		details,
-	)
+	normGroups := make([]any, 0, len(groups))
+	for i, rg := range groups {
+		g, _ := toRecord(rg)
+		color, cok := integerValue(g["color"])
+		if _, has := g["color"]; !has || !cok || color < 0 || color > 39 {
+			return nil, invalidParamsError(id, "第 "+strconv.Itoa(i+1)+" 组的 color 必须是 0-39 的整数")
+		}
+		pts, pok := toSlice(g["points"])
+		if !pok || len(pts) == 0 {
+			return nil, invalidParamsError(id, "第 "+strconv.Itoa(i+1)+" 组的 points 必须是非空数组")
+		}
+		normPts := make([]any, 0, len(pts))
+		for _, rp := range pts {
+			vals, ok := toSlice(rp)
+			if !ok || len(vals) != 2 {
+				return nil, invalidParamsError(id, "points 的每一项必须是 [x, y]")
+			}
+			x, xok := integerValue(vals[0])
+			y, yok := integerValue(vals[1])
+			if !xok || !yok || x < 0 || x > 23 || y < 0 || y > 23 {
+				return nil, invalidParamsError(id, "points 坐标必须是 0-23 的整数")
+			}
+			normPts = append(normPts, []any{x, y})
+		}
+		normGroups = append(normGroups, map[string]any{"color": color, "points": normPts})
+	}
+	res := map[string]any{"groups": normGroups}
+	if swipe, ok := src["swipe"]; ok {
+		res["swipe"] = jsval.Truthy(swipe)
+	}
+	if rawDelay, ok := src["grid_delay"]; ok {
+		delay, dok := integerValue(rawDelay)
+		if !dok || delay < 0 || delay > 1000 {
+			return nil, invalidParamsError(id, "grid_delay 必须是 0-1000 的整数")
+		}
+		res["grid_delay"] = delay
+	}
+	return res, nil
 }
 
-func itoa(value int) string {
-	return strconv.Itoa(value)
+func normalizeBlacklist(src map[string]any) (map[string]any, error) {
+	raw, ok := src["blacklist"]
+	if !ok {
+		raw = []any{}
+	}
+	items, ok := toSlice(raw)
+	if !ok {
+		return nil, invalidParamsError("event-shop-blacklist", "event_shop.blacklist 必须是字符串数组")
+	}
+	seen, list := map[string]struct{}{}, make([]string, 0, len(items))
+	for _, it := range items {
+		name, ok := it.(string)
+		if !ok {
+			return nil, invalidParamsError("event-shop-blacklist", "event_shop.blacklist 必须是字符串数组")
+		}
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		if _, dup := seen[name]; !dup {
+			seen[name] = struct{}{}
+			list = append(list, name)
+			if len(list) == 100 {
+				break
+			}
+		}
+	}
+	return map[string]any{"blacklist": list}, nil
+}
+
+func firstKey(rec map[string]any, keys ...string) (any, bool) {
+	for _, k := range keys {
+		if v, ok := rec[k]; ok {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+func toRecord(v any) (map[string]any, bool) {
+	if v == nil {
+		return nil, false
+	}
+	if r, ok := v.(map[string]any); ok {
+		return r, true
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Map || rv.Type().Key().Kind() != reflect.String {
+		return nil, false
+	}
+	out := make(map[string]any, rv.Len())
+	for iter := rv.MapRange(); iter.Next(); {
+		out[iter.Key().String()] = iter.Value().Interface()
+	}
+	return out, true
+}
+
+func toSlice(v any) ([]any, bool) {
+	if v == nil {
+		return nil, false
+	}
+	if s, ok := v.([]any); ok {
+		return s, true
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+		return nil, false
+	}
+	out := make([]any, rv.Len())
+	for i := range out {
+		out[i] = rv.Index(i).Interface()
+	}
+	return out, true
+}
+
+func integerValue(v any) (int, bool) {
+	n, ok := jsval.FiniteNumberOrNull(v)
+	return int(n), ok && math.Trunc(n) == n && n >= -1e15 && n <= 1e15
+}
+
+func itoa(v int) string { return strconv.Itoa(v) }
+
+func cloneRecord(src map[string]any) map[string]any {
+	cp := make(map[string]any, len(src))
+	for k, v := range src {
+		cp[k] = v
+	}
+	return cp
 }

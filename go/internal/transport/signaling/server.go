@@ -26,12 +26,10 @@ const (
 )
 
 type Server struct {
-	provider func() *scwebrtc.Publisher
-	logger   *slog.Logger
-
-	mu      sync.Mutex
-	tickets map[string]time.Time
-
+	provider    func() *scwebrtc.Publisher
+	logger      *slog.Logger
+	mu          sync.Mutex
+	tickets     map[string]time.Time
 	iceMu       sync.RWMutex
 	iceProvider func() []any
 }
@@ -43,14 +41,9 @@ func New(provider func() *scwebrtc.Publisher, logger *slog.Logger) *Server {
 	if provider == nil {
 		provider = func() *scwebrtc.Publisher { return nil }
 	}
-	return &Server{
-		provider: provider,
-		logger:   logger,
-		tickets:  make(map[string]time.Time),
-	}
+	return &Server{provider: provider, logger: logger, tickets: map[string]time.Time{}}
 }
 
-// SetICEServers installs the ICE server list advertised in the config message.
 func (s *Server) SetICEServers(provider func() []any) {
 	s.iceMu.Lock()
 	s.iceProvider = provider
@@ -59,12 +52,12 @@ func (s *Server) SetICEServers(provider func() []any) {
 
 func (s *Server) iceServers() []any {
 	s.iceMu.RLock()
-	provider := s.iceProvider
+	p := s.iceProvider
 	s.iceMu.RUnlock()
-	if provider == nil {
+	if p == nil {
 		return []any{}
 	}
-	return provider()
+	return p()
 }
 
 func (s *Server) publisher() *scwebrtc.Publisher {
@@ -74,7 +67,6 @@ func (s *Server) publisher() *scwebrtc.Publisher {
 	return s.provider()
 }
 
-// Handler serves the paths the React client expects under /webrtc-signaling.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", s.Login)
@@ -82,7 +74,7 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
+func (s *Server) Login(w http.ResponseWriter, _ *http.Request) {
 	if s.publisher() == nil {
 		httpx.Failure(w, http.StatusServiceUnavailable, &httpx.APIError{Code: "WEBRTC_NOT_READY", Message: "WebRTC 服务尚未启动", Retryable: true})
 		return
@@ -111,7 +103,6 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.tickets[token] = now.Add(ticketTTL)
 	s.mu.Unlock()
-
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"token": token, "expiresInMs": ticketTTL.Milliseconds()})
 }
@@ -126,11 +117,7 @@ func (s *Server) Connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	upgrader := websocket.Upgrader{
-		ReadBufferSize:  64 * 1024,
-		WriteBufferSize: 64 * 1024,
-		CheckOrigin:     func(*http.Request) bool { return true },
-	}
+	upgrader := websocket.Upgrader{ReadBufferSize: 64 * 1024, WriteBufferSize: 64 * 1024, CheckOrigin: func(*http.Request) bool { return true }}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		s.logger.Warn("signaling upgrade", "error", err)
@@ -155,13 +142,11 @@ func (s *Server) Connect(w http.ResponseWriter, r *http.Request) {
 			client.sendError("无效的信令消息")
 			continue
 		}
-		messageType, _ := message["message_type"].(string)
-		if messageType == "" {
-			messageType, _ = message["type"].(string)
+		msgType, _ := message["message_type"].(string)
+		if msgType == "" {
+			msgType, _ = message["type"].(string)
 		}
-		switch messageType {
-		case "connect":
-			continue
+		switch msgType {
 		case "ping":
 			client.writeJSON(map[string]any{"type": "pong"})
 		case "forward":
@@ -196,8 +181,8 @@ type wsClient struct {
 
 func (c *wsClient) close() {
 	c.closed.Do(func() {
-		if publisher := c.server.publisher(); publisher != nil {
-			publisher.RemovePeer(c.peerID)
+		if pub := c.server.publisher(); pub != nil {
+			pub.RemovePeer(c.peerID)
 		}
 		_ = c.conn.Close()
 	})
@@ -224,30 +209,26 @@ func (c *wsClient) forward(payload map[string]any) error {
 	if payload == nil {
 		return fmt.Errorf("缺少信令 payload")
 	}
-	payloadType, _ := payload["type"].(string)
-	publisher := c.server.publisher()
-	if publisher == nil {
+	pub := c.server.publisher()
+	if pub == nil {
 		return fmt.Errorf("WebRTC 服务尚未启动")
 	}
+	payloadType, _ := payload["type"].(string)
 	switch payloadType {
 	case "request-offer":
 		c.server.logger.Info("signaling request-offer", "peer", c.peerID)
-		display := map[string]any{
-			"x_res": publisher.SessionWidth(),
-			"y_res": publisher.SessionHeight(),
-		}
 		c.writeJSON(map[string]any{
 			"type":        "device_info",
-			"device_info": map[string]any{"displays": []any{display}},
+			"device_info": map[string]any{"displays": []any{map[string]any{"x_res": pub.SessionWidth(), "y_res": pub.SessionHeight()}}},
 		})
-		sdp, candidates, err := publisher.CreateOffer(c.peerID)
+		sdp, candidates, err := pub.CreateOffer(c.peerID)
 		c.server.logger.Info("signaling offer", "peer", c.peerID, "sdp_len", len(sdp), "candidates", len(candidates), "error", err)
 		if err != nil {
 			return fmt.Errorf("创建 WebRTC offer 失败: %w", err)
 		}
 		c.sendPayload(map[string]any{"type": "offer", "sdp": sdp})
-		for _, candidate := range candidates {
-			c.sendPayload(map[string]any{"type": "ice-candidate", "candidate": candidate})
+		for _, cand := range candidates {
+			c.sendPayload(map[string]any{"type": "ice-candidate", "candidate": cand})
 		}
 		return nil
 	case "answer":
@@ -255,45 +236,37 @@ func (c *wsClient) forward(payload map[string]any) error {
 		if sdp == "" {
 			return fmt.Errorf("缺少 SDP answer")
 		}
-		c.server.logger.Debug("signaling answer", "peer", c.peerID, "sections", sdpSections(sdp), "candidates", candidateSummary(sdp))
-		return publisher.SetAnswer(c.peerID, sdp)
+		return pub.SetAnswer(c.peerID, sdp)
 	case "ice-candidate":
 		raw, ok := payload["candidate"].(map[string]any)
 		if !ok {
 			return nil
 		}
-		candidate := webrtc.ICECandidateInit{}
-		if value, ok := raw["candidate"].(string); ok {
-			candidate.Candidate = value
+		cand := webrtc.ICECandidateInit{}
+		if v, ok := raw["candidate"].(string); ok {
+			cand.Candidate = v
 		}
-		if value, ok := raw["sdpMid"].(string); ok {
-			candidate.SDPMid = &value
+		if v, ok := raw["sdpMid"].(string); ok {
+			cand.SDPMid = &v
 		}
-		if value, ok := raw["sdpMLineIndex"].(float64); ok {
-			index := uint16(value)
-			candidate.SDPMLineIndex = &index
+		if v, ok := raw["sdpMLineIndex"].(float64); ok {
+			idx := uint16(v)
+			cand.SDPMLineIndex = &idx
 		}
-		return publisher.AddICECandidate(c.peerID, candidate)
+		return pub.AddICECandidate(c.peerID, cand)
 	default:
 		return fmt.Errorf("不支持的信令类型: %s", payloadType)
 	}
 }
 
 func (c *wsClient) handleCommand(message map[string]any) {
-	requestID, _ := message["request_id"].(string)
-	command, _ := message["command"].(string)
-	success := true
-	output := ""
-	if err := c.server.handleCommand(command); err != nil {
-		success = false
-		output = err.Error()
+	reqID, _ := message["request_id"].(string)
+	cmd, _ := message["command"].(string)
+	ok, output := true, ""
+	if err := c.server.handleCommand(cmd); err != nil {
+		ok, output = false, err.Error()
 	}
-	c.sendPayload(map[string]any{
-		"type":       "command_result",
-		"request_id": requestID,
-		"success":    success,
-		"output":     output,
-	})
+	c.sendPayload(map[string]any{"type": "command_result", "request_id": reqID, "success": ok, "output": output})
 }
 
 func (s *Server) handleCommand(command string) error {
@@ -301,76 +274,27 @@ func (s *Server) handleCommand(command string) error {
 	if len(parts) == 0 {
 		return fmt.Errorf("命令为空")
 	}
-	if len(parts) >= 3 && parts[0] == "input" && parts[1] == "keyevent" {
-		keycode, err := strconv.Atoi(parts[2])
-		if err != nil {
-			return fmt.Errorf("无效的 keyevent: %s", parts[2])
-		}
-		publisher := s.publisher()
-		if publisher == nil {
+	if len(parts) >= 3 && parts[0] == "input" && (parts[1] == "keyevent" || parts[1] == "text") {
+		pub := s.publisher()
+		if pub == nil {
 			return fmt.Errorf("WebRTC 服务尚未启动")
 		}
-		return publisher.SendKeyTap(keycode)
-	}
-	if len(parts) >= 3 && parts[0] == "input" && parts[1] == "text" {
-		publisher := s.publisher()
-		if publisher == nil {
-			return fmt.Errorf("WebRTC 服务尚未启动")
+		if parts[1] == "keyevent" {
+			kc, err := strconv.Atoi(parts[2])
+			if err != nil {
+				return fmt.Errorf("无效的 keyevent: %s", parts[2])
+			}
+			return pub.SendKeyTap(kc)
 		}
-		return publisher.SendText(strings.Join(parts[2:], " "))
+		return pub.SendText(strings.Join(parts[2:], " "))
 	}
 	return fmt.Errorf("不支持的命令: %s", command)
 }
 
 func randomToken() (string, error) {
-	var bytes [16]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(bytes[:]), nil
-}
-
-// sdpSections returns only the m-lines and SCTP/DTLS setup lines, which is
-// enough to tell whether a peer accepted the data channel without logging
-// candidates or fingerprints.
-func sdpSections(sdp string) string {
-	var parts []string
-	for _, line := range strings.Split(sdp, "\r\n") {
-		for _, prefix := range []string{"m=", "a=setup:", "a=sctp-port:", "a=max-message-size:"} {
-			if strings.HasPrefix(line, prefix) {
-				parts = append(parts, line)
-				break
-			}
-		}
-	}
-	return strings.Join(parts, " | ")
-}
-
-// candidateSummary counts remote candidates by type and loopback status without
-// logging addresses or ports.
-func candidateSummary(sdp string) string {
-	counts := map[string]int{}
-	for _, line := range strings.Split(sdp, "\r\n") {
-		if !strings.HasPrefix(line, "a=candidate:") {
-			continue
-		}
-		fields := strings.Fields(strings.TrimPrefix(line, "a=candidate:"))
-		if len(fields) < 8 || fields[6] != "typ" {
-			continue
-		}
-		address := fields[4]
-		loopback := strings.HasPrefix(address, "127.") || address == "::1"
-		key := fields[7]
-		if loopback {
-			key += "-loopback"
-		}
-		counts[key]++
-	}
-	var parts []string
-	for _, key := range []string{"host", "host-loopback", "srflx", "prflx", "relay"} {
-		if counts[key] > 0 {
-			parts = append(parts, key+"="+fmt.Sprintf("%d", counts[key]))
-		}
-	}
-	return strings.Join(parts, ",")
+	return hex.EncodeToString(b[:]), nil
 }

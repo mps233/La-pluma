@@ -10,8 +10,6 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-// Message is a channel-agnostic notification payload. The JSON tags match the
-// existing Agent API request/response fields.
 type Message struct {
 	Title   string         `json:"title"`
 	Content string         `json:"content"`
@@ -20,9 +18,6 @@ type Message struct {
 	Image   string         `json:"image,omitempty"`
 }
 
-// SendResult mirrors the Node sendToAll result. Results and Errors are
-// pointers so the disabled-notification response can omit both arrays while a
-// normal send still serializes empty arrays, matching JSON.stringify output.
 type SendResult struct {
 	Success bool             `json:"success"`
 	Message string           `json:"message"`
@@ -30,46 +25,38 @@ type SendResult struct {
 	Errors  *[]ChannelError  `json:"errors,omitempty"`
 }
 
-// ChannelResult records one successful channel delivery.
 type ChannelResult struct {
 	Channel string `json:"channel"`
 	Success bool   `json:"success"`
 }
 
-// ChannelError records one failed channel delivery.
 type ChannelError struct {
 	Channel string `json:"channel"`
 	Error   string `json:"error"`
 }
 
-// TestResult mirrors the Node channel test response.
 type TestResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
 }
 
-// TaskAction is one structured task execution result.
 type TaskAction struct {
 	Task    string `json:"task,omitempty"`
 	Status  string `json:"status,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
-// TaskReport is one drop-reporting provider result.
 type TaskReport struct {
 	Status   string `json:"status,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Message  string `json:"message,omitempty"`
 }
 
-// TaskRecruit is one recruitment summary row.
 type TaskRecruit struct {
 	Tags  string `json:"tags,omitempty"`
 	Stars any    `json:"stars,omitempty"`
 }
 
-// TaskSummary is one per-task summary row. Times, Duration, Medicine and
-// Stone stay untyped because the Node payload accepts string or number.
 type TaskSummary struct {
 	Task     string        `json:"task,omitempty"`
 	Stage    string        `json:"stage,omitempty"`
@@ -82,34 +69,24 @@ type TaskSummary struct {
 	Infrast  string        `json:"infrast,omitempty"`
 }
 
-// TaskInfo is the scheduler-facing task completion payload.
 type TaskInfo struct {
 	TaskName     string
 	TotalTasks   int
 	SuccessTasks int
 	FailedTasks  int
 	SkippedTasks int
-	// Duration is milliseconds, matching the Node scheduler payload.
-	Duration   float64
-	Errors     []any
-	Skipped    []any
-	Summaries  []TaskSummary
-	Actions    []TaskAction
-	Reports    []TaskReport
-	Warnings   []any
-	Screenshot *string
+	Duration     float64
+	Errors       []any
+	Skipped      []any
+	Summaries    []TaskSummary
+	Actions      []TaskAction
+	Reports      []TaskReport
+	Warnings     []any
+	Screenshot   *string
 }
 
-var levelEmojis = map[string]string{
-	"info":    "ℹ️",
-	"success": "✅",
-	"warning": "⚠️",
-	"error":   "❌",
-}
+var levelEmojis = map[string]string{"info": "ℹ️", "success": "✅", "warning": "⚠️", "error": "❌"}
 
-// FormatTelegramMessage formats a Telegram Markdown message exactly like
-// formatTelegramMessage in notificationService.ts. Data entries are emitted in
-// sorted key order for deterministic Go output.
 func FormatTelegramMessage(title, content, level string, data map[string]any, now time.Time) string {
 	if now.IsZero() {
 		now = time.Now()
@@ -118,250 +95,207 @@ func FormatTelegramMessage(title, content, level string, data map[string]any, no
 	if !ok {
 		emoji = levelEmojis["info"]
 	}
-	text := emoji + " *" + title + "*\n\n" + content
+	var b strings.Builder
+	b.WriteString(emoji + " *" + title + "*\n\n" + content)
 	if data != nil {
-		text += "\n\n📊 *详细信息*"
+		b.WriteString("\n\n📊 *详细信息*")
 		keys := make([]string, 0, len(data))
-		for key := range data {
-			keys = append(keys, key)
+		for k := range data {
+			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		for _, key := range keys {
-			text += "\n• " + key + ": " + jsval.StringJSON(data[key])
+		for _, k := range keys {
+			b.WriteString("\n• " + k + ": " + jsval.StringJSON(data[k]))
 		}
 	}
-	return text + "\n\n🕐 " + formatTelegramTime(now)
+	b.WriteString("\n\n🕐 " + formatTelegramTime(now))
+	return b.String()
 }
 
-// BuildTaskCompletionMessage ports buildTaskCompletionMessage. It never fails:
-// malformed legacy entries are rendered as faithfully as the Node formatter.
+func itemTask(value any) (string, bool) {
+	if s, ok := value.(string); ok {
+		return s, true
+	}
+	if rec := jsval.Record(value); rec != nil {
+		task, ok := rec["task"].(string)
+		return task, ok
+	}
+	return "", false
+}
+
 func BuildTaskCompletionMessage(info TaskInfo) Message {
 	taskName := info.TaskName
 	if taskName == "" {
 		taskName = "自动化任务"
 	}
-	actions := info.Actions
-	reports := info.Reports
-	warnings := info.Warnings
-	skipped := info.Skipped
-	errorsList := info.Errors
-	summaries := info.Summaries
-
-	hasStructuredFailure := false
-	for _, action := range actions {
-		if action.Status == "failed" {
-			hasStructuredFailure = true
-			break
+	hasFailure, hasSkip, failedReports := info.FailedTasks > 0, info.SkippedTasks > 0, 0
+	represented := make(map[string]bool, len(info.Actions))
+	for _, a := range info.Actions {
+		if a.Status == "failed" {
+			hasFailure = true
+		}
+		if a.Status == "skipped" {
+			hasSkip = true
+		}
+		if a.Task != "" {
+			represented[a.Task] = true
 		}
 	}
-	if !hasStructuredFailure {
-		for _, report := range reports {
-			if report.Status == "failed" {
-				hasStructuredFailure = true
-				break
-			}
-		}
-	}
-	hasStructuredSkip := false
-	for _, action := range actions {
-		if action.Status == "skipped" {
-			hasStructuredSkip = true
-			break
+	for _, r := range info.Reports {
+		if r.Status == "failed" {
+			hasFailure = true
+			failedReports++
 		}
 	}
 
-	hasFailure := info.FailedTasks > 0 || hasStructuredFailure
-	hasSkip := info.SkippedTasks > 0 || hasStructuredSkip
-
-	level := "success"
-	title := "任务完成"
+	level, title := "success", "任务完成"
 	switch {
 	case hasFailure && hasSkip:
-		level = "warning"
-		title = "任务完成（部分失败/跳过）"
+		level, title = "warning", "任务完成（部分失败/跳过）"
 	case hasFailure:
-		level = "warning"
-		title = "任务完成（部分失败）"
+		level, title = "warning", "任务完成（部分失败）"
 	case hasSkip:
-		level = "info"
-		title = "任务完成（部分跳过）"
+		level, title = "info", "任务完成（部分跳过）"
 	}
 
-	var content strings.Builder
-	content.WriteString("*" + taskName + "* 执行完成")
+	var b strings.Builder
+	b.WriteString("*" + taskName + "* 执行完成")
 
-	if len(actions) > 0 {
-		statusIcons := map[string]string{"success": "✅", "skipped": "⏭️", "failed": "❌"}
-		content.WriteString("\n\n🔎 *执行结果*")
-		for _, action := range actions {
-			icon, ok := statusIcons[action.Status]
-			if !ok {
+	if len(info.Actions) > 0 {
+		icons := map[string]string{"success": "✅", "skipped": "⏭️", "failed": "❌"}
+		b.WriteString("\n\n🔎 *执行结果*")
+		for _, a := range info.Actions {
+			icon := icons[a.Status]
+			if icon == "" {
 				icon = "•"
 			}
-			taskLabel := ""
-			if action.Task != "" {
-				taskLabel = action.Task + ": "
+			label := ""
+			if a.Task != "" {
+				label = a.Task + ": "
 			}
-			message := action.Message
-			if message == "" {
-				message = "状态未知"
+			msg := a.Message
+			if msg == "" {
+				msg = "状态未知"
 			}
-			content.WriteString("\n" + icon + " " + taskLabel + message)
+			b.WriteString("\n" + icon + " " + label + msg)
 		}
 	}
-
-	if len(reports) > 0 {
-		providerLabels := map[string]string{"penguin": "企鹅物流", "yituliu": "一图流"}
-		content.WriteString("\n\n📡 *掉落汇报*")
-		for _, report := range reports {
+	if len(info.Reports) > 0 {
+		labels := map[string]string{"penguin": "企鹅物流", "yituliu": "一图流"}
+		b.WriteString("\n\n📡 *掉落汇报*")
+		for _, r := range info.Reports {
 			icon := "❌"
-			if report.Status == "success" {
+			if r.Status == "success" {
 				icon = "✅"
 			}
-			provider := providerLabels[report.Provider]
+			provider := labels[r.Provider]
 			if provider == "" {
-				provider = report.Provider
+				provider = r.Provider
 			}
 			if provider == "" {
 				provider = "未知平台"
 			}
-			message := report.Message
-			if message == "" {
-				message = "状态未知"
+			msg := r.Message
+			if msg == "" {
+				msg = "状态未知"
 			}
-			content.WriteString("\n" + icon + " " + provider + ": " + message)
+			b.WriteString("\n" + icon + " " + provider + ": " + msg)
 		}
 	}
-
-	if len(warnings) > 0 {
-		content.WriteString("\n\n⚠️ *执行提示*")
-		for _, warning := range warnings {
-			content.WriteString("\n• " + jsval.StringJSON(warning))
+	if len(info.Warnings) > 0 {
+		b.WriteString("\n\n⚠️ *执行提示*")
+		for _, w := range info.Warnings {
+			b.WriteString("\n• " + jsval.StringJSON(w))
 		}
 	}
-
-	if len(summaries) > 0 {
-		content.WriteString("\n\n📋 *任务总结*")
-		for _, summary := range summaries {
-			content.WriteString("\n\n*" + summary.Task + "*")
-			if summary.Stage != "" {
-				content.WriteString("\n• 关卡: " + summary.Stage)
-				if jsval.Truthy(summary.Times) {
-					content.WriteString("\n• 次数: " + jsval.StringJSON(summary.Times))
+	if len(info.Summaries) > 0 {
+		b.WriteString("\n\n📋 *任务总结*")
+		for _, s := range info.Summaries {
+			b.WriteString("\n\n*" + s.Task + "*")
+			if s.Stage != "" {
+				b.WriteString("\n• 关卡: " + s.Stage)
+				if jsval.Truthy(s.Times) {
+					b.WriteString("\n• 次数: " + jsval.StringJSON(s.Times))
 				}
-				if jsval.Truthy(summary.Duration) {
-					content.WriteString("\n• 耗时: " + jsval.StringJSON(summary.Duration))
+				if jsval.Truthy(s.Duration) {
+					b.WriteString("\n• 耗时: " + jsval.StringJSON(s.Duration))
 				}
-				if jsval.Truthy(summary.Medicine) && jsval.StringJSON(summary.Medicine) != "0" {
-					content.WriteString("\n• 理智药: " + jsval.StringJSON(summary.Medicine))
+				if jsval.Truthy(s.Medicine) && jsval.StringJSON(s.Medicine) != "0" {
+					b.WriteString("\n• 理智药: " + jsval.StringJSON(s.Medicine))
 				}
-				if jsval.Truthy(summary.Stone) && jsval.StringJSON(summary.Stone) != "0" {
-					content.WriteString("\n• 源石: " + jsval.StringJSON(summary.Stone))
+				if jsval.Truthy(s.Stone) && jsval.StringJSON(s.Stone) != "0" {
+					b.WriteString("\n• 源石: " + jsval.StringJSON(s.Stone))
 				}
-				if summary.Drops != "" {
-					content.WriteString("\n• 掉落: " + summary.Drops)
-				}
-			}
-			if summary.Recruits != nil {
-				content.WriteString("\n• 公招结果:")
-				for _, recruit := range summary.Recruits {
-					content.WriteString("\n  - [" + recruit.Tags + "] → " + jsval.StringJSON(recruit.Stars) + "⭐")
+				if s.Drops != "" {
+					b.WriteString("\n• 掉落: " + s.Drops)
 				}
 			}
-			if summary.Infrast != "" {
-				content.WriteString("\n• " + summary.Infrast)
+			if s.Recruits != nil {
+				b.WriteString("\n• 公招结果:")
+				for _, r := range s.Recruits {
+					b.WriteString("\n  - [" + r.Tags + "] → " + jsval.StringJSON(r.Stars) + "⭐")
+				}
+			}
+			if s.Infrast != "" {
+				b.WriteString("\n• " + s.Infrast)
 			}
 		}
 	}
 
-	representedTasks := make(map[string]bool, len(actions))
-	for _, action := range actions {
-		if action.Task != "" {
-			representedTasks[action.Task] = true
+	unrepresented := func(items []any) []any {
+		out := make([]any, 0, len(items))
+		for _, item := range items {
+			if task, ok := itemTask(item); !ok || task == "" || !represented[task] {
+				out = append(out, item)
+			}
 		}
+		return out
 	}
-
-	remainingSkipped := make([]any, 0, len(skipped))
-	for _, item := range skipped {
-		task, hasTask := itemTask(item)
-		if !hasTask || task == "" || !representedTasks[task] {
-			remainingSkipped = append(remainingSkipped, item)
-		}
-	}
-	if len(remainingSkipped) > 0 {
-		content.WriteString("\n\n⏭️ *跳过任务*")
-		for _, item := range remainingSkipped {
+	if skipped := unrepresented(info.Skipped); len(skipped) > 0 {
+		b.WriteString("\n\n⏭️ *跳过任务*")
+		for _, item := range skipped {
 			if text, ok := item.(string); ok {
-				content.WriteString("\n• " + text)
-				continue
-			}
-			record := jsval.Record(item)
-			if record == nil {
-				continue
-			}
-			taskText := ""
-			if jsval.Truthy(record["task"]) {
-				taskText = jsval.StringJSON(record["task"])
-			}
-			line := "\n• " + taskText
-			if jsval.Truthy(record["reason"]) {
-				line += " - " + jsval.StringJSON(record["reason"])
-			}
-			content.WriteString(line)
-		}
-	}
-
-	remainingErrors := make([]any, 0, len(errorsList))
-	for _, item := range errorsList {
-		task, hasTask := itemTask(item)
-		if !hasTask || task == "" || !representedTasks[task] {
-			remainingErrors = append(remainingErrors, item)
-		}
-	}
-	if len(remainingErrors) > 0 {
-		content.WriteString("\n\n❌ *失败任务*")
-		for _, item := range remainingErrors {
-			if record := jsval.Record(item); record != nil && jsval.Truthy(record["task"]) {
-				line := "\n• " + jsval.StringJSON(record["task"])
-				if jsval.Truthy(record["error"]) {
-					line += " - " + jsval.StringJSON(record["error"])
+				b.WriteString("\n• " + text)
+			} else if rec := jsval.Record(item); rec != nil {
+				line := "\n• "
+				if jsval.Truthy(rec["task"]) {
+					line += jsval.StringJSON(rec["task"])
 				}
-				content.WriteString(line)
+				if jsval.Truthy(rec["reason"]) {
+					line += " - " + jsval.StringJSON(rec["reason"])
+				}
+				b.WriteString(line)
+			}
+		}
+	}
+	if errs := unrepresented(info.Errors); len(errs) > 0 {
+		b.WriteString("\n\n❌ *失败任务*")
+		for _, item := range errs {
+			if rec := jsval.Record(item); rec != nil && jsval.Truthy(rec["task"]) {
+				line := "\n• " + jsval.StringJSON(rec["task"])
+				if jsval.Truthy(rec["error"]) {
+					line += " - " + jsval.StringJSON(rec["error"])
+				}
+				b.WriteString(line)
 				continue
 			}
-			content.WriteString("\n• " + jsval.StringJSON(item))
+			b.WriteString("\n• " + jsval.StringJSON(item))
 		}
 	}
 
-	data := map[string]any{
-		"总任务数": info.TotalTasks,
-		"成功":   info.SuccessTasks,
-	}
+	data := map[string]any{"总任务数": info.TotalTasks, "成功": info.SuccessTasks, "耗时": fmt.Sprintf("%d 秒", int64(math.Floor(info.Duration/1000)))}
 	if info.SkippedTasks > 0 {
 		data["跳过"] = info.SkippedTasks
 	}
 	if info.FailedTasks > 0 {
 		data["失败"] = info.FailedTasks
 	}
-	failedReports := 0
-	for _, report := range reports {
-		if report.Status == "failed" {
-			failedReports++
-		}
-	}
 	if failedReports > 0 {
 		data["汇报失败"] = failedReports
 	}
-	data["耗时"] = fmt.Sprintf("%d 秒", int64(math.Floor(info.Duration/1000)))
-
-	message := Message{
-		Title:   title,
-		Content: content.String(),
-		Level:   level,
-		Data:    data,
-	}
+	msg := Message{Title: title, Content: b.String(), Level: level, Data: data}
 	if info.Screenshot != nil {
-		message.Image = *info.Screenshot
+		msg.Image = *info.Screenshot
 	}
-	return message
+	return msg
 }

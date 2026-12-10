@@ -3,38 +3,54 @@
 // actions and generated operations cannot drift apart.
 package contract
 
+import "maps"
+
 // APIVersion is the Agent API contract version.
 const APIVersion = "2026-07-12"
 
+var agentTaskCommands = []string{
+	"startup", "closedown", "fight", "infrast", "recruit", "mall", "award",
+	"copilot", "ssscopilot", "paradoxcopilot", "roguelike", "reclamation",
+	"depot", "operbox", "activity", "run", "list",
+}
+
+// AgentTaskCommands returns the ordered task commands accepted by run_task.
+func AgentTaskCommands() []string { return append([]string(nil), agentTaskCommands...) }
+
 // Safety describes the side-effect profile of an operation.
 type Safety struct {
-	Level                   string
-	RiskLevel               string
-	ReadOnly                bool
-	Idempotent              bool
-	MutatesDevice           bool
-	Destructive             bool
-	ConfirmationRequired    bool
-	ConfirmationRecommended bool
-	SideEffects             []string
+	Level                   string   `json:"level"`
+	RiskLevel               string   `json:"riskLevel"`
+	ReadOnly                bool     `json:"readOnly"`
+	Idempotent              bool     `json:"idempotent"`
+	MutatesDevice           bool     `json:"mutatesDevice"`
+	Destructive             bool     `json:"destructive"`
+	ConfirmationRequired    bool     `json:"confirmationRequired"`
+	ConfirmationRecommended bool     `json:"confirmationRecommended"`
+	SideEffects             []string `json:"sideEffects"`
+}
+
+type paramSpec struct {
+	Supported bool   `json:"supported"`
+	Parameter string `json:"parameter,omitempty"`
+	Default   *bool  `json:"default,omitempty"`
 }
 
 // Execution describes how an operation runs, how it can be polled or stopped,
 // and which idempotency guarantees it provides.
 type Execution struct {
-	Mode                       string
-	SupportsDryRun             bool
-	DryRunParameter            *string
-	SupportsWaitForCompletion  bool
-	WaitForCompletionParameter *string
-	WaitForCompletionDefault   *bool
-	PollAction                 *string
-	StopAction                 *string
-	PreflightAction            *string
-	ConflictsWith              []string
-	ProducesRun                bool
-	RunLookupAction            *string
-	Idempotency                map[string]any
+	Mode                      string         `json:"mode"`
+	SupportsDryRun            bool           `json:"supportsDryRun"`
+	DryRun                    paramSpec      `json:"dryRun"`
+	SupportsWaitForCompletion bool           `json:"supportsWaitForCompletion"`
+	WaitForCompletion         paramSpec      `json:"waitForCompletion"`
+	PollAction                string         `json:"pollAction,omitempty"`
+	StopAction                string         `json:"stopAction,omitempty"`
+	PreflightAction           string         `json:"preflightAction,omitempty"`
+	ConflictsWith             []string       `json:"conflictsWith,omitempty"`
+	ProducesRun               bool           `json:"producesRun,omitempty"`
+	RunLookupAction           string         `json:"runLookupAction,omitempty"`
+	Idempotency               map[string]any `json:"idempotency,omitempty"`
 }
 
 // Operation is one Agent API action contract.
@@ -53,334 +69,140 @@ type Operation struct {
 	PathSchema   map[string]any
 }
 
-type safetyOptions struct {
-	readOnly                *bool
-	idempotent              *bool
-	mutatesDevice           *bool
-	destructive             *bool
-	confirmationRequired    *bool
-	confirmationRecommended *bool
+type schema = map[string]any
+
+const (
+	flagIdempotent uint8 = 1 << iota
+	flagMutatesDevice
+	flagDestructive
+)
+
+func readOnly() Safety {
+	return Safety{Level: "read-only", RiskLevel: "read-only", ReadOnly: true, Idempotent: true, SideEffects: []string{}}
 }
 
-type executionOptions struct {
-	mode              string
-	dryRun            bool
-	waitForCompletion bool
-	pollAction        *string
-	stopAction        *string
-	preflightAction   *string
-	conflictsWith     []string
-	producesRun       bool
-	idempotency       map[string]any
-}
-
-func boolPtr(value bool) *bool {
-	return &value
-}
-
-func stringPtr(value string) *string {
-	return &value
-}
-
-func resolveBool(override *bool, fallback bool) bool {
-	if override != nil {
-		return *override
-	}
-	return fallback
-}
-
-func safety(level string, options safetyOptions) Safety {
-	sideEffects := []string{}
+func lowRisk(flags uint8, effects ...string) Safety {
 	return Safety{
-		Level:                   level,
-		RiskLevel:               level,
-		ReadOnly:                resolveBool(options.readOnly, level == "read-only"),
-		Idempotent:              resolveBool(options.idempotent, level == "read-only"),
-		MutatesDevice:           resolveBool(options.mutatesDevice, level == "consequential"),
-		Destructive:             resolveBool(options.destructive, false),
-		ConfirmationRequired:    resolveBool(options.confirmationRequired, level == "consequential"),
-		ConfirmationRecommended: resolveBool(options.confirmationRecommended, false),
-		SideEffects:             sideEffects,
+		Level: "low-risk-write", RiskLevel: "low-risk-write",
+		Idempotent: flags&flagIdempotent != 0, MutatesDevice: flags&flagMutatesDevice != 0,
+		Destructive: flags&flagDestructive != 0, SideEffects: effects,
 	}
 }
 
-func readOnlySafety() Safety {
-	return safety("read-only", safetyOptions{})
-}
-
-func lowRiskWriteSafety(sideEffects []string, options safetyOptions) Safety {
-	return safetyWithSideEffects("low-risk-write", sideEffects, options)
-}
-
-func safetyWithSideEffects(level string, sideEffects []string, options safetyOptions) Safety {
-	result := safety(level, options)
-	if sideEffects != nil {
-		result.SideEffects = append([]string{}, sideEffects...)
-	}
-	return result
-}
-
-func consequentialSafety(sideEffects []string, options safetyOptions) Safety {
-	enabled := true
-	if options.confirmationRequired == nil {
-		options.confirmationRequired = &enabled
-	}
-	if options.confirmationRecommended == nil {
-		options.confirmationRecommended = &enabled
-	}
-	if options.mutatesDevice == nil {
-		options.mutatesDevice = &enabled
-	}
-	return safetyWithSideEffects("consequential", sideEffects, options)
-}
-
-func defaultExecution() Execution {
-	return execution(executionOptions{})
-}
-
-func execution(options executionOptions) Execution {
-	if options.mode == "" {
-		options.mode = "request-response"
-	}
-	result := Execution{
-		Mode:                      options.mode,
-		SupportsDryRun:            options.dryRun,
-		SupportsWaitForCompletion: options.waitForCompletion,
-		PollAction:                options.pollAction,
-		StopAction:                options.stopAction,
-		PreflightAction:           options.preflightAction,
-		ProducesRun:               options.producesRun,
-	}
-	if options.dryRun {
-		result.DryRunParameter = stringPtr("dryRun")
-	}
-	if options.waitForCompletion {
-		result.WaitForCompletionParameter = stringPtr("waitForCompletion")
-		result.WaitForCompletionDefault = boolPtr(true)
-	}
-	if len(options.conflictsWith) != 0 {
-		result.ConflictsWith = append([]string{}, options.conflictsWith...)
-	}
-	if options.producesRun {
-		result.RunLookupAction = stringPtr("get_run")
-	}
-	if options.idempotency != nil {
-		result.Idempotency = options.idempotency
-	}
-	return result
-}
-
-func idempotencyPolicy(appliesWhen map[string]any) map[string]any {
-	policy := map[string]any{
-		"supported":        true,
-		"required":         false,
-		"header":           "Idempotency-Key",
-		"scope":            "local-instance",
-		"namespace":        "operationId",
-		"survivesRestart":  true,
-		"restartBehavior":  "active-runs-become-interrupted",
-		"retentionSeconds": 24 * 60 * 60,
-		"retentionMode":    "up-to",
-		"maxTerminalRuns":  500,
-	}
-	if appliesWhen != nil {
-		policy["appliesWhen"] = cloneValue(appliesWhen)
-	}
-	return policy
-}
-
-func operation(id, method, path, description string) Operation {
-	return Operation{
-		ID:          id,
-		Method:      method,
-		Path:        path,
-		Description: description,
-		Advertised:  true,
-		Tags:        []string{"Agent"},
-		Safety:      readOnlySafety(),
-		Execution:   defaultExecution(),
+func consequential(effects ...string) Safety {
+	return Safety{
+		Level: "consequential", RiskLevel: "consequential",
+		MutatesDevice: true, ConfirmationRequired: true, ConfirmationRecommended: true, SideEffects: effects,
 	}
 }
 
-func (o Operation) withTags(tags ...string) Operation {
-	o.Tags = tags
-	return o
+func normalizeExecution(exec Execution) Execution {
+	if exec.Mode == "" {
+		exec.Mode = "request-response"
+	}
+	if exec.SupportsDryRun {
+		exec.DryRun = paramSpec{Supported: true, Parameter: "dryRun"}
+	}
+	if exec.SupportsWaitForCompletion {
+		t := true
+		exec.WaitForCompletion = paramSpec{Supported: true, Parameter: "waitForCompletion", Default: &t}
+	}
+	if exec.ProducesRun && exec.RunLookupAction == "" {
+		exec.RunLookupAction = "get_run"
+	}
+	return exec
 }
 
-func (o Operation) hidden() Operation {
-	o.Advertised = false
-	return o
+func runExec(mode string, dryRun, wait, liveOnly, conflict bool, preflight string) Execution {
+	idem := schema{
+		"supported": true, "required": false, "header": "Idempotency-Key", "scope": "local-instance",
+		"namespace": "operationId", "survivesRestart": true, "restartBehavior": "active-runs-become-interrupted",
+		"retentionSeconds": 24 * 60 * 60, "retentionMode": "up-to", "maxTerminalRuns": 500,
+	}
+	if liveOnly {
+		idem["appliesWhen"] = schema{"dryRun": false}
+	}
+	e := Execution{
+		Mode: mode, SupportsDryRun: dryRun, SupportsWaitForCompletion: wait,
+		PollAction: "get_current_run", StopAction: "stop_task", PreflightAction: preflight,
+		ProducesRun: true, Idempotency: idem,
+	}
+	if conflict {
+		e.ConflictsWith = []string{"maa-execution"}
+	}
+	return e
 }
 
-func (o Operation) withSafety(value Safety) Operation {
-	o.Safety = value
-	return o
+func maintenanceExec() Execution { return runExec("", true, false, false, false, "") }
+func masteryExec() Execution {
+	return Execution{Mode: "sync-or-background", PollAction: "get_mastery_status", StopAction: "stop_mastery_campaign", ConflictsWith: []string{"maa-execution"}}
 }
 
-func (o Operation) withExecution(value Execution) Operation {
-	o.Execution = value
-	return o
+func obj(props schema, req ...string) schema {
+	s := schema{"type": "object", "properties": props}
+	if len(req) > 0 {
+		s["required"] = req
+	}
+	return s
 }
 
-func (o Operation) withResponseKind(value string) Operation {
-	o.ResponseKind = value
-	return o
+func objAdd(props schema, additional bool, req ...string) schema {
+	s := obj(props, req...)
+	s["additionalProperties"] = additional
+	return s
 }
 
-func (o Operation) withBodySchema(value map[string]any) Operation {
-	o.BodySchema = value
-	return o
+func defProp(typ string, def any, desc ...string) schema {
+	s := schema{"type": typ, "default": def}
+	if len(desc) > 0 {
+		s["description"] = desc[0]
+	}
+	return s
 }
 
-func (o Operation) withQuerySchema(value map[string]any) Operation {
-	o.QuerySchema = value
-	return o
+func numRange(min, max int, def ...int) schema {
+	s := schema{"type": "number", "minimum": min, "maximum": max}
+	if len(def) > 0 {
+		s["default"] = def[0]
+	}
+	return s
 }
 
-func (o Operation) withPathSchema(value map[string]any) Operation {
-	o.PathSchema = value
-	return o
+func str() schema                          { return schema{"type": "string"} }
+func strDesc(d string) schema              { return schema{"type": "string", "description": d} }
+func strFmt(f string) schema               { return schema{"type": "string", "format": f} }
+func strEnum(v ...string) schema           { return schema{"type": "string", "enum": v} }
+func boolProp() schema                     { return schema{"type": "boolean"} }
+func boolDef(def bool, d ...string) schema { return defProp("boolean", def, d...) }
+func deviceIDProp(d ...string) schema      { return defProp("string", "mumu-la-pluma", d...) }
+func freeObj() schema                      { return schema{"type": "object", "additionalProperties": true} }
+func arr(items schema) schema              { return schema{"type": "array", "items": items} }
+func dryRunBody() schema                   { return obj(schema{"dryRun": boolDef(false)}) }
+func idPath() schema                       { return obj(schema{"id": str()}, "id") }
+func runIDProp() schema {
+	return schema{"type": "string", "format": "uuid", "description": "Server-generated id for one Agent API execution."}
+}
+func runIDPath() schema { return obj(schema{"runId": runIDProp()}, "runId") }
+func intOrStr(def int, d string) schema {
+	return schema{"type": []string{"integer", "string"}, "default": def, "description": d}
 }
 
-func cloneValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		result := make(map[string]any, len(typed))
-		for key, item := range typed {
-			result[key] = cloneValue(item)
-		}
-		return result
-	case []any:
-		result := make([]any, len(typed))
-		for index, item := range typed {
-			result[index] = cloneValue(item)
-		}
-		return result
-	case []string:
-		return append([]string{}, typed...)
-	case map[string]string:
-		result := make(map[string]string, len(typed))
-		for key, item := range typed {
-			result[key] = item
-		}
-		return result
-	default:
-		return value
-	}
+func profileIDProp() schema {
+	return schema{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "default": "default", "description": "Saved connection profile id. Explicit connection fields override values loaded from this profile."}
 }
 
-func cloneMap(value map[string]any) map[string]any {
-	if value == nil {
-		return nil
-	}
-	result := make(map[string]any, len(value))
-	for key, item := range value {
-		result[key] = cloneValue(item)
-	}
-	return result
+func idempotencyKeyProp() schema {
+	return schema{"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._~:-]{0,127}$", "description": "Client-generated key that identifies one logical execution request."}
 }
 
-func cloneStringPtr(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	return stringPtr(*value)
+func connObj(extra schema, req ...string) schema {
+	props := schema{"profileId": profileIDProp(), "adbPath": str(), "address": str()}
+	maps.Copy(props, extra)
+	return obj(props, req...)
 }
 
-func cloneBoolPtr(value *bool) *bool {
-	if value == nil {
-		return nil
-	}
-	return boolPtr(*value)
-}
-
-func cloneOperation(source Operation) Operation {
-	result := source
-	result.Tags = append([]string{}, source.Tags...)
-	result.Safety.SideEffects = append([]string{}, source.Safety.SideEffects...)
-	result.Execution.ConflictsWith = append([]string(nil), source.Execution.ConflictsWith...)
-	result.Execution.DryRunParameter = cloneStringPtr(source.Execution.DryRunParameter)
-	result.Execution.WaitForCompletionParameter = cloneStringPtr(source.Execution.WaitForCompletionParameter)
-	result.Execution.WaitForCompletionDefault = cloneBoolPtr(source.Execution.WaitForCompletionDefault)
-	result.Execution.PollAction = cloneStringPtr(source.Execution.PollAction)
-	result.Execution.StopAction = cloneStringPtr(source.Execution.StopAction)
-	result.Execution.PreflightAction = cloneStringPtr(source.Execution.PreflightAction)
-	result.Execution.RunLookupAction = cloneStringPtr(source.Execution.RunLookupAction)
-	result.Execution.Idempotency = cloneMap(source.Execution.Idempotency)
-	result.BodySchema = cloneMap(source.BodySchema)
-	result.QuerySchema = cloneMap(source.QuerySchema)
-	result.PathSchema = cloneMap(source.PathSchema)
-	return result
-}
-
-func safetyValue(source Safety) map[string]any {
-	sideEffects := source.SideEffects
-	if sideEffects == nil {
-		sideEffects = []string{}
-	}
-	return map[string]any{
-		"level":                   source.Level,
-		"riskLevel":               source.RiskLevel,
-		"readOnly":                source.ReadOnly,
-		"idempotent":              source.Idempotent,
-		"mutatesDevice":           source.MutatesDevice,
-		"destructive":             source.Destructive,
-		"confirmationRequired":    source.ConfirmationRequired,
-		"confirmationRecommended": source.ConfirmationRecommended,
-		"sideEffects":             append([]string{}, sideEffects...),
-	}
-}
-
-func executionValue(source Execution) map[string]any {
-	dryRun := map[string]any{"supported": source.SupportsDryRun}
-	if source.DryRunParameter != nil {
-		dryRun["parameter"] = *source.DryRunParameter
-	}
-	waitForCompletion := map[string]any{"supported": source.SupportsWaitForCompletion}
-	if source.WaitForCompletionParameter != nil {
-		waitForCompletion["parameter"] = *source.WaitForCompletionParameter
-	}
-	if source.WaitForCompletionDefault != nil {
-		waitForCompletion["default"] = *source.WaitForCompletionDefault
-	}
-
-	result := map[string]any{
-		"mode":                      source.Mode,
-		"supportsDryRun":            source.SupportsDryRun,
-		"dryRun":                    dryRun,
-		"supportsWaitForCompletion": source.SupportsWaitForCompletion,
-		"waitForCompletion":         waitForCompletion,
-	}
-	if source.PollAction != nil {
-		result["pollAction"] = *source.PollAction
-	}
-	if source.StopAction != nil {
-		result["stopAction"] = *source.StopAction
-	}
-	if source.PreflightAction != nil {
-		result["preflightAction"] = *source.PreflightAction
-	}
-	if len(source.ConflictsWith) != 0 {
-		result["conflictsWith"] = append([]string{}, source.ConflictsWith...)
-	}
-	if source.ProducesRun {
-		result["producesRun"] = true
-		if source.RunLookupAction != nil {
-			result["runLookupAction"] = *source.RunLookupAction
-		} else {
-			result["runLookupAction"] = "get_run"
-		}
-	}
-	if source.Idempotency != nil {
-		result["idempotency"] = cloneMap(source.Idempotency)
-	}
-	return result
-}
-
-func idempotencySupported(source Execution) bool {
-	if source.Idempotency == nil {
-		return false
-	}
-	supported, _ := source.Idempotency["supported"].(bool)
-	return supported
+func clientObj(extra schema) schema {
+	props := schema{"profileId": profileIDProp(), "clientType": str()}
+	maps.Copy(props, extra)
+	return obj(props)
 }

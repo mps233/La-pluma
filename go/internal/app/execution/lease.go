@@ -2,6 +2,8 @@ package execution
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"os"
@@ -66,17 +68,10 @@ func NewManager(lockPath, host string, logger *slog.Logger) *Manager {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Manager{
-		lockPath: lockPath,
-		host:     host,
-		logger:   logger,
-		now:      func() time.Time { return time.Now().UTC() },
-	}
+	return &Manager{lockPath: lockPath, host: host, logger: logger, now: func() time.Time { return time.Now().UTC() }}
 }
 
-// Acquire takes the single MAA execution lease. The returned lease must be
-// passed explicitly to the MAA runner; do not use ambient context for it.
-func (m *Manager) Acquire(ctx context.Context, request Request) (*Lease, error) {
+func (m *Manager) Acquire(ctx context.Context, req Request) (*Lease, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -88,33 +83,27 @@ func (m *Manager) Acquire(ctx context.Context, request Request) (*Lease, error) 
 	if m.active != nil && !m.active.released {
 		return nil, busyError(&m.active.Owner)
 	}
-
 	if err := jsonstore.EnsureDir(filepath.Dir(m.lockPath)); err != nil {
 		return nil, apperrors.WithStatus("MAA_EXECUTION_LOCK_FAILED", "无法创建 MAA 执行锁目录", 500, true, map[string]any{"error": err.Error()})
 	}
-
 	token, err := newToken()
 	if err != nil {
 		return nil, apperrors.WithStatus("MAA_EXECUTION_LOCK_FAILED", "无法创建 MAA 执行锁", 500, true, nil)
 	}
-	owner := Owner{
-		Version:   leaseVersion,
-		Token:     token,
-		PID:       os.Getpid(),
-		Host:      m.host,
-		Source:    defaultString(request.Source, "maa-command"),
-		TaskName:  request.TaskName,
-		Command:   request.Command,
-		RunID:     request.RunID,
-		StartedAt: m.now().UTC().Format(time.RFC3339Nano),
+	source := req.Source
+	if source == "" {
+		source = "maa-command"
 	}
-
-	for attempt := 0; attempt < 3; attempt++ {
+	owner := Owner{
+		Version: leaseVersion, Token: token, PID: os.Getpid(), Host: m.host, Source: source,
+		TaskName: req.TaskName, Command: req.Command, RunID: req.RunID, StartedAt: m.now().UTC().Format(time.RFC3339Nano),
+	}
+	for range 3 {
 		current, state := m.readLocked()
 		switch state {
 		case lockMissing:
 			if err := m.publishLocked(owner); err != nil {
-				if isExist(err) {
+				if os.IsExist(err) {
 					continue
 				}
 				return nil, apperrors.WithStatus("MAA_EXECUTION_LOCK_FAILED", "无法发布 MAA 执行锁", 500, true, map[string]any{"error": err.Error()})
@@ -128,8 +117,10 @@ func (m *Manager) Acquire(ctx context.Context, request Request) (*Lease, error) 
 			if current.Host != m.host || processAlive(current.PID) {
 				return nil, busyError(current)
 			}
-			if err := m.removeIfMatchesLocked(*current); err != nil {
-				m.logger.Warn("remove stale MAA lease", "error", err)
+			if cur, st := m.readLocked(); st == lockPresent && cur.Token == current.Token {
+				if err := os.Remove(m.lockPath); err != nil {
+					m.logger.Warn("remove stale MAA lease", "error", err)
+				}
 			}
 		}
 	}
@@ -147,17 +138,13 @@ func (l *Lease) Release() error {
 	}
 	l.released = true
 	l.mu.Unlock()
-	return l.manager.release(l)
-}
-
-func (m *Manager) release(lease *Lease) error {
+	m := l.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.active == lease {
+	if m.active == l {
 		m.active = nil
 	}
-	current, state := m.readLocked()
-	if state == lockPresent && current.Token == lease.Owner.Token {
+	if cur, st := m.readLocked(); st == lockPresent && cur.Token == l.Owner.Token {
 		if err := os.Remove(m.lockPath); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -167,34 +154,33 @@ func (m *Manager) release(lease *Lease) error {
 
 func (m *Manager) CloseAdmission(reason string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.admissionClosed = true
-	m.admissionReason = reason
+	m.admissionClosed, m.admissionReason = true, reason
+	m.mu.Unlock()
 }
 
 func (m *Manager) Status() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	owner, state := m.readLocked()
-	snapshot := Snapshot{LockPath: m.lockPath}
+	s := Snapshot{LockPath: m.lockPath}
 	switch state {
 	case lockMissing:
-		snapshot.State = "free"
+		s.State = "free"
 	case lockInvalid, lockUnreadable:
-		snapshot.State = "unknown"
+		s.State = "unknown"
 	case lockPresent:
 		if owner.Host != m.host || processAlive(owner.PID) {
-			snapshot.State = "held"
+			s.State = "held"
 		} else {
-			snapshot.State = "stale"
+			s.State = "stale"
 		}
-		snapshot.Owner = owner
+		s.Owner = owner
 	}
-	return snapshot
+	return s
 }
 
-func (m *Manager) WithLease(ctx context.Context, request Request, fn func(*Lease) error) error {
-	lease, err := m.Acquire(ctx, request)
+func (m *Manager) WithLease(ctx context.Context, req Request, fn func(*Lease) error) error {
+	lease, err := m.Acquire(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -220,13 +206,9 @@ func (m *Manager) readLocked() (*Owner, lockState) {
 		return nil, lockUnreadable
 	}
 	var owner Owner
-	if err := json.Unmarshal(data, &owner); err != nil || owner.PID <= 0 {
-		return nil, lockInvalid
-	}
-	if owner.Version != 0 && owner.Version != leaseVersion {
-		return nil, lockInvalid
-	}
-	if owner.Version == leaseVersion && (owner.Token == "" || owner.Host == "" || owner.StartedAt == "") {
+	if err := json.Unmarshal(data, &owner); err != nil || owner.PID <= 0 ||
+		(owner.Version != 0 && owner.Version != leaseVersion) ||
+		(owner.Version == leaseVersion && (owner.Token == "" || owner.Host == "" || owner.StartedAt == "")) {
 		return nil, lockInvalid
 	}
 	return &owner, lockPresent
@@ -237,58 +219,42 @@ func (m *Manager) publishLocked(owner Owner) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(m.lockPath)
-	temp, err := os.CreateTemp(dir, ".maa-lease-*.tmp")
+	temp, err := os.CreateTemp(filepath.Dir(m.lockPath), ".maa-lease-*.tmp")
 	if err != nil {
 		return err
 	}
 	tempName := temp.Name()
 	defer os.Remove(tempName)
-	if err := temp.Chmod(0o600); err != nil {
-		temp.Close()
-		return err
+	if err = temp.Chmod(0o600); err == nil {
+		_, err = temp.Write(data)
 	}
-	if _, err := temp.Write(data); err != nil {
-		temp.Close()
-		return err
+	if err == nil {
+		err = temp.Sync()
 	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return err
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
 	}
-	if err := temp.Close(); err != nil {
+	if err != nil {
 		return err
 	}
 	return os.Link(tempName, m.lockPath)
 }
 
-func (m *Manager) removeIfMatchesLocked(owner Owner) error {
-	current, state := m.readLocked()
-	if state != lockPresent || current.Token != owner.Token {
-		return nil
-	}
-	return os.Remove(m.lockPath)
-}
-
 func busyError(owner *Owner) *apperrors.Error {
-	message := "MAA 正在被其他任务使用"
-	details := map[string]any{"owner": nil}
+	msg, details := "MAA 正在被其他任务使用", map[string]any{"owner": nil}
 	if owner != nil {
 		if owner.TaskName != nil && *owner.TaskName != "" {
-			message = "MAA 正在执行：" + *owner.TaskName
+			msg = "MAA 正在执行：" + *owner.TaskName
 		}
 		details["owner"] = owner
 	}
-	return apperrors.WithStatus("MAA_EXECUTION_BUSY", message, 409, true, details)
+	return apperrors.WithStatus("MAA_EXECUTION_BUSY", msg, 409, true, details)
 }
 
-func isExist(err error) bool {
-	return err != nil && os.IsExist(err)
-}
-
-func defaultString(value, fallback string) string {
-	if value == "" {
-		return fallback
+func newToken() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
 	}
-	return value
+	return hex.EncodeToString(b[:]), nil
 }

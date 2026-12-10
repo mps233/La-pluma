@@ -19,6 +19,38 @@ import (
 )
 
 const (
+	CodecH264 uint32 = 0x68323634
+	CodecH265 uint32 = 0x68323635
+	CodecAV1  uint32 = 0x00617631
+
+	FlagSession  uint64 = 1 << 63
+	FlagConfig   uint64 = 1 << 62
+	FlagKeyFrame uint64 = 1 << 61
+	PTSMask      uint64 = FlagKeyFrame - 1
+
+	CtrlInjectKeycode     byte = 0
+	CtrlInjectText        byte = 1
+	CtrlInjectTouchEvent  byte = 2
+	CtrlInjectScrollEvent byte = 3
+	CtrlGetClipboard      byte = 8
+	CtrlSetClipboard      byte = 9
+	CtrlSetDisplayPower   byte = 10
+	CtrlResetVideo        byte = 17
+
+	DeviceMsgClipboard    byte = 0
+	DeviceMsgAckClipboard byte = 1
+	MaxClipboardBytes          = 262130
+
+	TouchActionDown   = 0
+	TouchActionUp     = 1
+	TouchActionMove   = 2
+	TouchActionCancel = 3
+	KeyActionDown     = 0
+	KeyActionUp       = 1
+	KeycodeHome       = 3
+	KeycodeBack       = 4
+	KeycodeAppSwitch  = 187
+
 	defaultServerVersion = "5.0.1"
 	defaultBitRate       = 8_000_000
 	connectTimeout       = 10 * time.Second
@@ -26,79 +58,213 @@ const (
 	deviceNameBytes      = 64
 )
 
+type VideoHeader struct {
+	Codec, Width, Height uint32
+}
+type PacketHeader struct {
+	PTSAndFlags uint64
+	Size        uint32
+}
+
+func (h PacketHeader) IsSession() bool  { return h.PTSAndFlags&FlagSession != 0 }
+func (h PacketHeader) IsConfig() bool   { return h.PTSAndFlags&FlagConfig != 0 }
+func (h PacketHeader) IsKeyFrame() bool { return h.PTSAndFlags&FlagKeyFrame != 0 }
+func (h PacketHeader) PTS() uint64      { return h.PTSAndFlags & PTSMask }
+
+func ReadCodecID(r io.Reader) (uint32, error) {
+	var b [4]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, fmt.Errorf("read codec id: %w", err)
+	}
+	return binary.BigEndian.Uint32(b[:]), nil
+}
+
+func ReadSessionHeader(r io.Reader) (PacketHeader, uint32, uint32, bool, error) {
+	var b [12]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return PacketHeader{}, 0, 0, false, fmt.Errorf("read session header: %w", err)
+	}
+	h := PacketHeader{PTSAndFlags: binary.BigEndian.Uint64(b[0:8]), Size: binary.BigEndian.Uint32(b[8:12])}
+	if !h.IsSession() {
+		return PacketHeader{}, 0, 0, false, fmt.Errorf("expected session header, got flags %016x", h.PTSAndFlags)
+	}
+	return h, binary.BigEndian.Uint32(b[4:8]), binary.BigEndian.Uint32(b[8:12]), b[3]&1 != 0, nil
+}
+
+func ReadVideoHeader(r io.Reader) (VideoHeader, error) {
+	codec, err := ReadCodecID(r)
+	if err != nil {
+		return VideoHeader{}, err
+	}
+	_, w, h, _, err := ReadSessionHeader(r)
+	return VideoHeader{Codec: codec, Width: w, Height: h}, err
+}
+
+func ReadPacketHeader(r io.Reader) (PacketHeader, error) {
+	var b [12]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return PacketHeader{}, err
+	}
+	return PacketHeader{PTSAndFlags: binary.BigEndian.Uint64(b[0:8]), Size: binary.BigEndian.Uint32(b[8:12])}, nil
+}
+
+func ReadVideoPacket(r io.Reader) (PacketHeader, []byte, *PacketHeader, error) {
+	h, err := ReadPacketHeader(r)
+	if err != nil {
+		return PacketHeader{}, nil, nil, err
+	}
+	if h.IsSession() {
+		return h, nil, &h, nil
+	}
+	if h.Size > 64<<20 {
+		return PacketHeader{}, nil, nil, fmt.Errorf("scrcpy packet too large: %d", h.Size)
+	}
+	data := make([]byte, h.Size)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return PacketHeader{}, nil, nil, fmt.Errorf("read packet data: %w", err)
+	}
+	return h, data, nil, nil
+}
+
+func WriteKeycode(w io.Writer, action, keycode, repeat, metaState int) error {
+	var b [14]byte
+	b[0], b[1] = CtrlInjectKeycode, byte(action)
+	binary.BigEndian.PutUint32(b[2:6], uint32(keycode))
+	binary.BigEndian.PutUint32(b[6:10], uint32(repeat))
+	binary.BigEndian.PutUint32(b[10:14], uint32(metaState))
+	_, err := w.Write(b[:])
+	return err
+}
+
+func WriteTouch(w io.Writer, action int, pointerID uint64, x, y int32, width, height uint16, pressure float32, actionButton, buttons int) error {
+	var b [32]byte
+	b[0], b[1] = CtrlInjectTouchEvent, byte(action)
+	binary.BigEndian.PutUint64(b[2:10], pointerID)
+	binary.BigEndian.PutUint32(b[10:14], uint32(x))
+	binary.BigEndian.PutUint32(b[14:18], uint32(y))
+	binary.BigEndian.PutUint16(b[18:20], width)
+	binary.BigEndian.PutUint16(b[20:22], height)
+	binary.BigEndian.PutUint16(b[22:24], uint16(clampF32(pressure, 0, 1)*0xFFFF))
+	binary.BigEndian.PutUint32(b[24:28], uint32(actionButton))
+	binary.BigEndian.PutUint32(b[28:32], uint32(buttons))
+	_, err := w.Write(b[:])
+	return err
+}
+
+func WriteScroll(w io.Writer, x, y int32, width, height uint16, hScroll, vScroll float32, buttons int) error {
+	var b [21]byte
+	b[0] = CtrlInjectScrollEvent
+	binary.BigEndian.PutUint32(b[1:5], uint32(x))
+	binary.BigEndian.PutUint32(b[5:9], uint32(y))
+	binary.BigEndian.PutUint16(b[9:11], width)
+	binary.BigEndian.PutUint16(b[11:13], height)
+	binary.BigEndian.PutUint16(b[13:15], uint16(int16(clampF32(hScroll/16, -1, 1)*0x7FFF)))
+	binary.BigEndian.PutUint16(b[15:17], uint16(int16(clampF32(vScroll/16, -1, 1)*0x7FFF)))
+	binary.BigEndian.PutUint32(b[17:21], uint32(buttons))
+	_, err := w.Write(b[:])
+	return err
+}
+
+func NormalizeTouchAction(action int) int {
+	if action == TouchActionCancel {
+		return TouchActionUp
+	}
+	return action
+}
+
+func WriteGetClipboard(w io.Writer, copyKey byte) error {
+	_, err := w.Write([]byte{CtrlGetClipboard, copyKey})
+	return err
+}
+
+func WriteSetClipboard(w io.Writer, sequence uint64, paste bool, text string) error {
+	if len(text) > MaxClipboardBytes {
+		return fmt.Errorf("clipboard text too large: %d", len(text))
+	}
+	b := make([]byte, 14+len(text))
+	b[0] = CtrlSetClipboard
+	binary.BigEndian.PutUint64(b[1:9], sequence)
+	if paste {
+		b[9] = 1
+	}
+	binary.BigEndian.PutUint32(b[10:14], uint32(len(text)))
+	copy(b[14:], text)
+	_, err := w.Write(b)
+	return err
+}
+
+func WriteText(w io.Writer, text string) error {
+	b := make([]byte, 5+len(text))
+	b[0] = CtrlInjectText
+	binary.BigEndian.PutUint32(b[1:5], uint32(len(text)))
+	copy(b[5:], text)
+	_, err := w.Write(b)
+	return err
+}
+
+func clampF32(v, lo, hi float32) float32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// --- Session ---
+
 type Options struct {
-	ADB               *adb.Client
-	Serial            string
-	ServerPath        string
-	ServerVersion     string
-	BitRate           int
-	MaxSize           int
-	MaxFPS            int
-	VideoCodec        string
-	Control           bool
-	Audio             bool
-	ClipboardAutosync bool
-	TunnelForward     bool
-	Logger            *slog.Logger
+	ADB                                              *adb.Client
+	Serial, ServerPath, ServerVersion, VideoCodec    string
+	BitRate, MaxSize, MaxFPS                         int
+	Control, Audio, ClipboardAutosync, TunnelForward bool
+	Logger                                           *slog.Logger
 }
 
 type Session struct {
-	opts   Options
-	adb    *adb.Client
-	logger *slog.Logger
-
-	scid   uint32
-	socket string
-
-	VideoHeader VideoHeader
-	Width       int
-	Height      int
-	// widthMu guards Width/Height, which a mid-stream session header can change.
-	widthMu sync.RWMutex
-
-	videoConn net.Conn
-	ctrlConn  net.Conn
-	video     *bufio.Reader
-
+	opts           Options
+	adb            *adb.Client
+	logger         *slog.Logger
+	scid           uint32
+	socket         string
+	VideoHeader    VideoHeader
+	Width, Height  int
+	widthMu        sync.RWMutex
+	videoConn      net.Conn
+	ctrlConn       net.Conn
+	video          *bufio.Reader
 	clipboardMu    sync.Mutex
 	clipboard      string
 	clipboardKnown bool
 	clipboardCh    chan struct{}
-
-	listener    net.Listener
-	reverseUsed bool
-	forwardPort int
-
-	server *process.Process
-	ctrlMu sync.Mutex
-	mu     sync.Mutex
-	closed bool
+	listener       net.Listener
+	reverseUsed    bool
+	forwardPort    int
+	server         *process.Process
+	ctrlMu         sync.Mutex
+	mu             sync.Mutex
+	closed         bool
 }
 
-func New(options Options) *Session {
-	if options.Logger == nil {
-		options.Logger = slog.Default()
+func New(o Options) *Session {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
 	}
-	if options.ServerVersion == "" {
-		options.ServerVersion = defaultServerVersion
+	if o.ServerVersion == "" {
+		o.ServerVersion = defaultServerVersion
 	}
-	if options.BitRate <= 0 {
-		options.BitRate = defaultBitRate
+	if o.BitRate <= 0 {
+		o.BitRate = defaultBitRate
 	}
-	if options.VideoCodec == "" {
-		options.VideoCodec = "h264"
+	if o.VideoCodec == "" {
+		o.VideoCodec = "h264"
 	}
-	if options.ADB == nil {
-		options.ADB = adb.New("adb")
+	if o.ADB == nil {
+		o.ADB = adb.New("adb")
 	}
 	scid := rand.Uint32N(0x7fffffff) + 1
-	return &Session{
-		opts:   options,
-		adb:    options.ADB,
-		logger: options.Logger,
-		scid:   scid,
-		socket: fmt.Sprintf("scrcpy_%08x", scid),
-	}
+	return &Session{opts: o, adb: o.ADB, logger: o.Logger, scid: scid, socket: fmt.Sprintf("scrcpy_%08x", scid)}
 }
 
 func (s *Session) Start(ctx context.Context) error {
@@ -111,25 +277,17 @@ func (s *Session) Start(ctx context.Context) error {
 	if _, err := os.Stat(s.opts.ServerPath); err != nil {
 		return fmt.Errorf("scrcpy server jar: %w", err)
 	}
-
 	if err := s.adb.Push(ctx, s.opts.Serial, s.opts.ServerPath, remoteServerPath); err != nil {
 		return fmt.Errorf("push scrcpy server: %w", err)
 	}
-	if s.opts.TunnelForward {
-		if err := s.setupForward(ctx); err != nil {
-			return err
-		}
-	} else {
-		if err := s.setupReverse(ctx); err != nil {
-			return err
-		}
+	if err := s.setupTunnel(ctx); err != nil {
+		return err
 	}
-
-	if err := s.startServer(ctx); err != nil {
+	if err := s.startServer(); err != nil {
 		s.cleanupTunnel(ctx)
 		return err
 	}
-	if err := s.connectStreams(ctx); err != nil {
+	if err := s.connectStreams(); err != nil {
 		s.Close()
 		return err
 	}
@@ -144,56 +302,38 @@ func (s *Session) Start(ctx context.Context) error {
 	return nil
 }
 
-func (s *Session) setupReverse(ctx context.Context) error {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+func (s *Session) setupTunnel(ctx context.Context) error {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	s.listener = listener
-	port := listener.Addr().(*net.TCPAddr).Port
-	remote := "localabstract:" + s.socket
-	local := "tcp:" + strconv.Itoa(port)
+	port := ln.Addr().(*net.TCPAddr).Port
+	local, remote := "tcp:"+strconv.Itoa(port), "localabstract:"+s.socket
+	if s.opts.TunnelForward {
+		ln.Close()
+		if err := s.adb.Forward(ctx, s.opts.Serial, local, remote); err != nil {
+			return fmt.Errorf("adb forward: %w", err)
+		}
+		s.forwardPort = port
+		return nil
+	}
 	if err := s.adb.Reverse(ctx, s.opts.Serial, remote, local); err != nil {
-		listener.Close()
+		ln.Close()
 		return fmt.Errorf("adb reverse: %w", err)
 	}
-	s.reverseUsed = true
-	s.logger.Info("scrcpy reverse tunnel", "socket", s.socket, "port", port)
+	s.listener, s.reverseUsed = ln, true
 	return nil
 }
 
-func (s *Session) setupForward(ctx context.Context) error {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return fmt.Errorf("listen: %w", err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	listener.Close()
-	local := "tcp:" + strconv.Itoa(port)
-	remote := "localabstract:" + s.socket
-	if err := s.adb.Forward(ctx, s.opts.Serial, local, remote); err != nil {
-		return fmt.Errorf("adb forward: %w", err)
-	}
-	s.forwardPort = port
-	s.logger.Info("scrcpy forward tunnel", "socket", s.socket, "port", port)
-	return nil
-}
-
-func (s *Session) startServer(ctx context.Context) error {
-	args := []string{"-s", s.opts.Serial, "shell",
-		"CLASSPATH=" + remoteServerPath,
-		"app_process", "/", "com.genymobile.scrcpy.Server",
-		s.opts.ServerVersion,
-		fmt.Sprintf("scid=%08x", s.scid),
-		"log_level=info",
-	}
+func (s *Session) startServer() error {
+	args := []string{"-s", s.opts.Serial, "shell", "CLASSPATH=" + remoteServerPath, "app_process", "/", "com.genymobile.scrcpy.Server",
+		s.opts.ServerVersion, fmt.Sprintf("scid=%08x", s.scid), "log_level=info", fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync)}
 	if !s.opts.Audio {
 		args = append(args, "audio=false")
 	}
 	if !s.opts.Control {
 		args = append(args, "control=false")
 	}
-	args = append(args, fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync))
 	if s.opts.BitRate != defaultBitRate {
 		args = append(args, fmt.Sprintf("video_bit_rate=%d", s.opts.BitRate))
 	}
@@ -209,68 +349,44 @@ func (s *Session) startServer(ctx context.Context) error {
 	if s.opts.TunnelForward {
 		args = append(args, "tunnel_forward=true")
 	}
-	server, err := process.Start(s.adb.Path, args, process.Options{
-		Stdout: &logWriter{logger: s.logger, prefix: "scrcpy-server"},
-		Stderr: &logWriter{logger: s.logger, prefix: "scrcpy-server"},
-	})
+	lw := &logWriter{logger: s.logger, prefix: "scrcpy-server"}
+	srv, err := process.Start(s.adb.Path, args, process.Options{Stdout: lw, Stderr: lw})
 	if err != nil {
 		return fmt.Errorf("start scrcpy server: %w", err)
 	}
-	s.server = server
+	s.server = srv
 	return nil
 }
 
-func (s *Session) connectStreams(ctx context.Context) error {
-	if s.opts.TunnelForward {
-		return s.connectForward(ctx)
-	}
-	return s.connectReverse(ctx)
-}
-
-func (s *Session) connectReverse(ctx context.Context) error {
-	accept := func(label string) (net.Conn, error) {
-		if tcp, ok := s.listener.(*net.TCPListener); ok {
-			_ = tcp.SetDeadline(time.Now().Add(connectTimeout))
+func (s *Session) connectStreams() error {
+	open := func(label string) (net.Conn, error) {
+		var (
+			conn net.Conn
+			err  error
+		)
+		if s.opts.TunnelForward {
+			conn, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", s.forwardPort), connectTimeout)
+		} else {
+			if tcp, ok := s.listener.(*net.TCPListener); ok {
+				_ = tcp.SetDeadline(time.Now().Add(connectTimeout))
+			}
+			conn, err = s.listener.Accept()
 		}
-		conn, err := s.listener.Accept()
-		if err != nil {
-			return nil, fmt.Errorf("accept %s: %w", label, err)
-		}
-		setNoDelay(conn)
-		return conn, nil
-	}
-	video, err := accept("video")
-	if err != nil {
-		return err
-	}
-	s.videoConn = video
-	if s.opts.Control {
-		ctrl, err := accept("control")
-		if err != nil {
-			video.Close()
-			return err
-		}
-		s.ctrlConn = ctrl
-	}
-	return nil
-}
-
-func (s *Session) connectForward(ctx context.Context) error {
-	dial := func(label string) (net.Conn, error) {
-		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", s.forwardPort), connectTimeout)
 		if err != nil {
 			return nil, fmt.Errorf("connect %s: %w", label, err)
 		}
-		setNoDelay(conn)
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			_ = tcp.SetNoDelay(true)
+		}
 		return conn, nil
 	}
-	video, err := dial("video")
+	video, err := open("video")
 	if err != nil {
 		return err
 	}
 	s.videoConn = video
 	if s.opts.Control {
-		ctrl, err := dial("control")
+		ctrl, err := open("control")
 		if err != nil {
 			video.Close()
 			return err
@@ -278,12 +394,6 @@ func (s *Session) connectForward(ctx context.Context) error {
 		s.ctrlConn = ctrl
 	}
 	return nil
-}
-
-func (s *Session) logInfo(message string, args ...any) {
-	if s.logger != nil {
-		s.logger.Info(message, args...)
-	}
 }
 
 func (s *Session) startControlReader() {
@@ -293,39 +403,35 @@ func (s *Session) startControlReader() {
 		s.clipboardCh = make(chan struct{}, 1)
 	}
 	s.mu.Unlock()
-	if conn == nil {
-		return
+	if conn != nil {
+		go s.readControlLoop(bufio.NewReader(conn))
 	}
-	s.logInfo("scrcpy control reader started")
-	go s.readControlLoop(bufio.NewReader(conn))
 }
 
-func (s *Session) readControlLoop(reader *bufio.Reader) {
+func (s *Session) readControlLoop(r *bufio.Reader) {
 	for {
-		messageType, err := reader.ReadByte()
+		msgType, err := r.ReadByte()
 		if err != nil {
-			s.logInfo("scrcpy control reader ended", "error", err)
 			return
 		}
-		switch messageType {
+		switch msgType {
 		case DeviceMsgClipboard:
-			var lengthBytes [4]byte
-			if _, err := io.ReadFull(reader, lengthBytes[:]); err != nil {
+			var lb [4]byte
+			if _, err := io.ReadFull(r, lb[:]); err != nil {
 				return
 			}
-			length := binary.BigEndian.Uint32(lengthBytes[:])
-			if length > MaxClipboardBytes {
+			n := binary.BigEndian.Uint32(lb[:])
+			if n > MaxClipboardBytes {
 				return
 			}
-			data := make([]byte, length)
-			if _, err := io.ReadFull(reader, data); err != nil {
+			data := make([]byte, n)
+			if _, err := io.ReadFull(r, data); err != nil {
 				return
 			}
-			s.logInfo("scrcpy clipboard message", "length", length)
 			s.setClipboard(string(data))
 		case DeviceMsgAckClipboard:
-			var sequence [8]byte
-			if _, err := io.ReadFull(reader, sequence[:]); err != nil {
+			var seq [8]byte
+			if _, err := io.ReadFull(r, seq[:]); err != nil {
 				return
 			}
 		default:
@@ -336,8 +442,7 @@ func (s *Session) readControlLoop(reader *bufio.Reader) {
 
 func (s *Session) setClipboard(text string) {
 	s.clipboardMu.Lock()
-	s.clipboard = text
-	s.clipboardKnown = true
+	s.clipboard, s.clipboardKnown = text, true
 	ch := s.clipboardCh
 	s.clipboardMu.Unlock()
 	if ch != nil {
@@ -348,26 +453,27 @@ func (s *Session) setClipboard(text string) {
 	}
 }
 
+func (s *Session) withCtrl(fn func(net.Conn) error) error {
+	s.ctrlMu.Lock()
+	defer s.ctrlMu.Unlock()
+	if s.ctrlConn == nil {
+		return fmt.Errorf("scrcpy control is disabled")
+	}
+	return fn(s.ctrlConn)
+}
+
 func (s *Session) GetClipboard(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	if s.clipboardCh == nil {
 		s.clipboardCh = make(chan struct{}, 1)
 	}
 	ch := s.clipboardCh
-	conn := s.ctrlConn
 	s.mu.Unlock()
-	if conn == nil {
-		return "", fmt.Errorf("scrcpy control is disabled")
-	}
 	select {
 	case <-ch:
 	default:
 	}
-	s.ctrlMu.Lock()
-	err := WriteGetClipboard(conn, 0)
-	s.ctrlMu.Unlock()
-	s.logInfo("scrcpy clipboard request sent", "error", err)
-	if err != nil {
+	if err := s.withCtrl(func(c net.Conn) error { return WriteGetClipboard(c, 0) }); err != nil {
 		return "", err
 	}
 	select {
@@ -382,12 +488,7 @@ func (s *Session) GetClipboard(ctx context.Context) (string, error) {
 }
 
 func (s *Session) SetClipboard(_ context.Context, text string, paste bool) error {
-	s.ctrlMu.Lock()
-	defer s.ctrlMu.Unlock()
-	if s.ctrlConn == nil {
-		return fmt.Errorf("scrcpy control is disabled")
-	}
-	return WriteSetClipboard(s.ctrlConn, 0, paste, text)
+	return s.withCtrl(func(c net.Conn) error { return WriteSetClipboard(c, 0, paste, text) })
 }
 
 func (s *Session) readDeviceNameAndHeader() error {
@@ -402,34 +503,27 @@ func (s *Session) readDeviceNameAndHeader() error {
 	if _, err := io.ReadFull(s.video, name[:]); err != nil {
 		return fmt.Errorf("read device name: %w", err)
 	}
-	header, err := ReadVideoHeader(s.video)
+	hdr, err := ReadVideoHeader(s.video)
 	if err != nil {
 		return err
 	}
-	if header.Codec != CodecH264 {
-		return fmt.Errorf("unsupported scrcpy video codec: %08x", header.Codec)
+	if hdr.Codec != CodecH264 {
+		return fmt.Errorf("unsupported scrcpy video codec: %08x", hdr.Codec)
 	}
-	s.VideoHeader = header
-	s.setFrameSize(header.Width, header.Height)
-	w, h := s.FrameSize()
-	s.logger.Info("scrcpy session ready", "device", s.opts.Serial, "width", w, "height", h)
+	s.VideoHeader = hdr
+	s.setFrameSize(hdr.Width, hdr.Height)
 	return nil
 }
 
-func (s *Session) setFrameSize(width, height uint32) {
-	if width == 0 || height == 0 {
+func (s *Session) setFrameSize(w, h uint32) {
+	if w == 0 || h == 0 {
 		return
 	}
 	s.widthMu.Lock()
-	s.Width = int(width)
-	s.Height = int(height)
-	s.VideoHeader.Width = width
-	s.VideoHeader.Height = height
+	s.Width, s.Height, s.VideoHeader.Width, s.VideoHeader.Height = int(w), int(h), w, h
 	s.widthMu.Unlock()
 }
 
-// FrameSize returns the current stream size. It changes when the device
-// rotates or the client resizes the display.
 func (s *Session) FrameSize() (int, int) {
 	s.widthMu.RLock()
 	defer s.widthMu.RUnlock()
@@ -438,88 +532,51 @@ func (s *Session) FrameSize() (int, int) {
 
 func (s *Session) ReadVideoPacket() (PacketHeader, []byte, error) {
 	s.mu.Lock()
-	reader := s.video
+	r := s.video
 	s.mu.Unlock()
-	if reader == nil {
+	if r == nil {
 		return PacketHeader{}, nil, fmt.Errorf("video stream is not ready")
 	}
 	for {
-		header, data, session, err := ReadVideoPacket(reader)
+		hdr, data, sess, err := ReadVideoPacket(r)
 		if err != nil {
 			return PacketHeader{}, nil, err
 		}
-		if session != nil {
-			// A session header carries the new frame size and has no payload.
-			s.setFrameSize(uint32(session.PTSAndFlags), session.Size)
-			w, h := s.FrameSize()
-			s.logInfo("scrcpy stream resized", "width", w, "height", h)
+		if sess != nil {
+			s.setFrameSize(uint32(sess.PTSAndFlags), sess.Size)
 			continue
 		}
-		return header, data, nil
+		return hdr, data, nil
 	}
 }
 
 func (s *Session) SendTouch(action int, pointerID uint64, x, y int32, width, height uint16, pressure float32) error {
-	s.ctrlMu.Lock()
-	defer s.ctrlMu.Unlock()
-	if s.ctrlConn == nil {
-		return fmt.Errorf("scrcpy control is disabled")
-	}
-	action = NormalizeTouchAction(action)
-	buttons := 1
-	actionButton := 1
-	if action == TouchActionUp || action == TouchActionCancel {
-		buttons = 0
-		actionButton = 0
-		pressure = 0
-	}
-	return WriteTouch(s.ctrlConn, action, pointerID, x, y, width, height, pressure, actionButton, buttons)
+	return s.withCtrl(func(c net.Conn) error {
+		action = NormalizeTouchAction(action)
+		btn, actBtn := 1, 1
+		if action == TouchActionUp || action == TouchActionCancel {
+			btn, actBtn, pressure = 0, 0, 0
+		}
+		return WriteTouch(c, action, pointerID, x, y, width, height, pressure, actBtn, btn)
+	})
 }
-
 func (s *Session) SendKey(action, keycode int) error {
-	s.ctrlMu.Lock()
-	defer s.ctrlMu.Unlock()
-	if s.ctrlConn == nil {
-		return fmt.Errorf("scrcpy control is disabled")
-	}
-	return WriteKeycode(s.ctrlConn, action, keycode, 0, 0)
+	return s.withCtrl(func(c net.Conn) error { return WriteKeycode(c, action, keycode, 0, 0) })
 }
-
 func (s *Session) SendKeyTap(keycode int) error {
 	if err := s.SendKey(KeyActionDown, keycode); err != nil {
 		return err
 	}
 	return s.SendKey(KeyActionUp, keycode)
 }
-
-// ResetVideo tells scrcpy to reset the video capture after a capture or
-// encoder stall. The server replies with a fresh config packet and keyframe.
 func (s *Session) ResetVideo() error {
-	s.ctrlMu.Lock()
-	defer s.ctrlMu.Unlock()
-	if s.ctrlConn == nil {
-		return fmt.Errorf("scrcpy control is disabled")
-	}
-	_, err := s.ctrlConn.Write([]byte{CtrlResetVideo})
-	return err
+	return s.withCtrl(func(c net.Conn) error { _, err := c.Write([]byte{CtrlResetVideo}); return err })
 }
-
 func (s *Session) SendText(text string) error {
-	s.ctrlMu.Lock()
-	defer s.ctrlMu.Unlock()
-	if s.ctrlConn == nil {
-		return fmt.Errorf("scrcpy control is disabled")
-	}
-	return WriteText(s.ctrlConn, text)
+	return s.withCtrl(func(c net.Conn) error { return WriteText(c, text) })
 }
-
 func (s *Session) SendScroll(x, y int32, width, height uint16, hScroll, vScroll float32, buttons int) error {
-	s.ctrlMu.Lock()
-	defer s.ctrlMu.Unlock()
-	if s.ctrlConn == nil {
-		return fmt.Errorf("scrcpy control is disabled")
-	}
-	return WriteScroll(s.ctrlConn, x, y, width, height, hScroll, vScroll, buttons)
+	return s.withCtrl(func(c net.Conn) error { return WriteScroll(c, x, y, width, height, hScroll, vScroll, buttons) })
 }
 
 func (s *Session) Close() error {
@@ -529,47 +586,33 @@ func (s *Session) Close() error {
 		return nil
 	}
 	s.closed = true
-	server := s.server
-	video := s.videoConn
-	ctrl := s.ctrlConn
-	listener := s.listener
+	srv, video, ctrl, ln := s.server, s.videoConn, s.ctrlConn, s.listener
 	s.mu.Unlock()
-
-	if video != nil {
-		video.Close()
+	for _, c := range []io.Closer{video, ctrl, ln} {
+		if c != nil {
+			_ = c.Close()
+		}
 	}
-	if ctrl != nil {
-		ctrl.Close()
-	}
-	if listener != nil {
-		listener.Close()
-	}
-	if server != nil {
-		_ = server.Terminate(3 * time.Second)
+	if srv != nil {
+		_ = srv.Terminate(3 * time.Second)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if s.reverseUsed {
-		_ = s.adb.RemoveReverse(ctx, s.opts.Serial, "localabstract:"+s.socket)
-	}
-	if s.forwardPort != 0 {
-		_ = s.adb.RemoveForward(ctx, s.opts.Serial, "tcp:"+strconv.Itoa(s.forwardPort))
-	}
+	s.cleanupTunnel(ctx)
 	return nil
 }
 
 func (s *Session) cleanupTunnel(ctx context.Context) {
 	s.mu.Lock()
-	listener := s.listener
+	ln := s.listener
 	s.listener = nil
 	s.mu.Unlock()
-	if listener != nil {
-		_ = listener.Close()
+	if ln != nil {
+		_ = ln.Close()
 	}
 	if s.forwardPort != 0 {
 		_ = s.adb.RemoveForward(ctx, s.opts.Serial, "tcp:"+strconv.Itoa(s.forwardPort))
 	}
-	// Existing connections survive removal of the adb tunnel.
 	if s.reverseUsed {
 		_ = s.adb.RemoveReverse(ctx, s.opts.Serial, "localabstract:"+s.socket)
 	}
@@ -581,14 +624,8 @@ type logWriter struct {
 }
 
 func (w *logWriter) Write(data []byte) (int, error) {
-	if text := string(data); text != "" {
-		w.logger.Debug(w.prefix, "line", text)
+	if len(data) > 0 && w.logger != nil {
+		w.logger.Debug(w.prefix, "line", string(data))
 	}
 	return len(data), nil
-}
-
-func setNoDelay(conn net.Conn) {
-	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(true)
-	}
 }

@@ -2,71 +2,227 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// Config is the headless and desktop runtime configuration. Fields are read
-// once at startup; services must not consult the environment directly.
-type Config struct {
-	Host     string
-	Port     int
-	BasePath string
-	Token    string
+const (
+	OperBoxFile          = "operbox.json"
+	DepotFile            = "depot.json"
+	UserConfigsDir       = "user-configs"
+	minBattleOCRInterval = 2 * time.Second
+	maxWebPConcurrency   = 16
+)
 
-	TLSCertFile string
-	TLSKeyFile  string
+type Getenv func(string) string
 
-	// LogBufferSize caps the in-memory realtime log buffer.
-	LogBufferSize int
-	// MAACLIPath is the resolved maa executable. Use MAAExecutable for the
-	// non-empty form.
-	MAACLIPath string
-
-	// Tuning holds optional runtime knobs resolved from the environment.
-	Tuning Tuning
-
-	Paths Paths
+type Paths struct {
+	DataDir, CacheDir, ClientDist                      string
+	MaaDataDir, MaaConfigDir, MaaStateDir, MaaCacheDir string
 }
 
-// Load reads the environment and resolves all roots. The desktop entry uses
-// the same struct but supplies MyGo paths and a loopback host/port.
+func (p Paths) OperBoxPath() string            { return filepath.Join(p.DataDir, OperBoxFile) }
+func (p Paths) DepotPath() string              { return filepath.Join(p.DataDir, DepotFile) }
+func (p Paths) UserConfigDir() string          { return filepath.Join(p.DataDir, UserConfigsDir) }
+func (p Paths) UserConfigPath(n string) string { return filepath.Join(p.UserConfigDir(), n) }
+
+type Tuning struct {
+	BattleOCRDisabled    bool
+	BattleOCRInterval    time.Duration
+	MasteryTick          time.Duration
+	DropStatsTTL         time.Duration
+	TimeZone             string
+	AssetWebPDisabled    bool
+	AssetWebPConcurrency int
+	ScrcpyServerPath     string
+	ScrcpyServerVersion  string
+	WebRTCDeviceID       string
+	ADBPath              string
+	ADBAddress           string
+	MAAClientType        string
+	IsDocker             bool
+	TurnDisabled         bool
+	TurnPort             int
+	TurnUsername         string
+	TurnPassword         string
+	TurnPublicIP         string
+}
+
+type Config struct {
+	Host, BasePath, Token, TLSCertFile, TLSKeyFile, MAACLIPath string
+	Port, LogBufferSize                                        int
+	Tuning                                                     Tuning
+	Paths                                                      Paths
+}
+
+func DefaultTuning() Tuning {
+	adbPath := "adb"
+	if runtime.GOOS == "darwin" {
+		adbPath = "/opt/homebrew/bin/adb"
+	}
+	return Tuning{
+		BattleOCRInterval: 5 * time.Second, MasteryTick: 60 * time.Second, DropStatsTTL: 30 * time.Second,
+		TimeZone: "Asia/Shanghai", AssetWebPConcurrency: 4, ScrcpyServerVersion: "5.0.1",
+		WebRTCDeviceID: "mumu-la-pluma", ADBPath: adbPath, ADBAddress: "127.0.0.1:16384",
+		MAAClientType: "Official", TurnPort: 3478, TurnUsername: "la-pluma",
+	}
+}
+
+func LoadTuning(getenv Getenv) Tuning {
+	t := DefaultTuning()
+	if getenv == nil {
+		return t
+	}
+	read := func(k string) string { return strings.TrimSpace(getenv(k)) }
+	setStr := func(dst *string, k string) {
+		if v := read(k); v != "" {
+			*dst = v
+		}
+	}
+	switch strings.ToLower(read("LA_PLUMA_BATTLE_OCR")) {
+	case "0", "false", "off":
+		t.BattleOCRDisabled = true
+	}
+	if v, err := strconv.Atoi(read("LA_PLUMA_BATTLE_OCR_INTERVAL_MS")); err == nil {
+		t.BattleOCRInterval = min(max(time.Duration(v)*time.Millisecond, 2*time.Second), 60*time.Second)
+	}
+	if v, err := strconv.ParseFloat(read("LA_PLUMA_MASTERY_TICK_MS"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 1000 {
+		t.MasteryTick = time.Duration(int64(v)) * time.Millisecond
+	}
+	if v, err := strconv.ParseFloat(read("LA_PLUMA_DROP_STATS_TTL_MS"), 64); err == nil && !math.IsNaN(v) && v >= 0 {
+		t.DropStatsTTL = time.Duration(math.Trunc(v)) * time.Millisecond
+	}
+	t.AssetWebPDisabled = read("LA_PLUMA_ASSET_WEBP_GO") == "0"
+	if v, err := strconv.ParseFloat(read("LA_PLUMA_ASSET_WEBP_CONCURRENCY"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0 {
+		t.AssetWebPConcurrency = min(max(int(math.Trunc(v)), 1), 16)
+	}
+	t.IsDocker = DetectDocker(getenv)
+	t.TurnDisabled = read("LA_PLUMA_WEBRTC_TURN_DISABLED") == "1"
+	if p, err := strconv.Atoi(read("LA_PLUMA_WEBRTC_TURN_PORT")); err == nil && p > 0 && p < 65536 {
+		t.TurnPort = p
+	}
+	setStr(&t.TimeZone, "TZ")
+	setStr(&t.ScrcpyServerPath, "LA_PLUMA_SCRCPY_SERVER_PATH")
+	setStr(&t.ScrcpyServerVersion, "LA_PLUMA_SCRCPY_SERVER_VERSION")
+	setStr(&t.WebRTCDeviceID, "LA_PLUMA_WEBRTC_DEVICE_ID")
+	setStr(&t.ADBPath, "ADB_PATH")
+	setStr(&t.ADBAddress, "ADB_ADDRESS")
+	setStr(&t.MAAClientType, "MAA_CLIENT_TYPE")
+	setStr(&t.TurnUsername, "LA_PLUMA_WEBRTC_TURN_USERNAME")
+	setStr(&t.TurnPassword, "LA_PLUMA_WEBRTC_TURN_PASSWORD")
+	setStr(&t.TurnPublicIP, "LA_PLUMA_WEBRTC_TURN_PUBLIC_IP")
+	return t
+}
+
+func DetectDocker(getenv Getenv) bool {
+	if getenv != nil && strings.TrimSpace(getenv("DOCKER_ENV")) != "" {
+		return true
+	}
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
+}
+
+func ResolvePaths(getenv Getenv, osName, home, cwd string) Paths {
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	read := func(k string) string { return strings.TrimSpace(getenv(k)) }
+	dirEnv := func(k, fb string) string {
+		if v := read(k); v != "" {
+			return v
+		}
+		return fb
+	}
+	var maaData, maaState, maaConfig, maaCache string
+	switch osName {
+	case "darwin":
+		support := filepath.Join(home, "Library", "Application Support", "com.loong.maa")
+		maaData, maaState, maaConfig = support, support, filepath.Join(support, "config")
+		maaCache = filepath.Join(home, "Library", "Caches", "com.loong.maa")
+	case "windows":
+		roaming := dirEnv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+		local := dirEnv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		maaData = filepath.Join(roaming, "loong", "maa", "data")
+		maaState, maaConfig = maaData, filepath.Join(roaming, "loong", "maa", "config")
+		maaCache = filepath.Join(local, "loong", "maa", "cache")
+	default:
+		xdg := func(k, fb string) string {
+			if v := read(k); v != "" {
+				return filepath.Join(v, "maa")
+			}
+			return fb
+		}
+		maaData = xdg("XDG_DATA_HOME", filepath.Join(home, ".local", "share", "maa"))
+		maaState = xdg("XDG_STATE_HOME", filepath.Join(home, ".local", "state", "maa"))
+		maaConfig = xdg("XDG_CONFIG_HOME", filepath.Join(home, ".config", "maa"))
+		maaCache = xdg("XDG_CACHE_HOME", filepath.Join(home, ".cache", "maa"))
+	}
+	return Paths{
+		DataDir:    dirEnv("LA_PLUMA_DATA_DIR", filepath.Join(cwd, "server", "data")),
+		CacheDir:   dirEnv("LA_PLUMA_CACHE_DIR", filepath.Join(cwd, "server", "data", "cache")),
+		ClientDist: dirEnv("LA_PLUMA_CLIENT_DIST", filepath.Join(cwd, "client", "dist")),
+		MaaDataDir: dirEnv("MAA_DATA_DIR", maaData), MaaConfigDir: dirEnv("MAA_CONFIG_DIR", maaConfig),
+		MaaStateDir: dirEnv("MAA_STATE_DIR", maaState), MaaCacheDir: dirEnv("MAA_CACHE_DIR", maaCache),
+	}
+}
+
+func DefaultPaths(cwd string) Paths { return ResolvePaths(os.Getenv, runtime.GOOS, homeDir(), cwd) }
+
+func LoadProcess() (Config, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	return Load(os.Getenv, runtime.GOOS, homeDir(), cwd)
+}
+
+func homeDir() string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return h
+	}
+	if u, err := user.Current(); err == nil && u.HomeDir != "" {
+		return u.HomeDir
+	}
+	return "."
+}
+
 func Load(getenv Getenv, osName, home, cwd string) (Config, error) {
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
-	read := func(key, fallback string) string {
-		if value := strings.TrimSpace(getenv(key)); value != "" {
-			return value
+	read := func(k, fb string) string {
+		if v := strings.TrimSpace(getenv(k)); v != "" {
+			return v
 		}
-		return fallback
+		return fb
 	}
-
 	host := read("LA_PLUMA_HOST", "0.0.0.0")
 	if net.ParseIP(host) == nil && host != "localhost" {
 		return Config{}, fmt.Errorf("LA_PLUMA_HOST 必须是 IP 或 localhost，收到 %q", host)
 	}
 	port := 3000
 	if raw := strings.TrimSpace(getenv("PORT")); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 0 || parsed > 65535 {
+		p, err := strconv.Atoi(raw)
+		if err != nil || p < 0 || p > 65535 {
 			return Config{}, fmt.Errorf("PORT 必须是 0-65535 的整数，收到 %q", raw)
 		}
-		port = parsed
+		port = p
 	}
-
 	logBufferSize := 5000
 	if raw := strings.TrimSpace(getenv("LA_PLUMA_MAX_REALTIME_LOGS")); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 100 || parsed > 1_000_000 {
+		p, err := strconv.Atoi(raw)
+		if err != nil || p < 100 || p > 1_000_000 {
 			return Config{}, fmt.Errorf("LA_PLUMA_MAX_REALTIME_LOGS 必须是 100-1000000 的整数，收到 %q", raw)
 		}
-		logBufferSize = parsed
+		logBufferSize = p
 	}
-
 	maaCLIPath := read("MAA_CLI_PATH", "")
 	if maaCLIPath == "" {
 		if read("DOCKER_ENV", "") != "" {
@@ -75,9 +231,7 @@ func Load(getenv Getenv, osName, home, cwd string) (Config, error) {
 			maaCLIPath = "maa"
 		}
 	}
-
-	cert := strings.TrimSpace(getenv("LA_PLUMA_HTTPS_CERT_PATH"))
-	key := strings.TrimSpace(getenv("LA_PLUMA_HTTPS_KEY_PATH"))
+	cert, key := strings.TrimSpace(getenv("LA_PLUMA_HTTPS_CERT_PATH")), strings.TrimSpace(getenv("LA_PLUMA_HTTPS_KEY_PATH"))
 	if (cert == "") != (key == "") {
 		return Config{}, fmt.Errorf("LA_PLUMA_HTTPS_CERT_PATH 和 LA_PLUMA_HTTPS_KEY_PATH 必须同时配置")
 	}
@@ -89,47 +243,29 @@ func Load(getenv Getenv, osName, home, cwd string) (Config, error) {
 			return Config{}, fmt.Errorf("TLS 私钥不可读: %w", err)
 		}
 	}
-
 	paths := ResolvePaths(getenv, osName, home, cwd)
-	if abs, err := filepath.Abs(paths.DataDir); err == nil {
-		paths.DataDir = abs
+	for _, p := range []*string{&paths.DataDir, &paths.CacheDir, &paths.ClientDist} {
+		if abs, err := filepath.Abs(*p); err == nil {
+			*p = abs
+		}
 	}
-	if abs, err := filepath.Abs(paths.CacheDir); err == nil {
-		paths.CacheDir = abs
-	}
-	if abs, err := filepath.Abs(paths.ClientDist); err == nil {
-		paths.ClientDist = abs
-	}
-
 	return Config{
-		Host:          host,
-		Port:          port,
-		BasePath:      NormalizeBasePath(getenv("LA_PLUMA_BASE_PATH")),
-		Token:         strings.TrimSpace(getenv("LA_PLUMA_TOKEN")),
-		TLSCertFile:   cert,
-		TLSKeyFile:    key,
-		LogBufferSize: logBufferSize,
-		MAACLIPath:    maaCLIPath,
-		Tuning:        LoadTuning(getenv),
-		Paths:         paths,
+		Host: host, Port: port, BasePath: NormalizeBasePath(getenv("LA_PLUMA_BASE_PATH")),
+		Token: strings.TrimSpace(getenv("LA_PLUMA_TOKEN")), TLSCertFile: cert, TLSKeyFile: key,
+		LogBufferSize: logBufferSize, MAACLIPath: maaCLIPath, Tuning: LoadTuning(getenv), Paths: paths,
 	}, nil
 }
 
-// MAAExecutable returns the configured maa executable. A zero-value Config
-// still honors MAA_CLI_PATH so direct Config literals (tests, embedded
-// callers) keep the previous behavior; the environment is read only here.
 func (c Config) MAAExecutable() string {
-	if value := strings.TrimSpace(c.MAACLIPath); value != "" {
-		return value
+	if v := strings.TrimSpace(c.MAACLIPath); v != "" {
+		return v
 	}
-	if value := strings.TrimSpace(os.Getenv("MAA_CLI_PATH")); value != "" {
-		return value
+	if v := strings.TrimSpace(os.Getenv("MAA_CLI_PATH")); v != "" {
+		return v
 	}
 	return "maa"
 }
 
-// NormalizeBasePath returns "/" or "/name/" with exactly one leading slash and
-// one trailing slash. It mirrors server.ts and vite.config.ts.
 func NormalizeBasePath(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" || trimmed == "/" {
@@ -138,8 +274,7 @@ func NormalizeBasePath(value string) string {
 	if !strings.HasPrefix(trimmed, "/") {
 		trimmed = "/" + trimmed
 	}
-	trimmed = strings.TrimRight(trimmed, "/")
-	if trimmed == "" {
+	if trimmed = strings.TrimRight(trimmed, "/"); trimmed == "" {
 		return "/"
 	}
 	return trimmed + "/"

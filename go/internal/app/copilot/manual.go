@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -14,7 +16,6 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-// Manual session states. The Node service projects these from AgentRun.
 const (
 	ManualStateRunning   = "running"
 	ManualStateWaiting   = "waiting"
@@ -22,7 +23,6 @@ const (
 	ManualStateStopped   = "stopped"
 )
 
-// ManualSession is the stable session projection returned to API callers.
 type ManualSession struct {
 	RunID               string         `json:"runId"`
 	SetID               string         `json:"setId"`
@@ -32,8 +32,6 @@ type ManualSession struct {
 	Options             map[string]any `json:"options"`
 }
 
-// ManualStepResult is the result of starting, continuing or stopping a
-// manual copilot set.
 type ManualStepResult struct {
 	RunID               string `json:"runId"`
 	State               string `json:"state"`
@@ -48,24 +46,25 @@ type ManualStepResult struct {
 	Message             string `json:"message"`
 }
 
-// ManualStepRequest is passed to the injected MAA dynamic Copilot executor.
 type ManualStepRequest struct {
-	RunID           string
-	SetID           string
-	Raid            string
-	SelectedIndexes []int
-	Options         map[string]any
-	Plan            *Plan
-	ItemIndex       int
+	RunID, SetID, Raid string
+	SelectedIndexes    []int
+	Options            map[string]any
+	Plan               *Plan
+	ItemIndex          int
 }
 
-// StepExecutor runs one plan item. When nil, manual sessions are unsupported.
 type StepExecutor func(ctx context.Context, request ManualStepRequest) ([]any, error)
 
-// ManualOptions configures clocks and run ids.
 type ManualOptions struct {
 	Now      func() time.Time
 	NewRunID func() string
+}
+
+type ManualStartRequest struct {
+	SetID, Raid, RunID string
+	SelectedIndexes    []any
+	Options            map[string]any
 }
 
 type manualSessionState struct {
@@ -74,87 +73,55 @@ type manualSessionState struct {
 	taskResults []any
 }
 
-// ManualManager is a small state machine over cached plans. It does not own an
-// AgentRun store; callers either pass a RunID or use the generated id.
 type ManualManager struct {
-	build   PlanBuilder
-	execute StepExecutor
-	now     func() time.Time
-	newRun  func() string
-
+	build    PlanBuilder
+	execute  StepExecutor
+	now      func() time.Time
+	newRun   func() string
 	mu       sync.Mutex
 	sessions map[string]*manualSessionState
 }
 
-func NewManualManagerWithOptions(build PlanBuilder, execute StepExecutor, options ManualOptions) *ManualManager {
-	now := options.Now
+func NewManualManagerWithOptions(build PlanBuilder, execute StepExecutor, o ManualOptions) *ManualManager {
+	now := o.Now
 	if now == nil {
 		now = time.Now
 	}
-	newRun := options.NewRunID
+	newRun := o.NewRunID
 	if newRun == nil {
-		newRun = func() string { return defaultManualRunID(now()) }
+		newRun = func() string {
+			var b [8]byte
+			_, _ = rand.Read(b[:])
+			return fmt.Sprintf("copilot-manual-%d-%s", now().UnixMilli(), hex.EncodeToString(b[:]))
+		}
 	}
-	return &ManualManager{
-		build:    build,
-		execute:  execute,
-		now:      now,
-		newRun:   newRun,
-		sessions: map[string]*manualSessionState{},
-	}
+	return &ManualManager{build: build, execute: execute, now: now, newRun: newRun, sessions: map[string]*manualSessionState{}}
 }
 
-// ManualStartRequest starts the first pending item.
-type ManualStartRequest struct {
-	SetID           string
-	Raid            string
-	SelectedIndexes []any
-	Options         map[string]any
-	RunID           string
-}
-
-// StartManualSet executes the first pending item and waits before the next.
-func (m *ManualManager) StartManualSet(ctx context.Context, request ManualStartRequest) (*ManualStepResult, error) {
+func (m *ManualManager) StartManualSet(ctx context.Context, req ManualStartRequest) (*ManualStepResult, error) {
 	if m.execute == nil {
-		return nil, manualUnsupportedError()
+		return nil, apperrors.WithStatus("COPILOT_MANUAL_UNSUPPORTED", "手动作业集执行器未配置", http.StatusNotImplemented, false, map[string]any{})
 	}
-	raid := request.Raid
+	raid := req.Raid
 	if raid == "" {
 		raid = "normal"
 	}
-	plan, err := m.build(ctx, request.SetID, raid)
+	plan, err := m.build(ctx, req.SetID, raid)
 	if err != nil {
 		return nil, err
 	}
-	selected := normalizeSelectedIndexes(request.SelectedIndexes)
+	selected := normalizeSelectedIndexes(req.SelectedIndexes)
 	pending := pendingItemIndexes(plan, selected)
 	if len(pending) == 0 {
-		return &ManualStepResult{
-			RunID:       "",
-			State:       ManualStateSucceeded,
-			SetID:       request.SetID,
-			Name:        plan.Name,
-			Finished:    true,
-			TaskResults: []any{},
-			Message:     "作业集没有待执行条目",
-		}, nil
+		return &ManualStepResult{State: ManualStateSucceeded, SetID: req.SetID, Name: plan.Name, Finished: true, TaskResults: []any{}, Message: "作业集没有待执行条目"}, nil
 	}
-
-	runID := request.RunID
+	runID := req.RunID
 	if runID == "" {
 		runID = m.newRun()
 	}
 	session := &manualSessionState{
-		session: ManualSession{
-			RunID:               runID,
-			SetID:               request.SetID,
-			Name:                plan.Name,
-			Raid:                raid,
-			SelectedItemIndexes: selected,
-			Options:             copyRecord(request.Options),
-		},
-		state:       ManualStateRunning,
-		taskResults: []any{},
+		session: ManualSession{RunID: runID, SetID: req.SetID, Name: plan.Name, Raid: raid, SelectedItemIndexes: selected, Options: copyRecord(req.Options)},
+		state:   ManualStateRunning, taskResults: []any{},
 	}
 	m.mu.Lock()
 	if _, exists := m.sessions[runID]; exists {
@@ -163,7 +130,6 @@ func (m *ManualManager) StartManualSet(ctx context.Context, request ManualStartR
 	}
 	m.sessions[runID] = session
 	m.mu.Unlock()
-
 	if err := m.executeStep(ctx, runID, plan, pending[0], session); err != nil {
 		m.deleteSession(runID)
 		return nil, err
@@ -171,10 +137,9 @@ func (m *ManualManager) StartManualSet(ctx context.Context, request ManualStartR
 	return m.advance(ctx, runID)
 }
 
-// ContinueManualSet runs the next pending item of a waiting session.
 func (m *ManualManager) ContinueManualSet(ctx context.Context, runID string, options map[string]any) (*ManualStepResult, error) {
 	if m.execute == nil {
-		return nil, manualUnsupportedError()
+		return nil, apperrors.WithStatus("COPILOT_MANUAL_UNSUPPORTED", "手动作业集执行器未配置", http.StatusNotImplemented, false, map[string]any{})
 	}
 	m.mu.Lock()
 	session := m.sessions[runID]
@@ -183,28 +148,18 @@ func (m *ManualManager) ContinueManualSet(ctx context.Context, runID string, opt
 		return nil, manualSessionNotFoundError()
 	}
 	if session.state != ManualStateWaiting && session.state != ManualStateRunning {
-		state := session.state
+		st := session.state
 		delete(m.sessions, runID)
 		m.mu.Unlock()
-		return nil, apperrors.WithStatus(
-			"COPILOT_MANUAL_RUN_NOT_CONTINUABLE",
-			fmt.Sprintf("手动作业集 Run 当前状态为 %s，不能继续", state),
-			http.StatusConflict,
-			false,
-			map[string]any{"runId": runID, "state": state},
-		)
+		return nil, apperrors.WithStatus("COPILOT_MANUAL_RUN_NOT_CONTINUABLE", fmt.Sprintf("手动作业集 Run 当前状态为 %s，不能继续", st), http.StatusConflict, false, map[string]any{"runId": runID, "state": st})
 	}
 	if len(options) > 0 {
 		merged := copyRecord(session.session.Options)
-		for key, value := range options {
-			merged[key] = value
-		}
+		maps.Copy(merged, options)
 		session.session.Options = merged
 	}
 	session.state = ManualStateRunning
-	selected := append([]int{}, session.session.SelectedItemIndexes...)
-	setID := session.session.SetID
-	raid := session.session.Raid
+	selected, setID, raid := slices.Clone(session.session.SelectedItemIndexes), session.session.SetID, session.session.Raid
 	m.mu.Unlock()
 
 	plan, err := m.build(ctx, setID, raid)
@@ -223,50 +178,36 @@ func (m *ManualManager) ContinueManualSet(ctx context.Context, runID string, opt
 	return m.advance(ctx, runID)
 }
 
-// StopManualSetRun removes the session and returns a stopped projection.
 func (m *ManualManager) StopManualSetRun(runID string) (*ManualStepResult, bool) {
-	m.mu.Lock()
-	session := m.sessions[runID]
-	if session == nil {
-		m.mu.Unlock()
-		return nil, false
-	}
-	delete(m.sessions, runID)
-	result := m.makeResult(session, false, false, true, nil, "手动作业集已停止")
-	result.State = ManualStateStopped
-	m.mu.Unlock()
-	return result, true
-}
-
-// ManualSession returns a defensive copy of the live session.
-func (m *ManualManager) ManualSession(runID string) (*ManualSession, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	session := m.sessions[runID]
 	if session == nil {
 		return nil, false
 	}
-	copySession := session.session
-	copySession.SelectedItemIndexes = append([]int{}, session.session.SelectedItemIndexes...)
-	copySession.Options = copyRecord(session.session.Options)
-	return &copySession, true
+	delete(m.sessions, runID)
+	res := m.makeResult(session, false, false, true, nil, "手动作业集已停止")
+	res.State = ManualStateStopped
+	return res, true
+}
+
+func (m *ManualManager) ManualSession(runID string) (*ManualSession, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[runID]
+	if s == nil {
+		return nil, false
+	}
+	cp := s.session
+	cp.SelectedItemIndexes, cp.Options = slices.Clone(s.session.SelectedItemIndexes), copyRecord(s.session.Options)
+	return &cp, true
 }
 
 func (m *ManualManager) executeStep(ctx context.Context, runID string, plan *Plan, itemIndex int, session *manualSessionState) error {
 	m.mu.Lock()
-	options := copyRecord(session.session.Options)
-	setID := session.session.SetID
-	raid := session.session.Raid
+	opts, setID, raid := copyRecord(session.session.Options), session.session.SetID, session.session.Raid
 	m.mu.Unlock()
-	results, err := m.execute(ctx, ManualStepRequest{
-		RunID:           runID,
-		SetID:           setID,
-		Raid:            raid,
-		SelectedIndexes: []int{itemIndex},
-		Options:         options,
-		Plan:            plan,
-		ItemIndex:       itemIndex,
-	})
+	results, err := m.execute(ctx, ManualStepRequest{RunID: runID, SetID: setID, Raid: raid, SelectedIndexes: []int{itemIndex}, Options: opts, Plan: plan, ItemIndex: itemIndex})
 	if err != nil {
 		return err
 	}
@@ -280,8 +221,6 @@ func (m *ManualManager) executeStep(ctx context.Context, runID string, plan *Pla
 	return nil
 }
 
-// advance refreshes completion flags and either waits for the next item or
-// finishes the session.
 func (m *ManualManager) advance(ctx context.Context, runID string) (*ManualStepResult, error) {
 	m.mu.Lock()
 	session := m.sessions[runID]
@@ -289,9 +228,7 @@ func (m *ManualManager) advance(ctx context.Context, runID string) (*ManualStepR
 		m.mu.Unlock()
 		return nil, manualSessionNotFoundError()
 	}
-	selected := append([]int{}, session.session.SelectedItemIndexes...)
-	setID := session.session.SetID
-	raid := session.session.Raid
+	selected, setID, raid := slices.Clone(session.session.SelectedItemIndexes), session.session.SetID, session.session.Raid
 	m.mu.Unlock()
 
 	plan, err := m.build(ctx, setID, raid)
@@ -304,57 +241,34 @@ func (m *ManualManager) advance(ctx context.Context, runID string) (*ManualStepR
 		return m.finish(runID)
 	}
 	next := pending[0]
-
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	live := m.sessions[runID]
 	if live == nil {
-		m.mu.Unlock()
 		return nil, manualSessionNotFoundError()
 	}
 	live.state = ManualStateWaiting
-	nextCopy := next
-	result := m.makeResult(live, true, false, false, &nextCopy, "等待开始下一关")
-	m.mu.Unlock()
-	return result, nil
+	return m.makeResult(live, true, false, false, &next, "等待开始下一关"), nil
 }
 
 func (m *ManualManager) finish(runID string) (*ManualStepResult, error) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	session := m.sessions[runID]
 	if session == nil {
-		m.mu.Unlock()
 		return nil, manualSessionNotFoundError()
 	}
 	delete(m.sessions, runID)
-	result := m.makeResult(session, false, true, false, nil, "手动作业集执行完成")
-	result.State = ManualStateSucceeded
-	m.mu.Unlock()
-	return result, nil
+	res := m.makeResult(session, false, true, false, nil, "手动作业集执行完成")
+	res.State = ManualStateSucceeded
+	return res, nil
 }
 
-// makeResult expects m.mu to be held when the session is live.
-func (m *ManualManager) makeResult(
-	session *manualSessionState,
-	waiting bool,
-	finished bool,
-	stopped bool,
-	next *int,
-	message string,
-) *ManualStepResult {
-	taskResults := make([]any, len(session.taskResults))
-	copy(taskResults, session.taskResults)
+func (m *ManualManager) makeResult(s *manualSessionState, waiting, finished, stopped bool, next *int, msg string) *ManualStepResult {
 	return &ManualStepResult{
-		RunID:               session.session.RunID,
-		State:               session.state,
-		SetID:               session.session.SetID,
-		Name:                session.session.Name,
-		WaitingForNext:      waiting,
-		Finished:            finished,
-		Stopped:             stopped,
-		NextItemIndex:       next,
-		SelectedItemIndexes: append([]int(nil), session.session.SelectedItemIndexes...),
-		TaskResults:         taskResults,
-		Message:             message,
+		RunID: s.session.RunID, State: s.state, SetID: s.session.SetID, Name: s.session.Name,
+		WaitingForNext: waiting, Finished: finished, Stopped: stopped, NextItemIndex: next,
+		SelectedItemIndexes: slices.Clone(s.session.SelectedItemIndexes), TaskResults: slices.Clone(s.taskResults), Message: msg,
 	}
 }
 
@@ -364,64 +278,30 @@ func (m *ManualManager) deleteSession(runID string) {
 	m.mu.Unlock()
 }
 
-func normalizeSelectedIndexes(value []any) []int {
-	seen := map[int]struct{}{}
-	result := make([]int, 0, len(value))
-	for _, raw := range value {
-		index, ok := jsval.Integer(raw)
-		if !ok {
-			continue
+func normalizeSelectedIndexes(vals []any) []int {
+	var out []int
+	for _, raw := range vals {
+		if idx, ok := jsval.Integer(raw); ok && !slices.Contains(out, idx) {
+			out = append(out, idx)
 		}
-		if _, exists := seen[index]; exists {
-			continue
-		}
-		seen[index] = struct{}{}
-		result = append(result, index)
 	}
-	return result
+	return out
 }
 
-func pendingItemIndexes(plan *Plan, selectedIndexes []int) []int {
-	selected := map[int]struct{}{}
-	for _, index := range selectedIndexes {
-		selected[index] = struct{}{}
-	}
-	pending := map[int]struct{}{}
-	for _, entry := range plan.Entries {
-		if entry.Completed != nil && *entry.Completed {
+func pendingItemIndexes(plan *Plan, selected []int) []int {
+	var out []int
+	for _, e := range plan.Entries {
+		if (e.Completed != nil && *e.Completed) || (len(selected) > 0 && !slices.Contains(selected, e.ItemIndex)) {
 			continue
 		}
-		if len(selected) > 0 {
-			if _, ok := selected[entry.ItemIndex]; !ok {
-				continue
-			}
+		if !slices.Contains(out, e.ItemIndex) {
+			out = append(out, e.ItemIndex)
 		}
-		pending[entry.ItemIndex] = struct{}{}
 	}
-	result := make([]int, 0, len(pending))
-	for index := range pending {
-		result = append(result, index)
-	}
-	sort.Ints(result)
-	return result
-}
-
-func manualUnsupportedError() *apperrors.Error {
-	return apperrors.WithStatus(
-		"COPILOT_MANUAL_UNSUPPORTED",
-		"手动作业集执行器未配置",
-		http.StatusNotImplemented,
-		false,
-		map[string]any{},
-	)
+	sort.Ints(out)
+	return out
 }
 
 func manualSessionNotFoundError() *apperrors.Error {
 	return apperrors.WithStatus("COPILOT_MANUAL_SESSION_NOT_FOUND", "手动作业集会话不存在或已结束", http.StatusNotFound, false, map[string]any{})
-}
-
-func defaultManualRunID(now time.Time) string {
-	buffer := make([]byte, 8)
-	_, _ = rand.Read(buffer)
-	return fmt.Sprintf("copilot-manual-%d-%s", now.UnixMilli(), hex.EncodeToString(buffer))
 }

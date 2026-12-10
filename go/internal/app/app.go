@@ -27,6 +27,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app/updates"
 	webrtcapp "github.com/mps233/la-pluma/go/internal/app/webrtc"
 	"github.com/mps233/la-pluma/go/internal/config"
+	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/infra/assets"
 	"github.com/mps233/la-pluma/go/internal/infra/maa"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
@@ -34,14 +35,9 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
-// App is the composition root shared by cmd/server and the MyGo desktop
-// entry (go/main.go). It owns
-// the durable run store, the single MAA execution lease and the MAA CLI
-// runner. HTTP handlers call these services; desktop bindings do too.
 type App struct {
-	cfg    config.Config
-	logger *slog.Logger
-
+	cfg           config.Config
+	logger        *slog.Logger
 	Runs          *agentrun.Service
 	Execution     *execution.Manager
 	ConfigStore   *configapp.Storage
@@ -65,10 +61,17 @@ type App struct {
 	Assets        *assets.Service
 	WebRTC        *webrtcapp.Service
 	Bot           *notifications.Bot
+	instanceLock  *instancelock.Lock
+	closeOnce     sync.Once
+}
 
-	instanceLock *instancelock.Lock
-
-	closeOnce sync.Once
+type TaskStatus struct {
+	IsRunning     bool   `json:"isRunning"`
+	TaskName      string `json:"taskName,omitempty"`
+	TaskType      string `json:"taskType,omitempty"`
+	StopRequested bool   `json:"stopRequested"`
+	PID           int    `json:"pid,omitempty"`
+	StartedAt     string `json:"startedAt,omitempty"`
 }
 
 func New(cfg config.Config, logger *slog.Logger) (*App, error) {
@@ -78,189 +81,148 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	if err := jsonstore.EnsureDir(cfg.Paths.DataDir); err != nil {
 		return nil, apperrors.WithStatus("LA_PLUMA_DATA_DIR_FAILED", "无法创建数据目录", 500, false, map[string]any{"path": cfg.Paths.DataDir, "error": err.Error()})
 	}
-	// The Agent run store is a single-process JSON store. Refuse a second
-	// instance on the same data directory instead of racing on its writes.
-	instanceLock, err := instancelock.AcquireAs(filepath.Join(cfg.Paths.DataDir, instancelock.FileName), instanceRole())
+	lock, err := instancelock.AcquireAs(filepath.Join(cfg.Paths.DataDir, instancelock.FileName), instanceRole())
 	if err != nil {
 		return nil, err
 	}
 
 	runs := agentrun.New(filepath.Join(cfg.Paths.DataDir, "agent-runs.json"), logger)
 	if _, err := runs.Initialize(); err != nil {
-		// Keep the service closed; Begin fails closed. Surface the error so the
-		// caller can decide whether to abort startup.
 		logger.Error("agent run store unavailable", "error", err)
 	}
-
-	host, err := os.Hostname()
-	if err != nil || host == "" {
+	host, _ := os.Hostname()
+	if host == "" {
 		host = "la-pluma"
 	}
-	executionManager := execution.NewManager(filepath.Join(cfg.Paths.DataDir, "maa-execution.lock"), host, logger)
+	execMgr := execution.NewManager(filepath.Join(cfg.Paths.DataDir, "maa-execution.lock"), host, logger)
 	runner := maa.New(cfg.MAAExecutable())
 	if cfg.Paths.MaaStateDir != "" {
-		runner.SetLogPath(filepath.Join(cfg.Paths.MaaStateDir, "debug", "asst.log"))
+		runner.SetLogPath(asstLogPath(cfg.Paths))
 	}
-	maaActions := maaapp.NewService(cfg, logger, runner, executionManager, runs)
-	logService := logs.New(cfg.LogBufferSize)
-	configStore := configapp.NewStorage(cfg.Paths)
-	dropService := drops.NewWithOptions(cfg.Paths, drops.Options{
+	maaSvc := maaapp.NewService(cfg, logger, runner, execMgr, runs)
+	maaAdapter := maaServiceAdapter{service: maaSvc}
+	logSvc := logs.New(cfg.LogBufferSize)
+	cfgStore := configapp.NewStorage(cfg.Paths)
+	profiles := configapp.NewProfiles(cfg.Paths.MaaConfigDir)
+	dropSvc := drops.NewWithOptions(cfg.Paths, drops.Options{
 		TimeZone: cfg.Tuning.TimeZone,
 		StatsTTL: cfg.Tuning.DropStatsTTL,
 		Materials: func() (map[string]drops.MaterialInfo, error) {
 			return drops.LoadMaterials(filepath.Join(cfg.Paths.MaaDataDir, "resource"))
 		},
 	})
-	trainingService := training.NewWithOptions(training.Options{
-		Paths:   cfg.Paths,
-		Logger:  logger,
-		Fetcher: trainingMaterialFetcher{paths: cfg.Paths},
+	trainingSvc := training.NewWithOptions(training.Options{Paths: cfg.Paths, Logger: logger, Fetcher: trainingMaterialFetcher{paths: cfg.Paths}})
+	copilotSvc := copilot.NewWithOptions(copilot.ServiceOptions{
+		Paths: cfg.Paths, Logger: logger, Executor: maaAdapter, DropRecorder: dropsRecorder{service: dropSvc},
+		BattleSampler: newCopilotBattleSampler(cfg.Paths), BattleOCRDisabled: cfg.Tuning.BattleOCRDisabled, BattleInterval: cfg.Tuning.BattleOCRInterval,
 	})
-	copilotService := copilot.NewWithOptions(copilot.ServiceOptions{
-		Paths:             cfg.Paths,
-		Logger:            logger,
-		Executor:          maaServiceAdapter{service: maaActions},
-		DropRecorder:      dropsRecorder{service: dropService},
-		BattleSampler:     newCopilotBattleSampler(cfg.Paths),
-		BattleOCRDisabled: cfg.Tuning.BattleOCRDisabled,
-		BattleInterval:    cfg.Tuning.BattleOCRInterval,
+	activitySvc := activity.NewWithOptions(activity.Options{
+		Paths: cfg.Paths, Logger: logger, ConfigLoader: cfgStore, Executor: maaAdapter,
+		PlanProvider: activityCopilotAdapter{service: copilotSvc}, PlanExecutor: activityCopilotAdapter{service: copilotSvc},
+		CurrentMapPreparer: activityCurrentMapPreparer{}, LeaseRunner: activityLeaseRunner{},
+		NavigationLog: asstLog{path: asstLogPath(cfg.Paths)},
 	})
-	activityService := activity.NewWithOptions(activity.Options{
-		Paths:              cfg.Paths,
-		Logger:             logger,
-		ConfigLoader:       configStore,
-		Executor:           maaServiceAdapter{service: maaActions},
-		PlanProvider:       activityPlanProvider{service: copilotService},
-		PlanExecutor:       activityPlanExecutor{service: copilotService},
-		CurrentMapPreparer: activityCurrentMapPreparer{},
-		LeaseRunner:        activityLeaseRunner{},
-		NavigationLog:      newActivityNavigationLog(cfg.Paths),
-	})
-	quotesService := quotes.New(cfg.Paths, logger)
-	customToolsService := customtools.New(cfg.Paths, maaServiceAdapter{service: maaActions})
-	recognitionService := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
-	assetConfig := assets.Config{
-		Logger:          logger,
-		WebPEncoder:     assets.NewPureGoWebPEncoder(),
-		WebPConcurrency: cfg.Tuning.AssetWebPConcurrency,
-	}
-	// WebP is on by default; keep a kill switch for deployments that need to
-	// fall back to the original PNGs.
+	assetCfg := assets.Config{Logger: logger, WebPEncoder: assets.NewPureGoWebPEncoder(), WebPConcurrency: cfg.Tuning.AssetWebPConcurrency}
 	if cfg.Tuning.AssetWebPDisabled {
-		assetConfig.WebPEncoder = nil
+		assetCfg.WebPEncoder = nil
 	}
-	assetsService := assets.NewService(cfg.Paths, assetConfig)
-	notificationService := notifications.New(notifications.Options{Paths: cfg.Paths, Logger: logger})
-	if loaded, err := notificationService.Load(); err == nil {
-		notificationService.SetConfig(loaded)
-	} else {
-		logger.Debug("notification config not loaded", "error", err)
+	notifSvc := notifications.New(notifications.Options{Paths: cfg.Paths, Logger: logger})
+	if loaded, err := notifSvc.Load(); err == nil {
+		notifSvc.SetConfig(loaded)
 	}
-	updatesService := updates.NewWithOptions(updates.Options{
-		Paths:      cfg.Paths,
-		Logger:     logger,
-		Runner:     maaServiceAdapter{service: maaActions},
-		MaaCLIPath: cfg.MAAExecutable(),
-		IsDocker:   func() bool { return cfg.Tuning.IsDocker },
-		OnResourcesUpdated: func() {
-			copilotService.Resource().ClearCache()
-			activityService.ClearResourceCache()
-		},
+	updatesSvc := updates.NewWithOptions(updates.Options{
+		Paths: cfg.Paths, Logger: logger, Runner: maaAdapter, MaaCLIPath: cfg.MAAExecutable(),
+		IsDocker:           func() bool { return cfg.Tuning.IsDocker },
+		OnResourcesUpdated: func() { copilotSvc.Resource().ClearCache(); activitySvc.ClearResourceCache() },
 	})
-	profiles := configapp.NewProfiles(cfg.Paths.MaaConfigDir)
-	schedulerService := newScheduler(cfg, logger, runs, maaActions, dropService, trainingService, activityService, recognitionService, notificationService, configStore, updatesAutoUpdater{service: updatesService}, profiles)
-	sklandService := skland.NewService(skland.Options{Paths: cfg.Paths, Logger: logger})
-	masteryService := newMasteryService(cfg, logger, maaServiceAdapter{service: maaActions}, executionManager, notificationService, masteryTrainingProbe{service: sklandService})
-	connectionService := connectionapp.New(connectionapp.Options{Logger: logger})
-	maaActions.SetLineHandler(func(stream, line string) {
-		runID, operationID := "", ""
-		if current, ok := runs.Current(); ok {
-			runID = current.RunID
-			operationID = current.OperationID
+	recogSvc := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
+	sklandSvc := skland.NewService(skland.Options{Paths: cfg.Paths, Logger: logger})
+	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, activitySvc, recogSvc, notifSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles)
+	masterySvc := newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc})
+
+	maaSvc.SetLineHandler(func(stream, line string) {
+		runID, opID := "", ""
+		if cur, ok := runs.Current(); ok {
+			runID, opID = cur.RunID, cur.OperationID
 		}
-		logService.AppendLineWithRun(stream, line, runID, operationID)
+		logSvc.AppendLineWithRun(stream, line, runID, opID)
 	})
 
-	application := &App{
-		cfg:           cfg,
-		logger:        logger,
-		Runs:          runs,
-		Execution:     executionManager,
-		ConfigStore:   configStore,
-		Profiles:      profiles,
-		MAA:           runner,
-		MAAService:    maaActions,
-		Logs:          logService,
-		Drops:         dropService,
-		Scheduler:     schedulerService,
-		Training:      trainingService,
-		Activity:      activityService,
-		Copilot:       copilotService,
-		Connection:    connectionService,
-		Notifications: notificationService,
-		Quotes:        quotesService,
-		CustomTools:   customToolsService,
-		Recognition:   recognitionService,
-		Updates:       updatesService,
-		Mastery:       masteryService,
-		Skland:        sklandService,
-		Assets:        assetsService,
-		WebRTC:        webrtcapp.New(cfg, logger),
-		instanceLock:  instanceLock,
+	a := &App{
+		cfg: cfg, logger: logger, Runs: runs, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles,
+		MAA: runner, MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
+		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger}),
+		Notifications: notifSvc, Quotes: quotes.New(cfg.Paths, logger), CustomTools: customtools.New(cfg.Paths, maaAdapter),
+		Recognition: recogSvc, Updates: updatesSvc, Mastery: masterySvc, Skland: sklandSvc,
+		Assets: assets.NewService(cfg.Paths, assetCfg), WebRTC: webrtcapp.New(cfg, logger), instanceLock: lock,
 	}
-	application.Bot = notifications.NewBot(notifications.BotOptions{
-		Paths:      cfg.Paths,
-		Connection: cfg.Tuning,
-		Logger:     logger,
-		Handler:    telegramCommandHandler{app: application},
-	})
-	if err := application.ConfigureTelegramBot(context.Background(), notificationService.GetConfig()); err != nil {
+	a.Bot = notifications.NewBot(notifications.BotOptions{Paths: cfg.Paths, Connection: cfg.Tuning, Logger: logger, Handler: telegramCommandHandler{app: a}})
+	if err := a.ConfigureTelegramBot(context.Background(), notifSvc.GetConfig()); err != nil {
 		logger.Warn("Telegram Bot 启动失败", "error", err)
 	}
-	return application, nil
+	return a, nil
 }
 
-// ConfigureTelegramBot applies the notification config and starts or stops the
-// inbound bot. The bot is optional; incomplete/disabled config never polls.
-func (a *App) ConfigureTelegramBot(ctx context.Context, config notifications.Config) error {
+func (a *App) ConfigureTelegramBot(ctx context.Context, cfg notifications.Config) error {
 	if a.Bot == nil {
 		return nil
 	}
-	botConfig := notifications.BotConfigFromChannel(config.Channels["telegram"])
-	if !config.Enabled {
-		botConfig.Enabled = false
+	botCfg := notifications.BotConfigFromChannel(cfg.Channels["telegram"])
+	if !cfg.Enabled {
+		botCfg.Enabled = false
 	}
 	if a.Profiles != nil {
 		if profile, err := a.Profiles.Load(configapp.DefaultProfileName); err == nil {
 			if resolved, err := configapp.ResolveConnection(profile, nil); err == nil {
-				botConfig.ADBPath = resolved.ADBPath
-				botConfig.ADBAddress = resolved.Address
+				botCfg.ADBPath, botCfg.ADBAddress = resolved.ADBPath, resolved.Address
 			}
 		}
 	}
 	_ = a.Bot.Stop(ctx)
-	// Polling must outlive the HTTP request that saved the config.
-	return a.Bot.Init(context.Background(), botConfig)
+	return a.Bot.Init(context.Background(), botCfg)
 }
 
 func (a *App) Config() config.Config { return a.cfg }
 
+func (a *App) TaskStatus() TaskStatus {
+	if task, ok := a.MAA.Current(); ok && task.Running() {
+		return TaskStatus{IsRunning: true, TaskName: task.Name(), PID: task.PID()}
+	}
+	return TaskStatus{}
+}
+
+func (a *App) CurrentRun() (domainrun.DTO, bool) { return a.Runs.Current() }
+
+func (a *App) LatestTerminalRun() (domainrun.DTO, bool) {
+	list := a.Runs.List()
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].State.Terminal() {
+			return list[i], true
+		}
+	}
+	return domainrun.DTO{}, false
+}
+
+func (a *App) LeaseSnapshot() map[string]any {
+	s := a.Execution.Status()
+	return map[string]any{"state": s.State, "lockPath": s.LockPath, "owner": s.Owner}
+}
+
 func (a *App) Close(ctx context.Context) error {
-	var result error
+	var first error
+	record := func(err error) {
+		if err != nil && first == nil {
+			first = err
+		}
+	}
 	a.closeOnce.Do(func() {
 		if a.Bot != nil {
-			if err := a.Bot.Stop(ctx); err != nil && result == nil {
-				result = err
-			}
+			record(a.Bot.Stop(ctx))
 		}
-		// Mark the current Run resumable before the scheduler and MAA stop.
-		// A graceful quit is a restart for the user, not a request to abandon
-		// the flow; a user-initiated stop already went through the run scope.
-		if current, ok := a.Runs.Current(); ok {
-			if scope, exists := a.Runs.Scope(current.RunID); exists {
-				if _, err := scope.Interrupt("server_shutdown"); err != nil && result == nil {
-					result = err
-				}
+		if cur, ok := a.Runs.Current(); ok {
+			if scope, exists := a.Runs.Scope(cur.RunID); exists {
+				_, err := scope.Interrupt("server_shutdown")
+				record(err)
 			}
 		}
 		a.Execution.CloseAdmission("server_shutdown")
@@ -271,26 +233,18 @@ func (a *App) Close(ctx context.Context) error {
 			a.Mastery.StopScheduler()
 		}
 		if err := a.MAAService.Stop(ctx); err != nil {
-			result = err
+			first = err
 		}
-		if err := a.WebRTC.Stop(ctx); err != nil && result == nil {
-			result = err
-		}
-		if err := a.Runs.Flush(); err != nil && result == nil {
-			result = err
-		}
-		// Release last: the data directory must not become writable by a new
-		// instance before this one finished flushing.
-		if err := a.instanceLock.Release(); err != nil && result == nil {
-			result = err
-		}
+		record(a.WebRTC.Stop(ctx))
+		record(a.Runs.Flush())
+		record(a.instanceLock.Release())
 	})
-	return result
+	return first
 }
 
 func instanceRole() string {
-	if executable, err := os.Executable(); err == nil && executable != "" {
-		return filepath.Base(executable)
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		return filepath.Base(exe)
 	}
 	return "la-pluma"
 }
