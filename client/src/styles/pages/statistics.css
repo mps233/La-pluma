@@ -1,915 +1,162 @@
-/* Split from index.css / ios-theme.css; imported by the lazy statistics route. */
-
-
-
-
-.data-statistics-status {
-    width: 100%;
-    overflow: hidden;
-  }
-
-
-
-
-.data-readout {
-    min-width: 0;
-    padding-block: var(--app-space-2);
-  }
-
-
-
-
-.data-readout-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-    gap: var(--app-space-card);
-  }
-
-
-
-
-.data-readout-primary,
-  .data-readout-stat {
-    min-width: 0;
-    border-radius: var(--app-radius-lg);
-    padding: var(--app-space-card);
-    background: color-mix(in srgb, var(--app-surface-muted) 56%, transparent);
-  }
-
-
-
-
-.data-readout-label {
-    margin: 0;
-    color: var(--app-text-soft);
-    font-size: var(--app-font-caption);
-    font-weight: 500;
-    line-height: 1.2;
-  }
-
-
-
-
-.data-readout-value {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--app-space-1);
-    margin: 0;
-    color: var(--app-text);
-    font-size: 1.25rem;
-    font-weight: 600;
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-
-
-
-
-.data-readout-number {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-
-
-
-.data-readout-unit {
-    color: var(--app-text-soft);
-    font-size: var(--app-font-caption);
-    font-weight: 500;
-    line-height: 1;
-  }
-
-
-
-
-.data-readout-meter {
-    width: min(100%, 18rem);
-    height: var(--app-space-1);
-    margin-top: var(--app-space-3);
-    overflow: hidden;
-    border-radius: var(--app-radius-pill);
-    background: var(--app-surface-muted);
-  }
-
-
-
-
-.data-readout-meter > span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--app-accent);
-  }
-
-
-
-
-.data-readout-detail {
-    margin: var(--app-space-2) 0 0;
-    color: var(--app-text-soft);
-    font-size: var(--app-font-caption);
-    line-height: 1.45;
-    font-variant-numeric: tabular-nums;
-  }
-
-
-
-
-.data-readout-stats {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--app-space-card);
-    margin: 0;
-  }
-
-
-
-
-.data-readout-stats[data-count='3'] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-
-
-
-.data-readout-stat .data-readout-value {
-    margin-top: var(--app-space-2);
-  }
-
-
-
-
-.data-readout-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--app-space-2) var(--app-space-4);
-    margin-top: var(--app-space-3);
-    color: var(--app-text-soft);
-    font-size: var(--app-font-caption);
-    line-height: 1.45;
-    font-variant-numeric: tabular-nums;
-  }
-
-
-
-
-.data-readout-meta > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-
-
-
-.data-readout-meta-label {
-    font-weight: 500;
-  }
-
-
-
-
-.data-readout-meta > span:last-child {
-    white-space: nowrap;
-  }
-
-
-
-
+.data-statistics-status { width: 100%; overflow: hidden; }
+.data-readout { min-width: 0; padding-block: var(--app-space-2); }
+.data-readout-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: var(--app-space-card); }
+.data-readout-primary, .data-readout-stat { min-width: 0; border-radius: var(--app-radius-lg); padding: var(--app-space-card); background: color-mix(in srgb, var(--app-surface-muted) 56%, transparent); }
+.data-readout-label { margin: 0; color: var(--app-text-soft); font-size: var(--app-font-caption); font-weight: 500; line-height: 1.2; }
+.data-readout-value { display: flex; flex-wrap: nowrap; align-items: baseline; gap: var(--app-space-1); margin: 0; color: var(--app-text); font-size: clamp(1.0625rem, 0.95rem + 0.35vw, 1.375rem); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.data-readout-number { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.data-readout-unit { flex: none; color: var(--app-text-soft); font-size: var(--app-font-caption); font-weight: 500; line-height: 1; white-space: nowrap; }
+.data-readout-meter { width: min(100%, 18rem); height: var(--app-space-1); margin-top: var(--app-space-3); overflow: hidden; border-radius: var(--app-radius-pill); background: var(--app-surface-muted); }
+.data-readout-meter.is-placeholder { opacity: 0.45; }
+.data-readout-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--app-accent); }
+.data-readout-detail { margin: var(--app-space-2) 0 0; color: var(--app-text-soft); font-size: var(--app-font-caption); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.data-readout-stats { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--app-space-card); margin: 0; }
+.data-readout-stats[data-count='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.data-readout-stat .data-readout-value { margin-top: var(--app-space-2); }
+.data-readout-meta { display: flex; min-height: 1.125rem; flex-wrap: wrap; gap: var(--app-space-2) var(--app-space-4); margin-top: var(--app-space-3); color: var(--app-text-soft); font-size: var(--app-font-caption); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.data-readout-meta.is-placeholder { visibility: hidden; }
+.data-readout-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.data-readout-meta-label { font-weight: 500; }
+.data-readout-meta > span:last-child { white-space: nowrap; }
 @media (min-width: 768px) {
-    .data-readout-grid {
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    }
-  }
-
-
-
-
-/* The operator gallery sizes cards by column count, not by stretching. The
-   counts live here rather than as `grid-cols-*` utilities because `@theme`
-   maps --spacing-4/5/6 onto the semantic gap tokens, which makes every `gap-*`
-   utility collide regardless of the token. See ADR-0012. */
-.data-statistics-operator-grid,
-.data-statistics-item-grid {
-  gap: var(--app-space-card);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  .data-readout-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 }
-
+.data-statistics-operator-grid, .data-statistics-item-grid { gap: var(--app-space-card); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 40rem) {
-  .data-statistics-operator-grid,
-  .data-statistics-item-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
+  .data-statistics-operator-grid, .data-statistics-item-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
-
 @media (min-width: 48rem) {
-  .data-statistics-operator-grid,
-  .data-statistics-item-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
+  .data-statistics-operator-grid, .data-statistics-item-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
-
-@media (min-width: 64rem) {
-  .data-statistics-operator-grid,
-  .data-statistics-item-grid {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
+@media (min-width: 60rem) {
+  .data-statistics-operator-grid, .data-statistics-item-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
-
 @media (min-width: 80rem) {
-  .data-statistics-operator-grid,
-  .data-statistics-item-grid {
-    grid-template-columns: repeat(9, minmax(0, 1fr));
-  }
+  .data-statistics-operator-grid, .data-statistics-item-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 }
-
 @media (min-width: 96rem) {
-  .data-statistics-operator-grid,
-  .data-statistics-item-grid {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
-  }
+  .data-statistics-operator-grid, .data-statistics-item-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 }
-
-
-
-
-/* ---- Operator filter strip ------------------------------------------------
-   One `FilterMenu` per filter renders both trigger faces; CSS shows the text face
-   in the narrow row and the icon face in the wide strip. Nothing is duplicated in
-   the DOM, so focus, aria-controls and Escape each have a single owner.
-
-   Wide form: one rule-separated strip — filters as icons, sort terms as labels
-   with the direction caret underneath, reset, then the count block. It follows
-   the in-game operator list's header: a measured 69px bar, near-equal sort
-   segments, 1px rules, accent only on the active term and the count.
-   Narrow form: the labelled row the page has always used. */
-
-.data-statistics-filter-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-4);
-  margin-block-end: var(--app-space-3);
-}
-
-/* Wide strip and its count block share one right-aligned row. On narrow screens
-   the row is a plain block holding the scrolling menu row; only the wide layout
-   turns it into the right-aligned flex line. */
-.data-statistics-filter-row {
-  display: block;
-}
-
-.data-statistics-filter-section {
-  min-width: 0;
-}
-
-/* Narrow: one scrolling row of labelled menus. Six menus plus reset do not fit a
-   phone width, and wrapping them into stacked lines would push the gallery off
-   the first screen. */
-.data-statistics-sortbar {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--app-space-2);
-  overflow-x: auto;
-  padding-block-end: 2px;
-  margin-block-end: var(--app-space-3);
-  scrollbar-width: none;
-}
-
-.data-statistics-sortbar::-webkit-scrollbar {
-  display: none;
-}
-
-.data-statistics-sortbar .filter-menu-container {
-  flex: none;
-}
-
-/* Narrow: only the text face is shown, and the strip's sort terms, rules and
-   count block are hidden — the sort menu is one of the labelled menus there. */
-.data-filter-icon-face {
-  display: none;
-}
-
-.data-statistics-sortbar-rule,
-.data-statistics-sortbar-terms,
-.data-statistics-sortbar-total {
-  display: none;
-}
-
-@media (min-width: 64rem) {
-  .data-statistics-filter-head {
-    display: none;
-  }
-
-  .data-statistics-filter-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-block-end: var(--app-space-3);
-  }
-
-  /* Wide: the strip is a bar, right-aligned beside the gallery it controls. */
-  .data-statistics-sortbar {
-    display: flex;
-    height: 69px;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    justify-content: flex-end;
-    gap: 0;
-    margin-block-end: 0;
-    overflow: visible;
-    padding-block-end: 0;
-    background: var(--app-sortbar-bg);
-    border-radius: var(--app-radius-sm);
-  }
-
-  /* The sort menu and the glass reset are the narrow row's form; the wide strip
-     replaces them with the spread terms and the icon reset. */
-  .data-statistics-sortbar > .filter-menu-container[data-menu-key='sort'],
-  .data-statistics-sortbar-narrow-reset {
-    display: none;
-  }
-
-  .data-statistics-sortbar .filter-menu-container {
-    display: flex;
-    width: 72px;
-    align-items: stretch;
-    border-inline-end: 1px solid var(--app-sortbar-rule);
-  }
-
-  .data-statistics-sortbar .data-statistics-filter-trigger {
-    display: inline-flex;
-    width: 100%;
-    min-height: 0;
-    align-items: center;
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0;
-    border-radius: 0;
-    color: var(--app-sortbar-text);
-    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard);
-  }
-
-  .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-text-face {
-    display: none;
-  }
-
-  .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-icon-face {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
+.data-statistics-filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-4); margin-block-end: var(--app-space-3); }
+.data-statistics-filter-row { display: block; }
+.data-statistics-filter-section { min-width: 0; }
+.data-statistics-sortbar { display: flex; min-width: 0; align-items: center; gap: var(--app-space-2); overflow-x: auto; padding-block-end: 2px; margin-block-end: var(--app-space-3); scrollbar-width: none; }
+.data-statistics-sortbar::-webkit-scrollbar { display: none; }
+.data-statistics-sortbar .filter-menu-container { flex: none; }
+.data-filter-icon-face { display: none; }
+.data-statistics-sortbar-rule, .data-statistics-sortbar-terms, .data-statistics-sortbar-reset, .data-statistics-sortbar-total { display: none; }
+@media (min-width: 60rem) {
+  .data-statistics-filter-head { display: none; }
+  .data-statistics-filter-row { display: flex; min-width: 0; align-items: flex-start; justify-content: flex-end; gap: 0.5rem; margin-block-end: var(--app-space-2); }
+  .data-statistics-sortbar { display: flex; max-width: 100%; height: 3.375rem; flex-wrap: nowrap; align-items: stretch; justify-content: flex-end; gap: 0; margin-block-end: 0; overflow-x: auto; overflow-y: visible; padding-block-end: 0; background: var(--app-sortbar-bg); border-radius: var(--app-radius-sm); scrollbar-width: none; }
+  .data-statistics-sortbar::-webkit-scrollbar { display: none; }
+  .data-statistics-sortbar > .filter-menu-container[data-menu-key='sort'], .data-statistics-sortbar-narrow-reset { display: none; }
+  .data-statistics-sortbar .filter-menu-container { display: flex; width: 3.25rem; align-items: stretch; border-inline-end: 1px solid var(--app-sortbar-rule); }
+  .data-statistics-sortbar .data-statistics-filter-trigger { display: inline-flex; width: 100%; min-height: 0; align-items: center; justify-content: center; gap: 0; padding-inline: 0; border-radius: 0; color: var(--app-sortbar-text); transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard); }
+  .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-text-face { display: none; }
+  .data-statistics-sortbar .data-statistics-filter-trigger[data-variant='icon'] .data-filter-icon-face { display: inline-flex; align-items: center; justify-content: center; }
   @media (hover: hover) {
-    .data-statistics-sortbar .data-statistics-filter-trigger:hover {
-      background: color-mix(in srgb, var(--app-sortbar-text-strong) 6%, transparent);
-      color: var(--app-sortbar-text-strong);
-    }
+    .data-statistics-sortbar .data-statistics-filter-trigger:hover { background: color-mix(in srgb, var(--app-sortbar-text-strong) 6%, transparent); color: var(--app-sortbar-text-strong); }
   }
-
-  .data-statistics-sortbar .data-statistics-filter-trigger.is-open {
-    background: color-mix(in srgb, var(--app-sortbar-text-strong) 10%, transparent);
-    color: var(--app-sortbar-text-strong);
-  }
-
-  .data-statistics-sortbar .data-statistics-filter-trigger.is-active {
-    background: color-mix(in srgb, var(--app-sortbar-active) 16%, transparent);
-    color: var(--app-sortbar-active);
-  }
-
-  .data-statistics-sortbar-rule {
-    display: block;
-    flex: none;
-    width: 1px;
-    background: var(--app-sortbar-rule);
-  }
-
-  .data-statistics-sortbar-terms {
-    display: flex;
-    min-width: 0;
-    flex: 0 1 auto;
-    align-items: stretch;
-  }
-
-  .data-statistics-sortbar-term-wrap {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: stretch;
-  }
-
-  .data-statistics-sortbar-term-rule {
-    flex: none;
-    align-self: center;
-    width: 1px;
-    height: 24px;
-    background: var(--app-sortbar-rule);
-  }
-
-  /* A term is a centered label with the caret underneath, as in the game. */
-  .data-statistics-sortbar-term {
-    display: inline-flex;
-    min-width: 5.5rem;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    padding-inline: var(--app-space-3);
-    color: var(--app-sortbar-text);
-    font-size: 0.9375rem;
-    font-weight: 400;
-    line-height: 1.2;
-    white-space: nowrap;
-    transition: color var(--app-duration-base) var(--app-ease-standard);
-  }
-
+  .data-statistics-sortbar .data-statistics-filter-trigger.is-open { background: color-mix(in srgb, var(--app-sortbar-text-strong) 10%, transparent); color: var(--app-sortbar-text-strong); }
+  .data-statistics-sortbar .data-statistics-filter-trigger.is-active { background: color-mix(in srgb, var(--app-sortbar-active) 16%, transparent); color: var(--app-sortbar-active); }
+  .data-statistics-sortbar-rule { display: block; flex: none; width: 1px; background: var(--app-sortbar-rule); }
+  .data-statistics-sortbar-terms { display: flex; min-width: 0; flex: 0 1 auto; align-items: stretch; }
+  .data-statistics-sortbar-term-wrap { display: flex; flex: 0 0 auto; align-items: stretch; }
+  .data-statistics-sortbar-term-rule { flex: none; align-self: center; width: 1px; height: 1.25rem; background: var(--app-sortbar-rule); }
+  .data-statistics-sortbar-term { display: inline-flex; min-width: 3.75rem; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding-inline: var(--app-space-2); color: var(--app-sortbar-text); font-size: var(--app-font-body); font-weight: 400; line-height: 1.2; white-space: nowrap; transition: color var(--app-duration-base) var(--app-ease-standard); }
   @media (hover: hover) {
-    .data-statistics-sortbar-term:hover {
-      color: var(--app-sortbar-text-strong);
-    }
+    .data-statistics-sortbar-term:hover { color: var(--app-sortbar-text-strong); }
   }
-
-  .data-statistics-sortbar-term.is-active {
-    color: var(--app-sortbar-active);
-  }
-
-  .data-statistics-sortbar-term:focus-visible {
-    outline: none;
-    box-shadow: inset 0 0 0 2px var(--app-accent);
-  }
-
-  .data-statistics-sortbar-caret {
-    width: 12px;
-    height: 8px;
-    flex: none;
-  }
-
-  /* Direction is the same V, rotated — matching the reference's caret. */
-  .data-statistics-sortbar-caret[data-direction='asc'] {
-    transform: rotate(180deg);
-  }
-
-  .data-statistics-sortbar-reset {
-    display: inline-flex;
-    width: 44px;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    color: var(--app-sortbar-text);
-    transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard);
-  }
-
+  .data-statistics-sortbar-term:active { background: color-mix(in srgb, var(--app-sortbar-text-strong) 8%, transparent); color: var(--app-sortbar-text-strong); }
+  .data-statistics-sortbar-term.is-active { color: var(--app-sortbar-active); }
+  .data-statistics-sortbar-term:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--app-accent); }
+  .data-statistics-sortbar-caret { width: 12px; height: 8px; flex: none; transition: transform var(--app-duration-base) var(--app-ease-standard), opacity var(--app-duration-base) var(--app-ease-standard); }
+  .data-statistics-sortbar-caret.is-hidden { opacity: 0; visibility: hidden; }
+  .data-statistics-sortbar-caret[data-direction='asc'] { transform: rotate(180deg); }
+  .data-statistics-sortbar-reset { display: inline-flex; width: 2.375rem; flex: none; align-items: center; justify-content: center; color: var(--app-sortbar-text); transition: color var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard), opacity var(--app-duration-base) var(--app-ease-standard); }
+  .data-statistics-sortbar-reset:disabled { opacity: 0.32; cursor: default; }
   @media (hover: hover) {
-    .data-statistics-sortbar-reset:hover {
-      background: color-mix(in srgb, var(--app-sortbar-text-strong) 6%, transparent);
-      color: var(--app-sortbar-text-strong);
-    }
+    .data-statistics-sortbar-reset:not(:disabled):hover { background: color-mix(in srgb, var(--app-sortbar-text-strong) 6%, transparent); color: var(--app-sortbar-text-strong); }
   }
-
-  .data-statistics-sortbar-reset:focus-visible {
-    outline: none;
-    box-shadow: inset 0 0 0 2px var(--app-accent);
-  }
-
-  /* The trailing count block, in the accent colour like the reference. */
-  .data-statistics-sortbar-total {
-    display: flex;
-    width: 72px;
-    height: 69px;
-    flex: none;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    background: var(--app-sortbar-bg);
-    border-radius: var(--app-radius-sm);
-    color: var(--app-sortbar-active);
-  }
-
-  .data-statistics-sortbar-total-value {
-    font-size: 1.375rem;
-    font-weight: 600;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .data-statistics-sortbar-total-label {
-    font-size: var(--app-font-caption);
-    line-height: 1.1;
-  }
+  .data-statistics-sortbar-reset:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--app-accent); }
+  .data-statistics-sortbar-total { display: flex; width: 3.75rem; height: 3.375rem; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: var(--app-sortbar-bg); border-radius: var(--app-radius-sm); color: var(--app-sortbar-active); }
+  .data-statistics-sortbar-total-value { font-size: 1.125rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+  .data-statistics-sortbar-total-label { font-size: var(--app-font-caption); line-height: 1.1; }
 }
-.data-statistics-menu-scroll {
-    display: flex;
-    min-height: 0;
-    max-height: 100%;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: var(--app-space-1);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-
-
-
-
-.data-statistics-menu-scroll::-webkit-scrollbar {
-    display: none;
-  }
-
-
-
-
-.data-statistics-operator-item {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 13rem;
-  }
-
-
-
-
-.drop-records-chart {
-  margin: 0 0 var(--app-space-4);
+@media (min-width: 80rem) {
+  .data-statistics-filter-row { margin-block-end: var(--app-space-3); }
+  .data-statistics-sortbar { height: 4.125rem; overflow: visible; }
+  .data-statistics-sortbar .filter-menu-container { width: 4.25rem; }
+  .data-statistics-sortbar-term-rule { height: 1.5rem; }
+  .data-statistics-sortbar-term { min-width: 5.25rem; padding-inline: var(--app-space-3); font-size: 0.9375rem; }
+  .data-statistics-sortbar-reset { width: 2.75rem; }
+  .data-statistics-sortbar-total { width: 4.5rem; height: 4.125rem; }
+  .data-statistics-sortbar-total-value { font-size: 1.375rem; }
 }
-
-.drop-records-chart-canvas {
-  height: 280px;
-  min-width: 0;
-}
-
-.drop-records-chart .recharts-text {
-  fill: var(--app-text-secondary);
-}
-
-.drop-records-chart .recharts-bar-rectangle path {
-  fill: var(--app-accent);
-}
-
-.drop-records-item-row,
-  .drop-records-stage-row {
-    border-radius: var(--app-radius-lg);
-    background: color-mix(in srgb, var(--app-surface-muted) 56%, transparent);
-  }
-
-
-
-
-.drop-records-summary-content {
-    padding: var(--app-space-panel);
-  }
-
-
-
-
-.drop-records-summary-header {
-    display: flex;
-    flex-direction: column;
-    gap: var(--app-space-card);
-    margin-bottom: var(--app-space-card);
-  }
-
-
-
-
-.drop-records-summary-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--app-space-2);
-  }
-
-
-
-
-.drop-records-period {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--app-radius-pill);
-    background: var(--app-surface-muted);
-    box-shadow: inset 0 0 0 1px var(--app-border);
-  }
-
-
-
-
-.drop-records-period-button {
-    display: inline-flex;
-    min-width: 0;
-    min-height: var(--app-control-height-sm);
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: var(--app-radius-pill);
-    padding: 0 var(--app-space-3);
-    background: transparent;
-    color: var(--app-text-muted);
-    font: inherit;
-    font-size: var(--app-font-caption);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
-  }
-
-
-
-
+.data-statistics-menu-scroll { display: flex; min-height: 0; max-height: 100%; flex: 1 1 auto; flex-direction: column; gap: var(--app-space-1); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.data-statistics-menu-scroll::-webkit-scrollbar { display: none; }
+.data-statistics-operator-item { content-visibility: auto; contain-intrinsic-size: auto 13rem; }
+.drop-records-chart { margin: 0 0 var(--app-space-4); }
+.drop-records-chart-canvas { height: 280px; min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; }
+.drop-records-chart .recharts-text { fill: var(--app-text-muted); }
+.drop-records-chart .drop-records-bar-label { fill: var(--app-text-muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.drop-records-chart .recharts-bar-rectangle path { fill: var(--app-accent); }
+.drop-records-item-row, .drop-records-stage-row { border-radius: var(--app-radius-lg); background: color-mix(in srgb, var(--app-surface-muted) 56%, transparent); }
+.drop-records-summary-content { padding: var(--app-space-panel); }
+.drop-records-summary-header { display: flex; flex-direction: column; gap: var(--app-space-card); margin-bottom: var(--app-space-card); }
+.drop-records-summary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-2); }
+.drop-records-period { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: var(--app-radius-pill); background: var(--app-surface-muted); box-shadow: inset 0 0 0 1px var(--app-border); }
+.drop-records-period-button { display: inline-flex; min-width: 0; min-height: var(--app-control-height-sm); align-items: center; justify-content: center; border: 0; border-radius: var(--app-radius-pill); padding: 0 var(--app-space-3); background: transparent; color: var(--app-text-muted); font: inherit; font-size: var(--app-font-caption); font-weight: 600; cursor: pointer; transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard); }
 @media (hover: hover) {
-  .drop-records-period-button:hover {
-      color: var(--app-text);
-    }
+  .drop-records-period-button:hover { color: var(--app-text); }
 }
-
-
-
-
-.drop-records-period-button:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--app-accent);
-  }
-
-
-
-
+.drop-records-period-button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--app-accent); }
 @media (min-width: 640px) {
-    .drop-records-summary-header {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--app-space-section);
-    }
-
-    .drop-records-period {
-      width: auto;
-    }
-  }
-
-
-
-
+  .drop-records-summary-header { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--app-space-section); }
+  .drop-records-period { width: auto; }
+}
 @media (pointer: coarse), (max-width: 639px) {
-    .drop-records-period-button {
-      min-height: 2.75rem;
-    }
-  }
-
-
-
-/* Inventory board: a dense, icon-first item grid with a category rail.
-   The tile is a flat group; only the icon well carries a surface. */
-
-.depot-inventory {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--app-space-3);
+  .drop-records-period-button { min-height: 2.75rem; }
 }
-
-.depot-inventory-head {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-}
-
-.depot-inventory-title {
-  min-width: 0;
-  color: var(--app-text);
-  font-size: var(--app-font-card-title);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.depot-inventory-search {
-  width: min(18rem, 100%);
-  flex: none;
-}
-
-.depot-filter-rail {
-  display: flex;
-  gap: var(--app-space-1);
-  margin-inline: calc(var(--app-space-1) * -1);
-  padding: var(--app-space-1);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-padding-inline: var(--app-space-1);
-  scrollbar-width: none;
-}
-
-.depot-filter-rail::-webkit-scrollbar {
-  display: none;
-}
-
-.depot-filter-chip {
-  display: inline-flex;
-  min-height: 2.75rem;
-  flex: none;
-  align-items: center;
-  gap: var(--app-space-2);
-  border: 0;
-  border-radius: var(--app-radius-pill);
-  padding: 0 var(--app-space-3);
-  background: transparent;
-  color: var(--app-text-muted);
-  font-size: var(--app-font-caption);
-  font-weight: 500;
-  line-height: 1.3;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard);
-}
-
+.depot-inventory { display: flex; min-width: 0; flex-direction: column; gap: var(--app-space-3); }
+.depot-inventory-head { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: var(--app-space-3); }
+.depot-inventory-title { min-width: 0; color: var(--app-text); font-size: var(--app-font-card-title); font-weight: 600; line-height: 1.4; }
+.depot-inventory-search { width: min(18rem, 100%); flex: none; }
+.depot-filter-rail { display: flex; gap: var(--app-space-1); margin-inline: calc(var(--app-space-1) * -1); padding: var(--app-space-1); overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: var(--app-space-1); scrollbar-width: none; }
+.depot-filter-rail::-webkit-scrollbar { display: none; }
+.depot-filter-chip { display: inline-flex; min-height: 2.75rem; flex: none; align-items: center; gap: var(--app-space-2); border: 0; border-radius: var(--app-radius-pill); padding: 0 var(--app-space-3); background: transparent; color: var(--app-text-muted); font-size: var(--app-font-caption); font-weight: 500; line-height: 1.3; white-space: nowrap; cursor: pointer; transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard); }
 @media (hover: hover) {
-  .depot-filter-chip:hover {
-    background: var(--app-surface-muted);
-    color: var(--app-text);
-  }
+  .depot-filter-chip:hover { background: var(--app-surface-muted); color: var(--app-text); }
 }
-
-.depot-filter-chip:focus-visible {
-  outline: 2px solid var(--app-accent);
-  outline-offset: 2px;
+.depot-filter-chip:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.depot-filter-chip.is-active { background: var(--app-accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 22%, transparent); color: var(--app-accent-strong); }
+.depot-filter-count { min-width: 1.25rem; border-radius: var(--app-radius-pill); padding: 0 0.25rem; background: var(--app-surface-muted); color: var(--app-text-soft); font-size: var(--app-font-meta); font-variant-numeric: tabular-nums; line-height: 1.7; text-align: center; }
+.depot-filter-chip.is-active .depot-filter-count { background: color-mix(in srgb, var(--app-accent) 14%, transparent); color: var(--app-accent-strong); }
+.depot-inventory-result { display: flex; min-height: 2.75rem; min-width: 0; align-items: center; justify-content: space-between; gap: var(--app-space-2); }
+.depot-inventory-meta { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: 0 var(--app-space-2); margin: 0; color: var(--app-text-soft); font-size: var(--app-font-caption); font-variant-numeric: tabular-nums; line-height: 1.45; }
+.depot-inventory-meta-strong { color: var(--app-text); font-weight: 600; }
+.depot-inventory-query { color: var(--app-text-muted); overflow-wrap: anywhere; }
+.depot-item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr)); gap: var(--app-space-3) var(--app-space-2); margin: 0; padding: 0; list-style: none; }
+.depot-item { display: flex; min-width: 0; flex-direction: column; gap: var(--app-space-2); }
+.depot-item-grid-static .depot-item { content-visibility: auto; contain-intrinsic-size: auto 6.5rem; }
+.depot-item-icon { position: relative; display: flex; width: 100%; aspect-ratio: 1; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--app-radius-md); background: color-mix(in srgb, var(--app-surface-muted) 76%, transparent); }
+.depot-item-image { width: 100%; height: 100%; padding: 10%; object-fit: contain; }
+.depot-item-fallback { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; color: var(--app-text-soft); }
+.depot-item-count { position: absolute; right: 0.25rem; bottom: 0.25rem; max-width: 100%; overflow: hidden; border-radius: var(--app-radius-pill); padding: 0 0.125rem; background: color-mix(in srgb, var(--app-surface-solid) 90%, transparent); box-shadow: 0 0 0 1px var(--app-border-subtle); color: var(--app-text); font-size: var(--app-font-meta); font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.55; text-overflow: ellipsis; white-space: nowrap; }
+.depot-item-name { display: -webkit-box; min-height: 2.7em; overflow: hidden; color: var(--app-text-muted); font-size: var(--app-font-caption); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (prefers-reduced-motion: reduce) {
+  .data-statistics-sortbar-caret { transition: none; }
 }
-
-.depot-filter-chip.is-active {
-  background: var(--app-accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 22%, transparent);
-  color: var(--app-accent-strong);
-}
-
-.depot-filter-count {
-  min-width: 1.25rem;
-  border-radius: var(--app-radius-pill);
-  padding: 0 0.25rem;
-  background: var(--app-surface-muted);
-  color: var(--app-text-soft);
-  font-size: var(--app-font-meta);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.7;
-  text-align: center;
-}
-
-.depot-filter-chip.is-active .depot-filter-count {
-  background: color-mix(in srgb, var(--app-accent) 14%, transparent);
-  color: var(--app-accent-strong);
-}
-
-.depot-inventory-result {
-  display: flex;
-  min-height: 2.75rem;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-2);
-}
-
-.depot-inventory-meta {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--app-space-2);
-  margin: 0;
-  color: var(--app-text-soft);
-  font-size: var(--app-font-caption);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.45;
-}
-
-.depot-inventory-meta-strong {
-  color: var(--app-text);
-  font-weight: 600;
-}
-
-.depot-inventory-query {
-  color: var(--app-text-muted);
-  overflow-wrap: anywhere;
-}
-
-.depot-item-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
-  gap: var(--app-space-3) var(--app-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.depot-item {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--app-space-2);
-}
-
-/* The non-virtual fallback can skip off-screen layout work. The virtual grid
-   is already windowed by react-virtuoso, so it must not add containment. */
-.depot-item-grid-static .depot-item {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 6.5rem;
-}
-
-.depot-item-icon {
-  position: relative;
-  display: flex;
-  width: 100%;
-  aspect-ratio: 1;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: var(--app-radius-md);
-  background: color-mix(in srgb, var(--app-surface-muted) 76%, transparent);
-}
-
-.depot-item-image {
-  width: 100%;
-  height: 100%;
-  padding: 10%;
-  object-fit: contain;
-}
-
-.depot-item-fallback {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  align-items: center;
-  justify-content: center;
-  color: var(--app-text-soft);
-}
-
-.depot-item-count {
-  position: absolute;
-  right: 0.25rem;
-  bottom: 0.25rem;
-  /* Long counts (龙门币 is over 18 million) widen into the tile rather than
-     ellipsizing the digits: at 4-5 columns a tile is ~73px, so the old
-     `calc(100% - 0.5rem)` cap cut `18,323,000` down to `18,323,…`. The badge
-     still stops at the tile edge, so it never spills onto a neighbour. The
-     2px side padding is what lets the longest count fit the narrowest tile
-     (69px at 10 columns) with the 11px meta type. */
-  max-width: 100%;
-  overflow: hidden;
-  border-radius: var(--app-radius-pill);
-  padding: 0 0.125rem;
-  background: color-mix(in srgb, var(--app-surface-solid) 90%, transparent);
-  box-shadow: 0 0 0 1px var(--app-border-subtle);
-  color: var(--app-text);
-  font-size: var(--app-font-meta);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  line-height: 1.55;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.depot-item-name {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--app-text-muted);
-  font-size: var(--app-font-caption);
-  font-weight: 500;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.depot-item.is-empty .depot-item-icon {
-  opacity: 0.55;
-}
-
-.depot-item.is-empty .depot-item-name,
-.depot-item.is-empty .depot-item-count {
-  color: var(--app-text-soft);
-}
-
-.depot-inventory-empty {
-  min-height: 10rem;
-}
-
+.depot-item.is-empty .depot-item-icon { opacity: 0.55; }
+.depot-item.is-empty .depot-item-name, .depot-item.is-empty .depot-item-count { color: var(--app-text-soft); }
+.depot-inventory-empty { min-height: 10rem; }
 @media (max-width: 639px) {
-  .depot-inventory-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--app-space-2);
-  }
-
-  .depot-inventory-search {
-    width: 100%;
-  }
-
+  .depot-inventory-head { flex-direction: column; align-items: stretch; gap: var(--app-space-2); }
+  .depot-inventory-search { width: 100%; }
   .depot-filter-rail {
-    /* Keep the last chip clear of the edge fade at maximum scroll. */
     padding-right: 1.25rem;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
+    -webkit-mask-image: linear-gradient(to right, var(--la-black) calc(100% - 1.25rem), transparent);
+    mask-image: linear-gradient(to right, var(--la-black) calc(100% - 1.25rem), transparent);
   }
 }

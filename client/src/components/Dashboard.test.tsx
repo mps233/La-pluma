@@ -73,10 +73,13 @@ vi.mock('./Icons', () => {
   const Icon = () => null
   return { default: new Proxy({}, { get: () => Icon }) }
 })
-vi.mock('./DashboardSkeleton', () => ({
-  DashboardSkeleton: () => {
-    renderSpies.dashboardSkeleton()
-    return <div>loading</div>
+vi.mock('boneyard-js/react', () => ({
+  Skeleton: ({ name, loading, children }: { name?: string; loading: boolean; children: React.ReactNode }) => {
+    if (name === 'page-dashboard' && loading) {
+      renderSpies.dashboardSkeleton()
+      return <div>loading</div>
+    }
+    return <>{children}</>
   },
 }))
 vi.mock('./common/Modal', () => ({

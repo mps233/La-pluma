@@ -1,90 +1,79 @@
 import { getErrorMessage } from '@/utils/errorMessage'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, Cpu, HardDrive, Memorychip, PackageOpen, Play, ServerOff, Sparkles, Swords, Target, Thermometer, WifiOff } from '@/icons'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, PackageOpen, Play, ServerOff, Sparkles, Swords, Target, WifiOff } from '@/icons'
 import { getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import Icons from './Icons'
-import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText } from './common'
-import { ActivityIndicator } from '@/components/common'
+import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText, ActivityIndicator } from './common'
+import SmoothCollapse from './common/SmoothCollapse'
+import { Skeleton } from './common/BoneyardSkeleton'
+import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
 import { GlassActionButton, GlassButton } from '@/components/glass'
-import { DashboardSkeleton } from './DashboardSkeleton'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
-import { useUIStore } from '@/state'
 import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
+import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivitySubtitle } from '../utils/activitySummary'
 import { keepNumberWithUnit } from '../utils/typography'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useShallow } from 'zustand/react/shallow'
-import { useMasteryStore, useStatusStore } from '@/state'
-import { useDashboardStore, type DashboardBusinessSnapshot } from '@/state'
+import { useDashboardStore, useMasteryStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DeviceStats } from '@/state'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
 import type { StatusMessageType } from '../utils/statusMessage'
-import {
-  asRecordArray,
-  asStageSummaryArray,
-  firstString,
-  getUsageBarClass,
-  getUsageValueClass,
-  isRecord,
-  isValidActivityCompletion,
-  normalizeActivityCompletion,
-  toOptionalTimestamp,
-} from '../utils/dashboardData'
+import { asRecordArray, asStageSummaryArray, firstString, isRecord, isValidActivityCompletion, normalizeActivityCompletion, toOptionalTimestamp } from '../utils/dashboardData'
 
-// The first-visit guide is not part of the dashboard's initial paint. Load it
-// on demand so its modal animation library stays out of the entry chunk.
 const OnboardingDialog = lazy(() => import('./OnboardingDialog'))
-
-const sectionTitleClass = 'app-card-title text-base font-bold text-primary'
-const dashboardChipClass = 'brand-chip rounded-lg px-2.5 py-1 text-xs font-medium'
-const mutedChipClass = 'rounded-lg px-2.5 py-1 surface-soft text-secondary text-xs'
-const labelClass = 'text-secondary'
-const progressTrackClass = 'h-1.5 rounded-full bg-[var(--app-surface-muted)] overflow-hidden'
 export const DASHBOARD_REFRESH_INTERVAL_MS = 5 * 60 * 1000
+const DEVICE_TELEMETRY_FIXTURE: DeviceStats = {
+  cpuPct: 32,
+  load1m: 1.4,
+  memPct: 58,
+  memUsed: '9.2 GB',
+  memTotal: '16 GB',
+  diskPct: 44,
+  diskUsed: '220 GB',
+  diskTotal: '500 GB',
+  temp: 44,
+}
+const DEVICE_TEMP_FIXTURE = [41, 42, 43, 44]
 
-const TemperatureSparkline = ({ values }: { values: number[] }) => {
-  const chartValues = values.length > 1 ? values : values.length === 1 ? [values[0]!, values[0]!] : []
-  if (chartValues.length === 0) {
-    return <div className="dashboard-temperature-empty">等待温度采样</div>
-  }
+const formatDropItems = (list: unknown): string | null =>
+  Array.isArray(list) && list.length > 0
+    ? list.slice(0, 3).map(item => { const e = isRecord(item) ? item : {}; return `${e.name || e.itemName || '材料'}×${e.count || 1}` }).join('、')
+    : null
 
-  const min = Math.min(...chartValues)
-  const max = Math.max(...chartValues)
-  const isStable = max - min < 0.1
-  const chartMin = isStable ? min - 1 : min
-  const chartMax = isStable ? max + 1 : max
-  const spread = chartMax - chartMin
-  const points = chartValues.map((value, index) => {
-    const x = chartValues.length === 1 ? 0 : (index / (chartValues.length - 1)) * 100
-    const y = 25 - ((value - chartMin) / spread) * 18
-    return `${x.toFixed(2)},${y.toFixed(2)}`
-  }).join(' ')
-  const areaPoints = `0,28 ${points} 100,28`
-  const lastPoint = points.split(' ').slice(-1)[0]?.split(',')
-
+function SummaryCard({ kind, icon, title, subtitle, actionLabel, onAction, count, countLabel, stateTitle, stateDetail, hasFooterList, footer }: {
+  kind: string; icon: ReactNode; title: string; subtitle: string; actionLabel: string; onAction: () => void
+  count: number; countLabel: string; stateTitle: string; stateDetail: string; hasFooterList: boolean; footer: ReactNode
+}) {
   return (
-    <div className="dashboard-temperature-chart" aria-label={`最近温度 ${min.toFixed(1)} 到 ${max.toFixed(1)} 摄氏度`}>
-      <svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="dashboard-temperature-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--app-accent)" stopOpacity="0.2" />
-            <stop offset="100%" stopColor="var(--app-accent)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line x1="0" y1="14" x2="100" y2="14" className="dashboard-temperature-gridline" />
-        <polygon points={areaPoints} fill="url(#dashboard-temperature-fill)" />
-        <polyline points={points} className="dashboard-temperature-line" />
-        <circle cx={lastPoint?.[0]} cy={lastPoint?.[1]} r="1.6" className="dashboard-temperature-dot" />
-      </svg>
-      <div className="dashboard-temperature-range">
-        <span>{min.toFixed(0)}°</span>
-        <span>{keepNumberWithUnit(`近 ${Math.max(5, (values.length - 1) * 5)} 秒`)}</span>
-        <span>{max.toFixed(0)}°</span>
+    <Card smoothCorners padding="none" className={`dashboard-summary-card ${kind}`}>
+      <div className="dashboard-summary-header">
+        <div className="dashboard-summary-heading">
+          <span className="dashboard-summary-icon" aria-hidden="true">{icon}</span>
+          <div className="min-w-0">
+            <div className="app-card-title text-base font-bold text-primary">{title}</div>
+            <div className="mt-0.5 text-xs text-secondary">{subtitle}</div>
+          </div>
+        </div>
+        <GlassButton onClick={onAction} icon={<ChevronRight className="h-4 w-4" />} material="tinted" size="sm" title={actionLabel} aria-label={actionLabel} className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]" style={{ width: 36, height: 36, padding: 0 }} />
       </div>
-    </div>
+      <div className="dashboard-summary-body">
+        <div className="dashboard-summary-statline">
+          <div className="dashboard-summary-stat-col">
+            <div className={`dashboard-summary-number ${count > 0 ? 'is-nonzero' : ''}`}>{count}</div>
+            <div className="dashboard-summary-number-label">{countLabel}</div>
+          </div>
+          <div className="dashboard-summary-copy">
+            <div className="text-sm font-semibold text-primary">{stateTitle}</div>
+            <div className="dashboard-summary-detail">{stateDetail}</div>
+          </div>
+        </div>
+        <div className={`dashboard-summary-footer${hasFooterList ? '' : ' is-action'}`}>{footer}</div>
+      </div>
+    </Card>
   )
 }
 
@@ -92,193 +81,88 @@ let dashboardRefreshPromise: Promise<void> | null = null
 
 function refreshDashboardData(force = false): Promise<void> {
   if (typeof document !== 'undefined' && document.hidden && !force) return Promise.resolve()
-  if (dashboardRefreshPromise) {
-    return force
-      ? dashboardRefreshPromise.then(() => refreshDashboardData())
-      : dashboardRefreshPromise
-  }
+  if (dashboardRefreshPromise) return force ? dashboardRefreshPromise.then(() => refreshDashboardData()) : dashboardRefreshPromise
 
   const attemptedAt = Date.now()
-  const dashboardStore = useDashboardStore.getState()
-
   const request = (async () => {
-    let completedSnapshot: DashboardBusinessSnapshot | undefined
-
+    let snapshot: DashboardBusinessSnapshot | undefined
     try {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return
-
-      const [, activityResult, scheduleResult, trainingResult, dropResult, openTodayResult] = await Promise.allSettled([
+      const [, actRes, schedRes, trainRes, dropRes, openRes] = await Promise.allSettled([
         probeBackendAvailability({ showChecking: useStatusStore.getState().backendStatus !== 'available' }),
-        maaApi.getActivity(),
-        maaApi.getScheduleExecutionStatus(),
-        getTrainingQueue(),
-        getTodayDrops(),
-        getOpenTodayStages(),
+        maaApi.getActivity(), maaApi.getScheduleExecutionStatus(), getTrainingQueue(), getTodayDrops(), getOpenTodayStages(),
       ])
-      // The five data responses already prove the backend was reachable. The
-      // status probe has its own revision handling and may be superseded by
-      // the app-level monitor, so it must not invalidate an otherwise complete snapshot.
-      const allDashboardRequestsSucceeded = activityResult.status === 'fulfilled' && activityResult.value.success
-        && scheduleResult.status === 'fulfilled' && scheduleResult.value.success
-        && trainingResult.status === 'fulfilled' && trainingResult.value.success
-        && dropResult.status === 'fulfilled' && dropResult.value.success
-        && openTodayResult.status === 'fulfilled' && openTodayResult.value.success
+      if ([actRes, schedRes, trainRes, dropRes, openRes].every(r => r.status === 'fulfilled' && r.value.success)) {
+        const activity = (actRes as PromiseFulfilledResult<Awaited<ReturnType<typeof maaApi.getActivity>>>).value.data
+        const execution = (schedRes as PromiseFulfilledResult<Awaited<ReturnType<typeof maaApi.getScheduleExecutionStatus>>>).value.data
+        const trainData = (trainRes as PromiseFulfilledResult<Awaited<ReturnType<typeof getTrainingQueue>>>).value.data
+        const dropData = (dropRes as PromiseFulfilledResult<Awaited<ReturnType<typeof getTodayDrops>>>).value.data
+        const openData = (openRes as PromiseFulfilledResult<Awaited<ReturnType<typeof getOpenTodayStages>>>).value.data
+        const queue = Array.isArray(trainData) ? asRecordArray(trainData) : isRecord(trainData) ? asRecordArray(trainData.queue) : null
+        const drops = Array.isArray(dropData) ? asRecordArray(dropData) : isRecord(dropData) ? asRecordArray(dropData.records) : null
+        const open = isRecord(openData) ? asStageSummaryArray(openData.open) : null
+        const closed = isRecord(openData) ? asStageSummaryArray(openData.closed) : null
+        if (!isRecord(activity) || !isRecord(execution) || !isValidActivityCompletion(activity.completion) || !queue || !drops || !open || !closed) return
 
-      if (allDashboardRequestsSucceeded) {
-        const activity = activityResult.value.data
-        const execution = scheduleResult.value.data
-        const trainingPayload = trainingResult.value.data
-        const dropPayload = dropResult.value.data
-        const openStagePayload = openTodayResult.value.data
-        const queue = Array.isArray(trainingPayload)
-          ? asRecordArray(trainingPayload)
-          : isRecord(trainingPayload)
-            ? asRecordArray(trainingPayload.queue)
-            : null
-        const drops = Array.isArray(dropPayload)
-          ? asRecordArray(dropPayload)
-          : isRecord(dropPayload)
-            ? asRecordArray(dropPayload.records)
-            : null
-        const openStages = isRecord(openStagePayload) ? asStageSummaryArray(openStagePayload.open) : null
-        const closedStages = isRecord(openStagePayload) ? asStageSummaryArray(openStagePayload.closed) : null
-        const payloadsAreComplete = isRecord(activity)
-          && isRecord(execution)
-          && isValidActivityCompletion(activity.completion)
-          && queue !== null
-          && drops !== null
-          && openStages !== null
-          && closedStages !== null
-
-        if (!payloadsAreComplete) return
-
-        const activityCode = firstString(activity.code, activity.id)
-        const activityName = firstString(activity.name, activity.displayName, activity.stageName)
-        const activitySummary = {
-          available: activity.isActive === true || activity.available === true || Boolean(activityCode || activityName),
-          status: typeof activity.status === 'string' ? activity.status : undefined,
-          failure: isRecord(activity.failure) ? firstString(activity.failure.message) : undefined,
-          code: activityCode,
-          name: activityName,
-          tip: firstString(activity.tip, activity.description),
-          startTime: toOptionalTimestamp(activity.startTime),
-          endTime: toOptionalTimestamp(activity.endTime),
-          completion: normalizeActivityCompletion(activity.completion),
-        }
+        const code = firstString(activity.code, activity.id)
+        const name = firstString(activity.name, activity.displayName, activity.stageName)
         const rawLastResult = execution.lastResult || execution.result || execution.lastMessage
-        const scheduleSummary = {
-          isRunning: execution.isRunning === true || execution.running === true || execution.executing === true,
-          currentTask: firstString(
-            execution.taskName,
-            execution.currentTask,
-            isRecord(execution.task) ? execution.task.name : undefined,
-          ),
-          message: firstString(execution.message, execution.status),
-          lastTask: firstString(execution.lastTaskName, execution.lastTask, execution.completedTask)
-            || getExecutionLastTask(rawLastResult),
-          lastResult: formatExecutionSummary(rawLastResult),
-        }
-        const trainingSummary = {
-          count: queue.length,
-          topNames: queue
-            .map(item => firstString(
-              item.operatorName,
-              isRecord(item.operator) ? item.operator.name : undefined,
-              item.name,
-              item.nickname,
-            ))
-            .filter((name): name is string => Boolean(name))
-            .slice(0, 3),
-        }
-        const dropSummary = {
-          count: drops.length,
-          recent: [...drops].reverse().slice(0, 3).map(record => ({
-            stage: firstString(record.stageName, record.stageCode, record.stage) || '未知关卡',
-            items: Array.isArray(record.drops) && record.drops.length > 0
-              ? record.drops
-                  .slice(0, 3)
-                  .map((drop: unknown) => {
-                    const entry = isRecord(drop) ? drop : {}
-                    return `${entry.name || entry.itemName || '材料'}×${entry.count || 1}`
-                  })
-                  .join('、')
-              : Array.isArray(record.items) && record.items.length > 0
-                ? record.items
-                    .slice(0, 3)
-                    .map((item: unknown) => {
-                      const entry = isRecord(item) ? item : {}
-                      return `${entry.name || entry.itemName || '材料'}×${entry.count || 1}`
-                    })
-                    .join('、')
-                : firstString(record.itemName) || '已记录作战，暂无材料明细',
-          })),
-        }
-        const openStageSummary = {
-          open: openStages,
-          closed: closedStages,
-        }
-        completedSnapshot = {
-          activitySummary,
-          scheduleSummary,
-          trainingSummary,
-          dropSummary,
-          openStageSummary,
+        snapshot = {
+          activitySummary: {
+            available: activity.isActive === true || activity.available === true || Boolean(code || name),
+            status: typeof activity.status === 'string' ? activity.status as DashboardBusinessSnapshot['activitySummary']['status'] : undefined,
+            failure: isRecord(activity.failure) ? firstString(activity.failure.message) : undefined,
+            code, name, tip: firstString(activity.tip, activity.description),
+            startTime: toOptionalTimestamp(activity.startTime), endTime: toOptionalTimestamp(activity.endTime),
+            completion: normalizeActivityCompletion(activity.completion),
+          },
+          scheduleSummary: {
+            isRunning: execution.isRunning === true || execution.running === true || execution.executing === true,
+            currentTask: firstString(execution.taskName, execution.currentTask, isRecord(execution.task) ? execution.task.name : undefined),
+            message: firstString(execution.message, execution.status),
+            lastTask: firstString(execution.lastTaskName, execution.lastTask, execution.completedTask) || getExecutionLastTask(rawLastResult),
+            lastResult: formatExecutionSummary(rawLastResult),
+          },
+          trainingSummary: {
+            count: queue.length,
+            topNames: queue.map(i => firstString(i.operatorName, isRecord(i.operator) ? i.operator.name : undefined, i.name, i.nickname)).filter((n): n is string => Boolean(n)).slice(0, 3),
+          },
+          dropSummary: {
+            count: drops.length,
+            recent: [...drops].reverse().slice(0, 3).map(r => ({
+              stage: firstString(r.stageName, r.stageCode, r.stage) || '未知关卡',
+              items: formatDropItems(r.drops) ?? formatDropItems(r.items) ?? firstString(r.itemName) ?? '已记录作战，暂无材料明细',
+            })),
+          },
+          openStageSummary: { open, closed },
         }
       }
-    } catch (error) {
-      console.error('加载 Dashboard 数据失败:', error)
-    } finally {
-      dashboardStore.finishRefresh(attemptedAt, completedSnapshot)
+    } catch (e) { console.error('加载 Dashboard 数据失败:', e) } finally {
+      useDashboardStore.getState().finishRefresh(attemptedAt, snapshot)
     }
   })()
-  const refreshPromise = request.finally(() => {
-    dashboardRefreshPromise = null
-  })
 
-  dashboardRefreshPromise = refreshPromise
-  return refreshPromise
-}
-
-interface DashboardFlowMetric {
-  id: 'activity' | 'training' | 'drops'
-  label: string
-  value: string
-  sub: string
-  Icon: typeof CalendarDays
-  progress?: {
-    label: string
-    valueText: string
-    percent: number
-    value?: string
-  }
+  const p = request.finally(() => { dashboardRefreshPromise = null })
+  dashboardRefreshPromise = p
+  return p
 }
 
 export default function Dashboard() {
-  const setActiveTab = useUIStore(state => state.setActiveTab)
-  const setStatisticsTab = useUIStore(state => state.setStatisticsTab)
-  const setCombatCopilotPrefill = useUIStore(state => state.setCombatCopilotPrefill)
-  const { backendStatus, backendMessage, runStatus } = useStatusStore(useShallow(state => ({
-    backendStatus: state.backendStatus,
-    backendMessage: state.backendMessage,
-    runStatus: state.runStatus,
-  })))
-  const setStatusMessage = useStatusStore(state => state.setMessage)
-  const setStatusActive = useStatusStore(state => state.setActive)
+  const setActiveTab = useUIStore(s => s.setActiveTab)
+  const setStatisticsTab = useUIStore(s => s.setStatisticsTab)
+  const setCombatCopilotPrefill = useUIStore(s => s.setCombatCopilotPrefill)
+  const { backendStatus, backendMessage, runStatus } = useStatusStore(useShallow(s => ({ backendStatus: s.backendStatus, backendMessage: s.backendMessage, runStatus: s.runStatus })))
+  const setStatusMessage = useStatusStore(s => s.setMessage)
+  const setStatusActive = useStatusStore(s => s.setActive)
   const isOnline = useOnlineStatus()
-  const openDropStatistics = useCallback(() => {
-    setStatisticsTab('drops')
-    setActiveTab('statistics')
-  }, [setActiveTab, setStatisticsTab])
-  const hasLoaded = useDashboardStore(state => state.hasLoaded)
-  const lastUpdate = useDashboardStore(state => state.lastUpdate)
-  const activitySummary = useDashboardStore(state => state.activitySummary)
-  const scheduleSummary = useDashboardStore(state => state.scheduleSummary)
-  const trainingSummary = useDashboardStore(state => state.trainingSummary)
-  const dropSummary = useDashboardStore(state => state.dropSummary)
-  const openStageSummary = useDashboardStore(state => state.openStageSummary)
-  const deviceStats = useDashboardStore(state => state.deviceStats)
-  const temperatureHistory = useDashboardStore(state => state.temperatureHistory)
-  const masteryStatus = useMasteryStore(state => state.status)
+  const openDropStatistics = useCallback(() => { setStatisticsTab('drops'); setActiveTab('statistics') }, [setActiveTab, setStatisticsTab])
+
+  const { hasLoaded, lastUpdate, activitySummary, scheduleSummary, trainingSummary, dropSummary, openStageSummary, deviceStats, temperatureHistory } = useDashboardStore(useShallow(s => ({
+    hasLoaded: s.hasLoaded, lastUpdate: s.lastUpdate, activitySummary: s.activitySummary, scheduleSummary: s.scheduleSummary,
+    trainingSummary: s.trainingSummary, dropSummary: s.dropSummary, openStageSummary: s.openStageSummary,
+    deviceStats: s.deviceStats, temperatureHistory: s.temperatureHistory,
+  })))
+  const masteryStatus = useMasteryStore(s => s.status)
   const wasOnlineRef = useRef(isOnline)
   const { flowGridRef, flowCardRef, flowPreviewRef, flowGridStyle } = useDashboardFlowLayout(hasLoaded)
   const [quickStartLoading, setQuickStartLoading] = useState(false)
@@ -286,818 +170,348 @@ export default function Dashboard() {
   const [activityRunStatus, setActivityRunStatus] = useState('')
   const [quickStartMessage, setQuickStartMessage] = useState('')
   const [quickStartMessageType, setQuickStartMessageType] = useState<StatusMessageType>('default')
-  const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding())
-  // Keep the guide mounted after its first open so its close animation can
-  // finish, but never load it for users who already dismissed it.
+  const [deviceStatsSettled, setDeviceStatsSettled] = useState(() => deviceStats !== null)
+  const activityBtnRef = useRef<HTMLButtonElement>(null)
+  const activityBtnWidthRef = useRef<number | null>(null)
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !isBoneyardBuildMode() && !hasSeenOnboarding())
   const [onboardingLoaded] = useState(onboardingOpen)
-  const closeOnboarding = useCallback(() => {
-    markOnboardingSeen()
-    setOnboardingOpen(false)
-  }, [])
+  const closeOnboarding = useCallback(() => { markOnboardingSeen(); setOnboardingOpen(false) }, [])
+
+  useLayoutEffect(() => {
+    const el = activityBtnRef.current
+    if (!el) return
+    if (activityPreflightLoading) {
+      if (activityBtnWidthRef.current && activityBtnWidthRef.current > 0) {
+        el.style.width = `${activityBtnWidthRef.current}px`
+      }
+      return
+    }
+    el.style.width = ''
+    const w = el.getBoundingClientRect().width
+    if (w > 0) activityBtnWidthRef.current = w
+  }, [activityPreflightLoading])
 
   const serviceStatus = isOnline ? backendStatus : 'offline'
   const automationAvailable = serviceStatus === 'available'
+  const setFeedback = (msg: string, type: StatusMessageType, alsoGlobal = false) => {
+    setQuickStartMessage(msg); setQuickStartMessageType(type)
+    if (alsoGlobal) setStatusMessage(msg, type)
+  }
 
   useEffect(() => {
-    let disposed = false
-    let requestInFlight = false
-    const loadDeviceStats = async () => {
-      if (requestInFlight || document.hidden) return
-      requestInFlight = true
+    let disposed = false, inFlight = false
+    const loadStats = async () => {
+      if (inFlight || document.hidden) return
+      inFlight = true
       try {
-        const result = await maaApi.getDeviceStats()
-        if (!disposed && result.success && result.data) {
-          useDashboardStore.getState().updateDeviceStats(result.data)
-        }
-      } catch {
-        // Keep the most recent sample while the device endpoint is unavailable.
-      } finally {
-        requestInFlight = false
+        const res = await maaApi.getDeviceStats()
+        if (!disposed && res.success && res.data) useDashboardStore.getState().updateDeviceStats(res.data)
+      } catch { /* keep last sample */ } finally {
+        inFlight = false
+        if (!disposed) setDeviceStatsSettled(true)
       }
     }
-    void loadDeviceStats()
-    const timer = window.setInterval(() => void loadDeviceStats(), 15000)
-    const handleVisibility = () => {
-      if (!document.hidden) void loadDeviceStats()
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => {
-      disposed = true
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
+    void loadStats()
+    const timer = window.setInterval(() => void loadStats(), 15_000)
+    const onVis = () => { if (!document.hidden) void loadStats() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { disposed = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVis) }
   }, [])
 
   const loadDashboardData = useCallback(() => refreshDashboardData(true), [])
 
   useEffect(() => {
-    let disposed = false
-    let timer: number | null = null
-
-    const scheduleNextRefresh = () => {
+    let disposed = false, timer: number | null = null
+    const schedule = () => {
       if (disposed) return
-      const lastAttempt = useDashboardStore.getState().lastRefreshAttemptAt
-      const elapsed = lastAttempt === null ? DASHBOARD_REFRESH_INTERVAL_MS : Date.now() - lastAttempt
-      const delay = Math.max(1000, DASHBOARD_REFRESH_INTERVAL_MS - elapsed)
-      timer = window.setTimeout(() => {
-        void refreshDashboardData().finally(scheduleNextRefresh)
-      }, delay)
+      const last = useDashboardStore.getState().lastRefreshAttemptAt
+      const delay = Math.max(1000, DASHBOARD_REFRESH_INTERVAL_MS - (last === null ? DASHBOARD_REFRESH_INTERVAL_MS : Date.now() - last))
+      timer = window.setTimeout(() => void refreshDashboardData().finally(schedule), delay)
     }
-    const refreshThenSchedule = () => {
-      void refreshDashboardData().finally(scheduleNextRefresh)
-    }
+    const refreshThenSchedule = () => void refreshDashboardData().finally(schedule)
     const cache = useDashboardStore.getState()
-    const cacheIsStale = cache.lastRefreshAttemptAt === null
-      || Date.now() - cache.lastRefreshAttemptAt >= DASHBOARD_REFRESH_INTERVAL_MS
-
-    const handleVisibility = () => {
+    const stale = cache.lastRefreshAttemptAt === null || Date.now() - cache.lastRefreshAttemptAt >= DASHBOARD_REFRESH_INTERVAL_MS
+    const onVis = () => {
       if (document.hidden) return
-      if (timer !== null) window.clearTimeout(timer)
-      timer = null
+      if (timer !== null) { window.clearTimeout(timer); timer = null }
       refreshThenSchedule()
     }
-    document.addEventListener('visibilitychange', handleVisibility)
-    if (!cache.hasLoaded || cacheIsStale) refreshThenSchedule()
-    else scheduleNextRefresh()
-
-    return () => {
-      disposed = true
-      document.removeEventListener('visibilitychange', handleVisibility)
-      if (timer !== null) window.clearTimeout(timer)
-    }
+    document.addEventListener('visibilitychange', onVis)
+    if (!cache.hasLoaded || stale) refreshThenSchedule()
+    else schedule()
+    return () => { disposed = true; document.removeEventListener('visibilitychange', onVis); if (timer !== null) window.clearTimeout(timer) }
   }, [])
 
-  useEffect(() => {
-    if (isOnline && !wasOnlineRef.current) {
-      void refreshDashboardData(true)
-    }
-    wasOnlineRef.current = isOnline
-  }, [isOnline])
+  useEffect(() => { if (isOnline && !wasOnlineRef.current) void refreshDashboardData(true); wasOnlineRef.current = isOnline }, [isOnline])
+
+  const unavailableText = serviceStatus === 'offline' ? '当前网络已断开，恢复连接后再试。' : '后端服务暂不可用，请重试连接。'
 
   const runTodayFlow = async (): Promise<boolean> => {
-    if (!automationAvailable) {
-      setQuickStartMessage(serviceStatus === 'offline' ? '当前网络已断开，恢复连接后再试。' : '后端服务暂不可用，请重试连接。')
-      setQuickStartMessageType('warning')
-      return false
-    }
-    setQuickStartLoading(true)
-    setQuickStartMessage('')
-    setQuickStartMessageType('info')
+    if (!automationAvailable) { setFeedback(unavailableText, 'warning'); return false }
+    setQuickStartLoading(true); setFeedback('', 'info')
     try {
-      const configResult = await maaApi.loadUserConfig<{ taskFlow?: unknown[] }>('automation-tasks')
-      const savedFlow = Array.isArray(configResult?.data?.taskFlow) ? configResult.data.taskFlow : []
-      if (!configResult.success || savedFlow.length === 0) {
-        setQuickStartMessage('还没有配置今日流程，先去自动化页保存任务流。')
-        setQuickStartMessageType('warning')
-        setActiveTab('automation')
-        return false
-      }
-
-      const result = await maaApi.executeScheduleNow('dashboard-quick-start', savedFlow, false)
-      if (result.success) {
-        setQuickStartMessage(result.message || '今日流程已开始执行')
-        setQuickStartMessageType('success')
-        await loadDashboardData()
-        return true
-      }
-      setQuickStartMessage(result.message || '今日流程启动失败')
-      setQuickStartMessageType('error')
+      const cfg = await maaApi.loadUserConfig<{ taskFlow?: unknown[] }>('automation-tasks')
+      const flow = Array.isArray(cfg?.data?.taskFlow) ? cfg.data.taskFlow : []
+      if (!cfg.success || !flow.length) { setFeedback('还没有配置今日流程，先去自动化页保存任务流。', 'warning'); setActiveTab('automation'); return false }
+      const res = await maaApi.executeScheduleNow('dashboard-quick-start', flow, false)
+      if (res.success) { setFeedback(res.message || '今日流程已开始执行', 'success'); await loadDashboardData(); return true }
+      setFeedback(res.message || '今日流程启动失败', 'error')
       return false
-    } catch (error) {
-      setQuickStartMessage(getErrorMessage(error) || '今日流程启动失败')
-      setQuickStartMessageType('error')
-      return false
-    } finally {
-      setQuickStartLoading(false)
-    }
+    } catch (e) { setFeedback(getErrorMessage(e) || '今日流程启动失败', 'error'); return false } finally { setQuickStartLoading(false) }
   }
 
   const prepareCurrentActivity = async () => {
-    if (!automationAvailable) {
-      const unavailableMessage = serviceStatus === 'offline'
-        ? '当前网络已断开，恢复连接后再试。'
-        : '后端服务暂不可用，请重试连接。'
-      setQuickStartMessage(unavailableMessage)
-      setQuickStartMessageType('warning')
-      setStatusMessage(unavailableMessage, 'warning')
-      return
-    }
-    const preparingMessage = '正在获取当前活动作业集…'
-    setActivityPreflightLoading(true)
-    setActivityRunStatus('正在获取当前活动作业集')
-    setQuickStartMessage(preparingMessage)
-    setQuickStartMessageType('info')
-    setStatusActive(true)
-    setStatusMessage(preparingMessage, 'info')
+    if (!automationAvailable) { setFeedback(unavailableText, 'warning', true); return }
+    setActivityPreflightLoading(true); setActivityRunStatus('正在获取当前活动作业集'); setStatusActive(true)
+    setFeedback('正在获取当前活动作业集…', 'info', true)
     try {
-      const result = await maaApi.getActivityCopilotCandidates()
-      const data = result.data as {
-        state?: string
-        reason?: string
-        matchingSet?: { id?: unknown; name?: unknown } | null
-        matchingSets?: Array<{ id?: unknown; name?: unknown }>
-        stages?: Array<{ candidates?: unknown[] }>
-      } | undefined
-      const matchingSet = data?.matchingSet || data?.matchingSets?.[0]
-      const setId = matchingSet?.id === undefined || matchingSet?.id === null
-        ? ''
-        : String(matchingSet.id).trim()
-      const hasStageCandidates = Array.isArray(data?.stages)
-        && data.stages.some(stage => Array.isArray(stage?.candidates) && stage.candidates.length > 0)
-      if (!result.success || (!setId && !hasStageCandidates)) {
-        const blockedMessage = data?.reason || maaApi.getErrorMessage(result) || '当前活动没有可用的作业集。'
-        setQuickStartMessage(blockedMessage)
-        setQuickStartMessageType('warning')
-        setStatusMessage(blockedMessage, 'warning')
-        return
-      }
-      const setName = typeof matchingSet?.name === 'string' && matchingSet.name ? matchingSet.name : null
-      setCombatCopilotPrefill({
-        setId,
-        name: setName,
-        activityName: activitySummary.name || null,
-        fallback: !setId
-      })
+      const res = await maaApi.getActivityCopilotCandidates()
+      const data = res.data as { reason?: string; matchingSet?: { id?: unknown; name?: unknown } | null; matchingSets?: Array<{ id?: unknown; name?: unknown }>; stages?: Array<{ candidates?: unknown[] }> } | undefined
+      const match = data?.matchingSet || data?.matchingSets?.[0]
+      const setId = match?.id == null ? '' : String(match.id).trim()
+      const hasStage = Array.isArray(data?.stages) && data.stages.some(s => Array.isArray(s?.candidates) && s.candidates.length > 0)
+      if (!res.success || (!setId && !hasStage)) { setFeedback(data?.reason || maaApi.getErrorMessage(res) || '当前活动没有可用的作业集。', 'warning', true); return }
+      const setName = typeof match?.name === 'string' && match.name ? match.name : null
+      setCombatCopilotPrefill({ setId, name: setName, activityName: activitySummary.name || null, fallback: !setId })
       setActiveTab('combat')
-      const handoffMessage = setId
-        ? (setName
-            ? `已将「${setName}」填入自动战斗，请点击立即执行。`
-            : '已将当前活动作业集填入自动战斗，请点击立即执行。')
-        : '当前活动没有可用作业集，已准备逐关作业，请点击立即执行。'
-      setQuickStartMessage(handoffMessage)
-      setQuickStartMessageType('success')
-      setStatusMessage(handoffMessage, 'success')
-    } catch (error) {
-      const errorMessage = getErrorMessage(error) || '获取当前活动作业集失败'
-      setQuickStartMessage(errorMessage)
-      setQuickStartMessageType('error')
-      setStatusMessage(errorMessage, 'error')
-    } finally {
-      setActivityRunStatus('')
-      setActivityPreflightLoading(false)
-      setStatusActive(false)
+      setFeedback(setId ? (setName ? `已将「${setName}」填入自动战斗，请点击立即执行。` : '已将当前活动作业集填入自动战斗，请点击立即执行。') : '当前活动没有可用作业集，已准备逐关作业，请点击立即执行。', 'success', true)
+    } catch (e) { setFeedback(getErrorMessage(e) || '获取当前活动作业集失败', 'error', true) } finally {
+      setActivityRunStatus(''); setActivityPreflightLoading(false); setStatusActive(false)
     }
-  }
-
-  if (!hasLoaded) {
-    return <DashboardSkeleton />
   }
 
   const lastUpdateDate = lastUpdate ? new Date(lastUpdate) : null
   const flowIsRunning = scheduleSummary.isRunning || runStatus.isRunning
-  const masteryCampaignRunning = automationAvailable && masteryStatus?.campaign.status === 'running'
-  const masteryItem = masteryCampaignRunning ? masteryActiveItem(masteryStatus) : null
-  const masteryDescription = masteryCampaignRunning
-    ? (masteryItem
-        ? [masteryItem.operatorName, masteryItem.skillName, masteryStateText(masteryStatus)].filter(Boolean).join(' · ')
-        : masteryStateText(masteryStatus))
-    : ''
-  const connectionTitle = serviceStatus === 'offline'
-    ? '当前网络离线'
-    : serviceStatus === 'unavailable'
-      ? '后端服务不可用'
-      : '正在检查服务'
-  const connectionDescription = serviceStatus === 'offline'
-    ? '恢复网络连接后会自动重新检查服务'
-    : serviceStatus === 'unavailable'
-      ? (backendMessage || '确认 La Pluma 服务已启动后重试')
-      : '正在确认自动化服务状态'
-  const flowCommandTitle = !automationAvailable
-    ? connectionTitle
-    : activityPreflightLoading
-      ? (activityRunStatus || '正在准备当前活动')
-      : flowIsRunning
-        ? (scheduleSummary.currentTask || '流程执行中')
-        : quickStartLoading
-          ? '正在启动今日流程'
-          : masteryCampaignRunning
-            ? '自动专精中'
-            : '准备就绪'
-  const flowCommandDescription = keepNumberWithUnit(
-    !automationAvailable
-      ? connectionDescription
-      : activityPreflightLoading
-        ? '正在获取当前活动作业集，随后跳到自动战斗页'
-        : flowIsRunning
-          ? (scheduleSummary.message || '自动化任务正在按计划推进')
-          : quickStartLoading
-            ? '正在读取任务配置并提交执行'
-            : masteryCampaignRunning
-              ? masteryDescription
-              : (scheduleSummary.message || '设备待命，可以开始今天的自动化任务'),
-  )
-  const flowStatusLabel = serviceStatus === 'offline'
-    ? '网络离线'
-    : serviceStatus === 'unavailable'
-      ? '服务不可用'
-      : serviceStatus === 'checking' || serviceStatus === 'unknown'
-        ? '检查中'
-        : activityPreflightLoading
-          ? '准备中'
-          : flowIsRunning
-            ? '执行中'
-            : quickStartLoading
-              ? '启动中'
-              : masteryCampaignRunning
-                ? '专精中'
-                : '待命'
-  const flowContextLabel = automationAvailable && flowIsRunning
-    ? '当前任务'
-    : activityPreflightLoading || quickStartLoading
-      ? '当前操作'
-      : masteryCampaignRunning
-        ? '技能专精'
-        : ''
-  const activityCompleted = activitySummary.completion?.complete === true
-  const activityCompletion = activitySummary.completion
-  const activityStageProgress = activityCompletion?.known === true
-    && typeof activityCompletion.totalStages === 'number'
-    && Number.isSafeInteger(activityCompletion.totalStages)
-    && activityCompletion.totalStages > 0
-    ? {
-        completed: Math.min(
-          Math.max(
-            activityCompletion.complete === true
-              ? activityCompletion.totalStages
-              : (activityCompletion.completedStages?.length ?? 0),
-            0,
-          ),
-          activityCompletion.totalStages,
-        ),
-        total: activityCompletion.totalStages,
-      }
+  const masteryRunning = automationAvailable && masteryStatus?.campaign.status === 'running'
+  const masteryItem = masteryRunning ? masteryActiveItem(masteryStatus) : null
+  const masteryDesc = masteryRunning ? (masteryItem ? [masteryItem.operatorName, masteryItem.skillName, masteryStateText(masteryStatus)].filter(Boolean).join(' · ') : masteryStateText(masteryStatus)) : ''
+  const connTitle = serviceStatus === 'offline' ? '当前网络离线' : serviceStatus === 'unavailable' ? '后端服务不可用' : '正在检查服务'
+  const connDesc = serviceStatus === 'offline' ? '恢复网络连接后会自动重新检查服务' : serviceStatus === 'unavailable' ? (backendMessage || '确认 La Pluma 服务已启动后重试') : '正在确认自动化服务状态'
+  const flowTitle = !automationAvailable ? connTitle : activityPreflightLoading ? (activityRunStatus || '正在准备当前活动') : flowIsRunning ? (scheduleSummary.currentTask || '流程执行中') : quickStartLoading ? '正在启动今日流程' : masteryRunning ? '自动专精中' : '准备就绪'
+  const flowDesc = keepNumberWithUnit(!automationAvailable ? connDesc : activityPreflightLoading ? '正在获取当前活动作业集，随后跳到自动战斗页' : flowIsRunning ? (scheduleSummary.message || '自动化任务正在按计划推进') : quickStartLoading ? '正在读取任务配置并提交执行' : masteryRunning ? masteryDesc : (scheduleSummary.message || '设备待命，可以开始今天的自动化任务'))
+  const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
+  const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
+  const heroTone = `${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`.trim()
+
+  const comp = activitySummary.completion
+  const activityCompleted = comp?.complete === true
+  const stageProg = comp?.known === true && typeof comp.totalStages === 'number' && Number.isSafeInteger(comp.totalStages) && comp.totalStages > 0
+    ? { completed: Math.min(Math.max(activityCompleted ? comp.totalStages : (comp.completedStages?.length ?? 0), 0), comp.totalStages), total: comp.totalStages }
     : null
-  const activityTimeProgress = (() => {
-    const { startTime, endTime } = activitySummary
-    if (!activitySummary.available) return null
-    if (typeof startTime !== 'number' || !Number.isFinite(startTime)
-      || typeof endTime !== 'number' || !Number.isFinite(endTime)
-      || endTime <= startTime) return null
-    const remaining = Math.max(0, endTime - Date.now())
-    return {
-      percent: Math.max(0, Math.min(100, (remaining / (endTime - startTime)) * 100)),
-      valueText: formatActivitySubtitle(activitySummary),
-    }
-  })()
-  const activityProgress = activityTimeProgress
-    ? {
-        label: '当前活动剩余时间',
-        valueText: activityTimeProgress.valueText,
-        percent: activityTimeProgress.percent,
-      }
-    : activityStageProgress
-      ? {
-          label: '当前活动通关进度',
-          valueText: `已通关 ${activityStageProgress.completed}/${activityStageProgress.total} 关`,
-          percent: (activityStageProgress.completed / activityStageProgress.total) * 100,
-          value: activityStageProgress.completed < activityStageProgress.total
-            ? `${activityStageProgress.completed}/${activityStageProgress.total}`
-            : undefined,
-        }
-      : undefined
+  const { startTime, endTime } = activitySummary
+  const timeProg = activitySummary.available && typeof startTime === 'number' && Number.isFinite(startTime) && typeof endTime === 'number' && Number.isFinite(endTime) && endTime > startTime
+    ? { label: '当前活动剩余时间', valueText: formatActivitySubtitle(activitySummary), percent: Math.max(0, Math.min(100, (Math.max(0, endTime - Date.now()) / (endTime - startTime)) * 100)), value: undefined as string | undefined }
+    : undefined
+  const activityProgress = timeProg ?? (stageProg ? {
+    label: '当前活动通关进度', valueText: `已通关 ${stageProg.completed}/${stageProg.total} 关`,
+    percent: (stageProg.completed / stageProg.total) * 100, value: stageProg.completed < stageProg.total ? `${stageProg.completed}/${stageProg.total}` : undefined,
+  } : undefined)
 
-  const dashboardFlowMetrics: DashboardFlowMetric[] = [
-    {
-      id: 'activity',
-      label: '当前活动',
-      value: activitySummary.available ? (activitySummary.name || activitySummary.code || '进行中') : '暂无活动',
-      sub: keepNumberWithUnit(formatActivitySubtitle(activitySummary)),
-      Icon: CalendarDays,
-      progress: activityProgress,
-    },
-    {
-      id: 'training',
-      label: '养成目标',
-      value: keepNumberWithUnit(`${trainingSummary.count} 项`),
-      sub: trainingSummary.topNames.length > 0 ? trainingSummary.topNames.join('、') : '尚未添加目标',
-      Icon: Target,
-    },
-    {
-      id: 'drops',
-      label: '今日掉落',
-      value: keepNumberWithUnit(`${dropSummary.count} 条`),
-      sub: dropSummary.recent[0]?.items || '作战后自动汇总',
-      Icon: PackageOpen,
-    },
-  ]
+  const metrics = [
+    { id: 'activity', label: '当前活动', value: activitySummary.available ? (activitySummary.name || activitySummary.code || '进行中') : '暂无活动', sub: keepNumberWithUnit(formatActivitySubtitle(activitySummary)), Icon: CalendarDays, progress: activityProgress },
+    { id: 'training', label: '养成目标', value: keepNumberWithUnit(`${trainingSummary.count} 项`), sub: trainingSummary.topNames.length > 0 ? trainingSummary.topNames.join('、') : '尚未添加目标', Icon: Target, progress: undefined },
+    { id: 'drops', label: '今日掉落', value: keepNumberWithUnit(`${dropSummary.count} 条`), sub: dropSummary.recent[0]?.items || '作战后自动汇总', Icon: PackageOpen, progress: undefined },
+  ] as const
 
-  return (
+  const dashboardContent = (
     <div className="app-page dashboard-page" data-page="dashboard">
       <div className="app-stack-section">
         <PageHeader
-          title="控制台"
-          subtitle="当前活动、自动化进度、养成与掉落总览"
-          mobileLayout="inline"
-          actions={
-            <div className="dashboard-page-actions flex w-full items-center gap-2 sm:w-auto">
-              <div className="dashboard-status-slot min-w-0 flex-1 sm:flex-none">
-                <FloatingStatusIndicator className="dashboard-status-indicator w-full sm:w-auto" textClassName="truncate whitespace-nowrap" />
-              </div>
-            </div>
-          }
+          title="控制台" subtitle="当前活动、自动化进度、养成与掉落总览" mobileLayout="inline"
+          actions={<div className="dashboard-page-actions flex w-full items-center gap-2 sm:w-auto"><div className="dashboard-status-slot min-w-0 flex-1 sm:flex-none"><FloatingStatusIndicator className="dashboard-status-indicator w-full sm:w-auto" textClassName="truncate whitespace-nowrap" /></div></div>}
         />
-        {onboardingLoaded && (
-          <Suspense fallback={null}>
-            <OnboardingDialog isOpen={onboardingOpen} onClose={closeOnboarding} />
-          </Suspense>
-        )}
+        {onboardingLoaded && <Suspense fallback={null}><OnboardingDialog isOpen={onboardingOpen} onClose={closeOnboarding} /></Suspense>}
 
-        {(serviceStatus === 'offline' || serviceStatus === 'unavailable') && (
-          <SmoothPanel
-            cornerSize="compact"
-            className="dashboard-connection-alert"
-            surfaceClassName={`app-info-card flex min-w-0 flex-wrap items-center gap-4 ${serviceStatus === 'offline' ? 'status-warning' : 'status-danger'}`}
-            role="alert"
-          >
-            {serviceStatus === 'offline'
-              ? <WifiOff className="h-5 w-5 shrink-0" aria-hidden="true" />
-              : <ServerOff className="h-5 w-5 shrink-0" aria-hidden="true" />}
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold">{connectionTitle}</div>
-              <div className="mt-0.5 text-xs opacity-80">{connectionDescription}</div>
+        <SmoothCollapse open={serviceStatus === 'offline' || serviceStatus === 'unavailable'}>
+          {(serviceStatus === 'offline' || serviceStatus === 'unavailable') && (
+            <SmoothPanel cornerSize="compact" className="dashboard-connection-alert" surfaceClassName={`app-info-card flex min-w-0 flex-wrap items-center gap-4 ${serviceStatus === 'offline' ? 'status-warning' : 'status-danger'}`} role="alert">
+              {serviceStatus === 'offline' ? <WifiOff className="h-5 w-5 shrink-0" aria-hidden="true" /> : <ServerOff className="h-5 w-5 shrink-0" aria-hidden="true" />}
+              <div className="min-w-0 flex-1"><div className="text-sm font-semibold">{connTitle}</div><div className="mt-0.5 text-xs opacity-80">{connDesc}</div></div>
+              {serviceStatus === 'unavailable' && <Button onClick={() => loadDashboardData()} variant="secondary" size="sm" icon={<Icons.RefreshCw />}>重试连接</Button>}
+            </SmoothPanel>
+          )}
+        </SmoothCollapse>
+
+        <SmoothCollapse open={activitySummary.status === 'unavailable' || activitySummary.status === 'stale'}>
+          {(activitySummary.status === 'unavailable' || activitySummary.status === 'stale') && (
+            <div className={`flex flex-wrap items-center justify-between gap-4 rounded-xl px-3 py-2 text-sm ${activitySummary.status === 'stale' ? 'status-warning' : 'status-danger'}`} role="status">
+              <span>{activitySummary.status === 'stale' ? '活动信息可能已过期，正在使用上次成功读取的数据。' : activitySummary.failure || '活动信息暂时不可用，请检查 MAA 活动数据或网络。'}</span>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void loadDashboardData()}>重试</Button>
             </div>
-            {serviceStatus === 'unavailable' && (
-              <Button
-                onClick={() => loadDashboardData()}
-                variant="secondary"
-                size="sm"
-                icon={<Icons.RefreshCw />}
-              >
-                重试连接
-              </Button>
-            )}
-          </SmoothPanel>
-        )}
+          )}
+        </SmoothCollapse>
 
-        {(activitySummary.status === 'unavailable' || activitySummary.status === 'stale') && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-4 rounded-xl px-3 py-2 text-sm ${activitySummary.status === 'stale' ? 'status-warning' : 'status-danger'}`}
-            role="status"
-          >
-            <span>
-              {activitySummary.status === 'stale'
-                ? '活动信息可能已过期，正在使用上次成功读取的数据。'
-                : activitySummary.failure || '活动信息暂时不可用，请检查 MAA 活动数据或网络。'}
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void loadDashboardData()}
-            >
-              重试
-            </Button>
-          </div>
-        )}
-
-        <div
-          ref={flowGridRef}
-          className="dashboard-flow-layout"
-          style={flowGridStyle}
-        >
+        <div className="dashboard-bento-main">
+          <div ref={flowGridRef} className="dashboard-flow-layout" style={flowGridStyle}>
           <div ref={flowCardRef} className="min-w-0">
-            <div
-              className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`}
-              aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}
-            >
+            <div className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`} aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}>
               <Card smoothCorners padding="none" className="dashboard-flow-card">
-              <div className={`dashboard-flow-hero ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`}>
-                <div className="dashboard-flow-header">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      className={`dashboard-flow-mark ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`}
-                      aria-hidden="true"
-                    >
-                      <Activity className="h-4 w-4" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
-                      <div className="dashboard-flow-subtitle truncate tabular-nums">
-                        {serviceStatus === 'offline'
-                          ? '网络已断开，等待重新联机'
-                          : serviceStatus === 'unavailable'
-                            ? '等待本地服务连接'
-                            : flowIsRunning
-                              ? '任务流正在自动推进'
-                              : lastUpdateDate
-                                ? `最近同步 ${lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
-                                : '自动化调度已就绪'}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="dashboard-flow-meta flex shrink-0 items-center gap-2">
-                    <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
-                      <span className="dashboard-flow-status-dot" />
-                      {flowStatusLabel}
-                    </div>
-                  </div>
-                </div>
-
-                <div className={`dashboard-flow-command ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`}>
-                  <div className="min-w-0">
-                    {flowContextLabel && (
-                      <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
-                    )}
-                    <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary">
-                      <CjkText>{flowCommandTitle}</CjkText>
-                    </div>
-                    <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={`dashboard-flow-command-icon ${automationAvailable && (flowIsRunning || masteryCampaignRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`}
-                        aria-hidden="true"
-                      >
-                        {serviceStatus === 'offline'
-                          ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} />
-                          : serviceStatus === 'unavailable'
-                            ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} />
-                            : flowIsRunning
-                              ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} />
-                              : masteryCampaignRunning
-                                ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} />
-                                : <Play className="h-3 w-3" strokeWidth={2.2} />}
-                      </span>
-                      <TruncatedText
-                        as="div"
-                        className={`dashboard-flow-command-desc min-w-0 flex-1 text-[13px] ${labelClass}`}
-                        tooltip={flowCommandDescription}
-                      >
-                        {flowCommandDescription}
-                      </TruncatedText>
-                    </div>
-                  </div>
-                  <div className="dashboard-flow-actions">
-                    {activitySummary.available && (
-                      <GlassButton
-                        onClick={prepareCurrentActivity}
-                        size="md"
-                        material="tinted"
-                        style={{ height: 44 }}
-                        disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
-                        aria-busy={activityPreflightLoading || undefined}
-                        data-status-key={activityPreflightLoading ? 'running' : 'ready'}
-                        className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button justify-center whitespace-nowrap bg-[var(--app-surface-muted)] text-[var(--app-text)] ${activityCompleted ? 'is-completed' : ''}`}
-                        title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
-                        aria-label={activityCompleted ? '重新执行当前活动' : '打当前活动'}
-                        iconPosition="start"
-                        icon={activityPreflightLoading
-                          ? <ActivityIndicator size="sm" />
-                          : activityCompleted
-                            ? <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
-                            : <Target className="h-4 w-4" strokeWidth={2} />}
-                      >
-                        {activityPreflightLoading ? '准备中' : activityCompleted ? (
-                          <>
-                            <span className="dashboard-flow-activity-completed-label">活动已通关</span>
-                            <span className="dashboard-flow-activity-run-label">打当前活动</span>
-                          </>
-                        ) : '打当前活动'}
-                      </GlassButton>
-                    )}
-                    <GlassActionButton
-                      onAction={async () => {
-                        const started = await runTodayFlow()
-                        // A handled failure already set the user-facing message; throw only so the
-                        // droplet splits back to idle instead of claiming success.
-                        if (!started) throw new Error('今日流程未启动')
-                      }}
-                      onActionError={() => {}}
-                      material="tinted"
-                      size="md"
-                      style={{ height: 44, paddingLeft: 10, paddingRight: 65, backgroundColor: 'var(--app-accent-action)', color: 'var(--app-on-accent)' }}
-                      disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
-                      data-status-key={quickStartLoading ? 'starting' : flowIsRunning ? 'running' : 'ready'}
-                      className="dashboard-flow-primary-action dashboard-flow-action-button justify-center whitespace-nowrap"
-                      title={flowIsRunning ? '今日流程正在运行' : '立即执行今日流程'}
-                      pendingLabel="启动中"
-                      successLabel="已启动"
-                      resetAfter={2400}
-                    >
-                      {flowIsRunning ? '正在运行' : '开始今日流程'}
-                    </GlassActionButton>
-                  </div>
-                </div>
-              </div>
-
-              {quickStartMessage && (
-                <div
-                  className={`dashboard-flow-message is-${quickStartMessageType} text-xs`}
-                  data-dashboard-flow-feedback
-                >
-                  <span className="dashboard-flow-message-dot" aria-hidden="true" />
-                  <span className="min-w-0 flex-1">{quickStartMessage}</span>
-                </div>
-              )}
-
-              <div className="dashboard-flow-metrics">
-                {dashboardFlowMetrics.map(({ Icon, progress, ...item }) => (
-                  <div key={item.label} className="dashboard-flow-metric" data-flow-metric={item.id}>
-                    <div className="flex items-center gap-1.5">
-                      <Icon className="h-3.5 w-3.5 text-[var(--app-accent-strong)] opacity-85" strokeWidth={1.9} />
-                      <span className={`text-[11.5px] font-medium ${labelClass}`}>{item.label}</span>
-                    </div>
-                    <TruncatedText
-                      as="div"
-                      className="dashboard-flow-metric-value mt-2 tabular-nums text-primary"
-                      tooltip={item.value}
-                    >
-                      {item.value}
-                    </TruncatedText>
-                    <TruncatedText
-                      as="div"
-                      className={`mt-1 text-xs ${labelClass}`}
-                      tooltip={item.sub}
-                    >
-                      {item.sub}
-                    </TruncatedText>
-                    {progress && (
-                      <div className="dashboard-flow-metric-progress">
-                        {progress.value && (
-                          <span className="dashboard-flow-metric-progress-value">
-                            {progress.value}
-                          </span>
-                        )}
-                        <div
-                          className="dashboard-flow-metric-progress-track"
-                          role="progressbar"
-                          aria-label={progress.label}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={Math.round(progress.percent)}
-                          aria-valuetext={progress.valueText}
-                        >
-                          <span style={{ width: `${progress.percent}%` }} />
+                <div className={`dashboard-flow-hero ${heroTone}`}>
+                  <div className="dashboard-flow-header">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-4 w-4" strokeWidth={2} /></div>
+                      <div className="min-w-0">
+                        <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
+                        <div className="dashboard-flow-subtitle truncate tabular-nums">
+                          {serviceStatus === 'offline' ? '网络已断开，等待重新联机' : serviceStatus === 'unavailable' ? '等待本地服务连接' : flowIsRunning ? '任务流正在自动推进' : lastUpdateDate ? `最近同步 ${lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : '自动化调度已就绪'}
                         </div>
                       </div>
-                    )}
+                    </div>
+                    <div className="dashboard-flow-meta flex shrink-0 items-center gap-2">
+                      <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
+                        <span className="dashboard-flow-status-dot" />{flowStatusLabel}
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
 
-              <div className="dashboard-flow-stages">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2">
-                    <span className="dashboard-flow-rail-dot" />
-                    <span className="text-xs font-semibold text-primary">今日开放关卡</span>
+                  <div className={`dashboard-flow-command ${heroTone}`}>
+                    <div className="min-w-0">
+                      <div className="dashboard-flow-context-slot">
+                        {flowContextLabel ? <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div> : <span className="dashboard-flow-context-placeholder" aria-hidden="true">&nbsp;</span>}
+                      </div>
+                      <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
+                      <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+                        <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
+                          {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
+                        </span>
+                        <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                      </div>
+                    </div>
+                    <div className="dashboard-flow-actions">
+                      {activitySummary.available && (
+                        <GlassButton
+                          ref={activityBtnRef}
+                          onClick={prepareCurrentActivity} size="md" material="tinted" style={{ height: 44 }}
+                          disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                          aria-busy={activityPreflightLoading || undefined} data-status-key={activityPreflightLoading ? 'running' : 'ready'}
+                          className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button justify-center whitespace-nowrap bg-[var(--app-surface-muted)] text-[var(--app-text)] ${activityCompleted ? 'is-completed' : ''}`}
+                          title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
+                          aria-label={activityCompleted ? '重新执行当前活动' : '打当前活动'} iconPosition="start"
+                          icon={activityPreflightLoading ? undefined : activityCompleted ? <CheckCircle2 className="h-4 w-4" strokeWidth={2} /> : <Target className="h-4 w-4" strokeWidth={2} />}
+                        >
+                          {activityPreflightLoading ? (
+                            <span className="inline-flex items-center justify-center"><ActivityIndicator size="sm" /><span className="sr-only">准备中</span></span>
+                          ) : activityCompleted ? (<><span className="dashboard-flow-activity-completed-label">活动已通关</span><span className="dashboard-flow-activity-run-label">打当前活动</span></>) : '打当前活动'}
+                        </GlassButton>
+                      )}
+                      <GlassActionButton
+                        onAction={async () => { if (!await runTodayFlow()) throw new Error('今日流程未启动') }}
+                        onActionError={() => {}} material="tinted" size="md"
+                        style={{ height: 44, paddingLeft: 10, paddingRight: 65, backgroundColor: 'var(--app-accent-action)', color: 'var(--app-on-accent)' }}
+                        disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                        data-status-key={quickStartLoading ? 'starting' : flowIsRunning ? 'running' : 'ready'}
+                        className="dashboard-flow-primary-action dashboard-flow-action-button justify-center whitespace-nowrap"
+                        title={flowIsRunning ? '今日流程正在运行' : '立即执行今日流程'} pendingLabel="启动中" successLabel="已启动" resetAfter={2400}
+                      >
+                        {flowIsRunning ? '正在运行' : '开始今日流程'}
+                      </GlassActionButton>
+                    </div>
                   </div>
-                  <span className={`text-[11px] ${labelClass}`}>{keepNumberWithUnit(`${openStageSummary.open.length} 个日常本`)}</span>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {openStageSummary.open.length > 0 ? (
-                    openStageSummary.open.map(item => (
-                      <span key={item.stage} className={dashboardChipClass}>{item.stage} · {item.name}</span>
-                    ))
-                  ) : (
-                    <span className={mutedChipClass}>等待开放关卡数据</span>
+
+                <SmoothCollapse open={Boolean(quickStartMessage)}>
+                  {quickStartMessage && (
+                    <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>
+                      <span className="dashboard-flow-message-dot" aria-hidden="true" /><span className="min-w-0 flex-1">{quickStartMessage}</span>
+                    </div>
                   )}
-                </div>
-              </div>
+                </SmoothCollapse>
 
-              <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
-                {([
-                  { label: '自动化', tab: 'automation', Icon: Bot },
-                  { label: '作业', tab: 'combat', Icon: Swords },
-                  { label: '养成', tab: 'training', Icon: Target },
-                ] as const).map(({ label, tab, Icon }) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setActiveTab(tab)}
-                    className="dashboard-flow-shortcut"
-                    aria-label={`打开${label}`}
-                  >
-                    <span className="dashboard-flow-shortcut-icon" aria-hidden="true">
-                      <Icon className="h-3.5 w-3.5" strokeWidth={1.8} />
-                    </span>
-                    <span className="truncate">{label}</span>
-                    <ChevronRight className="dashboard-flow-shortcut-arrow" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+                <div className="dashboard-flow-metrics">
+                  {metrics.map(({ id, label, value, sub, Icon, progress }) => (
+                    <div key={label} className="dashboard-flow-metric" data-flow-metric={id}>
+                      <div className="flex items-center gap-1.5">
+                        <Icon className="h-3.5 w-3.5 text-tertiary" strokeWidth={1.9} />
+                        <span className="text-[11.5px] font-medium text-secondary">{label}</span>
+                      </div>
+                      <TruncatedText as="div" className="dashboard-flow-metric-value mt-2 tabular-nums text-primary" tooltip={value}>{value}</TruncatedText>
+                      <TruncatedText as="div" className="mt-1 text-xs text-secondary" tooltip={sub}>{sub}</TruncatedText>
+                      {progress && (
+                        <div className="dashboard-flow-metric-progress">
+                          {progress.value && <span className="dashboard-flow-metric-progress-value">{progress.value}</span>}
+                          <div className="dashboard-flow-metric-progress-track" role="progressbar" aria-label={progress.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.percent)} aria-valuetext={progress.valueText}>
+                            <span style={{ width: `${progress.percent}%` }} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="dashboard-flow-stages">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2"><span className="dashboard-flow-rail-dot" /><span className="text-xs font-semibold text-primary">今日开放关卡</span></div>
+                    <span className="text-[11px] text-secondary">{keepNumberWithUnit(`${openStageSummary.open.length} 个日常本`)}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {openStageSummary.open.length > 0
+                      ? openStageSummary.open.map(item => <span key={item.stage} className="surface-soft rounded-lg px-2.5 py-1 text-xs font-medium text-primary">{item.stage} · {item.name}</span>)
+                      : <span className="rounded-lg px-2.5 py-1 surface-soft text-secondary text-xs">等待开放关卡数据</span>}
+                  </div>
+                </div>
+
+                <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
+                  {([{ label: '自动化', tab: 'automation', Icon: Bot }, { label: '作业', tab: 'combat', Icon: Swords }, { label: '养成', tab: 'training', Icon: Target }] as const).map(({ label, tab, Icon }) => (
+                    <button key={tab} type="button" onClick={() => setActiveTab(tab)} className="dashboard-flow-shortcut" aria-label={`打开${label}`}>
+                      <span className="dashboard-flow-shortcut-icon" aria-hidden="true"><Icon className="h-3.5 w-3.5" strokeWidth={1.8} /></span>
+                      <span className="truncate">{label}</span>
+                      <ChevronRight className="dashboard-flow-shortcut-arrow" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
               </Card>
             </div>
           </div>
-
-          <div ref={flowPreviewRef} className="min-w-0">
-            <DashboardPreviewEntry />
-          </div>
+          <div ref={flowPreviewRef} className="dashboard-flow-preview-slot min-w-0"><DashboardPreviewEntry /></div>
         </div>
 
-        {deviceStats && (
-          <div className="dashboard-device-section">
-            <div className="dashboard-device-grid">
-              {([
-                { label: 'CPU', pct: deviceStats.cpuPct, sub: deviceStats.load1m != null ? `负载 ${deviceStats.load1m.toFixed(1)}` : '', Icon: Cpu, value: undefined as string | undefined },
-                { label: '内存', pct: deviceStats.memPct, sub: `${deviceStats.memUsed ?? '--'} / ${deviceStats.memTotal ?? '--'}`, Icon: Memorychip, value: undefined as string | undefined },
-                { label: '磁盘', pct: deviceStats.diskPct, sub: `${deviceStats.diskUsed ?? '--'} / ${deviceStats.diskTotal ?? '--'}`, Icon: HardDrive, value: undefined as string | undefined },
-                { label: '温度', pct: undefined, sub: '', Icon: Thermometer, value: deviceStats.temp != null ? `${deviceStats.temp}°C` : '--' },
-              ] as const).map(({ label, pct, sub, Icon, value }) => {
-                return (
-                  <SmoothPanel
-                    key={label}
-                    cornerSize="compact"
-                    className="dashboard-device-card-shell group surface-panel-hover transition-colors"
-                    surfaceClassName="dashboard-device-card"
-                  >
-                    <div className="flex items-center gap-2.5 mb-3">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center text-tertiary">
-                        <Icon className={`h-4 w-4 ${labelClass}`} strokeWidth={1.5} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-primary">{label}</div>
-                        <TruncatedText
-                          as="div"
-                          className={`text-xs ${labelClass}`}
-                          tooltip={sub || '实时采样'}
-                        >
-                          {sub || '实时采样'}
-                        </TruncatedText>
-                      </div>
-                      {value != null && (
-                        <div className="ml-auto text-sm font-semibold text-primary">{value}</div>
-                      )}
-                    </div>
-                    {label === '温度' ? (
-                      <TemperatureSparkline values={temperatureHistory} />
-                    ) : pct != null && (
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <span className={`text-xs ${labelClass}`}>使用率</span>
-                          <span className={`text-xs font-medium ${getUsageValueClass(pct)}`}>{pct}%</span>
-                        </div>
-                        <div className={progressTrackClass}>
-                          <div className={`h-full rounded-full transition-all duration-700 ${getUsageBarClass(pct)}`} style={{ width: `${Math.min(pct, 100)}%` }} />
-                        </div>
-                      </div>
-                    )}
-                  </SmoothPanel>
-                )
-              })}
-            </div>
-          </div>
-        )}
+        <SmoothCollapse open={Boolean(deviceStats) || !deviceStatsSettled || isBoneyardBuildMode()} className="dashboard-device-slot">
+          <Skeleton
+            name="dashboard-device-strip"
+            loading={!deviceStats && !deviceStatsSettled}
+            fixture={<DeviceTelemetryStrip stats={DEVICE_TELEMETRY_FIXTURE} temperatureHistory={DEVICE_TEMP_FIXTURE} />}
+          >
+            {deviceStats ? (
+              <DeviceTelemetryStrip stats={deviceStats} temperatureHistory={temperatureHistory} />
+            ) : null}
+          </Skeleton>
+        </SmoothCollapse>
+        </div>
 
         <div className="dashboard-summary-grid">
-          <Card smoothCorners padding="none" className="dashboard-summary-card is-training">
-            <div className="dashboard-summary-header">
-              <div className="dashboard-summary-heading">
-                <span className="dashboard-summary-icon" aria-hidden="true">
-                  <Target className="h-4 w-4" strokeWidth={1.8} />
-                </span>
-                <div className="min-w-0">
-                  <div className={sectionTitleClass}>养成摘要</div>
-                  <div className={`mt-0.5 text-xs ${labelClass}`}>当前优先培养的干员目标</div>
-                </div>
-              </div>
-              <GlassButton
-                onClick={() => setActiveTab('training')}
-                icon={<ChevronRight className="h-4 w-4" />}
-                material="tinted"
-                size="sm"
-                title="打开养成"
-                aria-label="打开养成"
-                className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]"
-                style={{ width: 36, height: 36, padding: 0 }}
-              />
-            </div>
-            <div className="dashboard-summary-body">
-              <div className="dashboard-summary-statline">
-                <div className="dashboard-summary-stat-col">
-                  <div className={`dashboard-summary-number ${trainingSummary.count > 0 ? 'is-nonzero' : ''}`}>{trainingSummary.count}</div>
-                  <div className="dashboard-summary-number-label">培养目标</div>
-                </div>
-                <div className="dashboard-summary-copy">
-                  <div className="text-sm font-semibold text-primary">{trainingSummary.count > 0 ? '队列已建立' : '等待添加目标'}</div>
-                  <div className="dashboard-summary-detail">
-                    {trainingSummary.count > 0 ? '按优先级推进当前培养计划' : '添加干员后会在这里汇总优先目标'}
-                  </div>
-                </div>
-              </div>
-              <div className={`dashboard-summary-footer${trainingSummary.topNames.length === 0 ? ' is-action' : ''}`}>
-                {trainingSummary.topNames.length > 0 ? (
-                  <div className="dashboard-stage-list">
-                    {trainingSummary.topNames.map(name => (
-                      <span key={name} className="dashboard-stage-chip is-accent">{name}</span>
-                    ))}
-                  </div>
-                ) : (
-                  <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">
-                    添加首个培养目标
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </Card>
-
-          <Card smoothCorners padding="none" className="dashboard-summary-card is-drops">
-            <div className="dashboard-summary-header">
-              <div className="dashboard-summary-heading">
-                <span className="dashboard-summary-icon" aria-hidden="true">
-                  <PackageOpen className="h-4 w-4" strokeWidth={1.8} />
-                </span>
-                <div className="min-w-0">
-                  <div className={sectionTitleClass}>今日掉落摘要</div>
-                  <div className={`mt-0.5 text-xs ${labelClass}`}>最近作战产出</div>
-                </div>
-              </div>
-              <GlassButton
-                onClick={openDropStatistics}
-                icon={<ChevronRight className="h-4 w-4" />}
-                material="tinted"
-                size="sm"
-                title="打开掉落记录"
-                aria-label="打开掉落记录"
-                className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]"
-                style={{ width: 36, height: 36, padding: 0 }}
-              />
-            </div>
-            <div className="dashboard-summary-body">
-              <div className="dashboard-summary-statline">
-                <div className="dashboard-summary-stat-col">
-                  <div className={`dashboard-summary-number ${dropSummary.count > 0 ? 'is-nonzero' : ''}`}>{dropSummary.count}</div>
-                  <div className="dashboard-summary-number-label">掉落记录</div>
-                </div>
-                <div className="dashboard-summary-copy">
-                  <div className="text-sm font-semibold text-primary">{dropSummary.count > 0 ? '今日已记录' : '尚无作战产出'}</div>
-                  <div className="dashboard-summary-detail">
-                    {dropSummary.count > 0 ? '最近的关卡与材料已完成汇总' : '完成作战后会自动记录关卡与材料'}
-                  </div>
-                </div>
-              </div>
-              <div className={`dashboard-summary-footer${dropSummary.count === 0 ? ' is-action' : ''}`}>
-                {dropSummary.count > 0 ? (
-                  <div className="dashboard-drop-list">
-                    {dropSummary.recent.map((record, index) => (
-                      <div key={`${record.stage}-${index}`} className="dashboard-drop-row">
-                        <span className="dashboard-drop-stage">{record.stage}</span>
-                        <TruncatedText
-                          as="span"
-                          className="dashboard-drop-items"
-                          tooltip={record.items}
-                        >
-                          {record.items}
-                        </TruncatedText>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <button type="button" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">
-                    查看掉落数据
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </Card>
+          <SummaryCard
+            kind="is-training" icon={<Target className="h-4 w-4" strokeWidth={1.8} />} title="养成摘要" subtitle="当前优先培养的干员目标"
+            actionLabel="打开养成" onAction={() => setActiveTab('training')} count={trainingSummary.count} countLabel="培养目标"
+            stateTitle={trainingSummary.count > 0 ? '队列已建立' : '等待添加目标'}
+            stateDetail={trainingSummary.count > 0 ? '按优先级推进当前培养计划' : '添加干员后会在这里汇总优先目标'}
+            hasFooterList={trainingSummary.topNames.length > 0}
+            footer={trainingSummary.topNames.length > 0
+              ? <div className="dashboard-stage-list">{trainingSummary.topNames.map(n => <span key={n} className="dashboard-stage-chip is-accent">{n}</span>)}</div>
+              : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加首个培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+          />
+          <SummaryCard
+            kind="is-drops" icon={<PackageOpen className="h-4 w-4" strokeWidth={1.8} />} title="今日掉落摘要" subtitle="最近作战产出"
+            actionLabel="打开掉落记录" onAction={openDropStatistics} count={dropSummary.count} countLabel="掉落记录"
+            stateTitle={dropSummary.count > 0 ? '今日已记录' : '尚无作战产出'}
+            stateDetail={dropSummary.count > 0 ? '最近的关卡与材料已完成汇总' : '完成作战后会自动记录关卡与材料'}
+            hasFooterList={dropSummary.count > 0}
+            footer={dropSummary.count > 0
+              ? <div className="dashboard-drop-list">{dropSummary.recent.map((r, i) => <div key={`${r.stage}-${i}`} className="dashboard-drop-row"><span className="dashboard-drop-stage">{r.stage}</span><TruncatedText as="span" className="dashboard-drop-items" tooltip={r.items}>{r.items}</TruncatedText></div>)}</div>
+              : <button type="button" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">查看掉落数据<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+          />
         </div>
-
-        {/* 最后更新时间 */}
-        {lastUpdateDate && (
-          <div className={`dashboard-last-update text-center text-sm ${labelClass}`}>
-            最后更新: {lastUpdateDate.toLocaleString('zh-CN')}
-          </div>
-        )}
       </div>
     </div>
+  )
+
+  return (
+    <Skeleton
+      name="page-dashboard"
+      loading={!hasLoaded}
+      className="min-w-0"
+      fixture={dashboardContent}
+    >
+      {hasLoaded ? dashboardContent : null}
+    </Skeleton>
   )
 }

@@ -24,10 +24,11 @@ function isVendored(relPath: string): boolean {
 }
 
 const inlineSvgAllowlist = new Set([
-  'components/Dashboard.tsx',
+  'components/DeviceTelemetryStrip.tsx',
   'components/Layout.tsx',
   'components/ProfessionIcon.tsx',
   'components/common/StatusMark.tsx',
+  'components/rounded-drawer/rounded-drawer.tsx',
 ])
 
 describe('design and architecture guard boundaries', () => {
@@ -170,11 +171,9 @@ describe('design and architecture guard boundaries', () => {
 
   it('keeps the 3-tier semantic border scale unified and forbids hardcoded white/black borders in JSX', () => {
     const indexCss = readFileSync(join(SRC_DIR, 'index.css'), 'utf8')
-    const iosCss = readFileSync(join(SRC_DIR, 'ios-theme.css'), 'utf8')
     expect(indexCss).toMatch(/::file-selector-button\s*\{\s*border-color:\s*var\(--app-border\);/)
     for (const token of ['--app-border-subtle:', '--app-border:', '--app-border-strong:']) {
       expect(indexCss).toContain(token)
-      expect(iosCss).toContain(token)
     }
     const rawMonochromeBorder = /\bborder(?:-[trblxy])?-(?:white|black)(?:\/[0-9]+)?\b/
     const violations: string[] = []
@@ -193,7 +192,6 @@ describe('design and architecture guard boundaries', () => {
 
   it('keeps focus, elevation, stacking, radius, motion, and surface tokens unified', () => {
     const indexCss = readFileSync(join(SRC_DIR, 'index.css'), 'utf8')
-    const iosCss = readFileSync(join(SRC_DIR, 'ios-theme.css'), 'utf8')
     const requiredTokens = [
       '--app-focus-ring:',
       '--app-focus-ring-soft:',
@@ -214,7 +212,6 @@ describe('design and architecture guard boundaries', () => {
     ]
     for (const token of requiredTokens) {
       expect(indexCss, `index.css missing ${token}`).toContain(token)
-      expect(iosCss, `ios-theme.css missing ${token}`).toContain(token)
     }
 
     const cssViolations: string[] = []
@@ -273,15 +270,15 @@ describe('design and architecture guard boundaries', () => {
     expect(glisseLayer).toContain('@layer glisse')
   })
 
-  it('keeps boot/PWA theme canvas colors aligned across index.html, ios-theme.css, and vite.config.ts', () => {
+  it('keeps boot/PWA theme canvas colors aligned across index.html, index.css, and vite.config.ts', () => {
     const indexHtml = readFileSync(join(CLIENT_DIR, 'index.html'), 'utf8')
-    const iosCss = readFileSync(join(SRC_DIR, 'ios-theme.css'), 'utf8')
+    const indexCss = readFileSync(join(SRC_DIR, 'index.css'), 'utf8')
     const viteConfig = readFileSync(join(CLIENT_DIR, 'vite.config.ts'), 'utf8')
 
-    const lightMatch = iosCss.match(/--la-gray-50:\s*(#[0-9a-fA-F]{6});/)
-    const darkMatch = iosCss.match(/--la-slate-950:\s*(#[0-9a-fA-F]{6});/)
-    expect(lightMatch, 'ios-theme.css missing --la-gray-50').toBeTruthy()
-    expect(darkMatch, 'ios-theme.css missing --la-slate-950').toBeTruthy()
+    const lightMatch = indexCss.match(/--la-gray-50:\s*(#[0-9a-fA-F]{6});/)
+    const darkMatch = indexCss.match(/--la-slate-950:\s*(#[0-9a-fA-F]{6});/)
+    expect(lightMatch, 'index.css missing --la-gray-50').toBeTruthy()
+    expect(darkMatch, 'index.css missing --la-slate-950').toBeTruthy()
 
     const lightHex = lightMatch![1].toLowerCase()
     const darkHex = darkMatch![1].toLowerCase()
@@ -306,8 +303,8 @@ describe('design and architecture guard boundaries', () => {
   })
 
   it('keeps continuous corner radius constants in sync with --app-continuous-radius', () => {
-    const iosCss = readFileSync(join(SRC_DIR, 'ios-theme.css'), 'utf8')
-    expect(iosCss).toMatch(/--app-continuous-radius:\s*(?:1rem|var\(--la-radius-16\));/)
+    const indexCss = readFileSync(join(SRC_DIR, 'index.css'), 'utf8')
+    expect(indexCss).toMatch(/--app-continuous-radius:\s*(?:1rem|var\(--la-radius-16\));/)
 
     const smoothPanel = readFileSync(join(SRC_DIR, 'components/common/SmoothPanel.tsx'), 'utf8')
     const smoothSurface = readFileSync(join(SRC_DIR, 'components/common/SmoothSurface.tsx'), 'utf8')
