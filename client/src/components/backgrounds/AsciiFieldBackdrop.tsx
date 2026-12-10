@@ -1,38 +1,21 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react'
-
 import './AsciiBackdrop.css'
 
-/** Faintest glyph first; the leading space is an empty cell. */
-const GLYPHS = ' .:-=+*#%@'
-/** Cell size in CSS px. The glyphs are read as texture, not as text. */
-const CELL = 14
-const DENSITY = 0.64
-const FADE = 0.56
+const CELL = 10
+const FIELD_SEED = 3
+const BAYER_4X4 = [
+  0 / 16, 8 / 16, 2 / 16, 10 / 16,
+  12 / 16, 4 / 16, 14 / 16, 6 / 16,
+  3 / 16, 11 / 16, 1 / 16, 9 / 16,
+  15 / 16, 7 / 16, 13 / 16, 5 / 16,
+]
 
-function subscribeTheme(callback: () => void) {
-  const observer = new MutationObserver(callback)
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-  return () => observer.disconnect()
+function subscribeTheme(cb: () => void) {
+  const obs = new MutationObserver(cb)
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  return () => obs.disconnect()
 }
-
 const getIsDark = () => document.documentElement.classList.contains('dark')
-
-interface AsciiFieldBackdropProps {
-  /** Ink colour for a single-tone field. Defaults to the project accent. */
-  color?: string
-  /** Two to six colours, faintest glyphs first. Overrides color. */
-  colors?: readonly string[]
-  /** Base colour behind the glyphs. Defaults to the page background. */
-  background?: string
-  className?: string
-  /** Layer opacity. Keeps the field behind content instead of competing with it. */
-  intensity?: number
-}
-
-// The field used to be a WebGL2 shader evaluating a multi-octave noise field for
-// every pixel at 40 fps, for a decoration sitting at 0.18 opacity. The picture is
-// static by nature, so it is resolved once into a canvas here: one paint per mount,
-// theme change or resize, and no frames afterwards. Nothing else about it changes.
 
 function hash(x: number, y: number) {
   let h = Math.imul(x, 374761393) + Math.imul(y, 668265263)
@@ -41,156 +24,109 @@ function hash(x: number, y: number) {
 }
 
 function valueNoise(x: number, y: number) {
-  const xi = Math.floor(x)
-  const yi = Math.floor(y)
-  const xf = x - xi
-  const yf = y - yi
-  const u = xf * xf * (3 - 2 * xf)
-  const v = yf * yf * (3 - 2 * yf)
-  const a = hash(xi, yi)
-  const b = hash(xi + 1, yi)
-  const c = hash(xi, yi + 1)
-  const d = hash(xi + 1, yi + 1)
-  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf)
+  return (hash(xi, yi) * (1 - u) + hash(xi + 1, yi) * u) * (1 - v) + (hash(xi, yi + 1) * (1 - u) + hash(xi + 1, yi + 1) * u) * v
 }
 
-/** Two octaves of value noise, centred like the shader's simplex fbm. */
-function fbm(x: number, y: number) {
-  const first = valueNoise(x, y)
-  const second = valueNoise(x * 2.03 + 3.1, y * 2.03 + 7.7)
-  return first * 0.55 + second * 0.2475
-}
+const fbm = (x: number, y: number) =>
+  valueNoise(x, y) * 0.56 + valueNoise(x * 2.03 + 3.1, y * 2.03 + 7.7) * 0.28 + valueNoise(x * 4.1 - 1.9, y * 4.1 + 5.3) * 0.12
 
-const smoothstep = (edge0: number, edge1: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0 || 1e-6)))
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0 || 1e-6)))
   return t * t * (3 - 2 * t)
 }
 
-/** One still frame of the field, at one buffer pixel per CSS pixel. */
-function paintField(canvas: HTMLCanvasElement, host: HTMLElement, ink: readonly string[], seed: number) {
-  const width = host.clientWidth
-  const height = host.clientHeight
+function paintHalftoneField(canvas: HTMLCanvasElement, host: HTMLElement, ink: readonly string[], seed: number) {
+  const width = host.clientWidth, height = host.clientHeight
   if (width < 2 || height < 2) return
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width
-    canvas.height = height
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const targetW = Math.round(width * dpr), targetH = Math.round(height * dpr)
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW
+    canvas.height = targetH
   }
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, width, height)
-  ctx.font = `500 ${CELL}px ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
 
-  const cols = Math.ceil(width / CELL) + 1
-  const rows = Math.ceil(height / CELL) + 1
-  const halfW = width / 2
-  const halfH = height / 2
+  const halfW = width / 2, halfH = height / 2
   const aspect = width / height
-  const lo = 1 - DENSITY
-  const top = DENSITY * 0.85
-  const last = GLYPHS.length - 1
+  const TAU = Math.PI * 2
+  const multiInk = ink.length > 1
+  // Classic 45-degree monochrome print halftone screen angle.
+  const cosA = Math.SQRT1_2
+  const sinA = Math.SQRT1_2
+  const maxStep = Math.ceil(((width + height) * 0.5 * Math.SQRT1_2) / CELL) + 1
 
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const x = col * CELL
-      const y = row * CELL
-      const nx = (x / width - 0.5) * aspect * 2.4
-      const ny = (y / height - 0.5) * 2.4
-      // The same soft banks the shader drew, drifting nowhere. Its simplex fbm is
-      // centred on zero and swings wider than value noise, so the spread is matched
-      // here rather than changing the density constant that reads the field.
-      const raw = 0.5 + (fbm(nx * 0.9 + seed, ny * 0.9 - seed) - 0.4) * 1.45
-      const edge = Math.hypot(((x - halfW) / halfW) * 0.85, (y - halfH) / halfH)
-      const mask = 1 - smoothstep(0.35, 1.25, edge) * FADE
-      const v = smoothstep(lo, lo + top, raw) * mask
-      if (v <= 0.02) continue
-      const jitter = hash(col * 7 + seed * 13, row * 11 - seed * 17)
-      const index = Math.min(last, Math.max(0, Math.round(v * last + (jitter - 0.5) * 0.7)))
-      if (index === 0) continue
-      ctx.globalAlpha = 0.3 + 0.7 * v
-      ctx.fillStyle = ink.length > 1 ? ink[Math.min(ink.length - 1, Math.round(v * (ink.length - 1)))] : ink[0]
-      ctx.fillText(GLYPHS[index], x, y)
+  if (!multiInk) ctx.fillStyle = ink[0]!
+
+  for (let gy = -maxStep; gy <= maxStep; gy++) {
+    const vCoord = gy * CELL
+    const bayerRow = (gy & 3) << 2
+    for (let gx = -maxStep; gx <= maxStep; gx++) {
+      const uCoord = gx * CELL
+      const x = halfW + uCoord * cosA - vCoord * sinA
+      const y = halfH + uCoord * sinA + vCoord * cosA
+      if (x < -CELL || x > width + CELL || y < -CELL || y > height + CELL) continue
+
+      const raw = 0.5 + (fbm((x / width - 0.5) * aspect * 2.15 + seed, (y / height - 0.5) * 2.15 - seed) - 0.44) * 1.5
+      const mask = 1 - smoothstep(0.38, 1.28, Math.hypot(((x - halfW) / halfW) * 0.84, (y - halfH) / halfH)) * 0.52
+      const v = smoothstep(0.32, 0.9, raw) * mask
+      if (v <= 0.03) continue
+
+      // Ordered Bayer dithering aligned with the 45-degree halftone lattice.
+      const threshold = BAYER_4X4[bayerRow | (gx & 3)]!
+      if (v < 0.24 && v * 4.2 < threshold) continue
+
+      const radius = 0.65 + Math.pow(v, 1.15) * 2.05
+      ctx.globalAlpha = 0.22 + 0.78 * v
+      if (multiInk) {
+        ctx.fillStyle = ink[Math.min(ink.length - 1, Math.round(v * (ink.length - 1)))]!
+      }
+      ctx.beginPath()
+      ctx.arc(x, y, radius, 0, TAU)
+      ctx.fill()
     }
   }
   ctx.globalAlpha = 1
 }
 
-/**
- * Ambient ASCII backdrop: a still field of glyphs, painted once.
- *
- * It keeps the app's own opacity, stacking and theme rules around it. Clear glass
- * snapshots the page behind it, so the field stays out of that snapshot through
- * `data-glass-skip`; a still canvas is also far cheaper to copy than a live one.
- */
-export default function AsciiFieldBackdrop({
-  color,
-  colors,
-  background,
-  className,
-  intensity,
-}: AsciiFieldBackdropProps) {
+export default function AsciiFieldBackdrop({ color, colors, background, className, intensity }: {
+  color?: string; colors?: readonly string[]; background?: string; className?: string; intensity?: number
+}) {
   const dark = useSyncExternalStore(subscribeTheme, getIsDark, () => false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-
-  const theme = useMemo(() => {
-    if (typeof window === 'undefined') {
-      return { accent: 'currentColor', background: 'transparent' }
-    }
-    const styles = window.getComputedStyle(document.documentElement)
-    const read = (name: string) => styles.getPropertyValue(name).trim()
-    return {
-      accent: read(dark ? '--app-accent-strong' : '--app-accent') || 'currentColor',
-      background: read('--app-bg') || 'transparent',
-    }
+  const accent = useMemo(() => {
+    if (typeof window === 'undefined') return 'currentColor'
+    return window.getComputedStyle(document.documentElement).getPropertyValue(dark ? '--app-accent-strong' : '--app-accent').trim() || 'currentColor'
   }, [dark])
-
-  const ink = useMemo(() => {
-    if (colors && colors.length) return colors
-    return [color ?? theme.accent]
-  }, [colors, color, theme.accent])
+  const ink = useMemo(() => (colors?.length ? colors : [color ?? accent]), [colors, color, accent])
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    const host = canvas?.parentElement
+    const canvas = canvasRef.current, host = canvas?.parentElement
     if (!canvas || !host) return
-    let frame = 0
-    let timer = 0
-    const paint = () => paintField(canvas, host, ink, dark ? 3 : 1)
-    // A new theme or ink colour repaints on the next frame; a drag of the window
-    // edge fires resize every frame, so the field waits until the drag settles
-    // rather than repainting thousands of glyphs sixty times a second.
-    const paintSoon = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(paint)
+    let frame = 0, timer = 0
+    const paint = () => {
+      if (host.clientWidth < 2 || host.clientHeight < 2) return
+      paintHalftoneField(canvas, host, ink, FIELD_SEED)
     }
-    const paintWhenSettled = () => {
-      clearTimeout(timer)
-      timer = window.setTimeout(paintSoon, 140)
-    }
+    const paintSoon = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(paint) }
+    const paintSettled = () => { clearTimeout(timer); timer = window.setTimeout(paintSoon, 140) }
     paintSoon()
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(paintWhenSettled) : null
-    observer?.observe(host)
-    return () => {
-      cancelAnimationFrame(frame)
-      clearTimeout(timer)
-      observer?.disconnect()
-    }
-  }, [ink, dark])
+    const obs = typeof ResizeObserver === 'function' ? new ResizeObserver(paintSettled) : null
+    obs?.observe(host)
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); obs?.disconnect() }
+  }, [ink])
 
   const style: CSSProperties = {}
   if (background) style.backgroundColor = background
-  if (typeof intensity === 'number') {
-    ;(style as CSSProperties & Record<string, string | number>)['--ascii-field-opacity'] = intensity
-  }
+  if (typeof intensity === 'number') (style as CSSProperties & Record<string, string | number>)['--ascii-field-opacity'] = intensity
 
   return (
-    <div
-      aria-hidden="true"
-      data-glass-skip=""
-      className={className ? 'ascii-field ' + className : 'ascii-field'}
-      style={style}
-    >
+    <div aria-hidden="true" data-glass-skip="" className={className ? `ascii-field ${className}` : 'ascii-field'} style={style}>
       <canvas ref={canvasRef} className="ascii-field-canvas" />
     </div>
   )

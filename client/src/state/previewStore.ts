@@ -1,10 +1,3 @@
-/**
- * Preview Store - 模拟器预览模式、画质与恢复偏好。
- *
- * 模式只在本次应用会话内保留；只有显式开启“重新打开时恢复预览”才会在
- * 刷新后恢复上次模式。默认关闭，避免打开页面就启动实时编码与设备 Agent。
- */
-
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -20,129 +13,60 @@ export const previewQualityPresets = {
 
 type PreviewQualityPreset = keyof typeof previewQualityPresets
 export type PreviewQuality = PreviewQualityPreset | 'custom'
-
-interface PreviewPreferences {
-  mode: PreviewMode
-  autoStart: boolean
-  quality: PreviewQuality
-  fps: number
-  maxSize: number
-  bitrateMbps: number
-}
-
+interface PreviewPreferences { mode: PreviewMode; autoStart: boolean; quality: PreviewQuality; fps: number; maxSize: number; bitrateMbps: number }
 interface PreviewState extends PreviewPreferences {
-  setMode: (mode: PreviewMode) => void
-  setAutoStart: (autoStart: boolean) => void
-  setQuality: (quality: PreviewQuality) => void
-  setCustomFps: (fps: number) => void
-  setCustomMaxSize: (maxSize: number) => void
-  setCustomBitrateMbps: (bitrateMbps: number) => void
+  setMode: (mode: PreviewMode) => void; setAutoStart: (autoStart: boolean) => void; setQuality: (quality: PreviewQuality) => void
+  setCustomFps: (fps: number) => void; setCustomMaxSize: (maxSize: number) => void; setCustomBitrateMbps: (bitrateMbps: number) => void
 }
 
-const DEFAULT_PREFERENCES: PreviewPreferences = {
-  mode: 'off',
-  autoStart: false,
-  quality: 'power',
-  ...previewQualityPresets.power,
-}
-
-function isPreviewMode(value: unknown): value is PreviewMode {
-  return value === 'off' || value === 'snapshot' || value === 'live'
-}
-
-function isQualityPreset(value: unknown): value is PreviewQualityPreset {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(previewQualityPresets, value)
-}
-
-function isIntegerInRange(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
-}
+const DEFAULT_PREFS: PreviewPreferences = { mode: 'off', autoStart: false, quality: 'power', ...previewQualityPresets.power }
+const isMode = (v: unknown): v is PreviewMode => v === 'off' || v === 'snapshot' || v === 'live'
+const isPreset = (v: unknown): v is PreviewQualityPreset => typeof v === 'string' && Object.prototype.hasOwnProperty.call(previewQualityPresets, v)
+const isIntIn = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max
+const isBitrate = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 32
 
 function restorePreferences(persisted: unknown): PreviewPreferences {
-  if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) {
-    return { ...DEFAULT_PREFERENCES }
-  }
-
-  const stored = persisted as Record<string, unknown>
-  const autoStart = stored.autoStart === true
-  const quality = stored.quality === 'custom' || isQualityPreset(stored.quality)
-    ? stored.quality
-    : DEFAULT_PREFERENCES.quality
-  const preset = quality === 'custom' ? DEFAULT_PREFERENCES : previewQualityPresets[quality]
-
+  if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) return { ...DEFAULT_PREFS }
+  const s = persisted as Record<string, unknown>
+  const autoStart = s.autoStart === true
+  const quality = s.quality === 'custom' || isPreset(s.quality) ? s.quality : DEFAULT_PREFS.quality
+  const preset = quality === 'custom' ? DEFAULT_PREFS : previewQualityPresets[quality]
   return {
     autoStart,
-    mode: autoStart && isPreviewMode(stored.mode) ? stored.mode : 'off',
+    mode: autoStart && isMode(s.mode) ? s.mode : 'off',
     quality,
-    fps: quality === 'custom' && isIntegerInRange(stored.fps, 1, 120) ? stored.fps : preset.fps,
-    maxSize: quality === 'custom' && isIntegerInRange(stored.maxSize, 1, 8192) ? stored.maxSize : preset.maxSize,
-    bitrateMbps: quality === 'custom'
-      && typeof stored.bitrateMbps === 'number'
-      && Number.isFinite(stored.bitrateMbps)
-      && stored.bitrateMbps >= 1
-      && stored.bitrateMbps <= 32
-      ? stored.bitrateMbps
-      : preset.bitrateMbps,
+    fps: quality === 'custom' && isIntIn(s.fps, 1, 120) ? s.fps : preset.fps,
+    maxSize: quality === 'custom' && isIntIn(s.maxSize, 1, 8192) ? s.maxSize : preset.maxSize,
+    bitrateMbps: quality === 'custom' && isBitrate(s.bitrateMbps) ? s.bitrateMbps : preset.bitrateMbps,
   }
 }
 
-export function buildPreviewScrcpyOptions({
-  quality,
-  fps,
-  maxSize,
-  bitrateMbps,
-}: Pick<PreviewPreferences, 'quality' | 'fps' | 'maxSize' | 'bitrateMbps'>) {
+export function buildPreviewScrcpyOptions({ quality, fps, maxSize, bitrateMbps }: Pick<PreviewPreferences, 'quality' | 'fps' | 'maxSize' | 'bitrateMbps'>) {
   const preset = quality === 'custom' ? null : previewQualityPresets[quality]
   const bitrate = Math.round(bitrateMbps * 1_000_000)
   return {
-    max_fps: fps,
-    max_size: maxSize,
-    bitrate,
+    max_fps: fps, max_size: maxSize, bitrate,
     min_bitrate: Math.min(bitrate, Math.max(1_000_000, Math.round(bitrate * 0.35))),
     max_bitrate: Math.round(Math.max(bitrateMbps, preset?.maxBitrateMbps ?? bitrateMbps) * 1_000_000),
-    bwe: true,
-    audio: false,
-    snapshot_interval: 10,
-    stay_awake: true,
+    bwe: true, audio: false, snapshot_interval: 10, stay_awake: true,
   }
 }
 
 export const usePreviewStore = create<PreviewState>()(
   persist(
     (set) => ({
-      ...DEFAULT_PREFERENCES,
-
+      ...DEFAULT_PREFS,
       setMode: (mode) => set({ mode }),
       setAutoStart: (autoStart) => set({ autoStart }),
-      setQuality: (quality) => {
-        if (quality === 'custom') {
-          set({ quality })
-          return
-        }
-        set({ quality, ...previewQualityPresets[quality] })
-      },
-      setCustomFps: (fps) => {
-        if (isIntegerInRange(fps, 1, 120)) set({ quality: 'custom', fps })
-      },
-      setCustomMaxSize: (maxSize) => {
-        if (isIntegerInRange(maxSize, 1, 8192)) set({ quality: 'custom', maxSize })
-      },
-      setCustomBitrateMbps: (bitrateMbps) => {
-        if (Number.isFinite(bitrateMbps) && bitrateMbps >= 1 && bitrateMbps <= 32) {
-          set({ quality: 'custom', bitrateMbps })
-        }
-      },
+      setQuality: (quality) => set(quality === 'custom' ? { quality } : { quality, ...previewQualityPresets[quality] }),
+      setCustomFps: (fps) => { if (isIntIn(fps, 1, 120)) set({ quality: 'custom', fps }) },
+      setCustomMaxSize: (maxSize) => { if (isIntIn(maxSize, 1, 8192)) set({ quality: 'custom', maxSize }) },
+      setCustomBitrateMbps: (bitrateMbps) => { if (isBitrate(bitrateMbps)) set({ quality: 'custom', bitrateMbps }) },
     }),
     {
-      name: 'preview-storage',
-      version: 1,
-      partialize: ({ mode, autoStart, quality, fps, maxSize, bitrateMbps }) => ({
-        mode, autoStart, quality, fps, maxSize, bitrateMbps,
-      }),
-      merge: (persisted, current) => ({
-        ...current,
-        ...restorePreferences(persisted),
-      }),
-    }
-  )
+      name: 'preview-storage', version: 1,
+      partialize: ({ mode, autoStart, quality, fps, maxSize, bitrateMbps }) => ({ mode, autoStart, quality, fps, maxSize, bitrateMbps }),
+      merge: (persisted, current) => ({ ...current, ...restorePreferences(persisted) }),
+    },
+  ),
 )

@@ -73,7 +73,7 @@ describe('PWA document boot shell', () => {
 
   it('matches the live PWA viewport and safe-area rules', () => {
     const bootCss = sourceDocument.querySelector('#la-pluma-boot-style')?.textContent ?? ''
-    const themeCss = readFileSync(resolve(cwd(), 'src/ios-theme.css'), 'utf8')
+    const themeCss = readFileSync(resolve(cwd(), 'src/index.css'), 'utf8')
 
     expect(bootCss).toMatch(/--boot-viewport-height:\s*100dvh/)
     expect(bootCss).not.toMatch(/100lvh/)

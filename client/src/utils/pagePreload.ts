@@ -9,22 +9,12 @@ export const pageLoaders = {
   config: () => import('../components/ConfigManager'),
 } as const
 
-type PageId = keyof typeof pageLoaders
+const preloaded = new Set<keyof typeof pageLoaders>()
 
-const preloadedPages = new Set<PageId>()
-
-/**
- * Warm one route on navigation intent (hover/focus/tap). We deliberately do
- * not prefetch every route after mount: that downloads the whole app on a
- * phone before the user has shown any interest in those tabs.
- */
 export function preloadPage(id: string): void {
   if (!(id in pageLoaders)) return
-  const pageId = id as PageId
-  if (preloadedPages.has(pageId)) return
-
-  preloadedPages.add(pageId)
-  void pageLoaders[pageId]().catch(() => {
-    preloadedPages.delete(pageId)
-  })
+  const pageId = id as keyof typeof pageLoaders
+  if (preloaded.has(pageId)) return
+  preloaded.add(pageId)
+  void pageLoaders[pageId]().catch(() => { preloaded.delete(pageId) })
 }

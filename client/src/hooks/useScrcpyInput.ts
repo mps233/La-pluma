@@ -1,147 +1,71 @@
 import { useCallback, useEffect, useRef, type PointerEvent, type WheelEvent } from 'react'
 import type { PreviewSession } from '../contexts/previewSession'
 
-type SendTouch = PreviewSession['sendTouch']
-type SendScroll = PreviewSession['sendScroll']
+interface TrackedPointer { clientX: number; clientY: number; target: HTMLVideoElement }
 
-interface TrackedPointer {
-  clientX: number
-  clientY: number
-  target: HTMLVideoElement
-}
-
-interface UseScrcpyInputOptions {
-  enabled: boolean
-  inputReady: boolean
-  sendTouch: SendTouch
-  sendScroll: SendScroll
-}
-
-/**
- * Pointer, wheel and multi-touch gestures for a scrcpy video surface.
- *
- * The dashboard preview and the automation monitor render different chrome
- * around the same video, so they share this gesture layer instead of keeping
- * two subtly different copies of the pointer bookkeeping.
- */
-export function useScrcpyInput({
-  enabled,
-  inputReady,
-  sendTouch,
-  sendScroll,
-}: UseScrcpyInputOptions) {
-  const trackedPointersRef = useRef(new Map<number, TrackedPointer>())
-  const pendingPointerMovesRef = useRef(new Map<number, TrackedPointer>())
-  const pointerMoveFrameRef = useRef<number | null>(null)
-  const sendTouchRef = useRef(sendTouch)
-  const sendScrollRef = useRef(sendScroll)
-
-  useEffect(() => {
-    sendTouchRef.current = sendTouch
-  }, [sendTouch])
-
-  useEffect(() => {
-    sendScrollRef.current = sendScroll
-  }, [sendScroll])
-
+export function useScrcpyInput({ enabled, inputReady, sendTouch, sendScroll }: {
+  enabled: boolean; inputReady: boolean; sendTouch: PreviewSession['sendTouch']; sendScroll: PreviewSession['sendScroll']
+}) {
+  const trackedRef = useRef(new Map<number, TrackedPointer>())
+  const pendingRef = useRef(new Map<number, TrackedPointer>())
+  const frameRef = useRef<number | null>(null)
+  const touchRef = useRef(sendTouch)
+  const scrollRef = useRef(sendScroll)
+  useEffect(() => { touchRef.current = sendTouch }, [sendTouch])
+  useEffect(() => { scrollRef.current = sendScroll }, [sendScroll])
   const interactive = enabled && inputReady
 
-  const flushPointerMoves = useCallback(() => {
-    pointerMoveFrameRef.current = null
-    const pendingMoves = Array.from(pendingPointerMovesRef.current.entries())
-    pendingPointerMovesRef.current.clear()
-    pendingMoves.forEach(([pointerId, pointer]) => {
-      if (!trackedPointersRef.current.has(pointerId)) return
-      sendTouchRef.current(2, pointer.clientX, pointer.clientY, pointerId, pointer.target)
-    })
+  const flushMoves = useCallback(() => {
+    frameRef.current = null
+    const entries = Array.from(pendingRef.current.entries())
+    pendingRef.current.clear()
+    entries.forEach(([id, p]) => { if (trackedRef.current.has(id)) touchRef.current(2, p.clientX, p.clientY, id, p.target) })
   }, [])
 
   const cancelActiveGestures = useCallback(() => {
-    if (pointerMoveFrameRef.current !== null) {
-      window.cancelAnimationFrame(pointerMoveFrameRef.current)
-      pointerMoveFrameRef.current = null
-    }
-    pendingPointerMovesRef.current.clear()
-    trackedPointersRef.current.forEach((pointer, pointerId) => {
-      sendTouchRef.current(3, pointer.clientX, pointer.clientY, pointerId, pointer.target)
-    })
-    trackedPointersRef.current.clear()
+    if (frameRef.current !== null) { window.cancelAnimationFrame(frameRef.current); frameRef.current = null }
+    pendingRef.current.clear()
+    trackedRef.current.forEach((p, id) => touchRef.current(3, p.clientX, p.clientY, id, p.target))
+    trackedRef.current.clear()
   }, [])
 
-  const onPointerDown = (event: PointerEvent<HTMLVideoElement>) => {
+  const onPointerDown = (e: PointerEvent<HTMLVideoElement>) => {
     if (!interactive) return
-    const pointer = { clientX: event.clientX, clientY: event.clientY, target: event.currentTarget }
-    if (!sendTouchRef.current(0, pointer.clientX, pointer.clientY, event.pointerId, pointer.target)) return
+    const p = { clientX: e.clientX, clientY: e.clientY, target: e.currentTarget }
+    if (!touchRef.current(0, p.clientX, p.clientY, e.pointerId, p.target)) return
+    trackedRef.current.set(e.pointerId, p)
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+  }
 
-    trackedPointersRef.current.set(event.pointerId, pointer)
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId)
-    } catch {
-      // The pointer may already have ended between the down event and capture.
+  const onWheel = (e: WheelEvent<HTMLVideoElement>) => {
+    if (interactive && scrollRef.current(e.deltaX, e.deltaY, e.clientX, e.clientY, e.currentTarget)) e.preventDefault()
+  }
+
+  const onPointerMove = (e: PointerEvent<HTMLVideoElement>) => {
+    if (!interactive || !trackedRef.current.has(e.pointerId)) return
+    const p = { clientX: e.clientX, clientY: e.clientY, target: e.currentTarget }
+    trackedRef.current.set(e.pointerId, p)
+    pendingRef.current.set(e.pointerId, p)
+    if (frameRef.current === null) frameRef.current = window.requestAnimationFrame(flushMoves)
+  }
+
+  const finishPointer = (e: PointerEvent<HTMLVideoElement>, cancelled = false, release = true) => {
+    const p = trackedRef.current.get(e.pointerId)
+    if (!p) return
+    pendingRef.current.delete(e.pointerId)
+    trackedRef.current.delete(e.pointerId)
+    touchRef.current(cancelled ? 3 : 1, cancelled ? p.clientX : e.clientX, cancelled ? p.clientY : e.clientY, e.pointerId, p.target)
+    if (release) {
+      try { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
     }
   }
 
-  const onWheel = (event: WheelEvent<HTMLVideoElement>) => {
-    if (!interactive) return
-    if (sendScrollRef.current(event.deltaX, event.deltaY, event.clientX, event.clientY, event.currentTarget)) {
-      event.preventDefault()
-    }
-  }
-
-  const onPointerMove = (event: PointerEvent<HTMLVideoElement>) => {
-    if (!interactive || !trackedPointersRef.current.has(event.pointerId)) return
-    const pointer = { clientX: event.clientX, clientY: event.clientY, target: event.currentTarget }
-    trackedPointersRef.current.set(event.pointerId, pointer)
-    pendingPointerMovesRef.current.set(event.pointerId, pointer)
-    if (pointerMoveFrameRef.current === null) {
-      pointerMoveFrameRef.current = window.requestAnimationFrame(flushPointerMoves)
-    }
-  }
-
-  const finishPointer = (event: PointerEvent<HTMLVideoElement>, cancelled = false) => {
-    const trackedPointer = trackedPointersRef.current.get(event.pointerId)
-    if (!trackedPointer) return
-
-    pendingPointerMovesRef.current.delete(event.pointerId)
-    trackedPointersRef.current.delete(event.pointerId)
-    sendTouchRef.current(
-      cancelled ? 3 : 1,
-      cancelled ? trackedPointer.clientX : event.clientX,
-      cancelled ? trackedPointer.clientY : event.clientY,
-      event.pointerId,
-      trackedPointer.target,
-    )
-    try {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId)
-      }
-    } catch {
-      // Losing capture is already equivalent to finishing this local gesture.
-    }
-  }
-
-  const onPointerUp = (event: PointerEvent<HTMLVideoElement>) => finishPointer(event)
-  const onPointerCancel = (event: PointerEvent<HTMLVideoElement>) => finishPointer(event, true)
-
-  const onLostPointerCapture = (event: PointerEvent<HTMLVideoElement>) => {
-    const trackedPointer = trackedPointersRef.current.get(event.pointerId)
-    if (!trackedPointer) return
-    pendingPointerMovesRef.current.delete(event.pointerId)
-    trackedPointersRef.current.delete(event.pointerId)
-    sendTouchRef.current(3, trackedPointer.clientX, trackedPointer.clientY, event.pointerId, trackedPointer.target)
-  }
-
-  useEffect(() => () => {
-    cancelActiveGestures()
-  }, [cancelActiveGestures])
+  useEffect(() => () => cancelActiveGestures(), [cancelActiveGestures])
 
   return {
-    onPointerDown,
-    onPointerMove,
-    onWheel,
-    onPointerUp,
-    onPointerCancel,
-    onLostPointerCapture,
-    cancelActiveGestures,
+    onPointerDown, onPointerMove, onWheel, cancelActiveGestures,
+    onPointerUp: (e: PointerEvent<HTMLVideoElement>) => finishPointer(e, false, true),
+    onPointerCancel: (e: PointerEvent<HTMLVideoElement>) => finishPointer(e, true, true),
+    onLostPointerCapture: (e: PointerEvent<HTMLVideoElement>) => finishPointer(e, true, false),
   }
 }

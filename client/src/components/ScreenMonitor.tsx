@@ -1,165 +1,103 @@
-/**
- * Screen Monitor Component
- * 模拟器监控组件 - WebRTC 实时预览
- */
-
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { maaApi, type WebrtcStatusData } from '../services/api'
-import type { ApiResponse } from '../types/api'
 import { useAutomationAvailability } from '../hooks/useBackendStatusMonitor'
 import { buildPreviewScrcpyOptions, usePreviewStore } from '@/state'
 import ScrcpyDeviceView from './ScrcpyDeviceView'
 
-interface ScreenMonitorProps {
-  variant?: 'full' | 'compact'
-}
-
-export default function ScreenMonitor({ variant = 'full' }: ScreenMonitorProps) {
+export default function ScreenMonitor({ variant = 'full' }: { variant?: 'full' | 'compact' }) {
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
-  const quality = usePreviewStore(state => state.quality)
-  const fps = usePreviewStore(state => state.fps)
-  const maxSize = usePreviewStore(state => state.maxSize)
-  const bitrateMbps = usePreviewStore(state => state.bitrateMbps)
-  const scrcpyOptions = useMemo(
-    () => buildPreviewScrcpyOptions({ quality, fps, maxSize, bitrateMbps }),
-    [bitrateMbps, fps, maxSize, quality]
-  )
-  const [webrtcStatus, setWebrtcStatus] = useState<WebrtcStatusData | null>(null)
-  const [webrtcStatusState, setWebrtcStatusState] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [webrtcLoading, setWebrtcLoading] = useState<string | null>(null)
-  const [webrtcActionError, setWebrtcActionError] = useState<string | null>(null)
-  const operationInFlightRef = useRef<string | null>(null)
+  const quality = usePreviewStore(s => s.quality), fps = usePreviewStore(s => s.fps)
+  const maxSize = usePreviewStore(s => s.maxSize), bitrateMbps = usePreviewStore(s => s.bitrateMbps)
+  const scrcpyOptions = useMemo(() => buildPreviewScrcpyOptions({ quality, fps, maxSize, bitrateMbps }), [bitrateMbps, fps, maxSize, quality])
+  const [status, setStatus] = useState<WebrtcStatusData | null>(null)
+  const [statusState, setStatusState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loading, setLoading] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const inFlightRef = useRef<string | null>(null)
   const startAbortRef = useRef<AbortController | null>(null)
-  const statusRequestRevisionRef = useRef(0)
+  const statusRevRef = useRef(0)
   const mountedRef = useRef(true)
 
-  const refreshWebrtcStatus = useCallback(async () => {
-    const revision = ++statusRequestRevisionRef.current
+  const refreshStatus = useCallback(async () => {
+    const rev = ++statusRevRef.current
     try {
-      const result = await maaApi.getWebrtcStatus()
-      if (!result.success || !result.data) throw new Error(maaApi.getErrorMessage(result))
-      if (!mountedRef.current || revision !== statusRequestRevisionRef.current) return false
-      setWebrtcStatus(result.data)
-      setWebrtcStatusState('ready')
+      const res = await maaApi.getWebrtcStatus()
+      if (!res.success || !res.data) throw new Error(maaApi.getErrorMessage(res))
+      if (!mountedRef.current || rev !== statusRevRef.current) return false
+      setStatus(res.data); setStatusState('ready')
       return true
-    } catch (error) {
-      if (!mountedRef.current || revision !== statusRequestRevisionRef.current) return false
-      setWebrtcStatusState('error')
-      setWebrtcActionError(current => current || (error instanceof Error ? error.message : '无法读取预览服务状态'))
+    } catch (e) {
+      if (!mountedRef.current || rev !== statusRevRef.current) return false
+      setStatusState('error')
+      setActionError(cur => cur || (e instanceof Error ? e.message : '无法读取预览服务状态'))
       return false
     }
   }, [])
 
   useEffect(() => {
     mountedRef.current = true
-    void refreshWebrtcStatus()
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshWebrtcStatus()
-    }, 15_000)
-    const handleVisibility = () => {
-      if (!document.hidden) void refreshWebrtcStatus()
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => {
-      mountedRef.current = false
-      statusRequestRevisionRef.current += 1
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
-  }, [refreshWebrtcStatus])
+    void refreshStatus()
+    const timer = window.setInterval(() => { if (!document.hidden) void refreshStatus() }, 15_000)
+    const onVis = () => { if (!document.hidden) void refreshStatus() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { mountedRef.current = false; statusRevRef.current += 1; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVis) }
+  }, [refreshStatus])
 
-  const runWebrtcAction = async (action: string, fn: () => Promise<ApiResponse<unknown> | void>, allowWhenUnavailable = false) => {
-    if (operationInFlightRef.current) return
-    if (!automationAvailable && !allowWhenUnavailable) {
-      setWebrtcActionError(unavailableMessage)
-      return
-    }
-    operationInFlightRef.current = action
-    statusRequestRevisionRef.current += 1
-    setWebrtcLoading(action)
-    setWebrtcActionError(null)
+  const startInfra = async (): Promise<string | undefined> => {
+    if (inFlightRef.current) return undefined
+    if (!automationAvailable) { setActionError(unavailableMessage); return undefined }
+    inFlightRef.current = 'preview'; statusRevRef.current += 1; setLoading('preview'); setActionError(null)
+    const ctrl = new AbortController()
+    startAbortRef.current = ctrl
     try {
-      const result = await fn()
-      if (result?.success === false) throw new Error(maaApi.getErrorMessage(result))
-      if (!mountedRef.current) return
-      if (result?.data) {
-        setWebrtcStatus(result.data as WebrtcStatusData)
-        setWebrtcStatusState('ready')
-      }
-      await refreshWebrtcStatus()
-    } catch (error) {
-      if (!mountedRef.current) return
-      setWebrtcActionError(error instanceof Error ? error.message : '预览操作失败')
+      const res = await maaApi.startWebrtc('default', 'mumu-la-pluma', ctrl.signal, scrcpyOptions)
+      if (!res.success) throw new Error(maaApi.getErrorMessage(res))
+      if (!res.data?.signalingUrl) throw new Error('预览服务未返回信令地址')
+      if (!mountedRef.current) return undefined
+      setStatus(res.data); setStatusState('ready')
+      return res.data.signalingUrl
+    } catch (e) {
+      if (ctrl.signal.aborted || !mountedRef.current) return undefined
+      setStatusState('error'); setActionError(e instanceof Error ? e.message : '无法启动实时预览')
+      throw e
     } finally {
-      operationInFlightRef.current = null
-      if (mountedRef.current) setWebrtcLoading(null)
+      if (startAbortRef.current === ctrl) startAbortRef.current = null
+      inFlightRef.current = null
+      if (mountedRef.current) setLoading(null)
     }
   }
 
-  const startWebrtcInfrastructure = async (): Promise<string | undefined> => {
-    if (operationInFlightRef.current) return undefined
-    if (!automationAvailable) {
-      setWebrtcActionError(unavailableMessage)
-      return undefined
-    }
-    operationInFlightRef.current = 'preview'
-    statusRequestRevisionRef.current += 1
-    setWebrtcLoading('preview')
-    setWebrtcActionError(null)
-    const controller = new AbortController()
-    startAbortRef.current = controller
+  const stopPreview = async () => {
+    if (inFlightRef.current) return
+    inFlightRef.current = 'stop'; statusRevRef.current += 1; setLoading('stop'); setActionError(null)
     try {
-      const result = await maaApi.startWebrtc('default', 'mumu-la-pluma', controller.signal, scrcpyOptions)
-      if (!result.success) throw new Error(maaApi.getErrorMessage(result))
-      if (!result.data?.signalingUrl) throw new Error('预览服务未返回信令地址')
-      if (!mountedRef.current) return undefined
-      setWebrtcStatus(result.data)
-      setWebrtcStatusState('ready')
-      return result.data.signalingUrl
-    } catch (error) {
-      if (controller.signal.aborted) return undefined
-      if (!mountedRef.current) return undefined
-      setWebrtcStatusState('error')
-      setWebrtcActionError(error instanceof Error ? error.message : '无法启动实时预览')
-      throw error
+      const res = await maaApi.stopWebrtc()
+      if (res?.success === false) throw new Error(maaApi.getErrorMessage(res))
+      if (!mountedRef.current) return
+      if (res?.data) { setStatus(res.data as WebrtcStatusData); setStatusState('ready') }
+      await refreshStatus()
+    } catch (e) {
+      if (mountedRef.current) setActionError(e instanceof Error ? e.message : '预览操作失败')
     } finally {
-      if (startAbortRef.current === controller) startAbortRef.current = null
-      operationInFlightRef.current = null
-      if (mountedRef.current) setWebrtcLoading(null)
+      inFlightRef.current = null
+      if (mountedRef.current) setLoading(null)
     }
   }
 
-  const stopWebrtcPreview = () => runWebrtcAction('stop', async () => {
-    const result = await maaApi.stopWebrtc()
-    if (result?.success === false) throw new Error(maaApi.getErrorMessage(result))
-    return result
-  }, true)
-
-  const cancelWebrtcStart = () => {
-    startAbortRef.current?.abort()
-    startAbortRef.current = null
-    operationInFlightRef.current = null
-    setWebrtcLoading(null)
-    setWebrtcActionError('已取消启动')
-    void refreshWebrtcStatus()
+  const cancelStart = () => {
+    startAbortRef.current?.abort(); startAbortRef.current = null; inFlightRef.current = null
+    setLoading(null); setActionError('已取消启动'); void refreshStatus()
   }
 
   return (
     <div className="scrcpy-device-container">
       <ScrcpyDeviceView
-        variant={variant}
-        enabled={!!webrtcStatus?.serverRunning}
-        automationAvailable={automationAvailable}
-        automationUnavailableMessage={unavailableMessage}
-        deviceId="mumu-la-pluma"
-        signalingUrl={webrtcStatus?.signalingUrl || '/webrtc-signaling'}
-        onStartInfrastructure={startWebrtcInfrastructure}
-        onCancelInfrastructure={cancelWebrtcStart}
-        infrastructureStatus={webrtcStatus}
-        infrastructureStatusState={webrtcStatusState}
-        infrastructureLoading={webrtcLoading}
-        infrastructureError={webrtcActionError}
-        onStopPreview={stopWebrtcPreview}
+        variant={variant} enabled={!!status?.serverRunning} automationAvailable={automationAvailable}
+        automationUnavailableMessage={unavailableMessage} deviceId="mumu-la-pluma"
+        signalingUrl={status?.signalingUrl || '/webrtc-signaling'}
+        onStartInfrastructure={startInfra} onCancelInfrastructure={cancelStart}
+        infrastructureStatus={status} infrastructureStatusState={statusState}
+        infrastructureLoading={loading} infrastructureError={actionError} onStopPreview={stopPreview}
       />
     </div>
   )

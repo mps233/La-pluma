@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isActiveRunState, type AgentRun } from '../types/run'
 import { formatElapsedDuration, parseTimestamp } from '../utils/format'
+import SmoothCollapse from './common/SmoothCollapse'
 
 interface CombatExecutionProgressProps {
   run: AgentRun | null
@@ -25,9 +26,7 @@ export default function CombatExecutionProgress({ run, visible }: CombatExecutio
     }
   }, [active])
 
-  if (!active || !run) return null
-
-  const progress = run.progress || {}
+  const progress = active && run ? (run.progress || {}) : {}
   const currentStep = typeof progress.currentStep === 'number' && progress.currentStep > 0
     ? Math.trunc(progress.currentStep)
     : null
@@ -40,35 +39,42 @@ export default function CombatExecutionProgress({ run, visible }: CombatExecutio
   const message = typeof progress.message === 'string' && progress.message.trim()
     ? progress.message.trim()
     : null
-  if (currentStep === null && !stage && !message) return null
+  const showProgress = Boolean(active && run && (currentStep !== null || stage || message))
 
-  const startedAt = parseTimestamp(run.startedAt)
+  const startedAt = active && run ? parseTimestamp(run.startedAt) : null
   const elapsed = formatElapsedDuration(startedAt === null ? null : Math.max(0, now - startedAt))
-  const isStopping = run.state === 'stopping'
+  const isStopping = run?.state === 'stopping'
+  const showMessage = Boolean(message && message !== `正在执行 ${stage || ''}`.trim())
 
   return (
-    <section
-      className="mb-3 py-2.5"
-      aria-label="本次执行进度"
-      aria-live="polite"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className="font-semibold text-primary">本次执行进度</span>
-          {currentStep !== null && (
-            <span className="font-medium brand-text">
-              {isStopping ? '正在停止' : '正在执行'} 第 {currentStep}
-              {totalSteps !== null ? ` / ${totalSteps}` : ''} 项
-            </span>
-          )}
-          {!currentStep && stage && <span className="text-secondary">正在执行 {stage}</span>}
-          {stage && currentStep !== null && <span className="text-secondary">关卡 {stage}</span>}
-        </div>
-        {elapsed && <span className="text-xs text-tertiary">已用时 {elapsed}</span>}
-      </div>
-      {message && message !== `正在执行 ${stage || ''}`.trim() && (
-        <p className="mt-1 truncate text-xs text-tertiary">{message}</p>
+    <SmoothCollapse open={showProgress}>
+      {showProgress && (
+        <section
+          className="mb-3 py-2.5"
+          aria-label="本次执行进度"
+          aria-live="polite"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="font-semibold text-primary">本次执行进度</span>
+              {currentStep !== null && (
+                <span className="font-medium tabular-nums brand-text">
+                  {isStopping ? '正在停止' : '正在执行'} 第 {currentStep}
+                  {totalSteps !== null ? ` / ${totalSteps}` : ''} 项
+                </span>
+              )}
+              {!currentStep && stage && <span className="text-secondary">正在执行 {stage}</span>}
+              {stage && currentStep !== null && <span className="text-secondary">关卡 {stage}</span>}
+            </div>
+            {elapsed && <span className="inline-block min-w-[9ch] text-right text-xs tabular-nums text-tertiary">已用时 {elapsed}</span>}
+          </div>
+          <SmoothCollapse open={showMessage}>
+            {showMessage && (
+              <p className="mt-1 truncate text-xs text-tertiary">{message}</p>
+            )}
+          </SmoothCollapse>
+        </section>
       )}
-    </section>
+    </SmoothCollapse>
   )
 }

@@ -1,53 +1,20 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { createSpring, springFrom, type Spring } from '@/lib/spring'
 import { useSwipePager, type SwipePagerCommit, type SwipePagerHandlers } from './useSwipePager'
 
-const MODE_TRACK_SPRING = springFrom(0.36, 0.86)
-const SPRING_SETTLE_TIMEOUT = 900
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
-
-interface UseSwipeModeTrackOptions {
-  count: number
-  index: number
-  /** Receives the committed index after the release animation settles. */
-  onChange: (index: number) => void
-  /** Appended to the swipe pager's ignore list. */
-  extraIgnoreSelector?: string
-}
+const TRACK_SPRING = springFrom(0.36, 0.86)
+const reducedMotion = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const stepOf = (track: HTMLElement) => (track.offsetWidth || window.innerWidth) + (Number.parseFloat(window.getComputedStyle(track).columnGap || '0') || 0)
+const setTrackX = (track: HTMLElement, x: number) => { track.style.transition = 'none'; track.style.transform = `translate3d(${x}px, 0, 0)` }
 
 export interface SwipeModeTrack<T extends HTMLElement = HTMLDivElement> {
-  handlers: SwipePagerHandlers<T>
-  viewportRef: RefObject<HTMLDivElement | null>
-  trackRef: RefObject<HTMLDivElement | null>
-  activeSlideRef: RefObject<HTMLElement | null>
-  viewportStyle: CSSProperties | undefined
-  isAnimating: () => boolean
+  handlers: SwipePagerHandlers<T>; viewportRef: RefObject<HTMLDivElement | null>; trackRef: RefObject<HTMLDivElement | null>
+  activeSlideRef: RefObject<HTMLElement | null>; viewportStyle: CSSProperties | undefined; isAnimating: () => boolean
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches
-}
-
-/**
- * Finger-following horizontal track for page-level segmented modes.
- * The active slide's height drives the viewport, and a release springs to the
- * adjacent slide before the consumer's index changes. Mirrors the combat
- * workspace track so every mode switcher feels the same on touch devices.
- */
-export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>({
-  count,
-  index,
-  onChange,
-  extraIgnoreSelector,
-}: UseSwipeModeTrackOptions): SwipeModeTrack<T> {
+export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>(
+  { count, index, onChange, extraIgnoreSelector }: { count: number; index: number; onChange: (index: number) => void; extraIgnoreSelector?: string },
+): SwipeModeTrack<T> {
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const trackRef = useRef<HTMLDivElement | null>(null)
   const activeSlideRef = useRef<HTMLElement | null>(null)
@@ -56,187 +23,133 @@ export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>({
   const trackXRef = useRef(0)
   const animatingRef = useRef(false)
   const initialSnapRef = useRef(true)
-
-  const getStep = (track: HTMLElement) => {
-    const gap = Number.parseFloat(window.getComputedStyle(track).columnGap || '0') || 0
-    return (track.offsetWidth || window.innerWidth) + gap
-  }
+  const prevHeightIndexRef = useRef(index)
 
   const animateTrack = useCallback((to: number, immediate = false) => new Promise<void>((resolve) => {
     const track = trackRef.current
-    if (!track) {
-      resolve()
-      return
-    }
-
+    if (!track) { resolve(); return }
     springRef.current?.stop()
     springRef.current = null
+    if (immediate) { trackXRef.current = to; setTrackX(track, to); resolve(); return }
 
-    if (immediate) {
-      trackXRef.current = to
-      track.style.transition = 'none'
-      track.style.transform = `translate3d(${to}px, 0, 0)`
-      resolve()
-      return
-    }
-
-    let settled = false
-    let timer = 0
+    let settled = false, timer = 0
     const finish = () => {
       if (settled) return
       settled = true
       window.clearTimeout(timer)
       if (springRef.current === spring) {
         trackXRef.current = to
-        track.style.transition = 'none'
-        track.style.transform = `translate3d(${to}px, 0, 0)`
+        setTrackX(track, to)
         springRef.current.stop()
         springRef.current = null
       }
       resolve()
     }
-    const spring = createSpring(trackXRef.current, MODE_TRACK_SPRING, (value, velocity) => {
-      trackXRef.current = value
-      track.style.transition = 'none'
-      track.style.transform = `translate3d(${value}px, 0, 0)`
-      if (Math.abs(value - to) < 0.5 && Math.abs(velocity) < 5) finish()
+    const spring = createSpring(trackXRef.current, TRACK_SPRING, (v, vel) => {
+      trackXRef.current = v
+      setTrackX(track, v)
+      if (Math.abs(v - to) < 0.5 && Math.abs(vel) < 5) finish()
     })
     springRef.current = spring
-    timer = window.setTimeout(finish, SPRING_SETTLE_TIMEOUT)
+    timer = window.setTimeout(finish, 900)
     spring.set(to)
   }), [])
 
-  const handleMove = useCallback((offsetX: number) => {
-    if (animatingRef.current) return
+  const onMove = useCallback((offsetX: number) => {
     const track = trackRef.current
-    if (!track) return
-
+    if (animatingRef.current || !track) return
     springRef.current?.stop()
     springRef.current = null
-
     const width = track.offsetWidth || window.innerWidth
-    const step = getStep(track)
-    const atStart = index <= 0
-    const atEnd = index >= count - 1
-    const resisted = ((atStart && offsetX > 0) || (atEnd && offsetX < 0))
-      ? offsetX * 0.28
-      : offsetX
-    const clamped = Math.max(-width, Math.min(width, resisted))
-    trackXRef.current = -index * step + clamped
-    track.style.transition = 'none'
-    track.style.transform = `translate3d(${trackXRef.current}px, 0, 0)`
+    const resisted = ((index <= 0 && offsetX > 0) || (index >= count - 1 && offsetX < 0)) ? offsetX * 0.28 : offsetX
+    trackXRef.current = -index * stepOf(track) + Math.max(-width, Math.min(width, resisted))
+    setTrackX(track, trackXRef.current)
   }, [count, index])
 
-  const handleRelease = useCallback((commit: SwipePagerCommit | null) => {
-    if (animatingRef.current) return
+  const onRelease = useCallback((commit: SwipePagerCommit | null) => {
     const track = trackRef.current
-    if (!track) return
-
-    const step = getStep(track)
-    const rest = -index * step
+    if (animatingRef.current || !track) return
+    const step = stepOf(track), rest = -index * step
     if (!commit) {
-      if (Math.abs(trackXRef.current - rest) < 0.5) {
-        trackXRef.current = rest
-        track.style.transition = 'none'
-        track.style.transform = `translate3d(${rest}px, 0, 0)`
-        return
-      }
+      if (Math.abs(trackXRef.current - rest) < 0.5) { trackXRef.current = rest; setTrackX(track, rest); return }
       animatingRef.current = true
-      void animateTrack(rest).then(() => {
-        animatingRef.current = false
-      })
+      void animateTrack(rest).then(() => { animatingRef.current = false })
       return
     }
-
     const target = -commit.nextIndex * step
-    // An unmeasurable track (jsdom, a hidden Activity page) cannot animate;
-    // commit immediately so state and tests stay deterministic.
-    if (!track.offsetWidth || prefersReducedMotion()) {
-      trackXRef.current = target
-      track.style.transition = 'none'
-      track.style.transform = `translate3d(${target}px, 0, 0)`
-      onChange(commit.nextIndex)
-      return
-    }
-
+    if (!track.offsetWidth || reducedMotion()) { trackXRef.current = target; setTrackX(track, target); onChange(commit.nextIndex); return }
     animatingRef.current = true
-    void animateTrack(target).then(() => {
-      onChange(commit.nextIndex)
-      animatingRef.current = false
-    })
+    void animateTrack(target).then(() => { onChange(commit.nextIndex); animatingRef.current = false })
   }, [animateTrack, index, onChange])
 
-  const handlers = useSwipePager<T>({
-    count,
-    index,
-    onChange,
-    onMove: handleMove,
-    onRelease: handleRelease,
-    extraIgnoreSelector,
-  })
+  const handlers = useSwipePager<T>({ count, index, onChange, onMove, onRelease, extraIgnoreSelector })
 
   useLayoutEffect(() => {
     const slide = activeSlideRef.current
+    const viewport = viewportRef.current
     if (!slide) return
-
-    const updateHeight = () => {
-      setActiveSlideHeight(slide.getBoundingClientRect().height)
+    const indexChanged = prevHeightIndexRef.current !== index
+    prevHeightIndexRef.current = index
+    let timer: number | null = null
+    const applyHeight = (h: number, animate: boolean) => {
+      if (viewport) {
+        if (animate && !reducedMotion()) {
+          viewport.dataset.heightTransition = 'true'
+          if (timer !== null) window.clearTimeout(timer)
+          timer = window.setTimeout(() => { delete viewport.dataset.heightTransition }, 300)
+        } else {
+          delete viewport.dataset.heightTransition
+        }
+        if (h > 0) viewport.style.setProperty('--swipe-mode-height', `${h}px`)
+      }
+      setActiveSlideHeight(h)
     }
-    updateHeight()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(updateHeight)
-    observer.observe(slide)
-    return () => observer.disconnect()
+    applyHeight(slide.getBoundingClientRect().height, indexChanged)
+    if (typeof ResizeObserver === 'undefined') {
+      return () => { if (timer !== null) window.clearTimeout(timer) }
+    }
+    const obs = new ResizeObserver(() => {
+      applyHeight(slide.getBoundingClientRect().height, false)
+    })
+    obs.observe(slide)
+    return () => {
+      obs.disconnect()
+      if (timer !== null) window.clearTimeout(timer)
+    }
   }, [index])
 
   useLayoutEffect(() => {
     const track = trackRef.current
-    if (!track) return
-    const step = getStep(track)
-    if (!step) return
-
-    const target = -index * step
-    const immediate = initialSnapRef.current || prefersReducedMotion() || !track.offsetWidth
+    const step = track ? stepOf(track) : 0
+    if (!track || !step) return
+    const immediate = initialSnapRef.current || reducedMotion() || !track.offsetWidth
     initialSnapRef.current = false
-    void animateTrack(target, immediate)
+    void animateTrack(-index * step, immediate)
 
     let observedWidth = track.offsetWidth
-    const handleResize = () => {
-      const nextTrack = trackRef.current
-      if (!nextTrack) return
-      const nextWidth = nextTrack.offsetWidth
-      if (nextWidth === observedWidth) return
-      observedWidth = nextWidth
-      const nextStep = getStep(nextTrack)
+    const onResize = () => {
+      const t = trackRef.current
+      if (!t || t.offsetWidth === observedWidth) return
+      observedWidth = t.offsetWidth
+      const nextStep = stepOf(t)
       if (!nextStep) return
       springRef.current?.stop()
       springRef.current = null
-      const nextTarget = -index * nextStep
-      trackXRef.current = nextTarget
-      nextTrack.style.transition = 'none'
-      nextTrack.style.transform = `translate3d(${nextTarget}px, 0, 0)`
+      trackXRef.current = -index * nextStep
+      setTrackX(t, trackXRef.current)
     }
-
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', handleResize)
-      return () => window.removeEventListener('resize', handleResize)
+      window.addEventListener('resize', onResize)
+      return () => window.removeEventListener('resize', onResize)
     }
-
-    const resizeObserver = new ResizeObserver(handleResize)
-    resizeObserver.observe(track)
-    return () => resizeObserver.disconnect()
+    const obs = new ResizeObserver(onResize)
+    obs.observe(track)
+    return () => obs.disconnect()
   }, [index, animateTrack])
 
   const isAnimating = useCallback(() => animatingRef.current, [])
-
   return {
-    handlers,
-    viewportRef,
-    trackRef,
-    activeSlideRef,
-    viewportStyle: activeSlideHeight
-      ? ({ '--swipe-mode-height': `${activeSlideHeight}px` } as CSSProperties)
-      : undefined,
-    isAnimating,
+    handlers, viewportRef, trackRef, activeSlideRef, isAnimating,
+    viewportStyle: activeSlideHeight ? ({ '--swipe-mode-height': `${activeSlideHeight}px` } as CSSProperties) : undefined,
   }
 }

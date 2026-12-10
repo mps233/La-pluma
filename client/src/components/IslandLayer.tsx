@@ -10,9 +10,15 @@ import SanityBatteryIsland from './SanityBatteryIsland'
  * their icon package. Keeping it together means a single async chunk instead
  * of leaking pieces back into the entry graph.
  */
+const DESKTOP_ISLAND_METRICS = {
+  sensor: { opacity: 0 },
+  idle: { width: 58 },
+  compact: { sensorWidth: 34, maxSlotWidth: 96 },
+} as const
+
 export default function IslandLayer() {
   return (
-    <IslandProvider>
+    <IslandProvider metrics={DESKTOP_ISLAND_METRICS}>
       <div className="la-pluma-island-layer">
         <Island placement="container" label="La Pluma 活动" />
         <RunIsland />

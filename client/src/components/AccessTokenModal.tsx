@@ -40,6 +40,7 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
       title="需要访问令牌"
       size="sm"
       role="alertdialog"
+      mobilePresentation="drawer"
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>

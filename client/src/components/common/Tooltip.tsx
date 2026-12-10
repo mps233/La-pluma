@@ -1,56 +1,17 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type ReactElement,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-type TooltipSide = 'top' | 'bottom'
-
 interface TooltipProps {
-  content: ReactNode
-  children: ReactElement
-  side?: TooltipSide
-  delay?: number
-  warmWindow?: number
-  longPress?: number
-  disabled?: boolean
-  className?: string
-  triggerClassName?: string
-  triggerAs?: 'span' | 'div'
+  content: ReactNode; children: ReactElement; side?: 'top' | 'bottom'; delay?: number; warmWindow?: number
+  longPress?: number; disabled?: boolean; className?: string; triggerClassName?: string; triggerAs?: 'span' | 'div'
 }
 
-const VIEWPORT_GAP = 8
-const TRIGGER_GAP = 8
-const DEFAULT_DELAY = 400
-const DEFAULT_WARM_WINDOW = 400
-const DEFAULT_LONG_PRESS = 450
-const TOUCH_CANCEL_DISTANCE = 10
-
+const GAP = 8
 let lastClosedAt = 0
 
-/**
- * Lightweight visual tooltip for icon-dense toolbars.
- * The trigger keeps its own aria-label; this component must not be the only
- * source of an accessible name.
- */
 export default function Tooltip({
-  content,
-  children,
-  side = 'top',
-  delay = DEFAULT_DELAY,
-  warmWindow = DEFAULT_WARM_WINDOW,
-  longPress = DEFAULT_LONG_PRESS,
-  disabled = false,
-  className = '',
-  triggerClassName = '',
-  triggerAs = 'span',
+  content, children, side = 'top', delay = 400, warmWindow = 400, longPress = 450,
+  disabled = false, className = '', triggerClassName = '', triggerAs = 'span',
 }: TooltipProps) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
@@ -63,197 +24,102 @@ export default function Tooltip({
   const lastPointerTypeRef = useRef<string | null>(null)
   const hasContent = content !== null && content !== undefined && content !== ''
 
-  const setTriggerRef = useCallback((node: HTMLElement | null) => {
-    triggerRef.current = node
-  }, [])
-
-  const clearHoverTimer = useCallback(() => {
-    if (hoverTimerRef.current === null) return
-    window.clearTimeout(hoverTimerRef.current)
-    hoverTimerRef.current = null
-  }, [])
-
+  const setTriggerRef = useCallback((node: HTMLElement | null) => { triggerRef.current = node }, [])
+  const clearHover = useCallback(() => { if (hoverTimerRef.current !== null) { window.clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null } }, [])
   const endPress = useCallback(() => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current)
-      longPressTimerRef.current = null
-    }
+    if (longPressTimerRef.current !== null) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null }
     pressCleanupRef.current?.()
     pressCleanupRef.current = null
   }, [])
+  const close = useCallback(() => { clearHover(); endPress(); setOpen(false); setPosition(null); lastClosedAt = Date.now() }, [clearHover, endPress])
+  const show = useCallback(() => { if (!disabled && hasContent) { clearHover(); setOpen(true) } }, [clearHover, disabled, hasContent])
 
-  const close = useCallback(() => {
-    clearHoverTimer()
-    endPress()
-    setOpen(false)
-    setPosition(null)
-    lastClosedAt = Date.now()
-  }, [clearHoverTimer, endPress])
-
-  const show = useCallback(() => {
-    if (disabled || !hasContent) return
-    clearHoverTimer()
-    setOpen(true)
-  }, [clearHoverTimer, disabled, hasContent])
-
-  const handlePointerEnter = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'touch' || disabled || !hasContent || open) return
-    clearHoverTimer()
-    if (Date.now() - lastClosedAt < warmWindow) {
-      show()
-      return
-    }
+  const onPointerEnter = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'touch' || disabled || !hasContent || open) return
+    clearHover()
+    if (Date.now() - lastClosedAt < warmWindow) { show(); return }
     hoverTimerRef.current = window.setTimeout(show, delay)
   }
-
-  const handlePointerLeave = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'touch') return
-    clearHoverTimer()
-    if (open) close()
-  }
-
-  const handleFocus = () => {
-    if (lastPointerTypeRef.current === 'touch') return
-    show()
-  }
-
-  const handleBlur = () => {
-    if (open) close()
-  }
-
-  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    lastPointerTypeRef.current = event.pointerType
-    if (event.pointerType !== 'touch' || disabled || !hasContent) return
+  const onPointerLeave = (e: ReactPointerEvent<HTMLElement>) => { if (e.pointerType !== 'touch') { clearHover(); if (open) close() } }
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    lastPointerTypeRef.current = e.pointerType
+    if (e.pointerType !== 'touch' || disabled || !hasContent) return
     endPress()
-    const startX = event.clientX
-    const startY = event.clientY
-    longPressTimerRef.current = window.setTimeout(() => {
-      suppressClickRef.current = true
-      setOpen(true)
-      endPress()
-    }, longPress)
-    const handleMove = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== event.pointerId) return
-      if (Math.abs(moveEvent.clientX - startX) > TOUCH_CANCEL_DISTANCE
-        || Math.abs(moveEvent.clientY - startY) > TOUCH_CANCEL_DISTANCE) {
-        endPress()
-      }
-    }
-    const handleEnd = (endEvent: PointerEvent) => {
-      if (endEvent.pointerId !== event.pointerId) return
-      endPress()
-    }
+    const startX = e.clientX, startY = e.clientY
+    longPressTimerRef.current = window.setTimeout(() => { suppressClickRef.current = true; setOpen(true); endPress() }, longPress)
+    const onMove = (m: PointerEvent) => { if (m.pointerId === e.pointerId && (Math.abs(m.clientX - startX) > 10 || Math.abs(m.clientY - startY) > 10)) endPress() }
+    const onEnd = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) endPress() }
     pressCleanupRef.current = () => {
-      window.removeEventListener('pointermove', handleMove)
-      window.removeEventListener('pointerup', handleEnd)
-      window.removeEventListener('pointercancel', handleEnd)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
     }
-    window.addEventListener('pointermove', handleMove, { passive: true })
-    window.addEventListener('pointerup', handleEnd)
-    window.addEventListener('pointercancel', handleEnd)
+    window.addEventListener('pointermove', onMove, { passive: true })
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
   }
-
-  const handleClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+  const onClickCapture = (e: ReactMouseEvent<HTMLElement>) => {
     if (!suppressClickRef.current) return
-    suppressClickRef.current = false
-    event.preventDefault()
-    event.stopPropagation()
+    suppressClickRef.current = false; e.preventDefault(); e.stopPropagation()
   }
 
   useEffect(() => {
     if (!open) return undefined
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
-    }
-    const handlePointerDown = (event: PointerEvent) => {
-      if (triggerRef.current?.contains(event.target as Node)) return
-      close()
-    }
-    const handleViewportChange = () => close()
-    window.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('pointerdown', handlePointerDown, true)
-    window.addEventListener('scroll', handleViewportChange, true)
-    window.addEventListener('resize', handleViewportChange)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    const onDown = (e: PointerEvent) => { if (!triggerRef.current?.contains(e.target as Node)) close() }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
     return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('pointerdown', handlePointerDown, true)
-      window.removeEventListener('scroll', handleViewportChange, true)
-      window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
     }
   }, [open, close])
 
-  useEffect(() => () => {
-    clearHoverTimer()
-    endPress()
-  }, [clearHoverTimer, endPress])
+  useEffect(() => () => { clearHover(); endPress() }, [clearHover, endPress])
 
   useLayoutEffect(() => {
-    if (!open) return undefined
-    const updatePosition = () => {
-      const trigger = triggerRef.current
-      const tooltip = tooltipRef.current
-      if (!trigger || !tooltip) return
-      const triggerRect = trigger.getBoundingClientRect()
-      const tooltipRect = tooltip.getBoundingClientRect()
-      let top = side === 'bottom'
-        ? triggerRect.bottom + TRIGGER_GAP
-        : triggerRect.top - tooltipRect.height - TRIGGER_GAP
-      if (top < VIEWPORT_GAP) top = triggerRect.bottom + TRIGGER_GAP
-      if (top + tooltipRect.height > window.innerHeight - VIEWPORT_GAP) {
-        top = Math.max(VIEWPORT_GAP, triggerRect.top - tooltipRect.height - TRIGGER_GAP)
-      }
-      // Keep the tooltip clear of the foot: a fixed element touching that edge
-      // makes Safari paint its toolbar strip one flat colour.
-      top = Math.min(top, window.innerHeight - VIEWPORT_GAP - tooltipRect.height)
-      top = Math.max(VIEWPORT_GAP, top)
-      const centeredLeft = triggerRect.left + triggerRect.width / 2 - tooltipRect.width / 2
-      const left = Math.min(
-        Math.max(VIEWPORT_GAP, centeredLeft),
-        Math.max(VIEWPORT_GAP, window.innerWidth - tooltipRect.width - VIEWPORT_GAP),
-      )
-      setPosition({ top, left })
-    }
-    updatePosition()
+    if (!open) return
+    const trigger = triggerRef.current, tooltip = tooltipRef.current
+    if (!trigger || !tooltip) return
+    const tr = trigger.getBoundingClientRect(), tp = tooltip.getBoundingClientRect()
+    let top = side === 'bottom' ? tr.bottom + GAP : tr.top - tp.height - GAP
+    if (top < GAP) top = tr.bottom + GAP
+    if (top + tp.height > window.innerHeight - GAP) top = Math.max(GAP, tr.top - tp.height - GAP)
+    top = Math.max(GAP, Math.min(top, window.innerHeight - GAP - tp.height))
+    const left = Math.min(Math.max(GAP, tr.left + tr.width / 2 - tp.width / 2), Math.max(GAP, window.innerWidth - tp.width - GAP))
+    setPosition({ top, left })
   }, [open, side, content])
 
-  const portal = open && typeof document !== 'undefined'
-    ? createPortal(
+  const Trigger = triggerAs
+  return (
+    <>
+      <Trigger
+        ref={setTriggerRef}
+        className={`inline-flex${triggerClassName ? ` ${triggerClassName}` : ''}`}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onPointerDown={onPointerDown}
+        onFocus={() => { if (lastPointerTypeRef.current !== 'touch') show() }}
+        onBlur={() => { if (open) close() }}
+        onClickCapture={onClickCapture}
+      >
+        {children}
+      </Trigger>
+      {open && typeof document !== 'undefined' && createPortal(
         <div
           ref={tooltipRef}
           role="tooltip"
           className={`app-tooltip${position ? ' is-visible' : ''}${className ? ` ${className}` : ''}`}
-          style={{
-            top: position?.top ?? -9999,
-            left: position?.left ?? -9999,
-            visibility: position ? 'visible' : 'hidden',
-          }}
+          style={{ top: position?.top ?? -9999, left: position?.left ?? -9999, visibility: position ? 'visible' : 'hidden' }}
         >
           {content}
         </div>,
         document.body,
-      )
-    : null
-
-  const Trigger = triggerAs
-  const trigger = (
-    <Trigger
-      ref={setTriggerRef}
-      className={`inline-flex${triggerClassName ? ` ${triggerClassName}` : ''}`}
-      onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
-      onPointerDown={handlePointerDown}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      onClickCapture={handleClickCapture}
-    >
-      {children}
-    </Trigger>
-  )
-
-  return (
-    <>
-      {trigger}
-      {portal}
+      )}
     </>
   )
 }

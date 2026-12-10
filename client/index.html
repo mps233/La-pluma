@@ -2,619 +2,46 @@
 <html lang="zh-CN" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <!-- Pin the cascade-layer order before any component style mounts.
-         Liquid Glass renders its own <style> with `@layer components`; without
-         this statement it can establish `components` before `base`, which lets
-         the reset wipe component-layer spacing across the app. `glisse` sits
-         between the reset and the app's layers so its shared `lg-*` class
-         names never outrank the app's own component and utility rules. -->
     <style>@layer properties, theme, base, glisse, components, utilities;</style>
-    <link
-      rel="icon"
-      type="image/png"
-      data-brand-favicon
-      data-dark-href="%BASE_URL%favicon-graphite.png?v=7"
-      data-light-href="%BASE_URL%favicon-graphite-light.png?v=7"
-      href="%BASE_URL%favicon-graphite.png?v=7"
-    />
+    <link rel="icon" type="image/png" data-brand-favicon data-dark-href="%BASE_URL%favicon-graphite.png?v=7" data-light-href="%BASE_URL%favicon-graphite-light.png?v=7" href="%BASE_URL%favicon-graphite.png?v=7" />
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon-graphite.png?v=7" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    
-    <!-- PWA Meta Tags -->
-    <!-- One per colour scheme so a browser without JS still gets the page's own
-         background; the boot script rewrites both to the app's chosen theme. -->
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101318" />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content="MAA CLI 的现代化 Web 界面 - 自动化明日方舟游戏任务" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- `default` keeps the status bar opaque; `black-translucent` let it float
-         over the page and made iOS pick the status text colour from the theme. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="La Pluma" />
     <style id="la-pluma-boot-style">
       :root {
-        --boot-bg: #f2f2f7;
-        --boot-chrome: rgba(255, 255, 255, 0.72);
-        --boot-sidebar: #ffffff;
-        --boot-surface: #ffffff;
-        --boot-fill: rgba(118, 118, 128, 0.14);
-        --boot-active-bg: rgba(118, 118, 128, 0.16);
-        --boot-shimmer: rgba(255, 255, 255, 0.72);
-        --boot-line: rgba(60, 60, 67, 0.16);
-        --boot-accent: #007aff;
-        --boot-viewport-height: 100dvh;
-        --boot-tabbar-height: 4.25rem;
-        --boot-tabbar-side: 1.25rem;
-        --boot-bottom-clearance: clamp(
-          0.5rem,
-          env(safe-area-inset-bottom, 0px),
-          1.25rem
-        );
+        --boot-bg: #f2f2f7; --boot-surface: #ffffff; --boot-fill: rgba(118, 118, 128, 0.14);
+        --boot-shimmer: rgba(255, 255, 255, 0.72); --boot-line: rgba(60, 60, 67, 0.16);
+        --boot-viewport-height: 100dvh; --boot-tabbar-height: 4.25rem; --boot-tabbar-side: 1.25rem;
+        --boot-bottom-clearance: clamp(0.5rem, env(safe-area-inset-bottom, 0px), 1.25rem);
       }
-
       @media (display-mode: standalone), (display-mode: fullscreen) {
-        :root {
-          --boot-tabbar-height: 3.875rem;
-          --boot-tabbar-side: 1.3125rem;
-          --boot-bottom-clearance: 1.3125rem;
-        }
+        :root { --boot-tabbar-height: 3.875rem; --boot-tabbar-side: 1.3125rem; --boot-bottom-clearance: 1.3125rem; }
       }
-
-      html.la-pluma-standalone {
-        --boot-tabbar-height: 3.875rem;
-        --boot-tabbar-side: 1.3125rem;
-        --boot-bottom-clearance: 1.3125rem;
-      }
-
+      html.la-pluma-standalone { --boot-tabbar-height: 3.875rem; --boot-tabbar-side: 1.3125rem; --boot-bottom-clearance: 1.3125rem; }
       html.dark {
-        --boot-bg: #101318;
-        --boot-chrome: rgba(21, 26, 33, 0.78);
-        --boot-sidebar: #151a21;
-        --boot-surface: #151a21;
-        --boot-fill: rgba(154, 168, 181, 0.14);
-        --boot-active-bg: rgba(154, 168, 181, 0.22);
-        --boot-shimmer: rgba(235, 245, 255, 0.18);
-        --boot-line: rgba(235, 245, 255, 0.09);
-        --boot-accent: #0a84ff;
-      }
-
-      @supports not (height: 100dvh) {
-        :root {
-          --boot-viewport-height: 100vh;
-        }
-      }
-
-      html,
-      body,
-      #root {
-        min-height: 100%;
-        background-color: var(--boot-bg);
-      }
-
-      body {
-        margin: 0;
-        overflow: hidden;
-      }
-
-      .la-pluma-boot,
-      .la-pluma-boot * {
-        box-sizing: border-box;
-      }
-
-      .la-pluma-boot {
-        position: fixed;
-        inset: 0;
-        height: 100vh;
-        height: var(--boot-viewport-height);
-        min-height: 100vh;
-        min-height: var(--boot-viewport-height);
-        overflow: hidden;
-        background: var(--boot-bg);
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-      }
-
-      .la-pluma-boot-header {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-        min-height: calc(4.75rem + env(safe-area-inset-top, 0px));
-        align-items: center;
-        gap: 0.75rem;
-        padding:
-          env(safe-area-inset-top, 0px)
-          max(1.25rem, env(safe-area-inset-right, 0px))
-          0
-          max(1.25rem, env(safe-area-inset-left, 0px));
-        background: linear-gradient(180deg, var(--boot-bg) 0%, transparent 100%);
-      }
-
-      .la-pluma-boot-header > :first-child {
-        justify-self: start;
-      }
-
-      .la-pluma-boot-header > :nth-child(2) {
-        justify-self: center;
-      }
-
-      .la-pluma-boot-header > :last-child {
-        justify-self: end;
-      }
-
-      .la-pluma-boot-line,
-      .la-pluma-boot-dot,
-      .la-pluma-boot-pill,
-      .la-pluma-boot-row,
-      .la-pluma-boot-icon,
-      .la-pluma-boot-action,
-      .la-pluma-boot-preview-screen,
-      .la-pluma-boot-card-bar,
-      .la-pluma-boot-tab-icon,
-      .la-pluma-boot-tab-label {
-        position: relative;
-        overflow: hidden;
-        display: block;
-        background: var(--boot-fill);
-      }
-
-      .la-pluma-boot-line::after,
-      .la-pluma-boot-dot::after,
-      .la-pluma-boot-pill::after,
-      .la-pluma-boot-row::after,
-      .la-pluma-boot-icon::after,
-      .la-pluma-boot-action::after,
-      .la-pluma-boot-preview-screen::after,
-      .la-pluma-boot-card-bar::after {
-        position: absolute;
-        inset: 0 auto 0 0;
-        width: 55%;
-        background: linear-gradient(90deg, transparent 0%, var(--boot-shimmer) 50%, transparent 100%);
-        transform: translate3d(-120%, 0, 0);
-        animation: la-pluma-boot-sweep 1.25s linear infinite;
-        will-change: transform, opacity;
-        content: '';
-      }
-
-      @keyframes la-pluma-boot-sweep {
-        0% {
-          opacity: 0.35;
-          transform: translate3d(-120%, 0, 0);
-        }
-        10% {
-          opacity: 1;
-        }
-        90% {
-          opacity: 1;
-        }
-        100% {
-          opacity: 0.35;
-          transform: translate3d(285%, 0, 0);
-        }
-      }
-
-      .la-pluma-boot-line,
-      .la-pluma-boot-dot,
-      .la-pluma-boot-pill,
-      .la-pluma-boot-row,
-      .la-pluma-boot-action,
-      .la-pluma-boot-card-bar,
-      .la-pluma-boot-tab-label {
-        border-radius: 999px;
-      }
-
-      .la-pluma-boot-line {
-        width: 5rem;
-        height: 0.625rem;
-      }
-
-      .la-pluma-boot-nav-title {
-        width: 3.5rem;
-        height: 0.9375rem;
-      }
-
-      .la-pluma-boot-dot {
-        width: 2.75rem;
-        height: 2.75rem;
-        border: 1px solid var(--boot-line);
-        background: var(--boot-chrome);
-      }
-
-      .la-pluma-boot-header-dots {
-        display: flex;
-        gap: 0.75rem;
-      }
-
-      .la-pluma-boot-shell {
-        display: flex;
-        height: calc(100% - 4.75rem - env(safe-area-inset-top, 0px));
-      }
-
-      .la-pluma-boot-sidebar {
-        display: none;
-      }
-
-      .la-pluma-boot-main {
-        min-width: 0;
-        flex: 1;
-        padding:
-          0
-          max(1.25rem, env(safe-area-inset-right, 0px))
-          calc(var(--boot-tabbar-height) + var(--boot-bottom-clearance) + 1.125rem)
-          max(1.25rem, env(safe-area-inset-left, 0px));
-      }
-
-      .la-pluma-boot-title {
-        display: none;
-        min-height: 3.25rem;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 0.875rem;
-      }
-
-      .la-pluma-boot-title .la-pluma-boot-line {
-        width: 6.5rem;
-        height: 1.5rem;
-      }
-
-      .la-pluma-boot-pill {
-        width: 6rem;
-        height: 2rem;
-      }
-
-      .la-pluma-boot-grid,
-      .la-pluma-boot-cards {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 1rem;
-      }
-
-      .la-pluma-boot-cards {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        margin-top: 1rem;
-      }
-
-      .la-pluma-boot-panel,
-      .la-pluma-boot-card {
-        overflow: hidden;
-        border: 1px solid var(--boot-line);
-        border-radius: 1rem;
-        background: var(--boot-surface);
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 14px 40px rgba(0, 0, 0, 0.05);
-      }
-
-      .la-pluma-boot-panel-head {
-        display: flex;
-        height: 3.5rem;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0.75rem 1.25rem;
-        border-bottom: 1px solid var(--boot-line);
-      }
-
-      .la-pluma-boot-panel-head .la-pluma-boot-line:first-child {
-        width: 6rem;
-        height: 0.875rem;
-      }
-
-      .la-pluma-boot-panel-head .la-pluma-boot-line:last-child {
-        width: 4.5rem;
-        height: 1.375rem;
-      }
-
-      .la-pluma-boot-command {
-        padding: 1rem 1.25rem;
-        border-bottom: 1px solid var(--boot-line);
-      }
-
-      .la-pluma-boot-command-top {
-        display: flex;
-        align-items: center;
-        gap: 0.875rem;
-        margin-bottom: 1rem;
-      }
-
-      .la-pluma-boot-icon {
-        width: 2.75rem;
-        height: 2.75rem;
-        flex: none;
-        border-radius: 0.75rem;
-      }
-
-      .la-pluma-boot-command-copy {
-        display: flex;
-        min-width: 0;
-        flex: 1;
-        flex-direction: column;
-        gap: 0.5rem;
-      }
-
-      .la-pluma-boot-command-copy .la-pluma-boot-line:first-child {
-        width: 6.5rem;
-        height: 1.25rem;
-      }
-
-      .la-pluma-boot-command-copy .la-pluma-boot-line:last-child {
-        width: 11rem;
-        max-width: 100%;
-        height: 0.625rem;
-      }
-
-      .la-pluma-boot-actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.625rem;
-      }
-
-      .la-pluma-boot-action {
-        height: 2.75rem;
-      }
-
-      .la-pluma-boot-action:last-child {
-        background: color-mix(in srgb, var(--boot-accent) 68%, var(--boot-surface));
-      }
-
-      .la-pluma-boot-metrics {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .la-pluma-boot-metric {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        padding: 0.875rem 1.25rem;
-      }
-
-      .la-pluma-boot-metric + .la-pluma-boot-metric {
-        border-left: 1px solid var(--boot-line);
-      }
-
-      .la-pluma-boot-metric:last-child {
-        display: none;
-      }
-
-      .la-pluma-boot-metric .la-pluma-boot-line:first-child {
-        width: 4rem;
-        height: 0.5625rem;
-      }
-
-      .la-pluma-boot-metric .la-pluma-boot-line:nth-child(2) {
-        width: 6.5rem;
-        max-width: 100%;
-        height: 0.875rem;
-      }
-
-      .la-pluma-boot-metric .la-pluma-boot-line:last-child {
-        width: 100%;
-        height: 0.3125rem;
-      }
-
-      .la-pluma-boot-preview {
-        padding: 0.875rem 1.125rem 1.125rem;
-      }
-
-      .la-pluma-boot-preview-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 0.75rem;
-      }
-
-      .la-pluma-boot-preview-head .la-pluma-boot-line:first-child {
-        width: 5.5rem;
-        height: 0.75rem;
-      }
-
-      .la-pluma-boot-preview-head .la-pluma-boot-line:last-child {
-        width: 4rem;
-        height: 1.25rem;
-      }
-
-      .la-pluma-boot-preview-screen {
-        aspect-ratio: 16 / 9;
-        width: 100%;
-        border-radius: 0.75rem;
-      }
-
-      .la-pluma-boot-card {
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        height: 4.5rem;
-        padding: 0.75rem;
-      }
-
-      .la-pluma-boot-card-bar {
-        width: 60%;
-        height: 0.5rem;
-      }
-
-      .la-pluma-boot-card-bar:last-child {
-        width: 100%;
-        height: 0.375rem;
-      }
-
-      .la-pluma-boot-tabbar {
-        position: fixed;
-        right: max(var(--boot-tabbar-side), env(safe-area-inset-right, 0px));
-        bottom: var(--boot-bottom-clearance);
-        left: max(var(--boot-tabbar-side), env(safe-area-inset-left, 0px));
-        display: grid;
-        width: auto;
-        max-width: 31rem;
-        height: var(--boot-tabbar-height);
-        margin: 0 auto;
-        grid-template-columns: minmax(0, 1fr) var(--boot-tabbar-height);
-        gap: 0.5rem;
-      }
-
-      .la-pluma-boot-tabs,
-      .la-pluma-boot-search {
-        border: 1px solid var(--boot-line);
-        border-radius: 999px;
-        background: var(--boot-chrome);
-        -webkit-backdrop-filter: blur(18px);
-        backdrop-filter: blur(18px);
-      }
-
-      .la-pluma-boot-tabs {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        align-items: stretch;
-        gap: 0.25rem;
-        padding: 0.25rem;
-      }
-
-      .la-pluma-boot-tab {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 0.25rem;
-        border-radius: 999px;
-      }
-
-      .la-pluma-boot-tab:first-child {
-        background: var(--boot-active-bg);
-      }
-
-      .la-pluma-boot-tab-icon {
-        width: 1.25rem;
-        height: 1.25rem;
-        border-radius: 0.375rem;
-      }
-
-      .la-pluma-boot-tab-label {
-        width: 1.625rem;
-        height: 0.3125rem;
-      }
-
-      .la-pluma-boot-tab:first-child .la-pluma-boot-tab-icon,
-      .la-pluma-boot-tab:first-child .la-pluma-boot-tab-label {
-        background: color-mix(in srgb, var(--boot-accent) 42%, var(--boot-fill));
-      }
-
-      .la-pluma-boot-search {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.25rem;
-      }
-
-      .la-pluma-boot-search i {
-        display: block;
-        width: 0.25rem;
-        height: 0.25rem;
-        border-radius: 999px;
-        background: var(--boot-fill);
-      }
-
-      @media (min-width: 640px) {
-        .la-pluma-boot-nav-title {
-          display: none;
-        }
-
-        .la-pluma-boot-title {
-          display: flex;
-        }
-
-        .la-pluma-boot-main {
-          padding-top: 0.5rem;
-        }
-
-        .la-pluma-boot-grid,
-        .la-pluma-boot-cards {
-          gap: 0.75rem;
-        }
-
-        .la-pluma-boot-cards {
-          margin-top: 0.75rem;
-        }
-
-        .la-pluma-boot-metrics {
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .la-pluma-boot-metric:last-child {
-          display: flex;
-        }
-      }
-
-      @media (min-width: 1024px) {
-        .la-pluma-boot-header > :first-child {
-          visibility: hidden;
-        }
-
-        .la-pluma-boot-sidebar {
-          display: grid;
-          width: 15.5rem;
-          flex: none;
-          align-content: start;
-          gap: 0.5rem;
-          margin: 0.75rem;
-          padding: 0.875rem;
-          border: 1px solid var(--boot-line);
-          border-radius: 1rem;
-          background: var(--boot-sidebar);
-        }
-
-        .la-pluma-boot-sidebar .la-pluma-boot-row:first-child {
-          height: 2.5rem;
-          margin-bottom: 0.5rem;
-        }
-
-        .la-pluma-boot-sidebar .la-pluma-boot-row:not(:first-child) {
-          height: 2.25rem;
-          border-radius: 0.625rem;
-        }
-
-        .la-pluma-boot-sidebar .la-pluma-boot-row:nth-child(2) {
-          background: color-mix(in srgb, var(--boot-accent) 72%, var(--boot-surface));
-        }
-
-        .la-pluma-boot-main {
-          max-width: 112rem;
-          margin: 0 auto;
-          padding: 0.75rem 2rem 1.5rem 1.25rem;
-        }
-
-        .la-pluma-boot-grid {
-          grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 0.65fr);
-        }
-
-        .la-pluma-boot-cards {
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-
-        .la-pluma-boot-tabbar {
-          display: none;
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .la-pluma-boot-line::after,
-        .la-pluma-boot-dot::after,
-        .la-pluma-boot-pill::after,
-        .la-pluma-boot-row::after,
-        .la-pluma-boot-icon::after,
-        .la-pluma-boot-action::after,
-        .la-pluma-boot-preview-screen::after,
-        .la-pluma-boot-card-bar::after {
-          display: none;
-          animation: none;
-        }
-      }
-
-      @media (prefers-reduced-transparency: reduce) {
-        .la-pluma-boot-header,
-        .la-pluma-boot-dot,
-        .la-pluma-boot-tabs,
-        .la-pluma-boot-search {
-          background: var(--boot-surface);
-          -webkit-backdrop-filter: none;
-          backdrop-filter: none;
-        }
-      }
+        --boot-bg: #101318; --boot-surface: #151a21; --boot-fill: rgba(154, 168, 181, 0.14);
+        --boot-shimmer: rgba(235, 245, 255, 0.18); --boot-line: rgba(235, 245, 255, 0.09);
+      }
+      @supports not (height: 100dvh) { :root { --boot-viewport-height: 100vh; } }
+      html, body, #root { min-height: 100%; background-color: var(--boot-bg); margin: 0; }
+      body { overflow: hidden; }
+      .la-pluma-boot, .la-pluma-boot * { box-sizing: border-box; }
+      .la-pluma-boot { position: fixed; inset: 0; height: var(--boot-viewport-height); overflow: hidden; background: var(--boot-bg); display: flex; flex-direction: column; }
+      .la-pluma-boot-main { flex: 1; padding: calc(env(safe-area-inset-top, 0px) + 4.5rem) 1.25rem 6rem; max-width: 72rem; width: 100%; margin: 0 auto; display: grid; gap: 1rem; align-content: start; }
+      .la-pluma-boot-panel { position: relative; overflow: hidden; border-radius: 1rem; background: var(--boot-surface); border: 1px solid var(--boot-line); min-height: 11rem; padding: 1.25rem; display: grid; gap: 0.75rem; }
+      .la-pluma-boot-line { position: relative; overflow: hidden; display: block; height: 0.875rem; border-radius: 999px; background: var(--boot-fill); }
+      .la-pluma-boot-line::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--boot-shimmer), transparent); animation: la-pluma-boot-sweep 1.4s ease-in-out infinite; }
+      .la-pluma-boot-tabbar { position: fixed; left: max(var(--boot-tabbar-side), env(safe-area-inset-left, 0px)); right: max(var(--boot-tabbar-side), env(safe-area-inset-right, 0px)); bottom: var(--boot-bottom-clearance); height: var(--boot-tabbar-height); border-radius: 999px; background: var(--boot-surface); border: 1px solid var(--boot-line); }
+      @media (min-width: 1024px) { .la-pluma-boot-tabbar { display: none; } .la-pluma-boot-main { grid-template-columns: 1.25fr 1fr; } }
+      @keyframes la-pluma-boot-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+      @media (prefers-reduced-motion: reduce) { .la-pluma-boot-line::after { animation: none; } }
     </style>
     <script>
       (() => {
@@ -622,15 +49,9 @@
           || window.matchMedia?.('(display-mode: fullscreen)').matches
           || window.navigator.standalone === true
         if (standalone) {
-          // Claim the full iOS standalone viewport while keeping status icons
-          // readable in both color schemes, and prevent iOS WebKit from
-          // auto-zooming the fixed-scale PWA when a dialog input takes focus.
           document.documentElement.classList.add('la-pluma-standalone')
-          document
-            .querySelector('meta[name="viewport"]')
-            ?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover')
+          document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover')
         }
-
         const applyTheme = (theme) => {
           const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
           const dark = theme === 'dark' || (theme === 'system' && prefersDark)
@@ -639,17 +60,7 @@
           document.getElementById('app-root')?.classList.toggle('dark', dark)
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
           document.documentElement.style.backgroundColor = dark ? '#101318' : '#f2f2f7'
-          // Both metas carry the app's chosen theme; the media attributes only
-          // decide which one the browser reads, so a manual light/dark choice
-          // still wins over the system scheme.
-          document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
-            meta.setAttribute('content', dark ? '#101318' : '#f2f2f7')
-          })
-
-          // The tab icon is the one brand asset a running page can swap, so a
-          // light-theme user does not get a black square in the tab strip.
-          // Installed icons (apple-touch-icon, manifest) are snapshotted at
-          // install time by the browser and stay on the single static file.
+          document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute('content', dark ? '#101318' : '#f2f2f7'))
           const favicon = document.querySelector('link[data-brand-favicon]')
           if (favicon) {
             const next = dark ? favicon.dataset.darkHref : favicon.dataset.lightHref
@@ -659,91 +70,22 @@
         window.__LA_PLUMA_APPLY_THEME__ = applyTheme
         try {
           const stored = JSON.parse(localStorage.getItem('ui-storage') || '{}').state
-          const theme = ['light', 'dark', 'system'].includes(stored?.theme) ? stored.theme : 'dark'
-          applyTheme(theme)
+          applyTheme(['light', 'dark', 'system'].includes(stored?.theme) ? stored.theme : 'dark')
         } catch {
           applyTheme('dark')
         }
       })()
     </script>
-    
     <title>La Pluma - MAA WebUI</title>
   </head>
   <body>
     <div id="root">
       <div class="la-pluma-boot" role="status" aria-label="正在打开 La Pluma" aria-busy="true">
-        <header class="la-pluma-boot-header" aria-hidden="true">
-          <span class="la-pluma-boot-dot"></span>
-          <span class="la-pluma-boot-line la-pluma-boot-nav-title"></span>
-          <span class="la-pluma-boot-header-dots">
-            <span class="la-pluma-boot-dot"></span>
-            <span class="la-pluma-boot-dot"></span>
-          </span>
-        </header>
-        <div class="la-pluma-boot-shell" aria-hidden="true">
-          <aside class="la-pluma-boot-sidebar">
-            <span class="la-pluma-boot-row"></span>
-            <span class="la-pluma-boot-row"></span>
-            <span class="la-pluma-boot-row"></span>
-            <span class="la-pluma-boot-row"></span>
-            <span class="la-pluma-boot-row"></span>
-            <span class="la-pluma-boot-row"></span>
-          </aside>
-          <main class="la-pluma-boot-main">
-            <div class="la-pluma-boot-title">
-              <span class="la-pluma-boot-line"></span>
-              <span class="la-pluma-boot-pill"></span>
-            </div>
-            <div class="la-pluma-boot-grid">
-              <section class="la-pluma-boot-panel la-pluma-boot-primary">
-                <div class="la-pluma-boot-panel-head">
-                  <span class="la-pluma-boot-line"></span>
-                  <span class="la-pluma-boot-line"></span>
-                </div>
-                <div class="la-pluma-boot-command">
-                  <div class="la-pluma-boot-command-top">
-                    <span class="la-pluma-boot-icon"></span>
-                    <div class="la-pluma-boot-command-copy">
-                      <span class="la-pluma-boot-line"></span>
-                      <span class="la-pluma-boot-line"></span>
-                    </div>
-                  </div>
-                  <div class="la-pluma-boot-actions">
-                    <span class="la-pluma-boot-action"></span>
-                    <span class="la-pluma-boot-action"></span>
-                  </div>
-                </div>
-                <div class="la-pluma-boot-metrics">
-                  <div class="la-pluma-boot-metric"><span class="la-pluma-boot-line"></span><span class="la-pluma-boot-line"></span><span class="la-pluma-boot-line"></span></div>
-                  <div class="la-pluma-boot-metric"><span class="la-pluma-boot-line"></span><span class="la-pluma-boot-line"></span><span class="la-pluma-boot-line"></span></div>
-                  <div class="la-pluma-boot-metric"><span class="la-pluma-boot-line"></span><span class="la-pluma-boot-line"></span><span class="la-pluma-boot-line"></span></div>
-                </div>
-              </section>
-              <section class="la-pluma-boot-panel la-pluma-boot-preview">
-                <div class="la-pluma-boot-preview-head">
-                  <span class="la-pluma-boot-line"></span>
-                  <span class="la-pluma-boot-line"></span>
-                </div>
-                <div class="la-pluma-boot-preview-screen"></div>
-              </section>
-            </div>
-            <div class="la-pluma-boot-cards">
-              <span class="la-pluma-boot-card"><span class="la-pluma-boot-card-bar"></span><span class="la-pluma-boot-card-bar"></span></span>
-              <span class="la-pluma-boot-card"><span class="la-pluma-boot-card-bar"></span><span class="la-pluma-boot-card-bar"></span></span>
-              <span class="la-pluma-boot-card"><span class="la-pluma-boot-card-bar"></span><span class="la-pluma-boot-card-bar"></span></span>
-              <span class="la-pluma-boot-card"><span class="la-pluma-boot-card-bar"></span><span class="la-pluma-boot-card-bar"></span></span>
-            </div>
-          </main>
-        </div>
-        <footer class="la-pluma-boot-tabbar" aria-hidden="true">
-          <div class="la-pluma-boot-tabs">
-            <span class="la-pluma-boot-tab"><span class="la-pluma-boot-tab-icon"></span><span class="la-pluma-boot-tab-label"></span></span>
-            <span class="la-pluma-boot-tab"><span class="la-pluma-boot-tab-icon"></span><span class="la-pluma-boot-tab-label"></span></span>
-            <span class="la-pluma-boot-tab"><span class="la-pluma-boot-tab-icon"></span><span class="la-pluma-boot-tab-label"></span></span>
-            <span class="la-pluma-boot-tab"><span class="la-pluma-boot-tab-icon"></span><span class="la-pluma-boot-tab-label"></span></span>
-          </div>
-          <span class="la-pluma-boot-search"><i></i><i></i><i></i></span>
-        </footer>
+        <main class="la-pluma-boot-main" aria-hidden="true">
+          <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line" style="width:42%"></span><span class="la-pluma-boot-line" style="width:76%"></span><span class="la-pluma-boot-line" style="width:58%"></span></section>
+          <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line" style="width:36%"></span><span class="la-pluma-boot-line" style="width:84%"></span></section>
+        </main>
+        <footer class="la-pluma-boot-tabbar" aria-hidden="true"></footer>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

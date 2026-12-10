@@ -1,8 +1,5 @@
-// Theme colors shared by every canvas glass control; light/dark match the hero slider.
 export type GlassThemeName = 'light' | 'dark'
-
 export type GlassTokens = {
-  /** Page color the glass refracts where nothing is drawn beneath it. */
   surface: string
   track: string
   accent: string
@@ -13,7 +10,6 @@ export type GlassTokens = {
   textMuted: string
   well: string
 }
-
 export const glassTokens: Record<GlassThemeName, GlassTokens> = {
   light: {
     surface: '#dedfe2',
@@ -38,7 +34,6 @@ export const glassTokens: Record<GlassThemeName, GlassTokens> = {
     well: 'rgba(255, 255, 255, 0.06)',
   },
 }
-
 export function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '')
   const n = parseInt(h.length === 3 ? h.replace(/./g, '$&$&') : h.slice(0, 6), 16)

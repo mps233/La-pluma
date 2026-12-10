@@ -1,124 +1,86 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Parser } from 'budoux/parser'
 import { resolveCjkScript, type CjkScript } from '@/utils/cjkScript'
 
 const HAN_RE = /\p{Script=Han}/u
-const SEGMENT_CACHE_LIMIT = 512
+const CLOSING_PUNCT = /^[、。，．！？；：）］｝〉》」』】〕”’〙〛…—～]/u
+const OPENING_PUNCT = /[（［｛〈《「『【〔“‘〘〚]$/u
 const segmentCache = new Map<string, string[]>()
 
-const CLOSING_PUNCTUATION = /^[、。，．！？；：）］｝〉》」』】〕”’〙〛…—～]/u
-const OPENING_PUNCTUATION = /[（［｛〈《「『【〔“‘〘〚]$/u
+let hansParser: Parser | undefined, hantParser: Parser | undefined, hansPromise: Promise<Parser> | null = null
 
-let simplifiedChineseParser: Parser | undefined
-let traditionalChineseParser: Parser | undefined
-let simplifiedChineseParserPromise: Promise<Parser> | null = null
+const loadHans = () => (hansPromise ??= Promise.all([import('budoux/parser'), import('budoux/model-zh-hans')]).then(([{ Parser }, { model }]) => {
+  const parser = new Parser(model)
+  hansParser = parser
+  return parser
+}))
 
-function loadSimplifiedChineseParser(): Promise<Parser> {
-  simplifiedChineseParserPromise ??= Promise.all([
-    import('budoux/parser'),
-    import('budoux/model-zh-hans'),
-  ]).then(([{ Parser }, { model }]) => new Parser(model))
-  return simplifiedChineseParserPromise
-}
-
-function getParser(script: CjkScript) {
-  if (script === 'hant') return traditionalChineseParser ?? null
-  return simplifiedChineseParser ?? null
+if (typeof window !== 'undefined') {
+  void loadHans().catch(() => { hansPromise = null })
 }
 
 function segmentText(text: string, script: CjkScript) {
-  if (!text || !HAN_RE.test(text)) return [text]
-
-  const parser = getParser(script)
-  if (!parser) return [text]
-
-  const cacheKey = `${script}\u0000${text}`
-  const cached = segmentCache.get(cacheKey)
+  const parser = script === 'hant' ? hantParser : hansParser
+  if (!text || !HAN_RE.test(text) || !parser) return [text]
+  const key = `${script}\u0000${text}`
+  const cached = segmentCache.get(key)
   if (cached) return cached
-
   const segments = parser.parse(text)
-  if (segmentCache.size >= SEGMENT_CACHE_LIMIT) segmentCache.clear()
-  segmentCache.set(cacheKey, segments)
+  if (segmentCache.size >= 512) segmentCache.clear()
+  segmentCache.set(key, segments)
   return segments
 }
 
-/**
- * A soft break is not useful where the text already has a space, and it must
- * not violate the Chinese line-start / line-end punctuation rules.
- */
-function canBreakBetween(previous: string, next: string) {
-  if (!previous || !next) return false
-  if (/\s$/.test(previous) || /^\s/.test(next)) return false
-  if (CLOSING_PUNCTUATION.test(next)) return false
-  if (OPENING_PUNCTUATION.test(previous)) return false
-  return true
-}
+const canBreak = (prev: string, next: string) =>
+  Boolean(prev && next) && !/\s$/.test(prev) && !/^\s/.test(next) && !CLOSING_PUNCT.test(next) && !OPENING_PUNCT.test(prev)
 
-interface CjkTextProps {
-  children: ReactNode
-  lang?: string
-  className?: string
-}
-
-/**
- * Inserts <wbr> between BudouX word chunks for Chinese headings. Short labels
- * that BudouX treats as one word are returned untouched, so keep-all is never
- * applied without break points. <wbr> contributes no text, so textContent,
- * ids and aria-labelledby targets stay exactly as before.
- */
-export default function CjkText({ children, lang, className = '' }: CjkTextProps) {
+export default function CjkText({ children, lang, className = '' }: { children: ReactNode; lang?: string; className?: string }) {
   const script = resolveCjkScript(lang)
-  const [, setParserReady] = useState(false)
+  const [, setReady] = useState(false)
+  const fallbackRef = useRef<HTMLSpanElement>(null)
+  const frozenPlainRef = useRef(false)
+
+  const activeParser = script === 'hant' ? hantParser : hansParser
+  const needsSegmentation = typeof children === 'string' && Boolean(children) && HAN_RE.test(children)
+
+  useLayoutEffect(() => {
+    if (!needsSegmentation || activeParser) return
+    const rect = fallbackRef.current?.getBoundingClientRect()
+    if (rect && rect.height > 0) frozenPlainRef.current = true
+  }, [needsSegmentation, activeParser])
 
   useEffect(() => {
     let cancelled = false
-
     if (script === 'hant') {
-      if (traditionalChineseParser) return undefined
-      void import('@/utils/budouxHant')
-        .then(({ getTraditionalChineseParser }) => {
-          if (cancelled) return
-          traditionalChineseParser = getTraditionalChineseParser()
-          setParserReady(ready => !ready)
-        })
-        .catch(() => undefined)
-      return () => {
-        cancelled = true
+      if (hantParser) return undefined
+      void import('@/utils/budouxHant').then(({ getTraditionalChineseParser }) => {
+        if (!cancelled) {
+          hantParser = getTraditionalChineseParser()
+          if (!frozenPlainRef.current) setReady(r => !r)
+        }
+      }).catch(() => undefined)
+      return () => { cancelled = true }
+    }
+    if (hansParser) return undefined
+    void loadHans().then(p => {
+      if (!cancelled) {
+        hansParser = p
+        if (!frozenPlainRef.current) setReady(r => !r)
       }
-    }
-
-    if (simplifiedChineseParser) return undefined
-    void loadSimplifiedChineseParser()
-      .then(parser => {
-        if (cancelled) return
-        simplifiedChineseParser = parser
-        setParserReady(ready => !ready)
-      })
-      .catch(() => {
-        simplifiedChineseParserPromise = null
-      })
-
-    return () => {
-      cancelled = true
-    }
+    }).catch(() => { hansPromise = null })
+    return () => { cancelled = true }
   }, [script])
 
-  const text = typeof children === 'string' ? children : null
-  const segments = text === null ? null : segmentText(text, script)
-
-  if (segments === null || segments.length < 2) return <>{children}</>
-
+  const segments = needsSegmentation && !frozenPlainRef.current ? segmentText(children, script) : null
+  if (!segments || segments.length < 2) {
+    if (needsSegmentation && !activeParser && !frozenPlainRef.current) {
+      return <span ref={fallbackRef}>{children}</span>
+    }
+    return <>{children}</>
+  }
   return (
     <span className={`app-cjk-breaks${className ? ` ${className}` : ''}`}>
-      {segments.map((segment, index) => {
-        const previous = index > 0 ? segments[index - 1] : undefined
-        return (
-          <Fragment key={index}>
-            {previous !== undefined && canBreakBetween(previous, segment) ? <wbr /> : null}
-            {segment}
-          </Fragment>
-        )
-      })}
+      {segments.map((seg, i) => <Fragment key={i}>{i > 0 && canBreak(segments[i - 1]!, seg) ? <wbr /> : null}{seg}</Fragment>)}
     </span>
   )
 }

@@ -1,23 +1,10 @@
 import { API_BASE_URL, fetchWithAuth, parseJsonResponse } from './api'
 import { getItemIconCacheVersion } from './itemIconCache'
 
-export interface OperatorQuote {
-  operatorId: string
-  operator: string
-  quote: string
-}
+export interface OperatorQuote { operatorId: string; operator: string; quote: string }
 
-export const DEFAULT_OPERATOR_QUOTE: OperatorQuote = {
-  operatorId: 'char_002_amiya',
-  operator: '阿米娅',
-  quote: '今天也请多指教',
-}
-
-export const DEFAULT_RANDOM_OPERATOR_QUOTE: OperatorQuote = {
-  operatorId: 'doctor',
-  operator: '博士',
-  quote: '准备就绪',
-}
+export const DEFAULT_OPERATOR_QUOTE: OperatorQuote = { operatorId: 'char_002_amiya', operator: '阿米娅', quote: '今天也请多指教' }
+export const DEFAULT_RANDOM_OPERATOR_QUOTE: OperatorQuote = { operatorId: 'doctor', operator: '博士', quote: '准备就绪' }
 
 const RANDOM_FALLBACK_QUOTES: OperatorQuote[] = [
   DEFAULT_RANDOM_OPERATOR_QUOTE,
@@ -30,22 +17,18 @@ const RANDOM_FALLBACK_QUOTES: OperatorQuote[] = [
   { operatorId: 'char_377_gdglow', operator: '澄闪', quote: '信号稳定，可以开始' },
 ]
 
-let cachedDailyQuote: OperatorQuote | null = null
-let dailyQuoteRequest: Promise<OperatorQuote> | null = null
-let cachedRandomQuote: OperatorQuote | null = null
-let randomQuoteRequest: Promise<OperatorQuote> | null = null
+const cache: Record<'daily' | 'random', { quote: OperatorQuote | null; pending: Promise<OperatorQuote> | null }> = {
+  daily: { quote: null, pending: null },
+  random: { quote: null, pending: null },
+}
 
 const asOperatorQuote = (value: unknown, allowMissingOperatorId = false): OperatorQuote | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-
   const payload = value as Record<string, unknown>
-  const candidate = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
-    ? payload.data as Record<string, unknown>
-    : payload
-  const operatorId = String(candidate.operatorId || '').trim()
-  const operator = String(candidate.operator || '').trim()
-  const quote = String(candidate.quote || '').trim()
-
+  const c = (payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : payload) as Record<string, unknown>
+  const operatorId = String(c.operatorId || '').trim()
+  const operator = String(c.operator || '').trim()
+  const quote = String(c.quote || '').trim()
   if (!operator || !quote || (!operatorId && !allowMissingOperatorId)) return null
   return { operatorId: operatorId || operator, operator, quote }
 }
@@ -56,51 +39,23 @@ export const getOperatorAvatarUrl = (operatorId: string) => {
   return version > 0 ? `${path}?v=${version}` : path
 }
 
-function loadQuote(
-  path: 'daily' | 'random',
-  fallback: OperatorQuote,
-  allowMissingOperatorId: boolean,
-): Promise<OperatorQuote> {
-  const cachedQuote = path === 'daily' ? cachedDailyQuote : cachedRandomQuote
-  const pendingRequest = path === 'daily' ? dailyQuoteRequest : randomQuoteRequest
-  if (cachedQuote) return Promise.resolve(cachedQuote)
-  if (pendingRequest) return pendingRequest
-
+function loadQuote(path: 'daily' | 'random', fallback: OperatorQuote, allowMissingOperatorId: boolean): Promise<OperatorQuote> {
+  const slot = cache[path]
+  if (slot.quote) return Promise.resolve(slot.quote)
+  if (slot.pending) return slot.pending
   const request = fetchWithAuth(`${API_BASE_URL}/operator-quotes/${path}`)
-    .then(response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return parseJsonResponse<unknown>(response)
-    })
-    .then(payload => asOperatorQuote(payload, allowMissingOperatorId) ?? fallback)
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return parseJsonResponse<unknown>(r) })
+    .then(p => asOperatorQuote(p, allowMissingOperatorId) ?? fallback)
     .catch(() => fallback)
-    .then((quote) => {
-      if (path === 'daily') cachedDailyQuote = quote
-      else cachedRandomQuote = quote
-      return quote
-    })
-
-  if (path === 'daily') {
-    dailyQuoteRequest = request
-    request.finally(() => {
-      dailyQuoteRequest = null
-    })
-  } else {
-    randomQuoteRequest = request
-    request.finally(() => {
-      randomQuoteRequest = null
-    })
-  }
-
+    .then(q => (slot.quote = q))
+  slot.pending = request
+  request.finally(() => { slot.pending = null })
   return request
 }
 
-export function loadDailyOperatorQuote(): Promise<OperatorQuote> {
-  return loadQuote('daily', DEFAULT_OPERATOR_QUOTE, false)
-}
-
-export function loadRandomOperatorQuote(): Promise<OperatorQuote> {
-  if (cachedRandomQuote) return Promise.resolve(cachedRandomQuote)
-  if (randomQuoteRequest) return randomQuoteRequest
-  const fallback = RANDOM_FALLBACK_QUOTES[Math.floor(Math.random() * RANDOM_FALLBACK_QUOTES.length)] ?? DEFAULT_RANDOM_OPERATOR_QUOTE
-  return loadQuote('random', fallback, true)
+export const loadDailyOperatorQuote = () => loadQuote('daily', DEFAULT_OPERATOR_QUOTE, false)
+export const loadRandomOperatorQuote = () => {
+  if (cache.random.quote) return Promise.resolve(cache.random.quote)
+  if (cache.random.pending) return cache.random.pending
+  return loadQuote('random', RANDOM_FALLBACK_QUOTES[Math.floor(Math.random() * RANDOM_FALLBACK_QUOTES.length)] ?? DEFAULT_RANDOM_OPERATOR_QUOTE, true)
 }

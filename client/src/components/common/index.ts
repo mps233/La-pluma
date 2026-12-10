@@ -7,6 +7,7 @@
 export { default as PageHeader } from './PageHeader.tsx'
 export { Card, CardHeader, CardContent } from './Card.tsx'
 export { default as SmoothPanel } from './SmoothPanel.tsx'
+export { default as SmoothCollapse } from './SmoothCollapse.tsx'
 export { default as CjkText } from './CjkText.tsx'
 export { default as TruncatedText } from './TruncatedText.tsx'
 export { default as SwipeModePager } from './SwipeModePager.tsx'

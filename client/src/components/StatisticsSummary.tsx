@@ -25,6 +25,8 @@ interface StatisticsSummaryProps {
   }
   stats: ReadoutStat[]
   meta?: ReadoutMeta[]
+  reserveMeter?: boolean
+  reserveMeta?: boolean
   className?: string
 }
 
@@ -39,6 +41,8 @@ export default function StatisticsSummary({
   primary,
   stats,
   meta,
+  reserveMeter = false,
+  reserveMeta = false,
   className = '',
 }: StatisticsSummaryProps) {
   const meter = primary.meter === undefined
@@ -54,7 +58,7 @@ export default function StatisticsSummary({
             <span className="data-readout-number">{primary.value}</span>
             {primary.unit && <span className="data-readout-unit">{primary.unit}</span>}
           </p>
-          {meter !== null && (
+          {meter !== null ? (
             <div
               className="data-readout-meter"
               role="progressbar"
@@ -66,7 +70,9 @@ export default function StatisticsSummary({
             >
               <span style={{ width: `${meter}%` }} />
             </div>
-          )}
+          ) : reserveMeter ? (
+            <div className="data-readout-meter is-placeholder" aria-hidden="true" />
+          ) : null}
           {primary.detail && (
             <p className="data-readout-detail">{primary.detail}</p>
           )}
@@ -88,7 +94,7 @@ export default function StatisticsSummary({
         </dl>
       </div>
 
-      {meta && meta.length > 0 && (
+      {meta && meta.length > 0 ? (
         <div className="data-readout-meta">
           {meta.map((item, index) => (
             <span key={`${item.label ?? 'meta'}-${index}`}>
@@ -98,7 +104,9 @@ export default function StatisticsSummary({
             </span>
           ))}
         </div>
-      )}
+      ) : reserveMeta ? (
+        <div className="data-readout-meta is-placeholder" aria-hidden="true">&nbsp;</div>
+      ) : null}
     </section>
   )
 }

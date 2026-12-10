@@ -1,8 +1,7 @@
 export { IslandProvider, type IslandProviderProps } from "./provider";
 export { Island, type IslandProps } from "./island-root";
-export { IslandView, type IslandViewProps } from "./view";
 export { useIsland, useIslandActions, useIslandReducedMotion } from "./use-island";
-export { IslandNumber, IslandProgress, numberMotion, type IslandNumberProps, type IslandProgressProps } from "./primitives";
+export { IslandNumber, numberMotion, type IslandNumberProps } from "./primitives";
 export { colourLuma, keylineAlphaFor, type KeylineSetting } from "./context";
 
 export type {
@@ -28,5 +27,3 @@ export { islandMetrics, type IslandMetrics } from "./metrics";
 export { islandMotion, shapeTransitions, type IslandMotion, type ShapeTransition } from "./motion";
 export { resolveMetrics, resolveMotion, type IslandMetricsOverrides, type IslandMotionOverrides } from "./config";
 export { bridgePath, capsulePath, continuousRectPath, roundedRectPath, type CornerShape } from "./path";
-export type { IslandDevtools, DevtoolsOptions } from "./devtools";
-export type { FrameStats } from "./perf";

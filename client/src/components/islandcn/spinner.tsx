@@ -1,32 +1,18 @@
 "use client";
-
 import { useIslandReducedMotion } from "@/lib/island/index";
-
 import { IslandStyle } from "./island-style";
 import { islandInk } from "./theme";
-
 interface SpinnerProps {
-  /** Size in pt. Defaults to 18. */
   size?: number;
-  /** Arc colour. Defaults to white. */
   color?: string;
-  /** Stroke width in pt. Defaults to 2.25. */
   thickness?: number;
-  /** Accessible name. When set, the spinner is announced as a status. Defaults to none. */
   label?: string;
 }
-
 const css = `
 @keyframes icn-spin { to { transform: rotate(360deg); } }
 .icn-spinner { animation: icn-spin 0.8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .icn-spinner { animation: none; } }
 `;
-
-/**
- * A small open arc that spins, for "working" states. With reduced motion (the system's, or the
- * island's `reducedMotion="always"`) it holds still: pair it with a label that says what is
- * happening, since a still arc alone reads as stuck.
- */
 export const Spinner = ({ size = 18, color = islandInk.primary, thickness = 2.25, label }: SpinnerProps) => {
   const reduced = useIslandReducedMotion();
   const r = (size - thickness) / 2;

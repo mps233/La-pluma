@@ -4,21 +4,9 @@ import { fetchWithAuth } from '../services/api'
 type WebRTCStatus = 'idle' | 'connecting' | 'signaling' | 'waiting_offer' | 'connecting_webrtc' | 'connected' | 'disconnected' | 'error'
 
 interface ScrcpyOptions {
-  max_fps?: number
-  max_size?: number
-  bitrate?: number
-  min_bitrate?: number
-  max_bitrate?: number
-  bwe?: boolean
-  audio?: boolean
-  audio_gain?: number
-  audio_source?: string
-  audio_dup?: boolean
-  audio_low_latency?: boolean
-  debug?: boolean
-  snapshot_interval?: number
-  power_off?: boolean
-  stay_awake?: boolean
+  max_fps?: number; max_size?: number; bitrate?: number; min_bitrate?: number; max_bitrate?: number; bwe?: boolean
+  audio?: boolean; audio_gain?: number; audio_source?: string; audio_dup?: boolean; audio_low_latency?: boolean
+  debug?: boolean; snapshot_interval?: number; power_off?: boolean; stay_awake?: boolean
 }
 
 interface UseScrcpyWebRTCOptions {
@@ -28,19 +16,30 @@ interface UseScrcpyWebRTCOptions {
   connectionPath?: 'auto' | 'relay' | 'direct'
   ipPreference?: 'auto' | 'ipv4' | 'ipv6'
   scrcpyOptions?: ScrcpyOptions
-  /** 由 App 级共享会话接管时禁用本实例的连接与定时器。 */
   passive?: boolean
 }
 
 interface VideoStats {
-  fps: string | number
-  bitrate: string | number
-  rtt: string | number
-  width: number
-  height: number
-  videoLive: boolean
-  iceState: RTCIceConnectionState | 'unknown'
+  fps: string | number; bitrate: string | number; rtt: string | number
+  width: number; height: number; videoLive: boolean; iceState: RTCIceConnectionState | 'unknown'
 }
+
+export interface ScrcpyCommandResult {
+  requestId: string; success: boolean; output?: string; error?: string; raw?: unknown
+}
+
+interface SignalingPayload {
+  type: string; success?: boolean; output?: string; result?: string; error?: string
+  request_id?: string; message?: string; sdp: string; candidate: RTCIceCandidateInit
+}
+
+interface SignalingMessage {
+  message_type?: string; type?: string; ice_servers?: RTCIceServer[]
+  device_info?: { displays?: Array<{ x_res?: number; y_res?: number }> }
+  error?: string; payload?: SignalingPayload
+}
+
+interface RenderedVideoGeometry { actualW: number; actualH: number; offsetX: number; offsetY: number }
 
 const DEFAULT_SIGNALING_PATH = '/webrtc-signaling'
 const SIGNALING_RETRY_DELAYS_MS = [300, 800]
@@ -50,297 +49,132 @@ const HEARTBEAT_INTERVAL_MS = 5_000
 const OFFER_TIMEOUT_MS = 15_000
 const RECONNECT_DELAY_MS = 800
 const COMMAND_TIMEOUT_MS = 12_000
-/** 输入通道失效后的自动恢复退避；三次仍失败就交给用户手动重试。 */
 const RECOVERY_DELAYS_MS = [800, 2_000, 5_000]
-/** 可见状态下定期检查 PeerConnection / input channel 的健康度。 */
 const CONNECTION_HEALTH_INTERVAL_MS = 4_000
-/** ICE disconnected 可能只是网络切换，给短暂恢复留出时间。 */
 const DISCONNECT_GRACE_MS = 8_000
-/** 媒体已连上但 input channel 迟迟不 open 时，视为控制面失效。 */
 const CONTROL_PLANE_GRACE_MS = 8_000
-/** 通道连续保持 open 这么久才清空重连预算，避免短暂 open→close 无限重连。 */
 const INPUT_STABLE_WINDOW_MS = 4_000
-const IN_PROGRESS_STATUSES: WebRTCStatus[] = [
-  'connecting',
-  'signaling',
-  'waiting_offer',
-  'connecting_webrtc'
-]
+const PREVIEW_HIDDEN_DISCONNECT_MS = 180_000
+const IN_PROGRESS_STATUSES: WebRTCStatus[] = ['connecting', 'signaling', 'waiting_offer', 'connecting_webrtc']
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/
 
-/** 离开工作区或页面隐藏后保留媒体连接的时间，与预览服务的 3 秒回收宽限区分。 */
-const PREVIEW_HIDDEN_DISCONNECT_MS = 180_000;
-
-export interface ScrcpyCommandResult {
-  requestId: string
-  success: boolean
-  output?: string
-  error?: string
-  raw?: unknown
-}
-
-interface SignalingPayload {
-  type: string
-  success?: boolean
-  output?: string
-  result?: string
-  error?: string
-  request_id?: string
-  message?: string
-  sdp: string
-  candidate: RTCIceCandidateInit
-}
-
-interface SignalingMessage {
-  message_type?: string
-  type?: string
-  ice_servers?: RTCIceServer[]
-  device_info?: {
-    displays?: Array<{ x_res?: number; y_res?: number }>
-  }
-  error?: string
-  payload?: SignalingPayload
+const clearTimer = (ref: React.MutableRefObject<number | null>, interval = false) => {
+  if (ref.current === null) return
+  if (interval) window.clearInterval(ref.current)
+  else window.clearTimeout(ref.current)
+  ref.current = null
 }
 
 function normalizeCommandResult(payload: SignalingPayload, requestId: string): ScrcpyCommandResult {
   const error = typeof payload.error === 'string' ? payload.error : ''
-  const output = typeof payload.output === 'string'
-    ? payload.output
-    : typeof payload.result === 'string'
-      ? payload.result
-      : undefined
-  return {
-    requestId,
-    success: payload.success !== false && !error,
-    output,
-    error: error || undefined,
-    raw: payload
+  const output = typeof payload.output === 'string' ? payload.output : typeof payload.result === 'string' ? payload.result : undefined
+  return { requestId, success: payload.success !== false && !error, output, error: error || undefined, raw: payload }
+}
+
+export function getRenderedVideoGeometry(cw: number, ch: number, vw: number, vh: number): RenderedVideoGeometry | null {
+  if (!cw || !ch || !vw || !vh) return null
+  const ratio = vw / vh
+  if (cw / ch > ratio) {
+    const actualW = ch * ratio
+    return { actualW, actualH: ch, offsetX: (cw - actualW) / 2, offsetY: 0 }
   }
+  const actualH = cw / ratio
+  return { actualW: cw, actualH, offsetX: 0, offsetY: (ch - actualH) / 2 }
 }
 
-interface SignalingEndpoints {
-  httpBase: string
-  websocketBase: string
+export function isPointInsideRenderedVideo(clientX: number, clientY: number, rect: Pick<DOMRect, 'left' | 'top'>, g: RenderedVideoGeometry) {
+  const x = clientX - rect.left - g.offsetX
+  const y = clientY - rect.top - g.offsetY
+  return x >= 0 && x <= g.actualW && y >= 0 && y <= g.actualH
 }
 
-interface RenderedVideoGeometry {
-  actualW: number
-  actualH: number
-  offsetX: number
-  offsetY: number
-}
-
-export function getRenderedVideoGeometry(
-  containerWidth: number,
-  containerHeight: number,
-  videoWidth: number,
-  videoHeight: number
-): RenderedVideoGeometry | null {
-  if (!containerWidth || !containerHeight || !videoWidth || !videoHeight) return null
-  const videoRatio = videoWidth / videoHeight
-  const clientRatio = containerWidth / containerHeight
-  if (clientRatio > videoRatio) {
-    const actualH = containerHeight
-    const actualW = containerHeight * videoRatio
-    return { actualW, actualH, offsetX: (containerWidth - actualW) / 2, offsetY: 0 }
-  }
-  const actualW = containerWidth
-  const actualH = containerWidth / videoRatio
-  return { actualW, actualH, offsetX: 0, offsetY: (containerHeight - actualH) / 2 }
-}
-
-export function isPointInsideRenderedVideo(
-  clientX: number,
-  clientY: number,
-  rect: Pick<DOMRect, 'left' | 'top'>,
-  geometry: RenderedVideoGeometry
-) {
-  const relativeX = clientX - rect.left - geometry.offsetX
-  const relativeY = clientY - rect.top - geometry.offsetY
-  return relativeX >= 0 && relativeX <= geometry.actualW && relativeY >= 0 && relativeY <= geometry.actualH
-}
-
-export function resolveTouchTargetSize(
-  deviceWidth: number,
-  deviceHeight: number,
-  videoWidth: number,
-  videoHeight: number
-) {
-  if (!deviceWidth || !deviceHeight || !videoWidth || !videoHeight) {
-    return { width: deviceWidth, height: deviceHeight }
-  }
-  const defaultLandscape = deviceWidth > deviceHeight
-  const videoLandscape = videoWidth > videoHeight
-  return videoLandscape !== defaultLandscape
-    ? { width: deviceHeight, height: deviceWidth }
-    : { width: deviceWidth, height: deviceHeight }
+export function resolveTouchTargetSize(dw: number, dh: number, vw: number, vh: number) {
+  if (!dw || !dh || !vw || !vh) return { width: dw, height: dh }
+  return (vw > vh) !== (dw > dh) ? { width: dh, height: dw } : { width: dw, height: dh }
 }
 
 export function isTouchMoveBackpressured(action: number, bufferedAmount: number) {
   return action === 2 && bufferedAmount > INPUT_CHANNEL_BACKPRESSURE_BYTES
 }
 
-export function bindInputChannelReadiness(
-  channel: RTCDataChannel,
-  onChange: (ready: boolean) => void,
-  onClosed?: () => void
-) {
+export function bindInputChannelReadiness(channel: RTCDataChannel, onChange: (ready: boolean) => void, onClosed?: () => void) {
   channel.bufferedAmountLowThreshold = INPUT_CHANNEL_BACKPRESSURE_BYTES / 2
   const update = () => onChange(channel.readyState === 'open')
-  const handleClose = () => {
-    update()
-    onClosed?.()
-  }
   channel.onopen = update
-  channel.onclose = handleClose
+  channel.onclose = () => { update(); onClosed?.() }
   channel.onerror = update
   update()
-  return () => {
-    channel.onopen = null
-    channel.onclose = null
-    channel.onerror = null
-  }
+  return () => { channel.onopen = null; channel.onclose = null; channel.onerror = null }
 }
 
-function endpointBase(url: URL) {
-  const pathname = url.pathname.replace(/\/+$/, '')
-  return `${url.origin}${pathname === '/' ? '' : pathname}`
-}
+const endpointBase = (u: URL) => `${u.origin}${u.pathname.replace(/\/+$/, '') === '/' ? '' : u.pathname.replace(/\/+$/, '')}`
 
-export function resolveSignalingEndpoints(
-  signalingUrl: string,
-  pageUrl = window.location.href
-): SignalingEndpoints {
+export function resolveSignalingEndpoints(signalingUrl: string, pageUrl = window.location.href) {
   const page = new URL(pageUrl)
   const fallback = new URL(DEFAULT_SIGNALING_PATH, page)
-  let endpoint: URL
-  try {
-    endpoint = new URL(signalingUrl || DEFAULT_SIGNALING_PATH, page)
-  } catch {
-    endpoint = fallback
-  }
-
-  if (!['http:', 'https:', 'ws:', 'wss:'].includes(endpoint.protocol)) endpoint = fallback
-  if (page.protocol === 'https:' && (endpoint.protocol === 'http:' || endpoint.protocol === 'ws:')) {
-    endpoint = fallback
-  }
-  endpoint.search = ''
-  endpoint.hash = ''
-
-  const httpEndpoint = new URL(endpoint)
-  httpEndpoint.protocol = endpoint.protocol === 'wss:' ? 'https:'
-    : endpoint.protocol === 'ws:' ? 'http:'
-      : endpoint.protocol
-  const websocketEndpoint = new URL(endpoint)
-  websocketEndpoint.protocol = endpoint.protocol === 'https:' ? 'wss:'
-    : endpoint.protocol === 'http:' ? 'ws:'
-      : endpoint.protocol
-
-  return {
-    httpBase: endpointBase(httpEndpoint),
-    websocketBase: endpointBase(websocketEndpoint)
-  }
+  let ep: URL
+  try { ep = new URL(signalingUrl || DEFAULT_SIGNALING_PATH, page) } catch { ep = fallback }
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(ep.protocol)) ep = fallback
+  if (page.protocol === 'https:' && (ep.protocol === 'http:' || ep.protocol === 'ws:')) ep = fallback
+  ep.search = ''
+  ep.hash = ''
+  const httpEp = new URL(ep)
+  httpEp.protocol = ep.protocol === 'wss:' ? 'https:' : ep.protocol === 'ws:' ? 'http:' : ep.protocol
+  const wsEp = new URL(ep)
+  wsEp.protocol = ep.protocol === 'https:' ? 'wss:' : ep.protocol === 'http:' ? 'ws:' : ep.protocol
+  return { httpBase: endpointBase(httpEp), websocketBase: endpointBase(wsEp) }
 }
 
 async function getSignalingToken(httpBase: string, signal: AbortSignal) {
-  const loginUrl = `${httpBase}/api/login`
-  let response: Response
+  let res: Response
   try {
-    response = await fetchWithAuth(loginUrl, {
-      method: 'POST',
-      cache: 'no-store',
-      signal
-    })
+    res = await fetchWithAuth(`${httpBase}/api/login`, { method: 'POST', cache: 'no-store', signal })
   } catch {
     throw new Error('暂时无法连接信令服务')
   }
-  if (!response.ok) throw new Error(`信令服务登录失败 (HTTP ${response.status})`)
-  const data = await response.json().catch(() => null)
+  if (!res.ok) throw new Error(`信令服务登录失败 (HTTP ${res.status})`)
+  const data = await res.json().catch(() => null)
   if (typeof data?.token !== 'string' || !data.token.trim()) throw new Error('信令服务返回了无效凭证')
   return data.token as string
 }
 
-function normalizeSignalingUrl(websocketBase: string, token: string, deviceId?: string) {
-  const deviceQuery = deviceId ? `&deviceId=${encodeURIComponent(deviceId)}` : ''
-  return `${websocketBase}/connect_client?token=${encodeURIComponent(token)}${deviceQuery}`
-}
-
-function normalizeIceServerUrls(value: unknown): string[] {
-  const urls = Array.isArray(value) ? value : [value]
-  return urls
-    .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
-    .map(url => url.trim().replace(/^(turns?):@/i, '$1:'))
-}
-
-function normalizeIceServers(value: unknown): RTCIceServer[] {
+export function normalizeIceServers(value: unknown): RTCIceServer[] {
   if (!Array.isArray(value)) return []
   return value.flatMap(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return []
-    const record = item as Record<string, unknown>
-    const urls = normalizeIceServerUrls(record.urls)
+    const r = item as Record<string, unknown>
+    const urls = (Array.isArray(r.urls) ? r.urls : [r.urls])
+      .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+      .map(u => u.trim().replace(/^(turns?):@/i, '$1:'))
     if (!urls.length) return []
-    const server: RTCIceServer = { urls: urls.length === 1 ? urls[0]! : urls }
-    if (typeof record.username === 'string' && record.username) server.username = record.username
-    if (typeof record.credential === 'string' && record.credential) server.credential = record.credential
-    return [server]
+    const s: RTCIceServer = { urls: urls.length === 1 ? urls[0]! : urls }
+    if (typeof r.username === 'string' && r.username) s.username = r.username
+    if (typeof r.credential === 'string' && r.credential) s.credential = r.credential
+    return [s]
   })
 }
 
-export { normalizeIceServers }
+const candidateAddr = (c: string) => String(c || '').trim().replace(/^a=/, '').split(/\s+/)[4] || ''
+const candidateIsLoopback = (c: string) => { const a = candidateAddr(c); return a.startsWith('127.') || a === '::1' }
 
-function candidateAddress(candidate: string): string {
-  // SDP uses `a=candidate:...` while trickle messages use `candidate:...`.
-  // The address is the fifth token (foundation, component, protocol, priority,
-  // address, port, typ, ...).
-  const tokens = String(candidate || '').trim().replace(/^a=/, '').split(/\s+/)
-  return tokens[4] || ''
-}
-
-function candidateHasIpv6(candidate: string) {
-  const address = candidateAddress(candidate)
-  return address.includes(':') && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)
-}
-
-function candidateHasIpv4(candidate: string) {
-  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(candidateAddress(candidate))
-}
-
-function candidateIsLoopback(candidate: string) {
-  const address = candidateAddress(candidate)
-  return address.startsWith('127.') || address === '::1'
-}
-
-function filterCandidateLine(candidate: string, connectionPath: 'auto' | 'relay' | 'direct', ipPreference: 'auto' | 'ipv4' | 'ipv6') {
-  const isRelay = candidate.includes(' typ relay')
-  if (connectionPath === 'relay' && !isRelay) return false
-  if (connectionPath === 'direct' && isRelay) return false
-  if (ipPreference === 'ipv4' && candidateHasIpv6(candidate)) return false
-  if (ipPreference === 'ipv6' && candidateHasIpv4(candidate)) return false
+function filterCandidateLine(c: string, path: 'auto' | 'relay' | 'direct', ip: 'auto' | 'ipv4' | 'ipv6') {
+  const isRelay = c.includes(' typ relay')
+  if ((path === 'relay' && !isRelay) || (path === 'direct' && isRelay)) return false
+  const addr = candidateAddr(c)
+  const isV4 = IPV4_RE.test(addr)
+  if (ip === 'ipv4' && addr.includes(':') && !isV4) return false
+  if (ip === 'ipv6' && isV4) return false
   return true
 }
 
-export function shouldKeepCandidate(candidate: string, connectionPath: 'auto' | 'relay' | 'direct', ipPreference: 'auto' | 'ipv4' | 'ipv6') {
-  if (!candidate) return false
-  return filterCandidateLine(candidate, connectionPath, ipPreference)
+export function shouldKeepCandidate(c: string, path: 'auto' | 'relay' | 'direct', ip: 'auto' | 'ipv4' | 'ipv6') {
+  return Boolean(c) && filterCandidateLine(c, path, ip)
 }
 
-// WebKit can advertise 127.0.0.1 while sending from the LAN address; Pion
-// then discards the STUN response and ICE never starts. Drop loopback only
-// when the SDP also offers a real address, so a loopback-only setup still works.
-export function filterSdpCandidatesForPolicy(
-  sdp: string,
-  connectionPath: 'auto' | 'relay' | 'direct',
-  ipPreference: 'auto' | 'ipv4' | 'ipv6',
-  forceDropLoopback = false
-) {
+export function filterSdpCandidatesForPolicy(sdp: string, path: 'auto' | 'relay' | 'direct', ip: 'auto' | 'ipv4' | 'ipv6', forceDropLoopback = false) {
   const lines = sdp.split('\r\n')
-  const candidates = lines.filter(line => line.startsWith('a=candidate:'))
-  const hasNonLoopback = candidates.some(line => !candidateIsLoopback(line))
-  const dropLoopback = forceDropLoopback || hasNonLoopback
-  return lines.filter(line => {
-    if (!line.startsWith('a=candidate:')) return true
-    if (dropLoopback && candidateIsLoopback(line)) return false
-    return filterCandidateLine(line, connectionPath, ipPreference)
-  }).join('\r\n')
+  const dropLoopback = forceDropLoopback || lines.some(l => l.startsWith('a=candidate:') && !candidateIsLoopback(l))
+  return lines.filter(l => !l.startsWith('a=candidate:') || ((!dropLoopback || !candidateIsLoopback(l)) && filterCandidateLine(l, path, ip))).join('\r\n')
 }
 
 export function useScrcpyWebRTC({
@@ -350,18 +184,18 @@ export function useScrcpyWebRTC({
   connectionPath = 'relay',
   ipPreference = 'ipv4',
   scrcpyOptions = {},
-  passive = false
+  passive = false,
 }: UseScrcpyWebRTCOptions) {
   const scrcpyOptionsRef = useRef(scrcpyOptions)
-  useEffect(() => {
-    scrcpyOptionsRef.current = scrcpyOptions
-  }, [scrcpyOptions])
+  useEffect(() => { scrcpyOptionsRef.current = scrcpyOptions }, [scrcpyOptions])
+
   const [status, setStatus] = useState<WebRTCStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const [stats, setStats] = useState<VideoStats | null>(null)
   const [inputReady, setInputReady] = useState(false)
   const [mediaStream, setMediaStream] = useState<MediaStream | null>(null)
   const [deviceSize, setDeviceSize] = useState({ width: 1080, height: 1920 })
+
   const wsRef = useRef<WebSocket | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const inputChannelRef = useRef<RTCDataChannel | null>(null)
@@ -390,109 +224,71 @@ export function useScrcpyWebRTC({
   const mountedRef = useRef(true)
   const connectRef = useRef<((signalingUrlOverride?: string) => void) | null>(null)
   const statusRef = useRef<WebRTCStatus>('idle')
-  const pendingCommandsRef = useRef(new Map<string, {
-    requestId: string
-    resolve: (result: ScrcpyCommandResult) => void
-    timer: number
-  }>())
+  const pendingCommandsRef = useRef(new Map<string, { requestId: string; resolve: (r: ScrcpyCommandResult) => void; timer: number }>())
   const prevStatsRef = useRef({ timestamp: 0, bytesReceived: 0, framesDecoded: 0 })
 
-  useEffect(() => {
-    statusRef.current = status
-  }, [status])
+  useEffect(() => { statusRef.current = status }, [status])
 
   const sendForward = useCallback((payload: unknown) => {
-    const ws = wsRef.current
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ message_type: 'forward', device_id: deviceId, payload }))
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ message_type: 'forward', device_id: deviceId, payload }))
     }
   }, [deviceId])
 
-  const stopHeartbeat = useCallback(() => {
-    if (heartbeatTimerRef.current !== null) {
-      window.clearInterval(heartbeatTimerRef.current)
-      heartbeatTimerRef.current = null
-    }
-  }, [])
-
   const startHeartbeat = useCallback((ws: WebSocket) => {
-    stopHeartbeat()
+    clearTimer(heartbeatTimerRef, true)
     heartbeatTimerRef.current = window.setInterval(() => {
       if (ws.readyState !== WebSocket.OPEN) return
-      try {
-        ws.send(JSON.stringify({ type: 'ping' }))
-      } catch {
-        // The close handler will surface a failed signaling connection.
-      }
+      try { ws.send(JSON.stringify({ type: 'ping' })) } catch { /* close handler handles failure */ }
     }, HEARTBEAT_INTERVAL_MS)
-  }, [stopHeartbeat])
-
-  const clearOfferTimeout = useCallback(() => {
-    if (offerTimeoutRef.current !== null) {
-      window.clearTimeout(offerTimeoutRef.current)
-      offerTimeoutRef.current = null
-    }
   }, [])
 
-  const resolvePendingCommands = useCallback((error: string) => {
+  const resolvePendingCommands = useCallback((err: string) => {
     const pending = pendingCommandsRef.current
     pendingCommandsRef.current = new Map()
-    pending.forEach(entry => {
-      window.clearTimeout(entry.timer)
-      entry.resolve({ requestId: entry.requestId, success: false, error })
-    })
-  }, [])
-
-  const clearRecoveryTimer = useCallback(() => {
-    if (recoveryTimerRef.current !== null) {
-      window.clearTimeout(recoveryTimerRef.current)
-      recoveryTimerRef.current = null
-    }
-  }, [])
-
-  const clearDisconnectGrace = useCallback(() => {
-    if (disconnectGraceTimerRef.current !== null) {
-      window.clearTimeout(disconnectGraceTimerRef.current)
-      disconnectGraceTimerRef.current = null
-    }
+    pending.forEach(e => { window.clearTimeout(e.timer); e.resolve({ requestId: e.requestId, success: false, error: err }) })
   }, [])
 
   const clearControlPlaneGrace = useCallback(() => {
     controlPlaneExpiredRef.current = false
-    if (controlPlaneTimerRef.current !== null) {
-      window.clearTimeout(controlPlaneTimerRef.current)
-      controlPlaneTimerRef.current = null
-    }
-  }, [])
-
-  const clearInputStableTimer = useCallback(() => {
-    if (inputStableTimerRef.current !== null) {
-      window.clearTimeout(inputStableTimerRef.current)
-      inputStableTimerRef.current = null
-    }
-  }, [])
-
-  const resetRecoveryBudget = useCallback(() => {
-    recoveryAttemptRef.current = 0
-    recoveryExhaustedRef.current = false
+    clearTimer(controlPlaneTimerRef)
   }, [])
 
   const resetRecoveryState = useCallback(() => {
-    resetRecoveryBudget()
-    controlPlaneExpiredRef.current = false
-    clearRecoveryTimer()
-    clearDisconnectGrace()
+    recoveryAttemptRef.current = 0
+    recoveryExhaustedRef.current = false
+    clearTimer(recoveryTimerRef)
+    clearTimer(disconnectGraceTimerRef)
     clearControlPlaneGrace()
-    clearInputStableTimer()
-  }, [clearControlPlaneGrace, clearDisconnectGrace, clearInputStableTimer, clearRecoveryTimer, resetRecoveryBudget])
+    clearTimer(inputStableTimerRef)
+  }, [clearControlPlaneGrace])
+
+  const teardownPeerMedia = useCallback(() => {
+    inputChannelRef.current = null
+    inputChannelCleanupRef.current?.()
+    inputChannelCleanupRef.current = null
+    setInputReady(false)
+    const pc = pcRef.current
+    pcRef.current = null
+    if (pc) {
+      pc.oniceconnectionstatechange = null
+      pc.onconnectionstatechange = null
+      pc.close()
+    }
+    streamRef.current?.getTracks().forEach(t => t.stop())
+    streamRef.current = null
+    setMediaStream(null)
+    if (videoRef.current) videoRef.current.srcObject = null
+    prevStatsRef.current = { timestamp: 0, bytesReceived: 0, framesDecoded: 0 }
+    setStats(null)
+  }, [videoRef])
 
   const scheduleRecovery = useCallback((force = false) => {
     if (!mountedRef.current || passive || !connectionIntentRef.current || document.hidden) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-    if (recoveryTimerRef.current !== null) return
-    if (IN_PROGRESS_STATUSES.includes(statusRef.current)) return
+    if (recoveryTimerRef.current !== null || IN_PROGRESS_STATUSES.includes(statusRef.current)) return
     if (!force && inputChannelRef.current?.readyState === 'open') {
-      clearRecoveryTimer()
+      clearTimer(recoveryTimerRef)
       clearControlPlaneGrace()
       return
     }
@@ -510,298 +306,183 @@ export function useScrcpyWebRTC({
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return
       if (IN_PROGRESS_STATUSES.includes(statusRef.current)) return
       const pc = pcRef.current
-      const channel = inputChannelRef.current
-      const signalingHealthy = wsRef.current?.readyState === WebSocket.OPEN
-      if (pc?.connectionState === 'connected' && pc.iceConnectionState !== 'failed' && signalingHealthy) {
-        if (channel?.readyState === 'open') {
-          clearRecoveryTimer()
-          clearControlPlaneGrace()
-          return
-        }
-        // The peer connection is healthy but the control plane is still being
-        // negotiated; the control-plane grace decides instead of tearing down
-        // a session that is about to become usable.
-        if ((channel === null || channel.readyState === 'connecting') && !controlPlaneExpiredRef.current) return
+      const ch = inputChannelRef.current
+      if (pc?.connectionState === 'connected' && pc.iceConnectionState !== 'failed' && wsRef.current?.readyState === WebSocket.OPEN) {
+        if (ch?.readyState === 'open') { clearTimer(recoveryTimerRef); clearControlPlaneGrace(); return }
+        if ((ch === null || ch.readyState === 'connecting') && !controlPlaneExpiredRef.current) return
       }
       if (pc && (pc.connectionState === 'new' || pc.connectionState === 'connecting')) return
-      if (!force && channel?.readyState === 'open') {
-        clearRecoveryTimer()
-        clearControlPlaneGrace()
-        return
-      }
+      if (!force && ch?.readyState === 'open') { clearTimer(recoveryTimerRef); clearControlPlaneGrace(); return }
       recoveryAttemptRef.current += 1
       recoveryInFlightRef.current = true
-      try {
-        connectRef.current?.()
-      } finally {
-        recoveryInFlightRef.current = false
-      }
+      try { connectRef.current?.() } finally { recoveryInFlightRef.current = false }
     }, RECOVERY_DELAYS_MS[attempt])
-  }, [clearControlPlaneGrace, clearRecoveryTimer, passive])
+  }, [clearControlPlaneGrace, passive])
 
   const armControlPlaneGrace = useCallback(() => {
     if (!mountedRef.current || passive || !connectionIntentRef.current || document.hidden) return
-    if (controlPlaneExpiredRef.current) {
-      scheduleRecovery(true)
-      return
-    }
+    if (controlPlaneExpiredRef.current) { scheduleRecovery(true); return }
     if (controlPlaneTimerRef.current !== null) return
     controlPlaneTimerRef.current = window.setTimeout(() => {
       controlPlaneTimerRef.current = null
       if (!mountedRef.current || passive || !connectionIntentRef.current || document.hidden) return
-      const pc = pcRef.current
-      if (pc?.connectionState !== 'connected') return
-      if (inputChannelRef.current?.readyState === 'open') return
+      if (pcRef.current?.connectionState !== 'connected' || inputChannelRef.current?.readyState === 'open') return
       controlPlaneExpiredRef.current = true
       scheduleRecovery(true)
     }, CONTROL_PLANE_GRACE_MS)
   }, [passive, scheduleRecovery])
 
-  const ensureConnectionHealth = useCallback(() => {
-    if (passive || !connectionIntentRef.current || document.hidden) return
+  const checkConnectionHealth = useCallback((fromInterval: boolean) => {
+    if (!mountedRef.current || passive || !connectionIntentRef.current || document.hidden) return
     if (IN_PROGRESS_STATUSES.includes(statusRef.current)) return
-    if (statusRef.current === 'error' && inputChannelRef.current?.readyState !== 'open') {
-      scheduleRecovery(true)
-      return
-    }
-    // Permanent signaling/scrcpy errors set recoveryExhaustedRef, so a
-    // transient transport failure can still recover after the page resumes.
     const pc = pcRef.current
-    const channel = inputChannelRef.current
+    const ch = inputChannelRef.current
+    if (statusRef.current === 'error' && ch?.readyState !== 'open') { scheduleRecovery(true); return }
     if (!pc) {
-      scheduleRecovery(true)
+      if (!fromInterval || statusRef.current === 'disconnected' || (statusRef.current === 'error' && !recoveryExhaustedRef.current)) {
+        scheduleRecovery(true)
+      }
       return
     }
     if (pc.connectionState === 'connected') {
-      if (pc.iceConnectionState === 'failed') {
-        scheduleRecovery(true)
-        return
-      }
-      const ws = wsRef.current
-      if (ws?.readyState !== WebSocket.OPEN) {
-        scheduleRecovery(true)
-        return
-      }
-      if (channel?.readyState === 'open') return
-      if (channel?.readyState === 'closed') {
-        scheduleRecovery()
-        return
-      }
+      if (pc.iceConnectionState === 'failed' || wsRef.current?.readyState !== WebSocket.OPEN) { scheduleRecovery(true); return }
+      if (ch?.readyState === 'open') return
+      if (ch?.readyState === 'closed') { scheduleRecovery(); return }
       armControlPlaneGrace()
       return
     }
-    if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') {
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || (!fromInterval && pc.connectionState === 'disconnected')) {
       scheduleRecovery(true)
     }
   }, [armControlPlaneGrace, passive, scheduleRecovery])
 
-  const filterSdpCandidates = useCallback((sdp: string, forceDropLoopback = false) => {
-    return filterSdpCandidatesForPolicy(sdp, connectionPath, ipPreference, forceDropLoopback)
-  }, [connectionPath, ipPreference])
-
-  const sendAnswer = useCallback(() => {
-    const pc = pcRef.current
-    if (!pc?.localDescription) return
-    sendForward({ type: 'answer', sdp: filterSdpCandidates(pc.localDescription.sdp || '', true) })
-  }, [filterSdpCandidates, sendForward])
+  const filterSdpCandidates = useCallback((sdp: string, forceDropLoopback = false) =>
+    filterSdpCandidatesForPolicy(sdp, connectionPath, ipPreference, forceDropLoopback), [connectionPath, ipPreference])
 
   const createPeerConnection = useCallback(() => {
     if (pcRef.current) return pcRef.current
     let pc: RTCPeerConnection
     try {
-      pc = new RTCPeerConnection({
-        iceServers: iceServersRef.current,
-        iceTransportPolicy: connectionPath === 'relay' ? 'relay' : 'all'
-      })
-    } catch (error) {
-      setError(`实时连接初始化失败: ${error instanceof Error ? error.message : String(error)}`)
+      pc = new RTCPeerConnection({ iceServers: iceServersRef.current, iceTransportPolicy: connectionPath === 'relay' ? 'relay' : 'all' })
+    } catch (err) {
+      setError(`实时连接初始化失败: ${err instanceof Error ? err.message : String(err)}`)
       setStatus('error')
-      throw error
+      throw err
     }
     pcRef.current = pc
-    const stream = new MediaStream()
-    streamRef.current = stream
-    setMediaStream(stream)
+    const initStream = new MediaStream()
+    streamRef.current = initStream
+    setMediaStream(initStream)
 
     pc.ontrack = evt => {
-      if (pcRef.current !== pc) return
-      if (evt.track.kind !== 'video') return
-      const stream = streamRef.current || new MediaStream()
-      streamRef.current = stream
-      if (!stream.getTracks().some(track => track.id === evt.track.id)) stream.addTrack(evt.track)
-      const video = videoRef.current
-      if (video) {
-        video.srcObject = stream
-        void video.play().catch(() => {})
+      if (pcRef.current !== pc || evt.track.kind !== 'video') return
+      const s = streamRef.current || new MediaStream()
+      streamRef.current = s
+      if (!s.getTracks().some(t => t.id === evt.track.id)) s.addTrack(evt.track)
+      if (videoRef.current) {
+        videoRef.current.srcObject = s
+        void videoRef.current.play().catch(() => {})
       }
     }
 
     pc.onicecandidate = evt => {
-      if (pcRef.current !== pc) return
-      if (!evt.candidate) return
-      const candidate = evt.candidate.candidate
-      if (candidateIsLoopback(candidate)) return
-      if (!shouldKeepCandidate(candidate, connectionPath, ipPreference)) return
-      sendForward({
-        type: 'ice-candidate',
-        candidate: {
-          candidate,
-          sdpMid: evt.candidate.sdpMid,
-          sdpMLineIndex: evt.candidate.sdpMLineIndex
-        }
-      })
+      if (pcRef.current !== pc || !evt.candidate) return
+      const c = evt.candidate.candidate
+      if (candidateIsLoopback(c) || !shouldKeepCandidate(c, connectionPath, ipPreference)) return
+      sendForward({ type: 'ice-candidate', candidate: { candidate: c, sdpMid: evt.candidate.sdpMid, sdpMLineIndex: evt.candidate.sdpMLineIndex } })
     }
 
     pc.ondatachannel = evt => {
-      if (pcRef.current !== pc) return
-      if (evt.channel.label !== 'input-channel') return
-
-      const channel = evt.channel
+      if (pcRef.current !== pc || evt.channel.label !== 'input-channel') return
+      const ch = evt.channel
       inputChannelCleanupRef.current?.()
-      inputChannelRef.current = channel
-      inputChannelCleanupRef.current = bindInputChannelReadiness(channel, ready => {
-        if (inputChannelRef.current !== channel) return
+      inputChannelRef.current = ch
+      inputChannelCleanupRef.current = bindInputChannelReadiness(ch, ready => {
+        if (inputChannelRef.current !== ch) return
         setInputReady(ready)
-        if (ready) {
-          clearRecoveryTimer()
+        clearTimer(inputStableTimerRef)
+        if (!ready) return
+        clearTimer(recoveryTimerRef)
+        clearControlPlaneGrace()
+        inputStableTimerRef.current = window.setTimeout(() => {
+          inputStableTimerRef.current = null
+          if (inputChannelRef.current !== ch || ch.readyState !== 'open') return
+          recoveryAttemptRef.current = 0
+          recoveryExhaustedRef.current = false
+          clearTimer(recoveryTimerRef)
           clearControlPlaneGrace()
-          clearInputStableTimer()
-          // A brief open must not zero the retry budget; only a channel that
-          // stays usable for a stability window counts as a successful recovery.
-          inputStableTimerRef.current = window.setTimeout(() => {
-            inputStableTimerRef.current = null
-            if (inputChannelRef.current !== channel || channel.readyState !== 'open') return
-            resetRecoveryBudget()
-            clearRecoveryTimer()
-            clearControlPlaneGrace()
-          }, INPUT_STABLE_WINDOW_MS)
-          if (pc.connectionState === 'connected') {
-            setError(null)
-            setStatus('connected')
-          }
-        } else {
-          clearInputStableTimer()
-        }
-      }, () => {
-        if (inputChannelRef.current !== channel) return
-        scheduleRecovery()
-      })
+        }, INPUT_STABLE_WINDOW_MS)
+        if (pc.connectionState === 'connected') { setError(null); setStatus('connected') }
+      }, () => { if (inputChannelRef.current === ch) scheduleRecovery() })
     }
 
     pc.oniceconnectionstatechange = () => {
       if (pcRef.current !== pc) return
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') setStatus('connected')
-      if (pc.iceConnectionState === 'failed') {
+      else if (pc.iceConnectionState === 'failed') {
         setError('ICE connection failed')
         setStatus('error')
         clearControlPlaneGrace()
-        clearInputStableTimer()
+        clearTimer(inputStableTimerRef)
         scheduleRecovery(true)
       }
     }
 
     pc.onconnectionstatechange = () => {
       if (pcRef.current !== pc) return
-      if (pc.connectionState === 'connected') {
-        clearDisconnectGrace()
+      const s = pc.connectionState
+      if (s === 'connected') {
+        clearTimer(disconnectGraceTimerRef)
         setStatus('connected')
-        const channel = inputChannelRef.current
-        if (channel?.readyState === 'open') {
-          clearControlPlaneGrace()
-          clearRecoveryTimer()
-        } else if (channel?.readyState === 'closed') {
-          clearControlPlaneGrace()
-          scheduleRecovery()
-        } else {
-          armControlPlaneGrace()
-        }
+        const ch = inputChannelRef.current
+        if (ch?.readyState === 'open') { clearControlPlaneGrace(); clearTimer(recoveryTimerRef) }
+        else if (ch?.readyState === 'closed') { clearControlPlaneGrace(); scheduleRecovery() }
+        else armControlPlaneGrace()
         return
       }
-      if (pc.connectionState === 'failed') {
-        setError('WebRTC connection failed')
-        setStatus('error')
+      if (s === 'failed' || s === 'closed' || s === 'disconnected') {
+        if (s === 'failed') setError('WebRTC connection failed')
+        setStatus(s === 'failed' ? 'error' : 'disconnected')
         clearControlPlaneGrace()
-        clearInputStableTimer()
-        scheduleRecovery(true)
-        return
-      }
-      if (pc.connectionState === 'closed') {
-        setStatus('disconnected')
-        clearControlPlaneGrace()
-        clearInputStableTimer()
-        scheduleRecovery(true)
-        return
-      }
-      if (pc.connectionState === 'disconnected') {
-        setStatus('disconnected')
-        clearControlPlaneGrace()
-        clearInputStableTimer()
+        clearTimer(inputStableTimerRef)
+        if (s !== 'disconnected') { scheduleRecovery(true); return }
         if (disconnectGraceTimerRef.current === null) {
           disconnectGraceTimerRef.current = window.setTimeout(() => {
             disconnectGraceTimerRef.current = null
-            if (pcRef.current !== pc || pc.connectionState === 'connected') return
-            scheduleRecovery(true)
+            if (pcRef.current === pc && pc.connectionState !== 'connected') scheduleRecovery(true)
           }, DISCONNECT_GRACE_MS)
         }
       }
     }
 
     return pc
-  }, [armControlPlaneGrace, clearControlPlaneGrace, clearDisconnectGrace, clearInputStableTimer, clearRecoveryTimer, connectionPath, ipPreference, resetRecoveryBudget, scheduleRecovery, sendForward, videoRef])
+  }, [armControlPlaneGrace, clearControlPlaneGrace, connectionPath, ipPreference, scheduleRecovery, sendForward, videoRef])
 
   const teardownConnection = useCallback(() => {
-    stopHeartbeat()
-    clearOfferTimeout()
-    clearRecoveryTimer()
-    clearDisconnectGrace()
+    clearTimer(heartbeatTimerRef, true)
+    clearTimer(offerTimeoutRef)
+    clearTimer(recoveryTimerRef)
+    clearTimer(disconnectGraceTimerRef)
     clearControlPlaneGrace()
-    clearInputStableTimer()
-    if (reconnectTimerRef.current !== null) {
-      window.clearTimeout(reconnectTimerRef.current)
-      reconnectTimerRef.current = null
-    }
+    clearTimer(inputStableTimerRef)
+    clearTimer(reconnectTimerRef)
     resolvePendingCommands('连接已断开')
-    if (retryTimerRef.current !== null) {
-      window.clearTimeout(retryTimerRef.current)
-      retryTimerRef.current = null
-    }
-    if (attemptTimeoutRef.current !== null) {
-      window.clearTimeout(attemptTimeoutRef.current)
-      attemptTimeoutRef.current = null
-    }
+    clearTimer(retryTimerRef)
+    clearTimer(attemptTimeoutRef)
     authAbortControllerRef.current?.abort()
     authAbortControllerRef.current = null
-    inputChannelRef.current = null
-    inputChannelCleanupRef.current?.()
-    inputChannelCleanupRef.current = null
-    setInputReady(false)
-    const pc = pcRef.current
-    pcRef.current = null
-    if (pc) {
-      pc.oniceconnectionstatechange = null
-      pc.onconnectionstatechange = null
-      pc.close()
-    }
+    teardownPeerMedia()
     const ws = wsRef.current
     wsRef.current = null
     if (ws && ws.readyState < WebSocket.CLOSING) ws.close()
-    streamRef.current?.getTracks().forEach(track => track.stop())
-    streamRef.current = null
-    setMediaStream(null)
-    if (videoRef.current) videoRef.current.srcObject = null
-    prevStatsRef.current = { timestamp: 0, bytesReceived: 0, framesDecoded: 0 }
-    setStats(null)
-  }, [clearControlPlaneGrace, clearDisconnectGrace, clearInputStableTimer, clearOfferTimeout, clearRecoveryTimer, resolvePendingCommands, stopHeartbeat, videoRef])
+  }, [clearControlPlaneGrace, resolvePendingCommands, teardownPeerMedia])
 
   const disconnect = useCallback(() => {
     if (passive) return
     connectionIntentRef.current = false
     resetRecoveryState()
     disconnectedByHiddenRef.current = false
-    if (hiddenDisconnectTimerRef.current !== null) {
-      window.clearTimeout(hiddenDisconnectTimerRef.current)
-      hiddenDisconnectTimerRef.current = null
-    }
+    clearTimer(hiddenDisconnectTimerRef)
     connectionGenerationRef.current += 1
     teardownConnection()
     setError(null)
@@ -811,393 +492,223 @@ export function useScrcpyWebRTC({
   const connect = useCallback((signalingUrlOverride?: string) => {
     if (passive) return
     connectionIntentRef.current = true
-    // A user-initiated connect resets the recovery budget; an automatic
-    // recovery keeps it so repeated failures still stop after three tries.
     if (!recoveryInFlightRef.current) resetRecoveryState()
-    connectionGenerationRef.current += 1
-    const generation = connectionGenerationRef.current
-    const hadActiveConnection = Boolean(wsRef.current || pcRef.current)
+    const generation = ++connectionGenerationRef.current
+    const hadActive = Boolean(wsRef.current || pcRef.current)
     teardownConnection()
-    const targetSignalingUrl = signalingUrlOverride || signalingUrl
-    const requestedEndpoints = resolveSignalingEndpoints(targetSignalingUrl)
-    const gatewayEndpoints = resolveSignalingEndpoints(DEFAULT_SIGNALING_PATH)
-    let signalingEndpoints = requestedEndpoints
-    try {
-      if (new URL(requestedEndpoints.httpBase).origin !== window.location.origin) {
-        signalingEndpoints = gatewayEndpoints
-      }
-    } catch {
-      signalingEndpoints = gatewayEndpoints
-    }
+
+    const requested = resolveSignalingEndpoints(signalingUrlOverride || signalingUrl)
+    const gateway = resolveSignalingEndpoints(DEFAULT_SIGNALING_PATH)
+    let endpoints = requested
+    try { if (new URL(requested.httpBase).origin !== window.location.origin) endpoints = gateway } catch { endpoints = gateway }
     setStatus('connecting')
     setError(null)
 
     const armProtocolTimeout = (message: string) => {
-      clearOfferTimeout()
+      clearTimer(offerTimeoutRef)
       offerTimeoutRef.current = window.setTimeout(() => {
         offerTimeoutRef.current = null
         if (connectionGenerationRef.current !== generation) return
-        setError(message)
-        setStatus('error')
-        resolvePendingCommands(message)
+        setError(message); setStatus('error'); resolvePendingCommands(message)
       }, OFFER_TIMEOUT_MS)
     }
 
     const attemptConnection = (attemptIndex: number) => {
       if (connectionGenerationRef.current !== generation) return
-      let attemptFinished = false
+      let finished = false
       let socket: WebSocket | null = null
       let attemptTimeout: number | null = null
-      const authAbortController = new AbortController()
-      authAbortControllerRef.current = authAbortController
+      const abort = new AbortController()
+      authAbortControllerRef.current = abort
 
-      const clearAttemptResources = () => {
+      const clearAttempt = () => {
         if (attemptTimeout !== null) {
           window.clearTimeout(attemptTimeout)
           if (attemptTimeoutRef.current === attemptTimeout) attemptTimeoutRef.current = null
           attemptTimeout = null
         }
-        if (authAbortControllerRef.current === authAbortController) authAbortControllerRef.current = null
-        authAbortController.abort()
+        if (authAbortControllerRef.current === abort) authAbortControllerRef.current = null
+        abort.abort()
       }
 
-      const finishStartupFailure = (reason: unknown) => {
-        if (attemptFinished || connectionGenerationRef.current !== generation) return
-        attemptFinished = true
-        clearAttemptResources()
-        stopHeartbeat()
-        clearOfferTimeout()
+      const failStartup = (reason: unknown) => {
+        if (finished || connectionGenerationRef.current !== generation) return
+        finished = true
+        clearAttempt()
+        clearTimer(heartbeatTimerRef, true)
+        clearTimer(offerTimeoutRef)
         resolvePendingCommands('信令连接未建立')
         if (socket) {
-          socket.onopen = null
-          socket.onmessage = null
-          socket.onerror = null
-          socket.onclose = null
+          socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
           if (wsRef.current === socket) wsRef.current = null
           if (socket.readyState < WebSocket.CLOSING) socket.close()
         }
-
         const retryDelay = SIGNALING_RETRY_DELAYS_MS[attemptIndex]
         if (retryDelay !== undefined) {
           setError(null)
           setStatus('connecting')
-          retryTimerRef.current = window.setTimeout(() => {
-            retryTimerRef.current = null
-            attemptConnection(attemptIndex + 1)
-          }, retryDelay)
+          retryTimerRef.current = window.setTimeout(() => { retryTimerRef.current = null; attemptConnection(attemptIndex + 1) }, retryDelay)
           return
         }
-
         setError(reason instanceof Error ? reason.message : '信令服务暂时不可用，请稍后重试')
         setStatus('error')
       }
 
-      attemptTimeout = window.setTimeout(() => {
-        finishStartupFailure(new Error('信令连接超时，请稍后重试'))
-      }, SIGNALING_ATTEMPT_TIMEOUT_MS)
+      attemptTimeout = window.setTimeout(() => failStartup(new Error('信令连接超时，请稍后重试')), SIGNALING_ATTEMPT_TIMEOUT_MS)
       attemptTimeoutRef.current = attemptTimeout
 
-      void getSignalingToken(signalingEndpoints.httpBase, authAbortController.signal)
-        .then(token => {
-          if (attemptFinished || connectionGenerationRef.current !== generation) return
-          const ws = new WebSocket(normalizeSignalingUrl(signalingEndpoints.websocketBase, token, deviceId))
-          socket = ws
-          wsRef.current = ws
-          let opened = false
+      void getSignalingToken(endpoints.httpBase, abort.signal).then(token => {
+        if (finished || connectionGenerationRef.current !== generation) return
+        const q = deviceId ? `&deviceId=${encodeURIComponent(deviceId)}` : ''
+        const ws = new WebSocket(`${endpoints.websocketBase}/connect_client?token=${encodeURIComponent(token)}${q}`)
+        socket = ws
+        wsRef.current = ws
+        let opened = false
 
-          ws.onopen = () => {
-            if (connectionGenerationRef.current !== generation) {
-              ws.close()
-              return
-            }
-            opened = true
-            attemptFinished = true
-            clearAttemptResources()
-            setError(null)
-            setStatus('signaling')
-            startHeartbeat(ws)
-            ws.send(JSON.stringify({ message_type: 'connect', device_id: deviceId }))
-            armProtocolTimeout('等待信令配置超时，请重新连接预览')
+        ws.onopen = () => {
+          if (connectionGenerationRef.current !== generation) { ws.close(); return }
+          opened = finished = true
+          clearAttempt()
+          setError(null)
+          setStatus('signaling')
+          startHeartbeat(ws)
+          ws.send(JSON.stringify({ message_type: 'connect', device_id: deviceId }))
+          armProtocolTimeout('等待信令配置超时，请重新连接预览')
+        }
+
+        ws.onmessage = event => {
+          if (connectionGenerationRef.current !== generation) return
+          let msg: SignalingMessage
+          try { msg = JSON.parse(event.data) } catch { setError('收到无效的信令消息'); setStatus('error'); return }
+          const type = msg.message_type || msg.type
+          if (type === 'pong') return
+          if (type === 'config') {
+            if (Array.isArray(msg.ice_servers) && msg.ice_servers.length > 0) iceServersRef.current = normalizeIceServers(msg.ice_servers)
+            setStatus('waiting_offer')
+            sendForward({
+              type: 'request-offer',
+              ip_preference: ipPreference,
+              scrcpy_options: { max_fps: 30, max_size: 1280, bitrate: 4000000, min_bitrate: 1000000, max_bitrate: 8000000, bwe: true, audio: false, snapshot_interval: 10, ...scrcpyOptionsRef.current },
+            })
+            armProtocolTimeout('等待设备画面超时，请重新连接预览')
+            return
           }
-
-          ws.onmessage = event => {
-            if (connectionGenerationRef.current !== generation) return
-            let msg: SignalingMessage
-            try {
-              msg = JSON.parse(event.data)
-            } catch {
-              setError('收到无效的信令消息')
-              setStatus('error')
-              return
-            }
-            const type = msg.message_type || msg.type
-            if (type === 'pong') return
-            if (type === 'config') {
-              if (Array.isArray(msg.ice_servers) && msg.ice_servers.length > 0) iceServersRef.current = normalizeIceServers(msg.ice_servers)
-              setStatus('waiting_offer')
-              sendForward({
-                type: 'request-offer',
-                ip_preference: ipPreference,
-                scrcpy_options: {
-                  max_fps: 30,
-                  max_size: 1280,
-                  bitrate: 4000000,
-                  min_bitrate: 1000000,
-                  max_bitrate: 8000000,
-                  bwe: true,
-                  audio: false,
-                  snapshot_interval: 10,
-                  ...scrcpyOptionsRef.current
-                }
-              })
-              clearOfferTimeout()
-              armProtocolTimeout('等待设备画面超时，请重新连接预览')
-              return
-            }
-            const display = msg.device_info?.displays?.[0]
-            if (type === 'device_info' && display) {
-              setDeviceSize({ width: display.x_res || 1080, height: display.y_res || 1920 })
-              return
-            }
-            if (type === 'error') {
-              clearOfferTimeout()
-              clearRecoveryTimer()
-              const message = msg.error || '信令服务返回错误'
-              setError(message)
-              setStatus('error')
-              resolvePendingCommands(message)
-              return
-            }
-            if (type !== 'device_msg' || !msg.payload?.type) return
-            const payload = msg.payload
-            if (payload.type === 'command_result') {
-              const requestId = typeof payload.request_id === 'string' ? payload.request_id : ''
-              const pending = pendingCommandsRef.current.get(requestId)
-              if (pending) {
-                window.clearTimeout(pending.timer)
-                pendingCommandsRef.current.delete(requestId)
-                pending.resolve(normalizeCommandResult(payload, requestId))
+          const display = msg.device_info?.displays?.[0]
+          if (type === 'device_info' && display) { setDeviceSize({ width: display.x_res || 1080, height: display.y_res || 1920 }); return }
+          if (type === 'error') {
+            clearTimer(offerTimeoutRef); clearTimer(recoveryTimerRef)
+            const m = msg.error || '信令服务返回错误'
+            setError(m); setStatus('error'); resolvePendingCommands(m)
+            return
+          }
+          if (type !== 'device_msg' || !msg.payload?.type) return
+          const payload = msg.payload
+          if (payload.type === 'command_result') {
+            const reqId = typeof payload.request_id === 'string' ? payload.request_id : ''
+            const pending = pendingCommandsRef.current.get(reqId)
+            if (pending) { window.clearTimeout(pending.timer); pendingCommandsRef.current.delete(reqId); pending.resolve(normalizeCommandResult(payload, reqId)) }
+            return
+          }
+          if (payload.type === 'scrcpy_error') {
+            clearTimer(offerTimeoutRef); clearTimer(recoveryTimerRef)
+            const m = typeof payload.message === 'string' && payload.message ? payload.message : '设备端视频服务启动失败'
+            setError(m); setStatus('error'); resolvePendingCommands(m); teardownPeerMedia()
+            return
+          }
+          if (payload.type === 'offer') {
+            clearTimer(offerTimeoutRef); setError(null); setStatus('connecting_webrtc')
+            const pc = createPeerConnection()
+            const isCurrent = () => connectionGenerationRef.current === generation && pcRef.current === pc
+            void (async () => {
+              try {
+                await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: filterSdpCandidates(payload.sdp) }))
+                if (!isCurrent()) return
+                const answer = await pc.createAnswer()
+                if (!isCurrent()) return
+                let sdp = answer.sdp || ''
+                if (/m=video 0/i.test(sdp)) { setError('浏览器未接受视频流，请尝试其他浏览器或重新连接预览'); setStatus('error'); return }
+                const bps = Math.max(1_000_000, scrcpyOptionsRef.current.max_bitrate || scrcpyOptionsRef.current.bitrate || 8_000_000)
+                sdp = sdp
+                  .replace(/m=video ([1-9]\d* .*)\r\n/g, `m=video $1\r\nb=AS:${Math.round(bps / 1000)}\r\n`)
+                  .replace(/a=fmtp:(\d+) (.*)\r\n/g, `a=fmtp:$1 $2;x-google-start-bitrate=${bps};x-google-max-bitrate=${bps}\r\n`)
+                await pc.setLocalDescription(new RTCSessionDescription({ type: 'answer', sdp }))
+                if (!isCurrent() || !pc.localDescription) return
+                sendForward({ type: 'answer', sdp: filterSdpCandidates(pc.localDescription.sdp || '', true) })
+              } catch (err) {
+                if (!isCurrent()) return
+                setError(`SDP 处理失败: ${err instanceof Error ? err.message : String(err)}`)
+                setStatus('error')
               }
-              return
-            }
-            if (payload.type === 'scrcpy_error') {
-              clearOfferTimeout()
-              clearRecoveryTimer()
-              const message = typeof payload.message === 'string' && payload.message
-                ? payload.message
-                : '设备端视频服务启动失败'
-              setError(message)
-              setStatus('error')
-              resolvePendingCommands(message)
-              const pc = pcRef.current
-              pcRef.current = null
-              if (pc) {
-                pc.oniceconnectionstatechange = null
-                pc.onconnectionstatechange = null
-                pc.close()
-              }
-              inputChannelRef.current = null
-              inputChannelCleanupRef.current?.()
-              inputChannelCleanupRef.current = null
-              setInputReady(false)
-              streamRef.current?.getTracks().forEach(track => track.stop())
-              streamRef.current = null
-              setMediaStream(null)
-              if (videoRef.current) videoRef.current.srcObject = null
-              prevStatsRef.current = { timestamp: 0, bytesReceived: 0, framesDecoded: 0 }
-              setStats(null)
-              return
-            }
-            if (payload.type === 'offer') {
-              clearOfferTimeout()
-              setError(null)
-              setStatus('connecting_webrtc')
-              const pc = createPeerConnection()
-              const isCurrentConnection = () => connectionGenerationRef.current === generation && pcRef.current === pc
-              void (async () => {
-                try {
-                  await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: filterSdpCandidates(payload.sdp) }))
-                  if (!isCurrentConnection()) return
-                  const answer = await pc.createAnswer()
-                  if (!isCurrentConnection()) return
-                  let sdp = answer.sdp || ''
-                  if (/m=video 0/i.test(sdp)) {
-                    setError('浏览器未接受视频流，请尝试其他浏览器或重新连接预览')
-                    setStatus('error')
-                    return
-                  }
-                  const answerBitrateBps = Math.max(
-                    1_000_000,
-                    scrcpyOptionsRef.current.max_bitrate || scrcpyOptionsRef.current.bitrate || 8_000_000
-                  )
-                  const answerBitrateKbps = Math.round(answerBitrateBps / 1000)
-                  sdp = sdp.replace(/m=video ([1-9]\d* .*)\r\n/g, `m=video $1\r\nb=AS:${answerBitrateKbps}\r\n`)
-                  sdp = sdp.replace(
-                    /a=fmtp:(\d+) (.*)\r\n/g,
-                    `a=fmtp:$1 $2;x-google-start-bitrate=${answerBitrateBps};x-google-max-bitrate=${answerBitrateBps}\r\n`
-                  )
-                  await pc.setLocalDescription(new RTCSessionDescription({ type: 'answer', sdp }))
-                  if (!isCurrentConnection()) return
-                  sendAnswer()
-                } catch (err) {
-                  if (!isCurrentConnection()) return
-                  setError(`SDP 处理失败: ${err instanceof Error ? err.message : String(err)}`)
-                  setStatus('error')
-                }
-              })()
-            } else if (payload.type === 'ice-candidate' && payload.candidate) {
-              const candidate = payload.candidate.candidate ?? ''
-              if (candidateIsLoopback(candidate)) return
-              if (!shouldKeepCandidate(candidate, connectionPath, ipPreference)) return
+            })()
+          } else if (payload.type === 'ice-candidate' && payload.candidate) {
+            const c = payload.candidate.candidate ?? ''
+            if (!candidateIsLoopback(c) && shouldKeepCandidate(c, connectionPath, ipPreference)) {
               void pcRef.current?.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {})
             }
           }
+        }
 
-          ws.onerror = () => {
-            if (!opened) finishStartupFailure(new Error('信令连接暂时不可用，请稍后重试'))
-          }
-          ws.onclose = event => {
-            if (connectionGenerationRef.current !== generation) return
-            stopHeartbeat()
-            clearOfferTimeout()
-            resolvePendingCommands('信令连接已中断')
-            if (!opened) {
-              finishStartupFailure(new Error(event.code === 1008 ? '信令认证失败，请稍后重试' : '信令连接暂时不可用，请稍后重试'))
-              return
-            }
-            if (wsRef.current === ws) wsRef.current = null
-            if (event.code === 1000) {
-              setError(null)
-              setStatus('disconnected')
-            } else {
-              setError('信令连接已中断，请重新启动预览')
-              setStatus('error')
-            }
-          }
-        })
-        .catch(finishStartupFailure)
+        ws.onerror = () => { if (!opened) failStartup(new Error('信令连接暂时不可用，请稍后重试')) }
+        ws.onclose = evt => {
+          if (connectionGenerationRef.current !== generation) return
+          clearTimer(heartbeatTimerRef, true); clearTimer(offerTimeoutRef); resolvePendingCommands('信令连接已中断')
+          if (!opened) { failStartup(new Error(evt.code === 1008 ? '信令认证失败，请稍后重试' : '信令连接暂时不可用，请稍后重试')); return }
+          if (wsRef.current === ws) wsRef.current = null
+          if (evt.code === 1000) { setError(null); setStatus('disconnected') }
+          else { setError('信令连接已中断，请重新启动预览'); setStatus('error') }
+        }
+      }).catch(failStartup)
     }
 
-    const beginConnection = () => {
-      if (connectionGenerationRef.current !== generation) return
-      attemptConnection(0)
-    }
+    const begin = () => { if (connectionGenerationRef.current === generation) attemptConnection(0) }
+    if (hadActive) reconnectTimerRef.current = window.setTimeout(() => { reconnectTimerRef.current = null; begin() }, RECONNECT_DELAY_MS)
+    else begin()
+  }, [connectionPath, createPeerConnection, deviceId, filterSdpCandidates, ipPreference, passive, resetRecoveryState, resolvePendingCommands, sendForward, signalingUrl, startHeartbeat, teardownConnection, teardownPeerMedia])
 
-    if (hadActiveConnection) {
-      reconnectTimerRef.current = window.setTimeout(() => {
-        reconnectTimerRef.current = null
-        beginConnection()
-      }, RECONNECT_DELAY_MS)
-    } else {
-      beginConnection()
-    }
-  }, [clearOfferTimeout, clearRecoveryTimer, connectionPath, createPeerConnection, deviceId, filterSdpCandidates, ipPreference, passive, resetRecoveryState, resolvePendingCommands, sendAnswer, sendForward, signalingUrl, startHeartbeat, stopHeartbeat, teardownConnection, videoRef])
+  useEffect(() => { connectRef.current = connect }, [connect])
 
-  // Recovery timers run outside React's render cycle; keep them pointed at the
-  // latest connect closure without threading it through every peer callback.
-  useEffect(() => {
-    connectRef.current = connect
-  }, [connect])
+  const mapVideoPoint = useCallback((clientX: number, clientY: number, requireInside: boolean, targetVideo?: HTMLVideoElement | null) => {
+    const video = targetVideo || videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) return null
+    const rect = video.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    const g = getRenderedVideoGeometry(rect.width, rect.height, video.videoWidth, video.videoHeight)
+    if (!g || (requireInside && !isPointInsideRenderedVideo(clientX, clientY, rect, g))) return null
+    const { width: w, height: h } = resolveTouchTargetSize(deviceSize.width, deviceSize.height, video.videoWidth, video.videoHeight)
+    return {
+      x: Math.max(0, Math.min(w - 1, Math.round((clientX - rect.left - g.offsetX) / g.actualW * w))),
+      y: Math.max(0, Math.min(h - 1, Math.round((clientY - rect.top - g.offsetY) / g.actualH * h))),
+      w,
+      h,
+    }
+  }, [deviceSize.height, deviceSize.width, videoRef])
 
   const sendTouch = useCallback((action: number, clientX: number, clientY: number, id = 0, targetVideo?: HTMLVideoElement | null) => {
-    const channel = inputChannelRef.current
-    const video = targetVideo || videoRef.current
-    if (!channel || channel.readyState !== 'open') return false
-    if (isTouchMoveBackpressured(action, channel.bufferedAmount)) return false
-
-    const isRelease = action === 1 || action === 3
-    const sendTouchPacket = (x: number, y: number, w: number, h: number) => {
-      try {
-        channel.send(JSON.stringify({
-          type: 'touch',
-          id,
-          seq: ++touchSeqRef.current,
-          client_ts_ms: Date.now(),
-          action,
-          x,
-          y,
-          w,
-          h
-        }))
-        return true
-      } catch {
-        return false
-      }
-    }
-    const sendReleaseFallback = () => sendTouchPacket(0, 0, deviceSize.width, deviceSize.height)
-
-    if (!video || !video.videoWidth || !video.videoHeight) {
-      return isRelease ? sendReleaseFallback() : false
-    }
-
-    const rect = video.getBoundingClientRect()
-    if (!rect.width || !rect.height) return isRelease ? sendReleaseFallback() : false
-    const geometry = getRenderedVideoGeometry(rect.width, rect.height, video.videoWidth, video.videoHeight)
-    if (!geometry) return isRelease ? sendReleaseFallback() : false
-    const { actualW, actualH, offsetX, offsetY } = geometry
-
-    const { width: targetW, height: targetH } = resolveTouchTargetSize(
-      deviceSize.width,
-      deviceSize.height,
-      video.videoWidth,
-      video.videoHeight
-    )
-    const relativeX = clientX - rect.left - offsetX
-    const relativeY = clientY - rect.top - offsetY
-    if (action === 0 && !isPointInsideRenderedVideo(clientX, clientY, rect, geometry)) return false
-
-    const x = Math.max(0, Math.min(targetW - 1, Math.round(relativeX / actualW * targetW)))
-    const y = Math.max(0, Math.min(targetH - 1, Math.round(relativeY / actualH * targetH)))
-    return sendTouchPacket(x, y, targetW, targetH)
-  }, [deviceSize.height, deviceSize.width, videoRef])
+    const ch = inputChannelRef.current
+    if (!ch || ch.readyState !== 'open' || isTouchMoveBackpressured(action, ch.bufferedAmount)) return false
+    const pt = mapVideoPoint(clientX, clientY, action === 0, targetVideo)
+    const coords = pt ?? (action === 1 || action === 3 ? { x: 0, y: 0, w: deviceSize.width, h: deviceSize.height } : null)
+    if (!coords) return false
+    try {
+      ch.send(JSON.stringify({ type: 'touch', id, seq: ++touchSeqRef.current, client_ts_ms: Date.now(), action, ...coords }))
+      return true
+    } catch { return false }
+  }, [deviceSize.height, deviceSize.width, mapVideoPoint])
 
   const sendScroll = useCallback((deltaX: number, deltaY: number, clientX: number, clientY: number, targetVideo?: HTMLVideoElement | null) => {
-    const channel = inputChannelRef.current
-    const video = targetVideo || videoRef.current
-    if (!channel || channel.readyState !== 'open') return false
-    if (!video || !video.videoWidth || !video.videoHeight) return false
-    const rect = video.getBoundingClientRect()
-    if (!rect.width || !rect.height) return false
-    const geometry = getRenderedVideoGeometry(rect.width, rect.height, video.videoWidth, video.videoHeight)
-    if (!geometry) return false
-    if (!isPointInsideRenderedVideo(clientX, clientY, rect, geometry)) return false
-    const { actualW, actualH, offsetX, offsetY } = geometry
-    const { width: targetW, height: targetH } = resolveTouchTargetSize(
-      deviceSize.width,
-      deviceSize.height,
-      video.videoWidth,
-      video.videoHeight
-    )
-    const x = Math.max(0, Math.min(targetW - 1, Math.round((clientX - rect.left - offsetX) / actualW * targetW)))
-    const y = Math.max(0, Math.min(targetH - 1, Math.round((clientY - rect.top - offsetY) / actualH * targetH)))
+    const ch = inputChannelRef.current
+    if (!ch || ch.readyState !== 'open') return false
+    const pt = mapVideoPoint(clientX, clientY, true, targetVideo)
+    if (!pt) return false
     try {
-      channel.send(JSON.stringify({
-        type: 'scroll',
-        x,
-        y,
-        w: targetW,
-        h: targetH,
-        hscroll: deltaX,
-        vscroll: deltaY,
-        buttons: 0,
-        client_ts_ms: Date.now()
-      }))
+      ch.send(JSON.stringify({ type: 'scroll', ...pt, hscroll: deltaX, vscroll: deltaY, buttons: 0, client_ts_ms: Date.now() }))
       return true
-    } catch {
-      return false
-    }
-  }, [deviceSize.height, deviceSize.width, videoRef])
+    } catch { return false }
+  }, [mapVideoPoint])
 
   const sendCommand = useCallback((command: string): Promise<ScrcpyCommandResult> => {
     const ws = wsRef.current
-    if (ws?.readyState !== WebSocket.OPEN) {
-      return Promise.resolve({
-        requestId: '',
-        success: false,
-        error: '信令连接未就绪'
-      })
-    }
-
+    if (ws?.readyState !== WebSocket.OPEN) return Promise.resolve({ requestId: '', success: false, error: '信令连接未就绪' })
     const requestId = Math.random().toString(36).slice(2)
     return new Promise<ScrcpyCommandResult>(resolve => {
       const timer = window.setTimeout(() => {
@@ -1205,14 +716,8 @@ export function useScrcpyWebRTC({
         resolve({ requestId, success: false, error: '命令执行超时' })
       }, COMMAND_TIMEOUT_MS)
       pendingCommandsRef.current.set(requestId, { requestId, resolve, timer })
-
       try {
-        ws.send(JSON.stringify({
-          message_type: 'command',
-          device_id: deviceId,
-          request_id: requestId,
-          command
-        }))
+        ws.send(JSON.stringify({ message_type: 'command', device_id: deviceId, request_id: requestId, command }))
       } catch {
         window.clearTimeout(timer)
         pendingCommandsRef.current.delete(requestId)
@@ -1228,29 +733,23 @@ export function useScrcpyWebRTC({
       const reports = await pc.getStats().catch(() => null)
       if (!reports) return
       let rtt = 0
-      for (const report of reports.values()) {
-        if (report.type === 'candidate-pair' && (report.state === 'succeeded' || report.selected || report.nominated)) {
-          rtt = (report.currentRoundTripTime || 0) * 1000
-          break
-        }
+      for (const r of reports.values()) {
+        if (r.type === 'candidate-pair' && (r.state === 'succeeded' || r.selected || r.nominated)) { rtt = (r.currentRoundTripTime || 0) * 1000; break }
       }
-      for (const report of reports.values()) {
-        if (report.type === 'inbound-rtp' && report.kind === 'video') {
-          const previous = prevStatsRef.current
-          const dt = previous.timestamp ? (report.timestamp - previous.timestamp) / 1000 : 0
-          const fps = dt > 0 ? ((report.framesDecoded - previous.framesDecoded) / dt).toFixed(0) : 0
-          const bitrate = dt > 0 ? (((report.bytesReceived - previous.bytesReceived) * 8) / dt / 1000).toFixed(0) : 0
-          prevStatsRef.current = { timestamp: report.timestamp, bytesReceived: report.bytesReceived, framesDecoded: report.framesDecoded }
-          const video = videoRef.current
+      for (const r of reports.values()) {
+        if (r.type === 'inbound-rtp' && r.kind === 'video') {
+          const prev = prevStatsRef.current
+          const dt = prev.timestamp ? (r.timestamp - prev.timestamp) / 1000 : 0
+          prevStatsRef.current = { timestamp: r.timestamp, bytesReceived: r.bytesReceived, framesDecoded: r.framesDecoded }
           const track = streamRef.current?.getVideoTracks()[0]
           setStats({
-            fps,
-            bitrate,
+            fps: dt > 0 ? ((r.framesDecoded - prev.framesDecoded) / dt).toFixed(0) : 0,
+            bitrate: dt > 0 ? (((r.bytesReceived - prev.bytesReceived) * 8) / dt / 1000).toFixed(0) : 0,
             rtt: rtt.toFixed(0),
-            width: video?.videoWidth || 0,
-            height: video?.videoHeight || 0,
+            width: videoRef.current?.videoWidth || 0,
+            height: videoRef.current?.videoHeight || 0,
             videoLive: track?.readyState === 'live' && !track.muted,
-            iceState: pc.iceConnectionState || 'unknown'
+            iceState: pc.iceConnectionState || 'unknown',
           })
           break
         }
@@ -1259,66 +758,39 @@ export function useScrcpyWebRTC({
     return () => window.clearInterval(timer)
   }, [inputReady, videoRef])
 
-  const suspendForHidden = useCallback(() => {
-    if (!connectionIntentRef.current) return
-    connectionGenerationRef.current += 1
-    teardownConnection()
-    setError(null)
-    setStatus('disconnected')
-  }, [teardownConnection])
-
   const scheduleHiddenDisconnect = useCallback(() => {
-    if (!connectionIntentRef.current) return
-    if (hiddenDisconnectTimerRef.current !== null) return
+    if (!connectionIntentRef.current || hiddenDisconnectTimerRef.current !== null) return
     hiddenDisconnectTimerRef.current = window.setTimeout(() => {
       hiddenDisconnectTimerRef.current = null
       if (!connectionIntentRef.current) return
       disconnectedByHiddenRef.current = true
-      suspendForHidden()
+      connectionGenerationRef.current += 1
+      teardownConnection()
+      setError(null)
+      setStatus('disconnected')
     }, PREVIEW_HIDDEN_DISCONNECT_MS)
-  }, [suspendForHidden])
+  }, [teardownConnection])
 
-  const cancelHiddenDisconnect = useCallback(() => {
-    if (hiddenDisconnectTimerRef.current !== null) {
-      window.clearTimeout(hiddenDisconnectTimerRef.current)
-      hiddenDisconnectTimerRef.current = null
-    }
-  }, [])
-
-  // 工作区被 Activity 隐藏或浏览器切到后台时不要立刻断开：保留媒体
-  // 连接三分钟，返回时取消回收；超过宽限才释放，避免频繁重启设备 Agent。
   useEffect(() => {
     if (passive) return undefined
-    cancelHiddenDisconnect()
+    clearTimer(hiddenDisconnectTimerRef)
     if (disconnectedByHiddenRef.current) {
       disconnectedByHiddenRef.current = false
       queueMicrotask(() => connect())
     }
     return () => scheduleHiddenDisconnect()
-  }, [cancelHiddenDisconnect, connect, passive, scheduleHiddenDisconnect])
+  }, [connect, passive, scheduleHiddenDisconnect])
 
   useEffect(() => {
     if (passive) return undefined
     const handleResume = () => {
       if (document.hidden) return
-      cancelHiddenDisconnect()
+      clearTimer(hiddenDisconnectTimerRef)
       if (!connectionIntentRef.current) return
-      if (disconnectedByHiddenRef.current) {
-        disconnectedByHiddenRef.current = false
-        connect()
-        return
-      }
-      // iOS/Android 可能冻结后台页面，visibilitychange 和 3 分钟定时器
-      // 都不可靠；回到前台时主动验证控制通道，失效就重新协商。
-      ensureConnectionHealth()
+      if (disconnectedByHiddenRef.current) { disconnectedByHiddenRef.current = false; connect(); return }
+      checkConnectionHealth(false)
     }
-    const handleVisibility = () => {
-      if (document.hidden) {
-        scheduleHiddenDisconnect()
-        return
-      }
-      handleResume()
-    }
+    const handleVisibility = () => { if (document.hidden) scheduleHiddenDisconnect(); else handleResume() }
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('pageshow', handleResume)
     window.addEventListener('online', handleResume)
@@ -1327,61 +799,24 @@ export function useScrcpyWebRTC({
       window.removeEventListener('pageshow', handleResume)
       window.removeEventListener('online', handleResume)
     }
-  }, [cancelHiddenDisconnect, connect, ensureConnectionHealth, passive, scheduleHiddenDisconnect])
+  }, [checkConnectionHealth, connect, passive, scheduleHiddenDisconnect])
 
   useEffect(() => {
     if (passive) return undefined
-    const timer = window.setInterval(() => {
-      if (!mountedRef.current || document.hidden || !connectionIntentRef.current) return
-      if (IN_PROGRESS_STATUSES.includes(statusRef.current)) return
-      const pc = pcRef.current
-      const channel = inputChannelRef.current
-      if (statusRef.current === 'error' && channel?.readyState !== 'open') {
-        scheduleRecovery(true)
-        return
-      }
-      if (!pc) {
-        // A failed recovery that stops before creating a PeerConnection leaves
-        // status in 'error'; keep retrying until the shared budget is spent.
-        if (statusRef.current === 'disconnected' || (statusRef.current === 'error' && !recoveryExhaustedRef.current)) {
-          scheduleRecovery(true)
-        }
-        return
-      }
-      if (pc.connectionState === 'connected') {
-        if (pc.iceConnectionState === 'failed') {
-          scheduleRecovery(true)
-          return
-        }
-        const ws = wsRef.current
-        if (ws?.readyState !== WebSocket.OPEN) {
-          scheduleRecovery(true)
-          return
-        }
-        if (channel?.readyState === 'closed') {
-          scheduleRecovery()
-          return
-        }
-        if (channel?.readyState !== 'open') armControlPlaneGrace()
-        return
-      }
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        scheduleRecovery(true)
-      }
-    }, CONNECTION_HEALTH_INTERVAL_MS)
+    const timer = window.setInterval(() => checkConnectionHealth(true), CONNECTION_HEALTH_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [armControlPlaneGrace, passive, scheduleRecovery])
+  }, [checkConnectionHealth, passive])
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
-      clearRecoveryTimer()
-      clearDisconnectGrace()
+      clearTimer(recoveryTimerRef)
+      clearTimer(disconnectGraceTimerRef)
       clearControlPlaneGrace()
-      clearInputStableTimer()
+      clearTimer(inputStableTimerRef)
     }
-  }, [clearControlPlaneGrace, clearDisconnectGrace, clearInputStableTimer, clearRecoveryTimer])
+  }, [clearControlPlaneGrace])
 
   return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendScroll, sendCommand }
 }

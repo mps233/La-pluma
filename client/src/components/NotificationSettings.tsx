@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessageOr } from '../utils/errorMessage'
 import { Bell, Save, Send } from '@/icons'
-import {
-  cloneNotificationConfig,
-  maaApi,
-  notificationsApi,
-  type NotificationConfig,
-  type TelegramConfig,
-} from '@/services/api'
+import { cloneNotificationConfig, maaApi, notificationsApi, type NotificationConfig, type TelegramConfig } from '@/services/api'
 import { CjkText, Button, Input, Switch } from './common'
+import SmoothCollapse from './common/SmoothCollapse'
 
 export default function NotificationSettings() {
   const [config, setConfig] = useState<NotificationConfig>(() => cloneNotificationConfig())
@@ -18,129 +13,76 @@ export default function NotificationSettings() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const mountedRef = useRef(false)
-  const activationRevisionRef = useRef(0)
-  const draftRevisionRef = useRef(0)
-  const committedRevisionRef = useRef(0)
+  const actRevRef = useRef(0), draftRevRef = useRef(0), commitRevRef = useRef(0)
   const saveAbortRef = useRef<AbortController | null>(null)
   const testAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    const activationRevision = ++activationRevisionRef.current
+    const rev = ++actRevRef.current
     mountedRef.current = true
-    setSaving(false)
-    setTesting(false)
-
+    setSaving(false); setTesting(false)
     return () => {
-      if (activationRevisionRef.current === activationRevision) activationRevisionRef.current += 1
+      if (actRevRef.current === rev) actRevRef.current += 1
       mountedRef.current = false
-      // 保存请求不绑定页面生命周期：离开页面不应取消已经提交的配置。
       testAbortRef.current?.abort()
     }
   }, [])
 
   const loadConfig = useCallback(async (force = false) => {
-    const activationRevision = activationRevisionRef.current
-    setLoading(true)
-    setLoadError(null)
+    const rev = actRevRef.current
+    setLoading(true); setLoadError(null)
     if (force) setNotice(null)
-
     try {
-      const result = await notificationsApi.getConfig(force)
-      if (!result.success) throw new Error(maaApi.getErrorMessage(result, '加载通知配置失败'))
-      const loadedConfig = result.data ?? cloneNotificationConfig()
-      if (!mountedRef.current || activationRevision !== activationRevisionRef.current) return
-
-      if (draftRevisionRef.current === committedRevisionRef.current) {
-        setConfig(loadedConfig)
+      const res = await notificationsApi.getConfig(force)
+      if (!res.success) throw new Error(maaApi.getErrorMessage(res, '加载通知配置失败'))
+      if (mountedRef.current && rev === actRevRef.current && draftRevRef.current === commitRevRef.current) {
+        setConfig(res.data ?? cloneNotificationConfig())
       }
-    } catch (error) {
-      if (!mountedRef.current || activationRevision !== activationRevisionRef.current) return
-      setLoadError(getErrorMessageOr(error, '加载通知配置失败'))
+    } catch (e) {
+      if (mountedRef.current && rev === actRevRef.current) setLoadError(getErrorMessageOr(e, '加载通知配置失败'))
     } finally {
-      if (mountedRef.current && activationRevision === activationRevisionRef.current) setLoading(false)
+      if (mountedRef.current && rev === actRevRef.current) setLoading(false)
     }
   }, [])
 
-  useEffect(() => {
-    void loadConfig()
-  }, [loadConfig])
+  useEffect(() => { void loadConfig() }, [loadConfig])
 
-  const updateConfig = (updater: (current: NotificationConfig) => NotificationConfig) => {
-    draftRevisionRef.current += 1
-    setNotice(null)
-    setConfig(updater)
-  }
-
-  const updateTelegram = (patch: Partial<TelegramConfig>) => {
-    updateConfig(current => ({
-      ...current,
-      channels: {
-        ...current.channels,
-        telegram: {
-          ...current.channels.telegram,
-          ...patch
-        }
-      }
-    }))
-  }
+  const updateConfig = (updater: (cur: NotificationConfig) => NotificationConfig) => { draftRevRef.current += 1; setNotice(null); setConfig(updater) }
+  const updateTelegram = (patch: Partial<TelegramConfig>) => updateConfig(c => ({ ...c, channels: { ...c.channels, telegram: { ...c.channels.telegram, ...patch } } }))
 
   const saveConfig = async () => {
-    const controller = new AbortController()
-    const configSnapshot = cloneNotificationConfig(config)
-    const revisionSnapshot = draftRevisionRef.current
-    saveAbortRef.current?.abort()
-    saveAbortRef.current = controller
-    setSaving(true)
-    setNotice(null)
-
+    const ctrl = new AbortController(), snap = cloneNotificationConfig(config), rev = draftRevRef.current
+    saveAbortRef.current?.abort(); saveAbortRef.current = ctrl
+    setSaving(true); setNotice(null)
     try {
-      const data = await notificationsApi.saveConfig(configSnapshot, controller.signal)
-      if (controller.signal.aborted || saveAbortRef.current !== controller) return
-
-      if (data.success) {
-        committedRevisionRef.current = revisionSnapshot
-        if (mountedRef.current) setNotice({ type: 'success', text: data.message || '通知配置已保存' })
-      } else if (mountedRef.current) {
-        setNotice({ type: 'error', text: maaApi.getErrorMessage(data, '通知配置保存失败') })
-      }
-    } catch (error) {
-      if (controller.signal.aborted || saveAbortRef.current !== controller) return
-      if (mountedRef.current) setNotice({ type: 'error', text: getErrorMessageOr(error, '通知配置保存失败') })
+      const data = await notificationsApi.saveConfig(snap, ctrl.signal)
+      if (ctrl.signal.aborted || saveAbortRef.current !== ctrl) return
+      if (data.success) { commitRevRef.current = rev; if (mountedRef.current) setNotice({ type: 'success', text: data.message || '通知配置已保存' }) }
+      else if (mountedRef.current) setNotice({ type: 'error', text: maaApi.getErrorMessage(data, '通知配置保存失败') })
+    } catch (e) {
+      if (!ctrl.signal.aborted && saveAbortRef.current === ctrl && mountedRef.current) setNotice({ type: 'error', text: getErrorMessageOr(e, '通知配置保存失败') })
     } finally {
-      if (saveAbortRef.current === controller) {
-        saveAbortRef.current = null
-        if (mountedRef.current) setSaving(false)
-      }
+      if (saveAbortRef.current === ctrl) { saveAbortRef.current = null; if (mountedRef.current) setSaving(false) }
     }
   }
 
   const testNotification = async () => {
-    const controller = new AbortController()
-    const telegramSnapshot = { ...config.channels.telegram }
-    testAbortRef.current?.abort()
-    testAbortRef.current = controller
-    setTesting(true)
-    setNotice(null)
-
+    const ctrl = new AbortController(), snap = { ...config.channels.telegram }
+    testAbortRef.current?.abort(); testAbortRef.current = ctrl
+    setTesting(true); setNotice(null)
     try {
-      const data = await notificationsApi.testChannel('telegram', telegramSnapshot, controller.signal)
-      if (controller.signal.aborted || !mountedRef.current || testAbortRef.current !== controller) return
-
-      setNotice(data.success
-        ? { type: 'success', text: data.message || '测试通知已发送' }
-        : { type: 'error', text: maaApi.getErrorMessage(data, '测试通知失败') })
-    } catch (error) {
-      if (controller.signal.aborted || !mountedRef.current || testAbortRef.current !== controller) return
-      setNotice({ type: 'error', text: getErrorMessageOr(error, '测试通知失败') })
+      const data = await notificationsApi.testChannel('telegram', snap, ctrl.signal)
+      if (ctrl.signal.aborted || !mountedRef.current || testAbortRef.current !== ctrl) return
+      setNotice(data.success ? { type: 'success', text: data.message || '测试通知已发送' } : { type: 'error', text: maaApi.getErrorMessage(data, '测试通知失败') })
+    } catch (e) {
+      if (!ctrl.signal.aborted && mountedRef.current && testAbortRef.current === ctrl) setNotice({ type: 'error', text: getErrorMessageOr(e, '测试通知失败') })
     } finally {
-      if (testAbortRef.current === controller) {
-        testAbortRef.current = null
-        if (mountedRef.current) setTesting(false)
-      }
+      if (testAbortRef.current === ctrl) { testAbortRef.current = null; if (mountedRef.current) setTesting(false) }
     }
   }
 
   const telegram = config.channels.telegram
+  const locked = loading || saving || Boolean(loadError)
   const canTest = telegram.enabled && Boolean(telegram.botToken && telegram.chatId)
 
   return (
@@ -150,99 +92,45 @@ export default function NotificationSettings() {
           <h4><Bell size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>通知</CjkText></span></h4>
           <p>任务完成后发送结果</p>
         </div>
-        <Switch
-          checked={config.enabled}
-          onChange={(enabled) => updateConfig(current => ({ ...current, enabled }))}
-          disabled={loading || saving || Boolean(loadError)}
-          label="任务通知"
-          className="automation-section-switch"
-        />
+        <Switch checked={config.enabled} onChange={enabled => updateConfig(c => ({ ...c, enabled }))} disabled={locked} label="任务通知" className="automation-section-switch" />
       </div>
 
       <div className="automation-notification-scroll app-single-screen-scroll">
-        {loadError && (
-          <div className="automation-notification-notice is-error flex min-h-11 flex-wrap items-center justify-between gap-2" role="alert">
-            <span>{loadError}</span>
-            <button type="button" className="min-h-11 rounded-lg px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)]" onClick={() => void loadConfig(true)} disabled={loading}>
-              重新加载
-            </button>
-          </div>
-        )}
-
-        {notice && !loadError && (
-          <div className={`automation-notification-notice is-${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}</div>
-        )}
+        <SmoothCollapse open={Boolean(loadError)}>
+          {loadError && (
+            <div className="automation-notification-notice is-error flex min-h-11 flex-wrap items-center justify-between gap-2" role="alert">
+              <span>{loadError}</span>
+              <button type="button" className="min-h-11 rounded-lg px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)]" onClick={() => void loadConfig(true)} disabled={loading}>重新加载</button>
+            </div>
+          )}
+        </SmoothCollapse>
+        <SmoothCollapse open={Boolean(notice && !loadError)}>
+          {notice && !loadError && <div className={`automation-notification-notice is-${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}</div>}
+        </SmoothCollapse>
 
         <div className="automation-notification-channel">
           <div className="automation-notification-channel-heading">
-            <div>
-              <strong>Telegram</strong>
-              <small>机器人通知</small>
-            </div>
-            <Switch
-              checked={telegram.enabled}
-              onChange={(enabled) => updateTelegram({ enabled })}
-              disabled={loading || saving || Boolean(loadError)}
-              label="Telegram 通知"
-              className="automation-section-switch"
-            />
+            <div><strong>Telegram</strong><small>机器人通知</small></div>
+            <Switch checked={telegram.enabled} onChange={enabled => updateTelegram({ enabled })} disabled={locked} label="Telegram 通知" className="automation-section-switch" />
           </div>
 
-          {telegram.enabled && (
-            <div className="automation-notification-details">
-              <Input
-                label="Bot Token"
-                type="text"
-                value={telegram.botToken}
-                onChange={(next) => updateTelegram({ botToken: next })}
-                placeholder="Telegram Bot Token"
-                clearLabel="清空 Bot Token"
-                disabled={loading || saving || Boolean(loadError)}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="automation-notification-field"
-              />
-
-              <Input
-                label="Chat ID"
-                type="text"
-                value={telegram.chatId}
-                onChange={(next) => updateTelegram({ chatId: next })}
-                placeholder="Telegram Chat ID"
-                clearLabel="清空 Chat ID"
-                disabled={loading || saving || Boolean(loadError)}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="automation-notification-field"
-              />
-            </div>
-          )}
+          <SmoothCollapse open={telegram.enabled}>
+            {telegram.enabled && (
+              <div className="automation-notification-details pt-1">
+                {([['Bot Token', 'botToken', 'Telegram Bot Token', '清空 Bot Token'], ['Chat ID', 'chatId', 'Telegram Chat ID', '清空 Chat ID']] as const).map(([label, key, placeholder, clearLabel]) => (
+                  <Input
+                    key={key} label={label} type="text" value={telegram[key]} onChange={next => updateTelegram({ [key]: next })}
+                    placeholder={placeholder} clearLabel={clearLabel} disabled={locked}
+                    autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} className="automation-notification-field"
+                  />
+                ))}
+              </div>
+            )}
+          </SmoothCollapse>
 
           <div className="automation-notification-buttons">
-            <Button
-              variant="secondary"
-              icon={<Send size={14} aria-hidden="true" />}
-              onClick={testNotification}
-              disabled={loading || saving || testing || Boolean(loadError) || !canTest}
-              loading={loading || testing}
-              loadingText={loading ? '加载中' : '发送中'}
-            >
-              测试
-            </Button>
-            <Button
-              variant="primary"
-              icon={<Save size={14} aria-hidden="true" />}
-              onClick={saveConfig}
-              disabled={loading || saving || testing || Boolean(loadError)}
-              loading={loading || saving}
-              loadingText={loading ? '加载中' : '保存中'}
-            >
-              保存
-            </Button>
+            <Button variant="secondary" icon={<Send size={14} aria-hidden="true" />} onClick={testNotification} disabled={locked || testing || !canTest} loading={loading || testing} loadingText={loading ? '加载中' : '发送中'}>测试</Button>
+            <Button variant="primary" icon={<Save size={14} aria-hidden="true" />} onClick={saveConfig} disabled={locked || testing} loading={loading || saving} loadingText={loading ? '加载中' : '保存中'}>保存</Button>
           </div>
         </div>
       </div>

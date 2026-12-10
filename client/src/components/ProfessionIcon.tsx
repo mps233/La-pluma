@@ -32,7 +32,7 @@ export default function ProfessionIcon({
       viewBox={PROFESSION_GLYPH_VIEW_BOX}
       width={size}
       height={size}
-      className={className}
+      className={className ? `shrink-0 ${className}` : 'shrink-0'}
       style={style}
       fill="currentColor"
       aria-hidden="true"

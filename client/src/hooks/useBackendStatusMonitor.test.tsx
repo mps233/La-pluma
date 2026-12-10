@@ -30,7 +30,6 @@ vi.mock('../components/Layout', () => ({
 }))
 
 vi.mock('../components/PWAInstallPrompt', () => ({ default: () => null }))
-vi.mock('../components/PageSkeleton', () => ({ PageSkeleton: () => null }))
 vi.mock('../components/common', () => ({
   Modal: () => null,
   Button: () => null,

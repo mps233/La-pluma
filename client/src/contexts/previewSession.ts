@@ -1,45 +1,22 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  type RefObject,
-} from 'react'
+import { createContext, useContext, useEffect, useRef, type RefObject } from 'react'
 import { useScrcpyWebRTC } from '../hooks/useScrcpyWebRTC'
 
 export type PreviewSession = ReturnType<typeof useScrcpyWebRTC>
 type PreviewHookOptions = Omit<Parameters<typeof useScrcpyWebRTC>[0], 'videoRef'>
 
-interface PreviewSessionContextValue {
-  session: PreviewSession
-  /** 当前可见页面挂载的 video；连接本身不随页面切换销毁。 */
-  activeVideoRef: RefObject<HTMLVideoElement | null>
-}
+export const PreviewSessionContext = createContext<{ session: PreviewSession; activeVideoRef: RefObject<HTMLVideoElement | null> } | null>(null)
 
-export const PreviewSessionContext = createContext<PreviewSessionContextValue | null>(null)
-
-/**
- * 有 App 级 Provider 时复用唯一连接；独立组件测试没有 Provider 时回退到
- * 组件自有连接，保证页面仍可单独运行。
- */
-export function usePreviewConnection(
-  videoRef: RefObject<HTMLVideoElement | null>,
-  options: PreviewHookOptions
-): PreviewSession {
+export function usePreviewConnection(videoRef: RefObject<HTMLVideoElement | null>, options: PreviewHookOptions): PreviewSession {
   const context = useContext(PreviewSessionContext)
   const localSession = useScrcpyWebRTC({ ...options, videoRef, passive: Boolean(context) })
-  const sharedSession = context?.session ?? null
   const contextRef = useRef(context)
-  useEffect(() => {
-    contextRef.current = context
-  }, [context])
+  useEffect(() => { contextRef.current = context }, [context])
   const mediaStream = context?.session.mediaStream ?? null
 
   useEffect(() => {
     const activeContext = contextRef.current
-    if (!activeContext) return undefined
     const video = videoRef.current
-    if (!video) return undefined
+    if (!activeContext || !video) return undefined
     activeContext.activeVideoRef.current = video
     video.srcObject = mediaStream
     if (mediaStream) void video.play().catch(() => undefined)
@@ -49,5 +26,5 @@ export function usePreviewConnection(
     }
   }, [mediaStream, videoRef])
 
-  return sharedSession ?? localSession
+  return context?.session ?? localSession
 }
