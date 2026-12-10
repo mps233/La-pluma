@@ -1,15 +1,16 @@
-import React, { Activity, lazy, Suspense, useEffect, useState } from 'react'
+import React, { Activity, lazy, useEffect, useState } from 'react'
+import { BoneSuspense } from './components/common/BoneyardSkeleton'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
 import AccessTokenGate from './components/AccessTokenGate'
-import { PageSkeleton } from './components/PageSkeleton'
 import { isDesktopRuntime } from './desktop/bridge'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
 import { useRunStatusMonitor } from './hooks/useRunStatusMonitor'
 import { useMasteryStatusMonitor } from './hooks/useMasteryStatusMonitor'
 import { useUIStore } from '@/state'
 import { PreviewSessionProvider } from './contexts/PreviewSessionContext'
+import { RoundedDrawerProvider } from './components/rounded-drawer/provider'
 import { pageLoaders } from './utils/pagePreload'
 
 const AutomationTasks = lazy(pageLoaders.automation)
@@ -94,9 +95,13 @@ function VisitedWorkspaces({ activeTab }: { activeTab: string }) {
     .filter(({ id }) => visiblePages.has(id))
     .map(({ id, Component }) => (
       <PageErrorBoundary key={id} activeKey={activeTab} pageKey={id}>
-        <Suspense fallback={<PageSkeleton variant={id} />}>
+        {id === 'dashboard' ? (
           <Component />
-        </Suspense>
+        ) : (
+          <BoneSuspense name={`page-${id}`}>
+            <Component />
+          </BoneSuspense>
+        )}
       </PageErrorBoundary>
     ))
 }
@@ -115,16 +120,18 @@ function App() {
   }, [isDark])
 
   return (
-    <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
-      <div className="desktop-titlebar" aria-hidden="true" />
-      <PreviewSessionProvider>
-        <Layout>
-          {({ activeTab }) => <VisitedWorkspaces activeTab={activeTab} />}
-        </Layout>
-      </PreviewSessionProvider>
-      <PWAInstallPrompt />
-      <AccessTokenGate />
-    </div>
+    <RoundedDrawerProvider underToolbar={!desktopShell}>
+      <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
+        <div className="desktop-titlebar" aria-hidden="true" />
+        <PreviewSessionProvider>
+          <Layout>
+            {({ activeTab }) => <VisitedWorkspaces activeTab={activeTab} />}
+          </Layout>
+        </PreviewSessionProvider>
+        <PWAInstallPrompt />
+        <AccessTokenGate />
+      </div>
+    </RoundedDrawerProvider>
   )
 }
 

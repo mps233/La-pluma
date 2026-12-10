@@ -1,0 +1,71 @@
+{
+  "breakpoints": {
+    "390": {
+      "name": "config-core-version",
+      "viewportWidth": 110,
+      "width": 110,
+      "height": 24,
+      "bones": [
+        [
+          0,
+          2,
+          45.5165,
+          20,
+          8
+        ],
+        [
+          52.7809,
+          0,
+          47.2191,
+          24,
+          9999
+        ]
+      ]
+    },
+    "768": {
+      "name": "config-core-version",
+      "viewportWidth": 110,
+      "width": 110,
+      "height": 24,
+      "bones": [
+        [
+          0,
+          2,
+          45.5165,
+          20,
+          8
+        ],
+        [
+          52.7809,
+          0,
+          47.2191,
+          24,
+          9999
+        ]
+      ]
+    },
+    "1280": {
+      "name": "config-core-version",
+      "viewportWidth": 110,
+      "width": 110,
+      "height": 25,
+      "bones": [
+        [
+          0,
+          3,
+          45.5165,
+          20,
+          8
+        ],
+        [
+          52.7809,
+          1,
+          47.2191,
+          24,
+          9999
+        ]
+      ]
+    }
+  },
+  "_hash": "075d2310720c1542ed76f85a94a62dfd"
+}

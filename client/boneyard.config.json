@@ -1,0 +1,28 @@
+{
+  "breakpoints": [390, 768, 1280],
+  "out": "./src/bones",
+  "wait": 1200,
+  "routes": [
+    "/app/dashboard",
+    "/app/automation",
+    "/app/combat",
+    "/app/roguelike",
+    "/app/training?mode=mastery",
+    "/app/training",
+    "/app/tools",
+    "/app/logs",
+    "/app/statistics?tab=drops",
+    "/app/statistics",
+    "/app/config?section=updates",
+    "/app/config?section=system",
+    "/app/config"
+  ],
+  "animate": "shimmer",
+  "color": "var(--app-bone-color)",
+  "darkColor": "var(--app-bone-color)",
+  "shimmerColor": "var(--app-bone-shimmer)",
+  "darkShimmerColor": "var(--app-bone-shimmer)",
+  "speed": "1.8s",
+  "transition": 200,
+  "select": "viewport"
+}

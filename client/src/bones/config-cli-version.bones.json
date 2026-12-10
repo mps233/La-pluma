@@ -1,0 +1,50 @@
+{
+  "breakpoints": {
+    "390": {
+      "name": "config-cli-version",
+      "viewportWidth": 41,
+      "width": 41,
+      "height": 21,
+      "bones": [
+        [
+          0,
+          2,
+          100,
+          17,
+          8
+        ]
+      ]
+    },
+    "768": {
+      "name": "config-cli-version",
+      "viewportWidth": 41,
+      "width": 41,
+      "height": 21,
+      "bones": [
+        [
+          0,
+          2,
+          100,
+          17,
+          8
+        ]
+      ]
+    },
+    "1280": {
+      "name": "config-cli-version",
+      "viewportWidth": 41,
+      "width": 41,
+      "height": 24,
+      "bones": [
+        [
+          0,
+          4,
+          100,
+          17,
+          8
+        ]
+      ]
+    }
+  },
+  "_hash": "16a2cccbdac0784b71f3a1c5115c8806"
+}

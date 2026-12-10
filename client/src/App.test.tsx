@@ -57,9 +57,6 @@ vi.mock('./components/Layout', () => ({
 vi.mock('./components/PWAInstallPrompt', () => ({ default: () => null }))
 vi.mock('./hooks/useBackendStatusMonitor', () => ({ useBackendStatusMonitor: () => undefined }))
 vi.mock('./hooks/useRunStatusMonitor', () => ({ useRunStatusMonitor: () => undefined }))
-vi.mock('./components/PageSkeleton', () => ({
-  PageSkeleton: ({ variant }: { variant: string }) => <div>{variant} skeleton</div>,
-}))
 vi.mock('./components/common', () => ({
   Modal: ({ isOpen, children }: { isOpen: boolean; children?: ReactNode }) => (isOpen ? <div>{children}</div> : null),
   Input: ({ value, onChange, placeholder }: { value?: string; onChange?: (value: string) => void; placeholder?: string }) => (
@@ -95,6 +92,7 @@ vi.mock('./components/AutomationTasks', () => ({
 vi.mock('./components/CombatTasks', () => ({ default: () => <div>combat</div> }))
 vi.mock('./components/RoguelikeTasks', () => ({ default: () => <div>roguelike</div> }))
 vi.mock('./components/OperatorTraining', () => ({ default: () => <div>training</div> }))
+vi.mock('./components/CustomTools', () => ({ default: () => <div>tools</div> }))
 vi.mock('./components/LogViewer', () => ({ default: () => <div>logs</div> }))
 vi.mock('./components/DataStatistics', () => ({ default: () => <div>statistics</div> }))
 vi.mock('./components/ConfigManager', () => ({ default: () => <div>config</div> }))
