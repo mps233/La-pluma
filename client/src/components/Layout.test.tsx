@@ -351,7 +351,7 @@ describe('top-level application navigation', () => {
     const dashboardIcon = mobileTrack.querySelector('[role="radio"] svg')
     expect(mobileTrack.getAttribute('role')).toBe('radiogroup')
     expect(mobileTrack.getAttribute('aria-label')).toBe('主要功能')
-    expect(dashboardIcon?.getAttribute('data-sf-symbol')).toBe('square.grid.2x2')
+    expect(dashboardIcon?.getAttribute('data-prts-icon')).toBe('dashboard')
     expect(mobileDestinations).toEqual([
       '控制台',
       '自动化',

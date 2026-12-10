@@ -1,4 +1,4 @@
-import { Monitor, Moon, Sun, type IconComponent } from '@/icons'
+import { Moon, Sun, SystemTheme, type IconComponent } from '@/icons'
 import {
   GlassButtonGroup,
   GlassButtonGroupItem,
@@ -32,7 +32,7 @@ function getCurrentThemeAppearance(fallback: ThemeMode): ResolvedTheme {
 const systemThemeOption: { value: ThemeMode; label: string; icon: IconComponent } = {
   value: 'system',
   label: '跟随系统',
-  icon: Monitor,
+  icon: SystemTheme,
 }
 
 const themeOptions: Array<{ value: ThemeMode; label: string; icon: IconComponent }> = [

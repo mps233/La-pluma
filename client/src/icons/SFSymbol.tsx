@@ -1,6 +1,6 @@
 import type { SVGProps } from 'react'
 
-import type { SfSymbolGlyph } from './glyphs/types'
+import type { SfSymbolGlyph } from './glyphs'
 
 /**
  * Props every La Pluma icon accepts.
