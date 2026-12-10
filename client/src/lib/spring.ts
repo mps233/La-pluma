@@ -1,61 +1,27 @@
-// Spring helpers the swipe-mode track used to import from the retired
-// glass library. Same semantics (createSpring / springFrom / Spring
-// / tune / impulse), so the track's feel is unchanged; the physics lives here
-// now that the old library is gone.
-
-export interface SpringConfig {
-  stiffness: number
-  damping: number
-}
-
+export interface SpringConfig { stiffness: number; damping: number }
 export interface Spring {
-  readonly value: number
-  readonly velocity: number
-  readonly target: number
-  set: (target: number, instant?: boolean) => void
-  tune: (next: SpringConfig) => void
-  impulse: (velocity: number) => void
-  stop: () => void
+  readonly value: number; readonly velocity: number; readonly target: number
+  set: (target: number, instant?: boolean) => void; tune: (next: SpringConfig) => void
+  impulse: (velocity: number) => void; stop: () => void
 }
+type Internal = { value: number; target: number; velocity: number; k: number; c: number; onUpdate: (v: number, vel: number) => void }
 
-const active = new Set<InternalSpring>()
-let frame = 0
-let last = 0
+const active = new Set<Internal>()
+let frame = 0, last = 0
 
-type InternalSpring = {
-  value: number
-  target: number
-  velocity: number
-  k: number
-  c: number
-  onUpdate: (value: number, velocity: number) => void
-}
-
-function step(s: InternalSpring, dt: number) {
-  const x = s.value - s.target
-  const v = s.velocity
-  const half = s.c / 2
-  const disc = half * half - s.k
+function step(s: Internal, dt: number) {
+  const x = s.value - s.target, v = s.velocity, half = s.c / 2, disc = half * half - s.k
   if (Math.abs(disc) < 1e-6) {
-    const decay = Math.exp(-half * dt)
-    const b = v + half * x
+    const decay = Math.exp(-half * dt), b = v + half * x
     s.value = s.target + decay * (x + b * dt)
     s.velocity = decay * (v - half * b * dt)
   } else if (disc > 0) {
-    const root = Math.sqrt(disc)
-    const r1 = -half + root
-    const r2 = -half - root
-    const a = (v - r2 * x) / (r1 - r2)
-    const b = x - a
-    const e1 = Math.exp(r1 * dt)
-    const e2 = Math.exp(r2 * dt)
+    const r = Math.sqrt(disc), r1 = -half + r, r2 = -half - r
+    const a = (v - r2 * x) / (r1 - r2), b = x - a, e1 = Math.exp(r1 * dt), e2 = Math.exp(r2 * dt)
     s.value = s.target + a * e1 + b * e2
     s.velocity = a * r1 * e1 + b * r2 * e2
   } else {
-    const w = Math.sqrt(-disc)
-    const decay = Math.exp(-half * dt)
-    const cos = Math.cos(w * dt)
-    const sin = Math.sin(w * dt)
+    const w = Math.sqrt(-disc), decay = Math.exp(-half * dt), cos = Math.cos(w * dt), sin = Math.sin(w * dt)
     s.value = s.target + decay * (x * cos + ((v + half * x) / w) * sin)
     s.velocity = decay * (v * cos - ((half * v + s.k * x) / w) * sin)
   }
@@ -67,73 +33,31 @@ function loop(time: number) {
   last = time
   for (const s of [...active]) {
     step(s, dt)
-    if (Math.abs(s.value - s.target) < 1e-4 && Math.abs(s.velocity) < 1e-3) {
-      s.value = s.target
-      s.velocity = 0
-      active.delete(s)
-    }
+    if (Math.abs(s.value - s.target) < 1e-4 && Math.abs(s.velocity) < 1e-3) { s.value = s.target; s.velocity = 0; active.delete(s) }
     s.onUpdate(s.value, s.velocity)
   }
   if (active.size && !frame) frame = requestAnimationFrame(loop)
 }
 
-function wake() {
-  if (frame) return
-  last = performance.now()
-  frame = requestAnimationFrame(loop)
-}
+const wake = () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop) } }
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-function prefersReducedMotion(): boolean {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
-export function createSpring(
-  initial: number,
-  config: SpringConfig,
-  onUpdate: (value: number, velocity: number) => void,
-): Spring {
-  const s: InternalSpring = {
-    value: initial,
-    target: initial,
-    velocity: 0,
-    k: config.stiffness,
-    c: config.damping,
-    onUpdate,
-  }
+export function createSpring(initial: number, config: SpringConfig, onUpdate: (v: number, vel: number) => void): Spring {
+  const s: Internal = { value: initial, target: initial, velocity: 0, k: config.stiffness, c: config.damping, onUpdate }
   return {
-    get value() {
-      return s.value
-    },
-    get velocity() {
-      return s.velocity
-    },
-    get target() {
-      return s.target
-    },
+    get value() { return s.value },
+    get velocity() { return s.velocity },
+    get target() { return s.target },
     set(target, instant = false) {
       s.target = target
-      if (instant || prefersReducedMotion() || (typeof document !== 'undefined' && document.hidden)) {
-        s.value = target
-        s.velocity = 0
-        active.delete(s)
-        onUpdate(s.value, 0)
-        return
+      if (instant || reduced() || (typeof document !== 'undefined' && document.hidden)) {
+        s.value = target; s.velocity = 0; active.delete(s); onUpdate(s.value, 0); return
       }
-      active.add(s)
-      wake()
+      active.add(s); wake()
     },
-    tune(next) {
-      s.k = next.stiffness
-      s.c = next.damping
-    },
-    impulse(velocity) {
-      s.velocity += velocity
-      active.add(s)
-      wake()
-    },
-    stop() {
-      active.delete(s)
-    },
+    tune(next) { s.k = next.stiffness; s.c = next.damping },
+    impulse(vel) { s.velocity += vel; active.add(s); wake() },
+    stop() { active.delete(s) },
   }
 }
 
