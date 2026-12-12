@@ -5,7 +5,7 @@ import type { ResolvedTheme } from '@/hooks/useResolvedTheme'
  * favicon links in index.html whenever any logo-*.png or favicon-*.png changes,
  * so an already-installed home-screen icon refreshes on the next visit.
  */
-export const BRAND_ASSET_VERSION = '7'
+export const BRAND_ASSET_VERSION = '8'
 
 function asset(name: string) {
   return `${import.meta.env.BASE_URL}${name}?v=${BRAND_ASSET_VERSION}`
