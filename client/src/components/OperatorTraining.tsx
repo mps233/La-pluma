@@ -1,31 +1,36 @@
 import { getResponseErrorMessage } from '@/utils/errorMessage'
-import '../styles/pages/training.css'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { AlertCircle, Check, ClipboardList, Filter, FolderOpen, GraduationCap, Package, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
+import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, Package, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
-import { getOperatorAvatarUrl } from '../services/operatorQuotes'
-import { PageHeader, Card, SmoothPanel, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
+import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
 import { Modal } from './common/Modal'
 import { Skeleton } from './common/BoneyardSkeleton'
 import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
 import SmoothCollapse from './common/SmoothCollapse'
 import { keepNumberWithUnit } from '../utils/typography'
-import { useStatusStore, useUIStore } from '@/state'
+import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import MasteryTrainingWorkspace from './training/MasteryTrainingWorkspace'
+import {
+  TrainingCatalogPagination,
+  TrainingOperatorCard,
+  TrainingOperatorGrid,
+  TrainingOperatorGridSkeleton,
+  TrainingQueueItemRow,
+  TrainingWorkspaceLayout,
+} from './training/TrainingWorkspaceShell'
+import { TRAINING_RARITY_OPTIONS, formatProfessionName } from './training/trainingUtils'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
-import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'
 import type { MaterialHierarchyNodeProps, TrainingOperator, TrainingQueueItem, TrainingSettings, TrainingPlan, MaterialNode, TrainingFilters, TrainingPlanMode } from '@/types/components'
 
-const TRAINING_STATUS_OPTIONS: Array<{ value: TrainingFilters['status']; label: string; desc: string }> = [
-  { value: 'trainable', label: '可养成', desc: '可加入队列' },
-  { value: 'owned', label: '已拥有', desc: '全部已拥有' },
-  { value: 'all', label: '全部', desc: '全部干员' },
+const TRAINING_STATUS_OPTIONS: Array<{ value: TrainingFilters['status']; label: string }> = [
+  { value: 'trainable', label: '可养成' },
+  { value: 'owned', label: '已拥有' },
+  { value: 'all', label: '全部' },
 ]
-const RARITY_OPTIONS = [{ value: '', label: '全部稀有度' }, { value: '6', label: '6 星' }, { value: '5', label: '5 星' }, { value: '4', label: '4 星' }]
 const PLAN_MODE_OPTIONS = [{ value: 'current', label: '仅当前目标' }, { value: 'all', label: '全部队列' }]
 const OPERATOR_RENDER_BATCH_SIZE = 72
 
@@ -165,6 +170,7 @@ export default function OperatorTraining() {
   const setStatusMessage = useStatusStore(s => s.setMessage)
   const trainingMode = useUIStore(s => s.trainingMode)
   const setTrainingMode = useUIStore(s => s.setTrainingMode)
+  const sklandSyncRev = useSklandStore(s => s.lastSyncedRevision)
 
   const [operators, setOperators] = useState<TrainingOperator[]>([])
   const [queue, setQueue] = useState<TrainingQueueItem[]>([])
@@ -177,21 +183,19 @@ export default function OperatorTraining() {
   const [operatorsError, setOperatorsError] = useState<string | null>(null)
   const [queueLoading, setQueueLoading] = useState(true)
   const [queueError, setQueueError] = useState<string | null>(null)
-  const [statusCountsLoading, setStatusCountsLoading] = useState(false)
   const [trainingStatusCounts, setTrainingStatusCounts] = useState<TrainingStatusCounts>({ trainable: 0, owned: 0, all: 0 })
   const [filters, setFilters] = useState<TrainingFilters>({ rarity: '', status: 'trainable', needsElite2: true })
   const [searchTerm, setSearchTerm] = useState('')
   const [planMode, setPlanMode] = useState<TrainingPlanMode>('current')
-  const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({})
   const [visibleOperatorLimit, setVisibleOperatorLimit] = useState(OPERATOR_RENDER_BATCH_SIZE)
   const [pendingOperatorIds, setPendingOperatorIds] = useState<Set<string>>(new Set())
   const [recentlyRemoved, setRecentlyRemoved] = useState<{ item: TrainingQueueItem; index: number } | null>(null)
 
+  const catalogTopRef = useRef<HTMLDivElement>(null)
   const operatorsRequestRef = useRef(0)
   const statusCountsRequestRef = useRef(0)
   const operatorsAbortRef = useRef<AbortController | null>(null)
   const statusCountsAbortRef = useRef<AbortController | null>(null)
-  const trainingStatusShellRef = useRef<HTMLDivElement>(null)
   const settingsRequestRef = useRef(0)
   const queueRequestRef = useRef(0)
   const settingsWriteQueueRef = useRef<Promise<void>>(Promise.resolve())
@@ -207,20 +211,11 @@ export default function OperatorTraining() {
   const handleTrainingStatusChange = (status: TrainingFilters['status']) =>
     setFilters(c => ({ ...c, status, needsElite2: status === 'all' ? false : c.needsElite2 }))
 
-  const trainingStatusIndex = Math.max(0, TRAINING_STATUS_OPTIONS.findIndex(o => o.value === filters.status))
-  const trainingTrack = useSwipeModeTrack({
-    count: TRAINING_STATUS_OPTIONS.length,
-    index: trainingStatusIndex,
-    onChange: i => { const opt = TRAINING_STATUS_OPTIONS[i]; if (opt) handleTrainingStatusChange(opt.value) },
-    extraIgnoreSelector: '.training-status-shell',
-  })
-
   const loadTrainingStatusCounts = useCallback(async () => {
     const reqId = ++statusCountsRequestRef.current
     const ctrl = new AbortController()
     statusCountsAbortRef.current?.abort()
     statusCountsAbortRef.current = ctrl
-    setStatusCountsLoading(true)
     try {
       const res = await getOperatorCounts({ rarity: filters.rarity ? parseInt(filters.rarity) : undefined }, ctrl.signal)
       if (reqId !== statusCountsRequestRef.current) return
@@ -231,20 +226,10 @@ export default function OperatorTraining() {
       if (ctrl.signal.aborted) return
     } finally {
       if (statusCountsAbortRef.current === ctrl) statusCountsAbortRef.current = null
-      if (reqId === statusCountsRequestRef.current) setStatusCountsLoading(false)
     }
   }, [filters.rarity])
 
   useEffect(() => { setVisibleOperatorLimit(OPERATOR_RENDER_BATCH_SIZE) }, [filters.status, filters.rarity, filters.needsElite2, searchTerm])
-
-  useEffect(() => {
-    trainingStatusShellRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]').forEach((el, i) => {
-      const opt = TRAINING_STATUS_OPTIONS[i]
-      if (!opt) return
-      const count = statusCountsLoading && trainingStatusCounts[opt.value] === 0 ? '数量读取中' : `${trainingStatusCounts[opt.value]} 名`
-      el.setAttribute('aria-label', `${opt.label}，${count}`)
-    })
-  }, [statusCountsLoading, trainingStatusCounts])
 
   const loadQueue = useCallback(async (syncSettings = false) => {
     const reqId = ++queueRequestRef.current
@@ -316,6 +301,12 @@ export default function OperatorTraining() {
 
   useEffect(() => { void loadOperators() }, [loadOperators])
   useEffect(() => { void loadTrainingStatusCounts() }, [loadTrainingStatusCounts])
+  useEffect(() => {
+    if (sklandSyncRev <= 0) return
+    void loadOperators()
+    void loadTrainingStatusCounts()
+    void loadQueue(false)
+  }, [sklandSyncRev, loadOperators, loadTrainingStatusCounts, loadQueue])
   useEffect(() => () => { operatorsAbortRef.current?.abort(); statusCountsAbortRef.current?.abort() }, [])
 
   const withQueueMutation = async (operatorId: string, fn: () => Promise<void>, quietBusy = false) => {
@@ -378,6 +369,26 @@ export default function OperatorTraining() {
         if (!qData) { setQueue(c => c.filter(i => i.operatorId !== operatorId)); setStatusMessage('已移除，但队列刷新失败，请稍后重试', 'warning') }
         else setStatusMessage('已从养成队列移除', 'success')
       } catch { setStatusMessage('删除失败', 'error') }
+    })
+  }
+
+  const handleMoveQueueItem = (index: number, delta: -1 | 1) => {
+    const swapIdx = index + delta
+    if (swapIdx < 0 || swapIdx >= queue.length) return
+    const item = queue[index]
+    if (!item) return
+    const next = [...queue]
+    const [moved] = next.splice(index, 1)
+    if (!moved) return
+    next.splice(swapIdx, 0, moved)
+    void withQueueMutation(item.operatorId, async () => {
+      try {
+        const res = await updateTrainingQueueOrder(next.map(i => i.operatorId))
+        if (!res.success) { setStatusMessage('排序更新失败', 'error'); return }
+        const qData = await loadQueue()
+        setPlan(null)
+        if (!qData) { setQueue(next); setStatusMessage('排序已更新，但队列刷新失败，请稍后重试', 'warning') }
+      } catch { setStatusMessage('排序更新失败', 'error') }
     })
   }
 
@@ -452,12 +463,24 @@ export default function OperatorTraining() {
   }
 
   const normalizedSearch = searchTerm.trim().toLowerCase()
-  const filteredOperators = normalizedSearch ? operators.filter(o => o.name.toLowerCase().includes(normalizedSearch)) : operators
-  const operatorsByStatus: Record<TrainingFilters['status'], TrainingOperator[]> = {
-    trainable: filteredOperators.filter(o => o.canTrain),
-    owned: filteredOperators.filter(o => o.owned),
-    all: filteredOperators,
-  }
+  const filteredOperators = useMemo(
+    () => normalizedSearch ? operators.filter(o => o.name.toLowerCase().includes(normalizedSearch)) : operators,
+    [normalizedSearch, operators],
+  )
+  const activeOperators = useMemo(() => {
+    if (filters.status === 'trainable') return filteredOperators.filter(o => o.canTrain)
+    if (filters.status === 'owned') return filteredOperators.filter(o => o.owned)
+    return filteredOperators
+  }, [filteredOperators, filters.status])
+
+  const statusSelectOptions = useMemo(() => TRAINING_STATUS_OPTIONS.map(o => {
+    const count = trainingStatusCounts[o.value]
+    return { value: o.value, label: count > 0 ? `${o.label} (${count})` : o.label }
+  }), [trainingStatusCounts])
+
+  const activeStatusLabel = TRAINING_STATUS_OPTIONS.find(o => o.value === filters.status)?.label ?? '可养成'
+  const queuedIds = useMemo(() => new Set(queue.map(q => q.operatorId)), [queue])
+
   const getEmptyCopy = (status: TrainingFilters['status']) => {
     if (normalizedSearch || filters.rarity) return { title: '没有找到符合条件的干员', description: '换个名称、稀有度或状态筛选再试。' }
     if (status === 'trainable') return { title: '没有可养成干员', description: '当前没有可直接加入队列的干员，可以切到“已拥有”或“全部”查看其他状态。' }
@@ -471,98 +494,12 @@ export default function OperatorTraining() {
   const todayStages = plan ? getOpenStagePlan(plan).stages ?? [] : []
   const todayRunCount = todayStages.reduce((sum, s) => sum + Number(s.totalTimes ?? 0), 0)
   const currentMissing = currentTarget?.materials?.filter(m => m.stillNeeded > 0) ?? []
-  const currentMissingPreview = currentMissing.slice(0, 3).map(m => m.name).join('、')
-  const currentProgress = currentTarget?.progress ?? 0
   const planFocusName = plan?.focusOperator?.name || plan?.operators?.[0]?.name || currentTarget?.operator.name || '未设置'
-  const upcomingQueue = currentTarget ? queue.slice(1) : queue
-  const previewStages = todayStages.slice(0, 5)
+  const previewStages = todayStages.slice(0, 4)
   const hiddenStageCount = Math.max(todayStages.length - previewStages.length, 0)
   const queueMutationPending = pendingOperatorIds.size > 0
-  const markImageLoaded = (id: string) => setLoadedImages(p => p[id] ? p : { ...p, [id]: true })
-
-  const renderOperatorList = (status: TrainingFilters['status']) => {
-    const isBoneyardBuild = isBoneyardBuildMode()
-    const isInitialLoading = operatorsLoading && !operators.length
-    if (!isBoneyardBuild && !isInitialLoading && operatorsError && !operators.length) return <TrainingLoadError title="干员列表加载失败" description={operatorsError} onRetry={() => void loadOperators()} />
-    const list = operatorsByStatus[status]
-    if (!isBoneyardBuild && !isInitialLoading && !list.length) return <EmptyState compact className="min-h-[260px] py-8" icon={<UserRoundSearch size={21} strokeWidth={1.8} />} {...getEmptyCopy(status)} />
-    const visible = list.slice(0, visibleOperatorLimit)
-    const hidden = Math.max(list.length - visible.length, 0)
-    const fixtureGrid = (
-      <div className="training-operator-grid grid grid-cols-3 overflow-hidden rounded-xl surface-soft sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-5">
-        {Array.from({ length: 12 }, (_, idx) => (
-          <div key={idx} className="training-operator-item relative overflow-hidden p-2.5">
-            <div className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl surface-panel" />
-            <div className="space-y-2 text-center">
-              <div className="truncate text-sm font-semibold text-primary">干员名称</div>
-              <div className="flex min-h-5 items-center justify-center text-xs tabular-nums">
-                <span className="whitespace-nowrap rounded-full px-2 py-0.5 surface-panel text-secondary">精1 · 60 级</span>
-              </div>
-              <Button variant="primary" size="sm" fullWidth>添加</Button>
-            </div>
-          </div>
-        ))}
-      </div>
-    )
-    return (
-      <div className={`training-operator-scroll app-single-screen-scroll app-scroll-stable min-h-[260px] lg:min-h-0 transition-opacity ${operatorsLoading && operators.length ? 'opacity-60' : ''}`}>
-        {isInitialLoading && <span role="status" className="sr-only">正在读取干员...</span>}
-        <Skeleton name="training-operators" loading={isInitialLoading} fixture={fixtureGrid}>
-          {isInitialLoading ? null : (
-            <>
-              <div className="training-operator-grid grid grid-cols-3 overflow-hidden rounded-xl surface-soft sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-5">
-                {visible.map((op, idx) => {
-                  const isInQueue = queue.some(q => q.operatorId === op.id)
-                  const imgLoaded = loadedImages[op.id] || false
-                  const isOwned = op.owned !== false
-                  const canAdd = Boolean(op.canTrain) && !isInQueue
-                  const actionLabel = isInQueue ? '已添加' : !isOwned ? '未拥有' : !op.hasMaterialData ? '暂无数据' : op.disabledReason === 'already_elite2' ? '已完成' : '添加'
-                  return (
-                    <div key={op.id} className={`training-operator-item relative overflow-hidden p-2.5 ${!isOwned ? 'opacity-75' : ''}`}>
-                      <div className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl surface-panel">
-                        {op.id ? (
-                          <>
-                            {!imgLoaded && <div className="absolute inset-0 surface-soft" aria-hidden="true" />}
-                            <img
-                              src={getOperatorAvatarUrl(op.id)} alt={op.name} width={96} height={96} loading={idx < 12 ? 'eager' : 'lazy'} decoding="async"
-                              className={`h-full w-full object-cover transition-opacity duration-200 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
-                              onLoad={() => markImageLoaded(op.id)}
-                              onError={e => { (e.target as HTMLImageElement).style.display = 'none'; markImageLoaded(op.id) }}
-                            />
-                            {!canAdd && imgLoaded && <div className={`absolute inset-0 ${isOwned ? 'bg-[var(--app-surface)]/25' : 'bg-[var(--app-surface)]/50'}`} />}
-                          </>
-                        ) : <div className="absolute inset-0 flex items-center justify-center text-tertiary">无头像</div>}
-                        {op.rarity !== undefined && op.rarity > 0 && (
-                          <div className="absolute right-2 top-2 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-panel brand-text">{op.rarity}★</div>
-                        )}
-                      </div>
-                      <div className="space-y-2 text-center">
-                        <div className="truncate text-sm font-semibold text-primary" title={op.name}>{op.name || '未知干员'}</div>
-                        <div className="flex min-h-5 flex-wrap items-center justify-center gap-1 text-xs tabular-nums">
-                          {isOwned && op.currentElite !== undefined && (
-                            <span className="whitespace-nowrap rounded-full px-2 py-0.5 surface-panel text-secondary">
-                              {keepNumberWithUnit(`精${op.currentElite}${op.currentLevel ? ` · ${op.currentLevel} 级` : ''}`)}
-                            </span>
-                          )}
-                        </div>
-                        <Button onClick={() => handleAddToQueue(op)} disabled={!canAdd || (queueMutationPending && !pendingOperatorIds.has(op.id))} loading={pendingOperatorIds.has(op.id)} loadingText="添加中" variant={canAdd ? 'primary' : 'secondary'} size="sm" fullWidth>{actionLabel}</Button>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-              {hidden > 0 && (
-                <div className="flex flex-col items-center gap-2 py-3">
-                  <Button onClick={() => setVisibleOperatorLimit(l => l + OPERATOR_RENDER_BATCH_SIZE)} variant="secondary" size="md" className="min-w-36">继续显示 {Math.min(OPERATOR_RENDER_BATCH_SIZE, hidden)} 个</Button>
-                  <div className="text-xs tabular-nums text-tertiary">已显示 {visible.length} / {list.length}</div>
-                </div>
-              )}
-            </>
-          )}
-        </Skeleton>
-      </div>
-    )
-  }
+  const isBoneyardBuild = isBoneyardBuildMode()
+  const isInitialOperatorsLoading = operatorsLoading && !operators.length
 
   return (
     <div className="app-page ios-workspace-page ios-borderless-cards" data-page="training">
@@ -578,220 +515,241 @@ export default function OperatorTraining() {
               aria-label="养成方式"
             />
           </div>
-          {trainingMode === 'elite' && (
-            <div className="rounded-full px-3 py-1 text-xs font-medium tabular-nums text-tertiary surface-soft">{keepNumberWithUnit(`队列 ${queue.length} · 今日计划 ${openStageCount} 个关卡`)}</div>
-          )}
         </div>
 
         {trainingMode === 'elite' && (
-          <div className="training-elite-grid grid grid-cols-1 items-start gap-[var(--app-space-section)]">
-            <section className="training-operator-column flex min-w-0 flex-col gap-[var(--app-space-section)] app-swipe-surface" {...trainingTrack.handlers}>
-              <div className="training-operator-heading flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between lg:hidden">
-                <div>
-                  <h2 className="text-lg font-semibold text-primary"><CjkText>添加干员</CjkText></h2>
-                  <p className="text-sm text-secondary">筛选并加入养成队列</p>
-                </div>
+          <TrainingWorkspaceLayout
+            catalogTitleId="elite-operator-title"
+            catalogTitle="添加养成目标"
+            catalogSubtitle="选择干员加入精英化队列，规划材料缺口与今日刷取关卡"
+            catalogCountText={isInitialOperatorsLoading ? '读取中' : `${activeOperators.length} 名${activeStatusLabel}`}
+            filterBarRef={catalogTopRef}
+            filterBarClassName="training-filters-elite"
+            filterBar={(
+              <>
+                <Input type="text" aria-label="搜索干员名称" placeholder="搜索干员" value={searchTerm} onChange={setSearchTerm} icon={<Search size={17} strokeWidth={1.9} aria-hidden="true" />} className="min-w-0" />
+                <Select aria-label="稀有度" value={filters.rarity} onChange={r => setFilters({ ...filters, rarity: r })} options={TRAINING_RARITY_OPTIONS} className="min-w-0" />
+                <Select aria-label="干员范围" value={filters.status} onChange={v => handleTrainingStatusChange(v as TrainingFilters['status'])} options={statusSelectOptions} className="min-w-0" />
+                <Button type="button" variant={filters.needsElite2 ? 'primary' : 'secondary'} size="md" onClick={() => setFilters({ ...filters, needsElite2: !filters.needsElite2 })} aria-pressed={filters.needsElite2} icon={<Filter size={15} strokeWidth={1.9} aria-hidden="true" />} className="whitespace-nowrap">未精二</Button>
+              </>
+            )}
+            catalogContent={(
+              <>
+                {isInitialOperatorsLoading && <span role="status" className="sr-only">正在读取干员...</span>}
+                <Skeleton name="mastery-catalog" loading={isInitialOperatorsLoading} fixture={<TrainingOperatorGridSkeleton badgeSample="精1 · 80 级" />}>
+                  {isInitialOperatorsLoading ? null : !isBoneyardBuild && operatorsError && !operators.length ? (
+                    <TrainingLoadError title="干员列表加载失败" description={operatorsError} onRetry={() => void loadOperators()} />
+                  ) : !isBoneyardBuild && !activeOperators.length ? (
+                    <EmptyState
+                      compact
+                      className="min-h-[260px] py-8"
+                      icon={<UserRoundSearch size={21} strokeWidth={1.8} />}
+                      {...getEmptyCopy(filters.status)}
+                      action={(
+                        <Button variant="secondary" size="sm" onClick={() => { setSearchTerm(''); setFilters({ rarity: '', status: 'all', needsElite2: false }) }}>
+                          {normalizedSearch || filters.rarity || filters.status !== 'trainable' ? '清除筛选' : '查看全部干员'}
+                        </Button>
+                      )}
+                    />
+                  ) : (
+                    <TrainingOperatorGrid dimmed={operatorsLoading && operators.length > 0}>
+                      {activeOperators.slice(0, visibleOperatorLimit).map((op, idx) => {
+                        const isInQueue = queuedIds.has(op.id)
+                        const isPending = pendingOperatorIds.has(op.id)
+                        const isOwned = op.owned !== false
+                        const canAdd = Boolean(op.canTrain) && !isInQueue
+                        const levelSummary = isOwned && op.currentElite !== undefined
+                          ? keepNumberWithUnit(`精${op.currentElite}${op.currentLevel ? ` · ${op.currentLevel} 级` : ''}`)
+                          : null
+                        const statusLabel = isPending ? '添加中...' : isInQueue ? '已在队列' : !isOwned ? '未拥有' : !op.hasMaterialData ? '暂无数据' : op.disabledReason === 'already_elite2' ? '已精二' : '不可养成'
+                        const badgeText = canAdd ? (levelSummary || '可养成') : statusLabel
+                        const badgeClassName = isPending || canAdd ? 'brand-chip' : isInQueue ? 'status-success' : 'surface-panel text-tertiary'
+                        return (
+                          <TrainingOperatorCard
+                            key={op.id}
+                            operatorId={op.id}
+                            name={op.name || '未知干员'}
+                            subtitle={`${formatProfessionName(op.profession)} · ${op.rarity}★`}
+                            badgeText={badgeText}
+                            badgeClassName={badgeClassName}
+                            meta={!canAdd && levelSummary ? levelSummary : null}
+                            interactive={canAdd}
+                            disabled={!canAdd || (queueMutationPending && !isPending) || isPending}
+                            eager={idx < 12}
+                            ariaLabel={`${op.name || '未知干员'}，${canAdd ? '加入养成队列' : statusLabel}`}
+                            onClick={() => handleAddToQueue(op)}
+                          />
+                        )
+                      })}
+                    </TrainingOperatorGrid>
+                  )}
+                </Skeleton>
+                <TrainingCatalogPagination
+                  visibleCount={Math.min(visibleOperatorLimit, activeOperators.length)}
+                  totalCount={activeOperators.length}
+                  batchSize={OPERATOR_RENDER_BATCH_SIZE}
+                  onLoadMore={() => setVisibleOperatorLimit(l => l + OPERATOR_RENDER_BATCH_SIZE)}
+                />
+              </>
+            )}
+            queueIcon={<GraduationCap size={16} className="brand-text" aria-hidden="true" />}
+            queueTitle="精英化队列"
+            queueBadgeText={plan && openStageCount > 0 ? keepNumberWithUnit(`可刷 ${openStageCount} 关`) : queue.length ? `队列 ${queue.length}` : '空闲'}
+            queueBadgeClassName={plan && openStageCount > 0 ? 'status-info' : queue.length ? 'brand-chip' : 'surface-soft text-secondary'}
+            queueBody={queueLoading ? (
+              <div className="flex min-h-[18rem] flex-1 items-center justify-center px-4 py-8"><Loading text="正在读取养成队列..." /></div>
+            ) : queueError ? (
+              <div className="p-4">
+                <TrainingLoadError title="养成队列加载失败" description={queueError} onRetry={() => void loadQueue(true)} />
               </div>
-              <div className="training-operator-body flex min-h-0 flex-1 flex-col gap-3">
-                <div className="training-operator-filters flex shrink-0 flex-col gap-3">
-                  <div className="training-status-shell" ref={trainingStatusShellRef}>
-                    <GlassSegmented
-                      fullWidth
-                      options={TRAINING_STATUS_OPTIONS.map(o => ({
-                        label: o.label,
-                        icon: <span className="training-status-count" aria-hidden="true">{statusCountsLoading && trainingStatusCounts[o.value] === 0 ? '-' : trainingStatusCounts[o.value]}</span>,
-                      }))}
-                      value={trainingStatusIndex}
-                      onChange={i => { if (!trainingTrack.isAnimating() && TRAINING_STATUS_OPTIONS[i]) handleTrainingStatusChange(TRAINING_STATUS_OPTIONS[i].value) }}
-                      aria-label="干员范围"
-                      className="training-status-segmented"
+            ) : (
+              <div className="training-queue-body divide-y divide-[var(--app-border)]">
+                <div className="shrink-0 px-4 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-tertiary">
+                    <span>{keepNumberWithUnit(`队列 ${queue.length} · 缺口 ${currentMissing.length} 种 · 后续 ${backlogCount} 个`)}</span>
+                    {plan && <span className="font-medium brand-text">{keepNumberWithUnit(`可刷 ${openStageCount} 关 · 预计 ${todayRunCount} 次`)}</span>}
+                  </div>
+                </div>
+
+                {!queue.length ? (
+                  <div className="training-queue-list flex items-center justify-center px-4 py-6">
+                    <EmptyState
+                      compact
+                      icon={<ClipboardList size={21} strokeWidth={1.8} />}
+                      title="养成队列还是空的"
+                      description="从左侧选择干员加入队列，即可规划材料与今日刷取关卡"
+                      action={<Button variant="secondary" size="sm" onClick={() => catalogTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>去选择干员</Button>}
                     />
                   </div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
-                    <Input type="text" aria-label="搜索干员名称" placeholder="搜索干员" value={searchTerm} onChange={setSearchTerm} icon={<Search size={17} strokeWidth={1.9} aria-hidden="true" />} className="col-span-2 min-w-0 sm:col-span-1" />
-                    <Select aria-label="稀有度" value={filters.rarity} onChange={r => setFilters({ ...filters, rarity: r })} options={RARITY_OPTIONS} className="min-w-0" />
-                    <Button type="button" variant={filters.needsElite2 ? 'primary' : 'secondary'} size="md" onClick={() => setFilters({ ...filters, needsElite2: !filters.needsElite2 })} aria-pressed={filters.needsElite2} icon={<Filter size={15} strokeWidth={1.9} aria-hidden="true" />} className="whitespace-nowrap">未精二</Button>
+                ) : (
+                  <div className="training-queue-list app-single-screen-scroll app-scroll-stable max-h-[50vh] overflow-y-auto divide-y divide-[var(--app-border)]">
+                    {queue.map((item, idx) => {
+                      const isCurrent = idx === 0
+                      const isPending = pendingOperatorIds.has(item.operatorId)
+                      const itemMissing = isCurrent ? currentMissing : (item.materials?.filter(m => m.stillNeeded > 0) ?? [])
+                      const visibleMissing = isCurrent ? itemMissing.slice(0, 3) : []
+                      const hiddenMissing = Math.max(itemMissing.length - visibleMissing.length, 0)
+                      return (
+                        <TrainingQueueItemRow
+                          key={item.operatorId}
+                          index={idx}
+                          active={isCurrent}
+                          title={item.operator.name}
+                          badges={(
+                            <>
+                              {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">当前目标</span>}
+                              <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-soft text-secondary">{item.operator.rarity}★</span>
+                            </>
+                          )}
+                          meta={(
+                            <>
+                              <span className="whitespace-nowrap font-semibold text-secondary">精{item.currentElite} → 精{item.targetElite}</span>
+                              <span className="whitespace-nowrap font-semibold brand-text">{item.progress}%</span>
+                              {isCurrent && (
+                                itemMissing.length > 0
+                                  ? <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemMissing.length} 种材料`)}</span>
+                                  : <span className="whitespace-nowrap text-[var(--app-success-text)]">材料已集齐</span>
+                              )}
+                            </>
+                          )}
+                          extra={(
+                            <>
+                              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
+                                <motion.div className="h-full rounded-full bg-[var(--app-accent)]" initial={shouldReduceMotion ? false : { width: 0 }} animate={{ width: `${item.progress}%` }} transition={{ duration: shouldReduceMotion ? 0 : 0.6, ease: 'easeOut' }} />
+                              </div>
+                              {visibleMissing.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1">
+                                  {visibleMissing.map(m => (
+                                    <span key={m.id} className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums surface-panel text-secondary">
+                                      {m.name} <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>
+                                    </span>
+                                  ))}
+                                  {hiddenMissing > 0 && <span className="rounded-full px-2 py-0.5 text-[11px] tabular-nums surface-soft text-tertiary">+{hiddenMissing}</span>}
+                                </div>
+                              )}
+                            </>
+                          )}
+                          leftActions={(
+                            <>
+                              <IconButton icon={<ChevronUp size={14} strokeWidth={2} />} variant="ghost" size="sm" title="上移" aria-label={`上移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, -1)} disabled={idx === 0 || queueMutationPending} />
+                              <IconButton icon={<ChevronDown size={14} strokeWidth={2} />} variant="ghost" size="sm" title="下移" aria-label={`下移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, 1)} disabled={idx === queue.length - 1 || queueMutationPending} />
+                            </>
+                          )}
+                          rightActions={(
+                            <IconButton
+                              onClick={() => handleRemoveFromQueue(item.operatorId)}
+                              disabled={queueMutationPending}
+                              variant="ghost"
+                              size="sm"
+                              title={isPending ? '正在移除' : '移除'}
+                              aria-label={isPending ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
+                              className="text-[var(--app-danger-text)]"
+                              icon={isPending
+                                ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+                                : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
+                            />
+                          )}
+                        />
+                      )
+                    })}
                   </div>
-                </div>
-                <SwipeModePager track={trainingTrack} index={trainingStatusIndex} className="training-operator-pager">
-                  {TRAINING_STATUS_OPTIONS.map(o => renderOperatorList(o.value))}
-                </SwipeModePager>
-              </div>
-            </section>
+                )}
 
-            <aside className="training-support-column flex min-w-0 flex-col gap-[var(--app-space-section)]">
-              {queueLoading ? (
-                <SmoothPanel className="training-queue-loading" surfaceClassName="px-6 py-12"><Loading text="正在读取养成队列..." /></SmoothPanel>
-              ) : (
-                <>
-                  <SmoothCollapse open={Boolean(currentTarget)} className="shrink-0">
-                    {currentTarget && (
-                      <Card smoothCorners padding="none" className="training-current-card">
-                        <div className="px-4 py-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold brand-chip">当前目标</span>
-                            <TruncatedText as="h3" className="min-w-0 flex-1 text-lg font-semibold text-primary" tooltip={currentTarget.operator.name} triggerClassName="flex-1 min-w-0">{currentTarget.operator.name}</TruncatedText>
-                            <span className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-soft brand-text">{currentTarget.operator.rarity}★</span>
-                          </div>
-                          <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                            <div className="h-2 overflow-hidden rounded-full surface-soft">
-                              <motion.div className="h-full rounded-full bg-[var(--app-accent)]" initial={shouldReduceMotion ? false : { width: 0 }} animate={{ width: `${currentProgress}%` }} transition={{ duration: shouldReduceMotion ? 0 : 0.6, ease: 'easeOut' }} />
-                            </div>
-                            <div className="min-w-[4ch] text-right text-sm font-bold tabular-nums brand-text">{currentProgress}%</div>
-                          </div>
-                          <div className="mt-3 grid grid-cols-3 border-y border-[var(--app-border)]">
-                            {[
-                              ['阶段', `精${currentTarget.currentElite} → 精${currentTarget.targetElite}`],
-                              ['缺口', keepNumberWithUnit(`${currentMissing.length} 种`)],
-                              ['后续', keepNumberWithUnit(`${backlogCount} 个`)],
-                            ].map(([k, v], i) => (
-                              <div key={k} className={`min-w-0 ${i ? 'border-l border-[var(--app-border)] ' : ''}px-2 py-2 text-center`}>
-                                <div className="text-xs font-medium text-tertiary">{k}</div>
-                                <div className="mt-0.5 whitespace-nowrap text-sm font-semibold tabular-nums text-primary">{v}</div>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="mt-2.5 text-xs leading-5 text-secondary">{currentMissingPreview ? `优先补：${currentMissingPreview}` : '当前目标材料已接近完成'}</div>
-                          <div className="mt-2.5"><MaterialGapList materials={currentMissing} limit={3} emptyText="当前目标材料已集齐" /></div>
-                          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(7.75rem,1fr)_auto]">
-                            <Select aria-label="计划范围" value={planMode} onChange={m => setPlanMode(m as TrainingPlanMode)} options={PLAN_MODE_OPTIONS} className="min-w-[7.75rem]" />
-                            <Button onClick={handleGeneratePlan} disabled={generatingPlan} loading={generatingPlan} loadingText="生成中" variant="primary" size="md" className="shrink-0 whitespace-nowrap" icon={<Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />}>生成计划</Button>
-                          </div>
-                        </div>
-                      </Card>
-                    )}
-                  </SmoothCollapse>
-
-                  <SmoothPanel cornerSize="compact" className="training-settings-panel">
-                    <section className="w-full px-4 py-2.5" aria-labelledby="training-automation-settings-title">
-                      <h3 id="training-automation-settings-title" className="flex min-h-11 items-center text-sm font-semibold text-primary"><CjkText>自动化设置</CjkText></h3>
-                      <div className="divide-y divide-[var(--app-border)]">
-                        {[
-                          { key: 'autoSwitch' as const, label: '自动切换', desc: '当前目标完成后继续下一个' },
-                          { key: 'notifyOnComplete' as const, label: '完成通知', desc: '养成目标完成后发送通知' },
-                        ].map(row => (
-                          <div key={row.key} className="flex min-h-12 items-center justify-between gap-4 py-2">
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium text-primary">{row.label}</div>
-                              <p className="mt-0.5 text-xs text-tertiary">{row.desc}</p>
-                            </div>
-                            <Switch compact checked={settings[row.key]} onChange={v => handleUpdateSettings({ ...settings, [row.key]: v })} label={row.label} />
-                          </div>
-                        ))}
+                <SmoothCollapse open={Boolean(plan)} className="shrink-0">
+                  {plan && (
+                    <div className="px-4 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-semibold text-primary">今日推荐 · {planFocusName}</span>
+                        <span className="shrink-0 tabular-nums text-tertiary">{keepNumberWithUnit(`约 ${plan.totalSanity || 0} 理智`)}</span>
                       </div>
-                    </section>
-                  </SmoothPanel>
-
-                  {queueError ? (
-                    <TrainingLoadError title="养成队列加载失败" description={queueError} onRetry={() => void loadQueue(true)} />
-                  ) : !queue.length ? (
-                    <SmoothPanel className="training-queue-empty" surfaceClassName="px-4 py-6">
-                      <EmptyState compact icon={<ClipboardList size={20} strokeWidth={1.8} />} title="养成队列还是空的" description="从干员列表添加目标后，这里会显示后续顺序" />
-                    </SmoothPanel>
-                  ) : (
-                    <Card smoothCorners padding="none" className="training-queue-card">
-                      <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-2.5">
-                        <h3 className="text-sm font-bold text-primary"><CjkText>后续队列</CjkText></h3>
-                        <span className="text-xs tabular-nums text-tertiary">{keepNumberWithUnit(`${upcomingQueue.length} 个待处理`)}</span>
-                      </div>
-                      {!upcomingQueue.length ? (
-                        <div className="px-4 py-4 text-sm text-secondary">当前只有一个养成目标。</div>
-                      ) : (
-                        <div className="training-queue-scroll app-single-screen-scroll app-scroll-stable divide-y divide-[var(--app-border)]">
-                          {upcomingQueue.map((item, idx) => (
-                            <div key={item.operatorId} className="px-4 py-2.5 transition-colors hover:bg-[var(--app-surface-muted)]">
-                              <div className="flex items-center gap-3">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums surface-soft text-secondary">#{idx + 2}</div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <TruncatedText as="h3" className="text-sm font-bold text-primary" tooltip={item.operator.name} triggerClassName="flex-1 min-w-0">{item.operator.name}</TruncatedText>
-                                    <span className="rounded-full px-2 py-0.5 text-xs font-bold tabular-nums brand-chip">{item.operator.rarity}★</span>
-                                  </div>
-                                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
-                                    <motion.div className="h-full rounded-full bg-[var(--app-accent)]" initial={shouldReduceMotion ? false : { width: 0 }} animate={{ width: `${item.progress}%` }} transition={{ duration: shouldReduceMotion ? 0 : 0.6, ease: 'easeOut' }} />
-                                  </div>
-                                </div>
-                                <span className="w-10 text-right text-xs font-semibold tabular-nums brand-text">{item.progress}%</span>
-                                <IconButton
-                                  onClick={() => handleRemoveFromQueue(item.operatorId)} disabled={queueMutationPending} variant="ghost" size="sm"
-                                  title={pendingOperatorIds.has(item.operatorId) ? '正在移除' : '移除'}
-                                  aria-label={pendingOperatorIds.has(item.operatorId) ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
-                                  className="text-[var(--app-danger-text)]"
-                                  icon={pendingOperatorIds.has(item.operatorId)
-                                    ? <span className="h-4 w-4 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
-                                    : <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />}
-                                />
-                              </div>
-                            </div>
+                      {previewStages.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {previewStages.map((stage, idx) => (
+                            <span key={`${stage.stage}-${idx}`} className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums brand-chip" title={stageMatSummary(stage.materials, '今日可直接推进')}>
+                              {stage.stage} ×{stage.totalTimes || 0}
+                            </span>
                           ))}
+                          {hiddenStageCount > 0 && (
+                            <span className="rounded-full px-2 py-0.5 text-xs tabular-nums surface-soft text-tertiary">+{hiddenStageCount} 关</span>
+                          )}
                         </div>
+                      ) : (
+                        <div className="mt-1.5 text-xs text-tertiary">今天没有可直接推进的养成关卡。</div>
                       )}
-                    </Card>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <Button onClick={handleApplyPlan} disabled={applyingPlan || openStageCount === 0} loading={applyingPlan} loadingText="应用中" variant="success" size="sm" icon={<Check size={14} strokeWidth={2.2} aria-hidden="true" />}>加入今日流程</Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setPlanDetailsOpen(true)}>材料与完整详情</Button>
+                      </div>
+                    </div>
                   )}
-                </>
-              )}
-            </aside>
+                </SmoothCollapse>
 
-            <aside className="training-plan-column flex min-w-0 flex-col gap-[var(--app-space-section)]" aria-label="今日刷取计划">
-              {!plan ? (
-                <SmoothPanel className="training-plan-empty" surfaceClassName="flex h-full items-center justify-center px-4 py-6">
-                  <EmptyState compact icon={<Sparkles size={20} strokeWidth={1.8} />} title="还没有刷取计划" description="添加养成目标后生成计划，即可查看今日推荐关卡" />
-                </SmoothPanel>
-              ) : (
-                <>
-                  <Card smoothCorners padding="none" className="training-plan-summary-card">
-                    <div className="px-4 py-3.5">
-                      <div className="flex flex-col gap-3">
-                        <div>
-                          <div className="text-xs font-semibold uppercase brand-text">今日流程</div>
-                          <h3 className="mt-1 text-base font-semibold text-primary"><CjkText>{planFocusName}</CjkText></h3>
-                          <div className="mt-1 text-xs leading-5 tabular-nums text-secondary">{keepNumberWithUnit(`可刷 ${openStageCount} 个关卡 · 预计 ${todayRunCount} 次 · 完整计划约 ${plan.totalSanity || 0} 理智`)}</div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button onClick={handleApplyPlan} disabled={applyingPlan || openStageCount === 0} loading={applyingPlan} loadingText="应用中" variant="success" size="sm" icon={<Check size={15} strokeWidth={2.2} aria-hidden="true" />}>加入今日流程</Button>
-                          <Button type="button" variant="outline" size="sm" onClick={() => setPlanDetailsOpen(true)}>材料与完整详情</Button>
-                        </div>
-                      </div>
+                <section className="training-settings-panel shrink-0 px-4 py-2.5" aria-labelledby="training-automation-settings-title">
+                  <h3 id="training-automation-settings-title" className="text-sm font-semibold text-primary"><CjkText>自动化设置</CjkText></h3>
+                  <div className="mt-2 grid grid-cols-2 gap-3">
+                    <div className="flex min-h-9 items-center justify-between gap-2" title="当前目标完成后继续下一个">
+                      <div className="text-xs font-medium text-primary">自动切换</div>
+                      <Switch compact checked={settings.autoSwitch} onChange={v => handleUpdateSettings({ ...settings, autoSwitch: v })} label="自动切换" />
                     </div>
-                  </Card>
+                    <div className="flex min-h-9 items-center justify-between gap-2" title="养成目标完成后发送通知">
+                      <div className="text-xs font-medium text-primary">完成通知</div>
+                      <Switch compact checked={settings.notifyOnComplete} onChange={v => handleUpdateSettings({ ...settings, notifyOnComplete: v })} label="完成通知" />
+                    </div>
+                  </div>
+                </section>
 
-                  <Card smoothCorners padding="none" className="training-stage-preview-card">
-                    <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-2.5">
-                      <h3 className="text-sm font-semibold text-primary"><CjkText>今日推荐刷图</CjkText></h3>
-                      <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums brand-chip">{keepNumberWithUnit(`${previewStages.length} 个优先`)}</span>
-                    </div>
-                    {previewStages.length ? (
-                      <div className="training-stage-scroll app-single-screen-scroll app-scroll-stable divide-y divide-[var(--app-border)]">
-                        {previewStages.map((stage, idx) => {
-                          const summary = stageMatSummary(stage.materials, '今日可直接推进')
-                          return (
-                            <div key={`${stage.stage}-${idx}`} className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-[var(--app-surface-muted)]">
-                              <div className="flex min-w-0 items-center gap-3">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-semibold tabular-nums surface-soft text-secondary">{idx + 1}</div>
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-primary">{stage.stage}</div>
-                                  <TruncatedText as="div" className="mt-0.5 text-xs text-secondary" tooltip={summary}>{summary}</TruncatedText>
-                                </div>
-                              </div>
-                              <div className="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums brand-chip">×{stage.totalTimes || 0}</div>
-                            </div>
-                          )
-                        })}
-                        {hiddenStageCount > 0 && (
-                          <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-secondary">
-                            <span>{keepNumberWithUnit(`还有 ${hiddenStageCount} 个关卡`)}</span>
-                            <Button type="button" variant="ghost" size="sm" onClick={() => setPlanDetailsOpen(true)}>查看全部</Button>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="px-4 py-6 text-sm text-secondary">今天没有可直接推进的养成关卡。</div>
-                    )}
-                  </Card>
-                </>
-              )}
-            </aside>
-          </div>
+                <div className="shrink-0 px-4 py-2.5">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                    <Select aria-label="计划范围" value={planMode} onChange={m => setPlanMode(m as TrainingPlanMode)} options={PLAN_MODE_OPTIONS} className="min-w-0" />
+                    <Button onClick={handleGeneratePlan} disabled={generatingPlan || !queue.length} loading={generatingPlan} loadingText="生成中" variant="primary" size="md" className="shrink-0 whitespace-nowrap" icon={<Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />}>生成计划</Button>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-tertiary">
+                    点击左侧干员可直接加入队列；生成计划后可一键应用到今日作战流程或查看材料合成树。
+                  </p>
+                </div>
+              </div>
+            )}
+          />
         )}
 
         <Modal isOpen={Boolean(plan) && planDetailsOpen} onClose={() => setPlanDetailsOpen(false)} title="材料、未开放关卡与计算详情" size="xl">

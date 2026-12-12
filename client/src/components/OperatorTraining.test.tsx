@@ -6,10 +6,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TrainingOperator, TrainingQueueItem, TrainingSettings } from '@/types/components'
 import OperatorTraining from './OperatorTraining'
-import { installMobileMatchMedia, swipe } from '../test/swipe'
 
 const mocks = vi.hoisted(() => ({
   getOperatorList: vi.fn(),
+  getOperatorCounts: vi.fn(),
   getAllOperators: vi.fn(),
   getOperBoxData: vi.fn(),
   getTrainingQueue: vi.fn(),
@@ -57,6 +57,7 @@ vi.mock('framer-motion', async () => {
 vi.mock('../services/api', () => ({
   API_BASE_URL: '/api',
   getOperatorList: mocks.getOperatorList,
+  getOperatorCounts: mocks.getOperatorCounts,
   getAllOperators: mocks.getAllOperators,
   getOperBoxData: mocks.getOperBoxData,
   getTrainingQueue: mocks.getTrainingQueue,
@@ -169,6 +170,7 @@ describe('OperatorTraining async interactions', () => {
       dispatchEvent: vi.fn(),
     }))
     mocks.getOperatorList.mockReset().mockResolvedValue({ success: true, data: { operators: [] } })
+    mocks.getOperatorCounts.mockReset().mockResolvedValue({ success: true, data: { trainable: 0, owned: 0, all: 0 } })
     mocks.getAllOperators.mockReset().mockResolvedValue({ success: true, data: { operators: [] } })
     mocks.getOperBoxData.mockReset().mockResolvedValue({ success: true, data: { data: [] } })
     mocks.getTrainingQueue.mockReset().mockResolvedValue({ success: true, data: { queue: [], settings } })
@@ -215,7 +217,7 @@ describe('OperatorTraining async interactions', () => {
     vi.restoreAllMocks()
   })
 
-  it('uses the dashboard workspace layout and smooth primary surfaces', async () => {
+  it('uses the unified training workspace layout and smooth primary surfaces', async () => {
     mocks.getTrainingQueue.mockResolvedValue({
       success: true,
       data: { queue: [queueItem('char_current', '阿米娅')], settings },
@@ -227,12 +229,13 @@ describe('OperatorTraining async interactions', () => {
     expect(page).not.toBeNull()
     expect(page?.classList.contains('ios-borderless-cards')).toBe(true)
     expect(container.querySelector('.app-page-header.is-mobile-inline')).not.toBeNull()
+    expect(container.querySelector('.training-workspace-grid')).not.toBeNull()
     expect(container.querySelector('.training-operator-column')).not.toBeNull()
-    expect(container.querySelector('.training-support-column')).not.toBeNull()
+    expect(container.querySelector('.training-queue-column')).not.toBeNull()
     await waitFor(() => {
-      expect(container.querySelector('.training-current-card[data-smooth-corners="true"]')).not.toBeNull()
+      expect(container.querySelector('.training-queue-card[data-smooth-corners="true"]')).not.toBeNull()
     })
-    expect(container.querySelector('.training-settings-panel[data-smooth-corners="true"]')).not.toBeNull()
+    expect(container.querySelector('.training-settings-panel')).not.toBeNull()
   })
 
   it('shows retryable errors instead of empty states when initial reads fail', async () => {
@@ -270,10 +273,13 @@ describe('OperatorTraining async interactions', () => {
     await renderComponent()
     const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索干员名称"]')
     const rarity = container.querySelector<HTMLSelectElement>('select[aria-label="稀有度"]')
+    const scope = container.querySelector<HTMLSelectElement>('select[aria-label="干员范围"]')
     const planModeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="计划范围"]')
     expect(search?.closest('[data-glass-host]')?.className).toContain('app-glass-input')
     expect(rarity?.className).toContain('app-native-control')
     expect(rarity?.querySelectorAll('option')).toHaveLength(4)
+    expect(scope?.className).toContain('app-native-control')
+    expect(scope?.querySelectorAll('option')).toHaveLength(3)
     expect(planModeSelect?.className).toContain('app-native-control')
     expect(planModeSelect?.querySelectorAll('option')).toHaveLength(2)
     expect(switchByLabel('自动切换')).not.toBeNull()
@@ -283,57 +289,49 @@ describe('OperatorTraining async interactions', () => {
     expect(settingsPanel?.querySelector('details')).toBeNull()
     expect(settingsPanel?.querySelector('summary')).toBeNull()
     expect(settingsHeading?.tagName).toBe('H3')
-    expect(settingsHeading?.className).toContain('min-h-11')
   })
 
-  it('uses the shared liquid segment control for operator scope', async () => {
+  it('switches the operator scope using the unified scope selector', async () => {
+    const user = userEvent.setup()
+    mocks.getOperatorCounts.mockResolvedValue({
+      success: true,
+      data: { trainable: 3, owned: 10, all: 20 },
+    })
     await renderComponent()
 
-    const toolbar = container.querySelector<HTMLElement>('[role="radiogroup"][aria-label="干员范围"]')
-    expect(toolbar).not.toBeNull()
-    expect(toolbar?.closest('.training-status-shell')).not.toBeNull()
+    const scopeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="干员范围"]')
+    expect(scopeSelect).not.toBeNull()
+    expect(scopeSelect?.value).toBe('trainable')
 
-    const buttons = Array.from(
-      toolbar?.querySelectorAll<HTMLButtonElement>(':scope > [role="radio"]') ?? [],
-    )
-    expect(buttons).toHaveLength(3)
-    expect(buttons.every(button => button.getAttribute('role') === 'radio')).toBe(true)
-    expect(buttons[0]?.getAttribute('aria-label')).toMatch(/^可养成，(数量读取中|\d+ 名)$/)
-    expect(buttons[0]?.getAttribute('aria-checked')).toBe('true')
+    await user.selectOptions(scopeSelect!, 'owned')
+    await waitFor(() => expect(scopeSelect?.value).toBe('owned'))
+    expect(container.textContent).toContain('还没有已拥有干员')
 
-    const allButton = buttons.find(button => button.textContent?.includes('全部'))
-    expect(allButton).toBeDefined()
-    // The segmented control selects through its native click listener; jsdom's
-    // zero-size layout makes userEvent's pointer simulation suppress it.
-    fireEvent.click(allButton!)
-
-    await waitFor(() => expect(allButton?.getAttribute('aria-checked')).toBe('true'))
-    expect(buttons[0]?.getAttribute('aria-checked')).toBe('false')
-
-    fireEvent.keyDown(allButton!, { key: 'ArrowLeft', bubbles: true })
-    fireEvent.keyDown(buttons[1]!, { key: 'ArrowLeft', bubbles: true })
-    await flush()
-
-    expect(buttons[0]?.getAttribute('aria-checked')).toBe('true')
-    expect(document.activeElement).toBe(buttons[0])
+    await user.selectOptions(scopeSelect!, 'all')
+    await waitFor(() => expect(scopeSelect?.value).toBe('all'))
+    expect(container.textContent).toContain('没有干员数据')
   })
 
-  it('switches the operator scope with a horizontal swipe', async () => {
-    installMobileMatchMedia()
+  it('reorders elite queue items with the shared up and down controls', async () => {
+    const user = userEvent.setup()
+    const first = queueItem('char_first', '阿米娅')
+    const second = queueItem('char_second', '能天使')
+    let currentQueue = [first, second]
+    mocks.getTrainingQueue.mockImplementation(async () => ({
+      success: true,
+      data: { queue: [...currentQueue], settings },
+    }))
+    mocks.updateTrainingQueueOrder.mockImplementation(async (ids: string[]) => {
+      currentQueue = ids.map(id => currentQueue.find(item => item.operatorId === id)!)
+      return { success: true }
+    })
+
     await renderComponent()
+    const moveDownButton = container.querySelector<HTMLButtonElement>('button[aria-label="下移阿米娅"]')
+    expect(moveDownButton).not.toBeNull()
+    await user.click(moveDownButton!)
 
-    const toolbar = container.querySelector<HTMLElement>('[role="radiogroup"][aria-label="干员范围"]')
-    const buttons = Array.from(
-      toolbar?.querySelectorAll<HTMLButtonElement>(':scope > [role="radio"]') ?? [],
-    )
-    expect(buttons[0]?.getAttribute('aria-checked')).toBe('true')
-
-    await swipe(container.querySelector<HTMLElement>('.training-operator-column')!, 240, 200, 120, 204)
-    await flush()
-
-    await waitFor(() => expect(buttons[1]?.getAttribute('aria-checked')).toBe('true'))
-    expect(container.querySelector('.swipe-mode-slide:not([aria-hidden="true"])')?.textContent)
-      .toContain('还没有已拥有干员')
+    await waitFor(() => expect(mocks.updateTrainingQueueOrder).toHaveBeenCalledWith(['char_second', 'char_first']))
   })
 
   it('serializes settings writes so an older response cannot overwrite the latest value on disk', async () => {
@@ -372,9 +370,8 @@ describe('OperatorTraining async interactions', () => {
     mocks.addToTrainingQueue.mockReturnValueOnce(addRequest.promise)
 
     await renderComponent()
-    const addButton = Array.from(document.querySelectorAll('button'))
-      .find(button => button.textContent?.trim() === '添加') as HTMLButtonElement | undefined
-    expect(addButton).toBeDefined()
+    const addButton = container.querySelector<HTMLButtonElement>('button[aria-label="能天使，加入养成队列"]')
+    expect(addButton).not.toBeNull()
 
     await waitFor(() => expect(addButton?.disabled).toBe(false))
 
@@ -467,8 +464,7 @@ describe('OperatorTraining async interactions', () => {
     mocks.addToTrainingQueue.mockResolvedValue({ success: true })
 
     await renderComponent()
-    const addButton = Array.from(document.querySelectorAll('button'))
-      .find(button => button.textContent?.trim() === '添加') as HTMLButtonElement | undefined
+    const addButton = container.querySelector<HTMLButtonElement>('button[aria-label="能天使，加入养成队列"]')
     await waitFor(() => expect(addButton?.disabled).toBe(false))
     await user.click(addButton!)
 
@@ -495,8 +491,7 @@ describe('OperatorTraining async interactions', () => {
     mocks.addToTrainingQueue.mockResolvedValue({ success: true })
 
     await renderComponent()
-    const addButton = Array.from(document.querySelectorAll('button'))
-      .find(button => button.textContent?.trim() === '添加') as HTMLButtonElement | undefined
+    const addButton = container.querySelector<HTMLButtonElement>('button[aria-label="能天使，加入养成队列"]')
     await waitFor(() => expect(addButton?.disabled).toBe(false))
     await user.click(addButton!)
 
@@ -515,7 +510,8 @@ describe('OperatorTraining async interactions', () => {
     const buttons = Array.from(toolbar?.querySelectorAll<HTMLButtonElement>(':scope > [role="radio"]') ?? [])
     expect(buttons).toHaveLength(2)
     expect(buttons[0]?.getAttribute('aria-checked')).toBe('true')
-    expect(container.textContent).toContain('添加干员')
+    expect(container.textContent).toContain('添加养成目标')
+    expect(container.querySelector('.training-workspace-grid')).not.toBeNull()
 
     // The segmented control selects through its native click listener; jsdom's
     // zero-size layout makes userEvent's pointer simulation suppress it.
@@ -523,9 +519,10 @@ describe('OperatorTraining async interactions', () => {
     await waitFor(() => expect(buttons[1]?.getAttribute('aria-checked')).toBe('true'))
     expect(container.textContent).toContain('添加专精目标')
     expect(container.textContent).toContain('自动专精')
+    expect(container.querySelector('.training-workspace-grid')).not.toBeNull()
 
     fireEvent.click(buttons[0]!)
-    await waitFor(() => expect(container.textContent).toContain('添加干员'))
+    await waitFor(() => expect(container.textContent).toContain('添加养成目标'))
   })
 
   it('removes the local item and warns when a successful delete cannot be refreshed', async () => {
