@@ -14,13 +14,13 @@ import { CheckboxField, GlassSelectWithFill } from '@/components/common/fields'
 import { GlassDateReel } from '@/components/glass'
 import {
   SpringCard,
-  SpringItem,
   SpringLayoutGroup,
   SpringPanelTransition,
   SpringPresence,
   SpringReflow,
   useBreakpointReflowKey,
   useSpringTransition,
+  useWindowResizing,
 } from '@/components/motion'
 import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
@@ -614,6 +614,7 @@ export default function AutomationTasks() {
     if (id) runResultById.set(id, r)
   }
   const shouldReduceMotion = useReducedMotion()
+  const isWindowResizing = useWindowResizing()
   const workspaceReflowKey = useBreakpointReflowKey()
   const snappyTransition = useSpringTransition('snappy')
   const reflowTransition = useSpringTransition('reflow')
@@ -1345,25 +1346,31 @@ export default function AutomationTasks() {
                   ) : !taskFlow.length ? (
                     <EmptyState className="automation-sequence-empty" compact icon={<ListPlus size={20} strokeWidth={1.8} />} title="流程为空" description="使用下方入口添加任务" />
                   ) : (
-                    <div className="automation-sequence-list">
-                      {taskFlow.map((task, index) => {
-                        const isCur = isRunning && currentStep === index
-                        const rr = runResultById.get(task.id)
-                        const raw = typeof rr?.state === 'string' ? rr.state : typeof rr?.status === 'string' ? rr.status : null
-                        const settled = raw === 'success' || raw === 'failed' || raw === 'skipped' || raw === 'stopped' ? raw : null
-                        const state = settled || (isCur ? 'running' : isRunning && task.enabled && currentStep > index ? 'completed' : 'idle')
-                        const isDone = state !== 'idle' && state !== 'running'
-                        const label = state === 'failed' ? '失败' : state === 'skipped' ? '已跳过' : state === 'stopped' ? '已终止' : state === 'running' ? '正在执行' : state === 'completed' ? '已完成' : task.description
-                        const isSel = activeTaskId === task.id
-                        return (
-                          <motion.div
-                            key={task.id} layout={!shouldReduceMotion && draggedIndex === null}
-                            transition={reflowTransition}
-                            ref={n => { if (n) sequenceItemRefs.current.set(task.id, n); else sequenceItemRefs.current.delete(task.id) }}
-                            className={`automation-sequence-item${isSel ? ' is-selected' : ''}${isCur ? ' is-current' : ''}${isDone ? ' is-completed' : ''}${!task.enabled ? ' is-disabled' : ''}${draggedIndex === index ? ' is-dragging' : ''}`}
-                            data-selected={isSel ? 'true' : 'false'} data-execution-state={isCur ? 'running' : isDone ? 'completed' : 'idle'}
-                            onPointerDown={e => { if (e.pointerType !== 'touch' && !(e.target as HTMLElement).closest('[data-drag-ignore]')) handleSortPointerDown(e, task.id) }}
-                          >
+                    <SpringLayoutGroup id="automation-sequence-list" inherit={false}>
+                      <div className="automation-sequence-list">
+                        <AnimatePresence initial={false}>
+                        {taskFlow.map((task, index) => {
+                          const isCur = isRunning && currentStep === index
+                          const rr = runResultById.get(task.id)
+                          const raw = typeof rr?.state === 'string' ? rr.state : typeof rr?.status === 'string' ? rr.status : null
+                          const settled = raw === 'success' || raw === 'failed' || raw === 'skipped' || raw === 'stopped' ? raw : null
+                          const state = settled || (isCur ? 'running' : isRunning && task.enabled && currentStep > index ? 'completed' : 'idle')
+                          const isDone = state !== 'idle' && state !== 'running'
+                          const label = state === 'failed' ? '失败' : state === 'skipped' ? '已跳过' : state === 'stopped' ? '已终止' : state === 'running' ? '正在执行' : state === 'completed' ? '已完成' : task.description
+                          const isSel = activeTaskId === task.id
+                          return (
+                            <motion.div
+                              key={task.id}
+                              layout={!shouldReduceMotion && draggedIndex === null && !isWindowResizing ? 'position' : false}
+                              initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -16 }}
+                              transition={reflowTransition}
+                              ref={n => { if (n) sequenceItemRefs.current.set(task.id, n); else sequenceItemRefs.current.delete(task.id) }}
+                              className={`automation-sequence-item${isSel ? ' is-selected' : ''}${isCur ? ' is-current' : ''}${isDone ? ' is-completed' : ''}${!task.enabled ? ' is-disabled' : ''}${draggedIndex === index ? ' is-dragging' : ''}`}
+                              data-selected={isSel ? 'true' : 'false'} data-execution-state={isCur ? 'running' : isDone ? 'completed' : 'idle'}
+                              onPointerDown={e => { if (e.pointerType !== 'touch' && !(e.target as HTMLElement).closest('[data-drag-ignore]')) handleSortPointerDown(e, task.id) }}
+                            >
                             <button type="button" onPointerDown={e => handleSortPointerDown(e, task.id)} onKeyDown={e => handleSortKeyDown(e, task.id)} className={`automation-sequence-drag touch-none${isRunning ? ' is-placeholder' : ''}`} title={isRunning ? '执行期间不能排序' : '拖动排序，或使用上下方向键调整'} aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`} disabled={isRunning}><GripVertical size={15} strokeWidth={1.8} /></button>
                             <button type="button" className="automation-sequence-select" onPointerDown={() => { suppressSelectClickRef.current = false }} onClick={() => { if (suppressSelectClickRef.current) { suppressSelectClickRef.current = false; return }; selectTaskForEditing(task.id) }} aria-controls="automation-task-editor" aria-pressed={isSel} aria-current={isCur ? 'step' : undefined}>
                               <span className="automation-sequence-node" aria-hidden="true">
@@ -1393,10 +1400,12 @@ export default function AutomationTasks() {
                             ) : !isCur ? (
                               <button type="button" onClick={() => removeTaskFromFlow(index)} disabled={isRunning} className="automation-sequence-delete min-h-11 min-w-11" data-drag-ignore title="删除任务" aria-label={`删除${task.name}`}><Trash2 size={14} strokeWidth={1.9} /></button>
                             ) : null}
-                          </motion.div>
-                        )
-                      })}
-                    </div>
+                            </motion.div>
+                          )
+                        })}
+                        </AnimatePresence>
+                      </div>
+                    </SpringLayoutGroup>
                   )}
                 </Skeleton>
 
@@ -1683,12 +1692,12 @@ export default function AutomationTasks() {
                                             const cur = toStringArray(task.params[field.key])
                                             const oid = `${fid}-${f.value}`
                                             return (
-                                              <SpringItem key={f.value} className="min-w-0" layoutDependency={workspaceReflowKey}>
+                                              <div key={f.value} className="min-w-0">
                                                 <label htmlFor={oid} className="group flex min-h-11 cursor-pointer items-center space-x-1 text-sm text-secondary">
                                                   <CheckboxField id={oid} checked={cur.includes(f.value)} onChange={v => updateTaskParam(index, field.key, v ? [...cur, f.value] : cur.filter(x => x !== f.value))} disabled={dis} />
                                                   <span className="group-hover:text-[var(--app-accent)] transition-colors">{f.label}</span>
                                                 </label>
-                                              </SpringItem>
+                                              </div>
                                             )
                                           })}
                                         </div>
@@ -1744,9 +1753,9 @@ export default function AutomationTasks() {
                                     {fieldBody}
                                   </SpringPresence>
                                 ) : (
-                                  <SpringReflow key={field.key} className={`automation-param-field is-${field.type} is-${span}`} layoutDependency={workspaceReflowKey}>
+                                  <div key={field.key} className={`automation-param-field is-${field.type} is-${span}`}>
                                     {fieldBody}
-                                  </SpringReflow>
+                                  </div>
                                 )
                               })}
                             </div>

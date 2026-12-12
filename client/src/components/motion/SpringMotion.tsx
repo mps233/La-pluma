@@ -84,10 +84,9 @@ const PRESENCE_PRESETS: Record<SpringPresencePreset, PresenceStates> = {
     baseStyle: { display: 'inline-block', overflow: 'hidden', whiteSpace: 'nowrap' },
   },
   collapse: {
-    initial: { opacity: 0, height: 0 },
-    animate: { opacity: 1, height: 'auto' },
-    exit: { opacity: 0, height: 0 },
-    baseStyle: { overflow: 'hidden' },
+    initial: { opacity: 0, height: 0, overflow: 'hidden' },
+    animate: { opacity: 1, height: 'auto', transitionEnd: { overflow: 'visible' } },
+    exit: { opacity: 0, height: 0, overflow: 'hidden' },
   },
 }
 
@@ -236,18 +235,21 @@ export function SpringPanelTransition({
   initial = false,
 }: SpringPanelTransitionProps) {
   const reduced = Boolean(useReducedMotion())
-  const transition = resolveSpringTransition(spring, reduced)
+  const enterTransition = resolveSpringTransition(spring, reduced)
+  const exitTransition = reduced
+    ? { duration: 0.01 }
+    : { duration: 0.08, ease: [0.4, 0, 1, 1] as const }
 
   return (
-    <AnimatePresence initial={initial} mode="popLayout">
+    <AnimatePresence initial={initial} mode="wait">
       <motion.div
         key={panelKey}
         className={className}
         style={style}
-        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.992 }}
-        animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.992 }}
-        transition={transition}
+        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+        animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
+        exit={reduced ? { opacity: 0, transition: exitTransition } : { opacity: 0, y: -4, transition: exitTransition }}
+        transition={enterTransition}
       >
         {children}
       </motion.div>
