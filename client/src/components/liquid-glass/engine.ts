@@ -1693,6 +1693,8 @@ function createEngine(): GlassEngine | null {
     set('uOutlineWidth', outlined / unit)
     set('uBorderAlpha', clamp(m.borderAlpha ?? 1))
     const { aim, mix: lightMix } = aimOf(m)
+    const prevBounds = viewBounds.get(v)
+    viewBounds.set(v, { cx: m.screenX + m.bodyX, cy: m.screenY, hx: m.hx, hy: m.hy, near: prevBounds?.near ?? false })
     set('uLightDir', Math.cos(aim), Math.sin(aim))
     set('uLightMix', lightMix)
     const glow = m.glow ?? flashOf(v)
@@ -1817,6 +1819,16 @@ function createEngine(): GlassEngine | null {
     coasting = true
     requestAnimationFrame(coast)
   }
+  const POINTER_PROXIMITY_PAD = 96
+  const viewBounds = new Map<GlassView, { cx: number; cy: number; hx: number; hy: number; near: boolean }>()
+  const isPointerNear = (b: { cx: number; cy: number; hx: number; hy: number }) =>
+    pointer.active
+    && Math.abs(pointer.x - b.cx) <= b.hx + POINTER_PROXIMITY_PAD
+    && Math.abs(pointer.y - b.cy) <= b.hy + POINTER_PROXIMITY_PAD
+  const isHiddenActivity = (v: GlassView) => {
+    const h = hostOf(v)
+    return Boolean(h && h.offsetParent === null && h.closest('.la-pluma-content') !== null)
+  }
   let raf = 0
   let last = 0
   let windowResizing = false
@@ -1828,13 +1840,26 @@ function createEngine(): GlassEngine | null {
     const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
     last = now
     const still = reduced.matches
+    let anyProximity = false
+    for (const v of views) {
+      if (!v.visible || isHiddenActivity(v)) continue
+      const b = viewBounds.get(v)
+      if (!b || b.near || isPointerNear(b)) {
+        anyProximity = true
+        break
+      }
+    }
     const target = pointer.active && !still ? 1 : 0
     const before = pointer.mix
-    pointer.mix += (target - pointer.mix) * Math.min(1, dt * 6)
-    if (Math.abs(pointer.mix - target) < 0.002) pointer.mix = target
+    if (anyProximity) {
+      pointer.mix += (target - pointer.mix) * Math.min(1, dt * 6)
+      if (Math.abs(pointer.mix - target) < 0.002) pointer.mix = target
+    } else {
+      pointer.mix = target
+    }
     const relight = pointer.moved || pointer.mix !== before
     pointer.moved = false
-    let running = pointer.mix !== target
+    let running = anyProximity && pointer.mix !== target
     busy = ranLast || running
     if (stepDrivers(dt)) running = busy = true
     const melting = COHESION.on
@@ -1849,18 +1874,24 @@ function createEngine(): GlassEngine | null {
     let regroup = meltsChanged
     meltsChanged = false
     for (const v of views) {
-      const stepped = v.step(dt, still)
-      const pulled = stepPull(v, dt, still)
+      const hidden = !v.visible || isHiddenActivity(v)
+      const stepped = hidden ? false : v.step(dt, still)
+      const pulled = hidden ? false : stepPull(v, dt, still)
       const moving = stepped || pulled
-      const lit = stepLight(v, dt, still)
-      const flashing = stepFlash(v, dt, still)
+      const lit = hidden ? false : stepLight(v, dt, still)
+      const flashing = hidden ? false : stepFlash(v, dt, still)
       const glowing = lit || flashing
       if (moving || glowing) running = busy = true
       const melts = melting && v.button === true
-      if (melts && v.visible !== shownButtons.has(v)) regroup = true
-      if (!v.visible) continue
+      if (melts && !hidden !== shownButtons.has(v)) regroup = true
+      if (hidden) continue
+      const b = viewBounds.get(v)
+      const nearNow = b ? isPointerNear(b) : false
+      const wasNear = b ? b.near : false
+      const viewRelight = relight && (!b || nearNow || wasNear)
+      if (b) b.near = nearNow
       const again = v.repaint === true
-      if (moving || glowing || v.dirty || again || relight) {
+      if (moving || glowing || v.dirty || again || viewRelight) {
         const refresh = v.dirty
         v.dirty = false
         v.repaint = false
@@ -1909,6 +1940,17 @@ function createEngine(): GlassEngine | null {
       pointer.x = e.clientX
       pointer.y = e.clientY
       pointer.active = true
+      if (windowResizing || reduced.matches) return
+      let shouldWake = false
+      for (const v of views) {
+        if (!v.visible || isHiddenActivity(v)) continue
+        const b = viewBounds.get(v)
+        if (!b || b.near || isPointerNear(b)) {
+          shouldWake = true
+          break
+        }
+      }
+      if (!shouldWake) return
       pointer.moved = true
       wake()
     },
@@ -1916,6 +1958,14 @@ function createEngine(): GlassEngine | null {
   )
   document.documentElement.addEventListener('pointerleave', () => {
     pointer.active = false
+    let hadNear = false
+    for (const b of viewBounds.values()) {
+      if (b.near) {
+        hadNear = true
+        break
+      }
+    }
+    if (!hadNear) return
     pointer.moved = true
     wake()
   })
@@ -2146,6 +2196,7 @@ function createEngine(): GlassEngine | null {
       if (host && p.scaled) host.style.scale = ''
     }
     pulls.clear()
+    viewBounds.clear()
     startCoast()
     engine = undefined
   })
@@ -2157,6 +2208,7 @@ function createEngine(): GlassEngine | null {
     },
     remove: (v) => {
       views.delete(v)
+      viewBounds.delete(v)
       lights.delete(v)
       flashes.delete(v)
       if (v.button === true) {

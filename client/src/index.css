@@ -71,7 +71,7 @@
 }
 html[data-window-resizing='true'] :is(.app-card, .surface-panel, .surface-panel-hover, .app-card-smooth-surface, .smooth-panel-surface, .swipe-mode-viewport) { transition: none !important; }
 html[data-window-resizing='true'] :is(.app-card-smooth-surface, .smooth-panel-surface) { clip-path: none !important; border-radius: inherit; }
-html[data-window-resizing='true'] :is(.status-border-beam.is-active::after, .floating-status-dot.is-pulsing) { animation-play-state: paused !important; }
+html[data-window-resizing='true'] :is(.status-border-beam.is-active::after, .floating-status-dot.is-pulsing::after) { animation-play-state: paused !important; }
 html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host { -webkit-mask-image: none !important; mask-image: none !important; }
 .app-loading > .app-activity-indicator { color: var(--app-accent-strong) !important; }
 .maa-item-icon { clip-path: circle(50%); }
@@ -307,9 +307,9 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .brand-action:active:not(:disabled) { background: var(--app-accent-pressed); color: var(--app-button-primary-text); }
   .brand-chip { background: var(--app-accent-soft); color: var(--app-accent-strong); box-shadow: inset 0 0 0 1px var(--app-accent-border); }
   .dark .brand-chip { color: var(--app-accent-strong); }
-  .surface-panel { background: var(--app-surface-solid); box-shadow: 0 0 0 1px var(--app-border), 0 1px 3px color-mix(in srgb, var(--la-navy-950) 5%, transparent), 0 14px 40px color-mix(in srgb, var(--la-navy-950) 5%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .dark .surface-panel { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 6%, transparent), 0 0 0 1px var(--app-border), 0 16px 40px color-mix(in srgb, var(--la-shadow-dark) 30%, transparent); }
-  .smooth-panel-shell { display: flex; min-width: 0; border-radius: var(--app-continuous-radius); overflow: visible; }
+  .surface-panel { background: var(--app-surface-solid); box-shadow: 0 0 0 1px var(--app-border), var(--app-shadow-card); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .dark .surface-panel { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 6%, transparent), 0 0 0 1px var(--app-border), var(--app-shadow-card); }
+  .smooth-panel-shell { display: flex; min-width: 0; border-radius: var(--app-continuous-radius); overflow: visible; contain: layout style; }
   .smooth-panel-shell.smooth-panel-compact { border-radius: var(--app-continuous-radius-compact); }
   .smooth-panel-shell.surface-panel { border: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .smooth-panel-surface { position: relative; box-sizing: border-box; width: 100%; min-width: 0; flex: 1 1 auto; align-self: stretch; overflow: hidden; border: 1px solid var(--app-border); border-radius: inherit; background: var(--app-surface-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -387,10 +387,10 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-flow-glow-shell { container: dashboard-flow / inline-size; position: relative; isolation: isolate; border-radius: var(--app-radius-lg); }
   .dashboard-flow-glow-shell::before { content: ''; position: absolute; inset: 4px; z-index: 0; border-radius: calc(var(--app-radius-lg) - 4px); background: radial-gradient( ellipse 52% 68% at top left, color-mix(in srgb, var(--app-accent) 24%, transparent) 0%, color-mix(in srgb, var(--app-accent) 12%, transparent) 44%, transparent 76% ); filter: blur(12px); opacity: 0.2; transform: translate(-4px, -4px); pointer-events: none; }
   .dark .dashboard-flow-glow-shell::before { opacity: 0.26; }
-  .dashboard-flow-card { position: relative; z-index: 1; overflow: hidden; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 72%, transparent), 0 24px 56px color-mix(in srgb, var(--la-navy-950) 9%, transparent); }
+  .dashboard-flow-card { position: relative; z-index: 1; overflow: hidden; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 72%, transparent), var(--app-shadow-card); }
   .dashboard-flow-card::before, .dashboard-flow-card > .app-card-smooth-surface::before { content: ''; position: absolute; inset: 0; z-index: 2; padding: 1px; border-radius: inherit; background: radial-gradient( ellipse 48% 62% at top left, color-mix(in srgb, var(--app-accent) 28%, var(--app-border)) 0%, color-mix(in srgb, var(--app-accent) 14%, var(--app-border)) 48%, var(--app-border) 100% ); -webkit-mask: linear-gradient(var(--la-black) 0 0) content-box, linear-gradient(var(--la-black) 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
   .dashboard-flow-card[data-smooth-corners='true']::before { display: none; }
-  .dark .dashboard-flow-card { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 6%, transparent), 0 26px 64px color-mix(in srgb, var(--la-shadow-dark) 42%, transparent); }
+  .dark .dashboard-flow-card { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 6%, transparent), var(--app-shadow-card); }
   .dashboard-flow-hero { position: relative; --flow-hero-tint: var(--app-accent); background: radial-gradient( ellipse 72% 115% at 8% 0%, color-mix(in srgb, var(--flow-hero-tint) 9%, transparent) 0%, transparent 68% ); border-bottom: 0; }
   .dashboard-flow-hero::after { content: ""; position: absolute; right: 1.25rem; bottom: 0; left: 1.25rem; height: 1px; background: linear-gradient( 90deg, transparent 0%, var(--app-border) 10%, var(--app-border) 90%, transparent 100% ); pointer-events: none; }
   .dashboard-flow-hero.is-running { --flow-hero-tint: var(--app-success); }
@@ -624,7 +624,8 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   }
   .app-glass-button.is-loading:disabled { cursor: progress !important; opacity: 1 !important; }
   .theme-toggle-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; }
-  .floating-status-dot.is-pulsing { animation: app-status-pulse 2s ease-out infinite; }
+  .floating-status-dot.is-pulsing { position: relative; }
+  .floating-status-dot.is-pulsing::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, rgb(var(--status-pulse-rgb)) 68%, transparent); pointer-events: none; animation: app-status-pulse 2s ease-out infinite; will-change: transform, opacity; }
   .floating-status-overlay { position: fixed; z-index: var(--app-z-sticky); top: calc( var(--app-safe-area-top) + var(--app-navbar-height) + var(--app-space-3) ); right: max(0.75rem, env(safe-area-inset-right)); display: flex; justify-content: flex-end; max-width: calc(100vw - 1.5rem); border-radius: var(--app-radius-pill); background: var(--app-surface-solid); box-shadow: var(--app-shadow-floating); pointer-events: none; animation: app-floating-status-dock 160ms cubic-bezier(0.22, 1, 0.36, 1); }
   @keyframes app-floating-status-dock {
     from { opacity: 0; transform: translateY(-0.375rem); }
@@ -645,12 +646,12 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
   @keyframes app-status-pulse {
-    0% { box-shadow: 0 0 0 0 color-mix(in srgb, rgb(var(--status-pulse-rgb)) 70%, transparent); }
-    70% { box-shadow: 0 0 0 4px transparent; }
-    100% { box-shadow: 0 0 0 0 transparent; }
+    0% { transform: scale(1); opacity: 0.72; }
+    70% { transform: scale(2.2); opacity: 0; }
+    100% { transform: scale(2.2); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .app-pop-in, .pwa-install-prompt, .pwa-install-entry, .pwa-update-chip, .floating-status-dot, .floating-status-overlay { animation: none; }
+    .app-pop-in, .pwa-install-prompt, .pwa-install-entry, .pwa-update-chip, .floating-status-dot, .floating-status-dot::after, .floating-status-overlay { animation: none; }
   }
   .app-tooltip { position: fixed; z-index: var(--app-z-popover); max-width: min(16rem, calc(100vw - 1rem)); padding: 0.375rem 0.625rem; border: 1px solid var(--app-border-strong); border-radius: var(--app-radius-md); background: var(--app-surface-solid); color: var(--app-text); font-size: var(--app-font-caption); font-weight: 500; line-height: 1.4; text-align: center; box-shadow: var(--app-shadow-floating); pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity var(--app-duration-base) var(--app-ease-standard), transform var(--app-duration-base) var(--app-ease-standard); }
   .app-tooltip.is-visible { opacity: 1; transform: translateY(0); }
@@ -1401,7 +1402,7 @@ html.la-pluma-standalone, html.la-pluma-standalone body, html.la-pluma-standalon
 .la-pluma-brand:focus-visible { outline: 2px solid var(--app-focus-ring-soft); outline-offset: 2px; }
 .la-pluma-brand-mark { width: 2.25rem; height: 2.25rem; object-fit: contain; }
 .la-pluma-navbar-title { margin: 0; color: var(--app-text) !important; font-size: 1rem !important; font-weight: 700 !important; line-height: 1.2; }
-.la-pluma-navbar-title-icon { display: none; width: 2.375rem; height: 2.375rem; flex: none; align-items: center; justify-content: center; border-radius: var(--app-radius-lg); background: linear-gradient(160deg, color-mix(in srgb, var(--la-white) 92%, transparent) 0%, color-mix(in srgb, var(--la-white) 72%, var(--app-bg)) 100%); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); color: var(--app-text); box-shadow: inset 0 1px 0 0 color-mix(in srgb, var(--la-white) 96%, transparent), inset 0 -0.5px 0 0 color-mix(in srgb, var(--la-gray-800) 8%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--la-gray-800) 10%, transparent), 0 4px 12px -3px color-mix(in srgb, var(--la-navy-950) 12%, transparent), 0 1px 3px -1px color-mix(in srgb, var(--la-navy-950) 6%, transparent); }
+.la-pluma-navbar-title-icon { display: none; width: 2.375rem; height: 2.375rem; flex: none; align-items: center; justify-content: center; border-radius: var(--app-radius-lg); background: linear-gradient(160deg, color-mix(in srgb, var(--la-white) 92%, transparent) 0%, color-mix(in srgb, var(--la-white) 72%, var(--app-bg)) 100%); color: var(--app-text); box-shadow: inset 0 1px 0 0 color-mix(in srgb, var(--la-white) 96%, transparent), inset 0 -0.5px 0 0 color-mix(in srgb, var(--la-gray-800) 8%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--la-gray-800) 10%, transparent), 0 4px 12px -3px color-mix(in srgb, var(--la-navy-950) 12%, transparent), 0 1px 3px -1px color-mix(in srgb, var(--la-navy-950) 6%, transparent); }
 html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, color-mix(in srgb, var(--la-slate-100) 13%, var(--la-slate-900)) 0%, color-mix(in srgb, var(--la-slate-900) 82%, transparent) 100%); box-shadow: inset 0 1px 0 0 color-mix(in srgb, var(--la-slate-100) 22%, transparent), inset 0 -0.5px 0 0 color-mix(in srgb, var(--la-shadow-dark) 44%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--la-slate-100) 14%, transparent), 0 6px 16px -4px color-mix(in srgb, var(--la-shadow-dark) 52%, transparent); }
 .la-pluma-navbar-left, .la-pluma-navbar-actions { display: flex; align-items: center; min-width: 0; }
 .la-pluma-navbar-actions { gap: 0; }
@@ -1523,7 +1524,7 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
 .la-pluma-sidebar-icon { display: inline-flex; width: 1.5rem; height: 1.5rem; flex: 0 0 1.5rem; align-items: center; justify-content: center; border-radius: var(--app-radius-xs); background: transparent; color: var(--app-text-muted); box-shadow: none; }
 .la-pluma-app .la-pluma-sidebar-item[data-active] .la-pluma-sidebar-icon { background: transparent; color: var(--la-white); box-shadow: none; filter: drop-shadow(0 0.5px 0.5px color-mix(in srgb, var(--la-navy-900) 18%, transparent)); }
 .la-pluma-sidebar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.la-pluma-scroll-host { min-width: 0; height: calc(var(--la-pluma-viewport-height) - var(--app-navbar-height) - var(--app-safe-area-top)); min-height: calc(var(--la-pluma-viewport-height) - var(--app-navbar-height) - var(--app-safe-area-top)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: calc( var(--la-pluma-tabbar-reserved-height) + var(--app-space-page) ); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.la-pluma-scroll-host { min-width: 0; height: calc(var(--la-pluma-viewport-height) - var(--app-navbar-height) - var(--app-safe-area-top)); min-height: calc(var(--la-pluma-viewport-height) - var(--app-navbar-height) - var(--app-safe-area-top)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; contain: layout style; scroll-padding-bottom: calc( var(--la-pluma-tabbar-reserved-height) + var(--app-space-page) ); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .la-pluma-scroll-host::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .la-pluma-content { min-width: 0; padding-top: var(--app-space-page); padding-bottom: var(--app-space-page); }
 .la-pluma-tabbar { display: none; z-index: var(--app-z-tabbar); pointer-events: none; }
@@ -1552,8 +1553,8 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
 .la-pluma-app .app-page-title { color: var(--app-text); font-size: 1.875rem; font-weight: 700; letter-spacing: 0; line-height: 1.15; }
 .la-pluma-app .app-page-subtitle { color: var(--app-text-muted); }
 .la-pluma-app .app-page-header-icon { border-radius: 0; background: transparent; color: var(--app-text-muted); box-shadow: none; }
-.la-pluma-app .app-card, .la-pluma-app .surface-panel { margin: 0; border: 1px solid var(--app-border); border-radius: var(--app-card-radius); background: var(--app-surface-solid); box-shadow: 0 1px 3px color-mix(in srgb, var(--la-gray-800) 5%, transparent), 0 14px 40px color-mix(in srgb, var(--la-gray-800) 5%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.la-pluma-app .app-card { width: auto; overflow: hidden; }
+.la-pluma-app .app-card, .la-pluma-app .surface-panel { margin: 0; border: 1px solid var(--app-border); border-radius: var(--app-card-radius); background: var(--app-surface-solid); box-shadow: var(--app-shadow-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.la-pluma-app .app-card { width: auto; overflow: hidden; contain: layout style; }
 .la-pluma-app .app-card[data-smooth-corners='true'] { display: flex; border: 0; border-radius: var(--app-card-continuous-radius); background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
 .la-pluma-app .app-card-smooth-surface { position: relative; box-sizing: border-box; width: 100%; min-width: 0; min-height: 100%; flex: 1 1 auto; align-self: stretch; overflow: hidden; border: 1px solid var(--app-border); border-radius: inherit; background: var(--app-surface-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .la-pluma-app .smooth-panel-shell.surface-panel { display: flex; min-width: 0; border: 0; border-radius: var(--app-card-continuous-radius); background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }

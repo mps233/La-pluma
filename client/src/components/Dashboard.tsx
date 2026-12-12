@@ -217,8 +217,12 @@ export default function Dashboard() {
 
   useEffect(() => {
     let disposed = false, inFlight = false
+    const isDashboardInactive = () => {
+      const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
+      return Boolean(host && host.dataset.activeTab !== 'dashboard')
+    }
     const loadStats = async () => {
-      if (inFlight || document.hidden) return
+      if (inFlight || document.hidden || isDashboardInactive()) return
       inFlight = true
       try {
         const res = await maaApi.getDeviceStats()
@@ -230,7 +234,7 @@ export default function Dashboard() {
     }
     void loadStats()
     const timer = window.setInterval(() => void loadStats(), 15_000)
-    const onVis = () => { if (!document.hidden) void loadStats() }
+    const onVis = () => { if (!document.hidden && !isDashboardInactive()) void loadStats() }
     document.addEventListener('visibilitychange', onVis)
     return () => { disposed = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVis) }
   }, [])
@@ -239,17 +243,27 @@ export default function Dashboard() {
 
   useEffect(() => {
     let disposed = false, timer: number | null = null
+    const isDashboardInactive = () => {
+      const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
+      return Boolean(host && host.dataset.activeTab !== 'dashboard')
+    }
     const schedule = () => {
       if (disposed) return
       const last = useDashboardStore.getState().lastRefreshAttemptAt
       const delay = Math.max(1000, DASHBOARD_REFRESH_INTERVAL_MS - (last === null ? DASHBOARD_REFRESH_INTERVAL_MS : Date.now() - last))
-      timer = window.setTimeout(() => void refreshDashboardData().finally(schedule), delay)
+      timer = window.setTimeout(() => {
+        if (document.hidden || isDashboardInactive()) {
+          schedule()
+          return
+        }
+        void refreshDashboardData().finally(schedule)
+      }, delay)
     }
     const refreshThenSchedule = () => void refreshDashboardData().finally(schedule)
     const cache = useDashboardStore.getState()
     const stale = cache.lastRefreshAttemptAt === null || Date.now() - cache.lastRefreshAttemptAt >= DASHBOARD_REFRESH_INTERVAL_MS
     const onVis = () => {
-      if (document.hidden) return
+      if (document.hidden || isDashboardInactive()) return
       if (timer !== null) { window.clearTimeout(timer); timer = null }
       refreshThenSchedule()
     }
