@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDashboardFlowLayout } from './useDashboardFlowLayout'
 
 let resizeCallback: ResizeObserverCallback | null = null
+let observedElements: Element[] = []
 let flowHeight = 474
 let desktop = true
 
@@ -20,7 +21,8 @@ const rect = (width: number, height: number): DOMRect => ({
   toJSON: () => ({}),
 })
 
-function Harness({ showFeedback }: { showFeedback: boolean }) {
+function Harness({ showFeedback, onRender }: { showFeedback: boolean; onRender?: () => void }) {
+  onRender?.()
   const {
     flowGridRef,
     flowCardRef,
@@ -47,6 +49,7 @@ describe('useDashboardFlowLayout', () => {
     flowHeight = 474
     desktop = true
     resizeCallback = null
+    observedElements = []
 
     vi.stubGlobal('matchMedia', () => ({
       get matches() { return desktop },
@@ -68,7 +71,9 @@ describe('useDashboardFlowLayout', () => {
         resizeCallback = callback
       }
 
-      observe() {}
+      observe(el: Element) {
+        observedElements.push(el)
+      }
       disconnect() {}
       unobserve() {}
     })
@@ -152,5 +157,46 @@ describe('useDashboardFlowLayout', () => {
     await act(async () => resizeCallback?.([], {} as ResizeObserver))
 
     expect(grid.style.getPropertyValue('--dashboard-flow-columns')).toBe(stableColumns)
+  })
+
+  it('observes only grid and flowSurface and avoids per-pixel React re-renders', async () => {
+    const onRender = vi.fn()
+    render(<Harness showFeedback={false} onRender={onRender} />)
+    expect(onRender).toHaveBeenCalledTimes(1)
+
+    const grid = screen.getByTestId('grid')
+    const flow = screen.getByTestId('flow')
+    const card = document.querySelector<HTMLElement>('[data-dashboard-preview-card]')!
+    const frame = document.querySelector<HTMLElement>('[data-dashboard-preview-frame]')!
+
+    expect(observedElements).toEqual([grid, flow])
+    expect(observedElements).not.toContain(card)
+    expect(observedElements).not.toContain(frame)
+
+    let gridWidth = 1000
+    grid.style.columnGap = '20px'
+    grid.getBoundingClientRect = () => rect(gridWidth, 420)
+    flow.getBoundingClientRect = () => rect(500, 420)
+    card.getBoundingClientRect = () => rect(420, 420)
+    frame.getBoundingClientRect = () => rect(396, 223)
+
+    const setPropSpy = vi.spyOn(grid.style, 'setProperty')
+
+    await act(async () => resizeCallback?.([], {} as ResizeObserver))
+    expect(setPropSpy).toHaveBeenCalledTimes(1)
+    const initialCols = grid.style.getPropertyValue('--dashboard-flow-columns')
+
+    // Sub-2px width jitter is ignored without mutating grid.style or re-rendering React.
+    gridWidth = 1001
+    await act(async () => resizeCallback?.([], {} as ResizeObserver))
+    expect(setPropSpy).toHaveBeenCalledTimes(1)
+    expect(grid.style.getPropertyValue('--dashboard-flow-columns')).toBe(initialCols)
+
+    // >= 2px width change updates grid.style directly with zero React re-renders.
+    gridWidth = 1080
+    await act(async () => resizeCallback?.([], {} as ResizeObserver))
+    expect(setPropSpy).toHaveBeenCalledTimes(2)
+    expect(grid.style.getPropertyValue('--dashboard-flow-columns')).not.toBe(initialCols)
+    expect(onRender).toHaveBeenCalledTimes(1)
   })
 })

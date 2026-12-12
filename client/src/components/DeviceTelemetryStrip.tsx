@@ -1,10 +1,15 @@
 import type { ComponentType, SVGProps } from 'react'
 import { Cpu, HardDrive, Memorychip, Thermometer } from '@/icons'
 import { SmoothPanel, TruncatedText } from './common'
+import { SpringCard, SpringLayoutGroup, SpringPresence, useBreakpointReflowKey } from '@/components/motion'
 import type { DeviceStats } from '@/state'
 
 const TEMP_MIN = 20
 const TEMP_MAX = 60
+const TELEMETRY_REFLOW_QUERIES = [
+  '(min-height: 1080px) and (max-aspect-ratio: 11/10)',
+  '(min-height: 1440px) and (max-aspect-ratio: 4/5)',
+] as const
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
 
@@ -58,7 +63,9 @@ function DeviceHead({ label, Icon, badge, tone }: { label: string; Icon: IconCom
         <Icon className="dashboard-device-glyph" strokeWidth={1.75} />
       </span>
       <span className="dashboard-device-label">{label}</span>
-      {badge && <StatusPill label={badge} tone={tone} />}
+      <SpringPresence show={Boolean(badge)} preset="scaleFade" spring="snappy" as="span" className="inline-flex">
+        {badge ? <StatusPill label={badge} tone={tone} /> : null}
+      </SpringPresence>
     </div>
   )
 }
@@ -83,6 +90,7 @@ function UsageGauge({ ratio, tone }: { ratio: number | null; tone: AlertTone }) 
 }
 
 export default function DeviceTelemetryStrip({ stats, temperatureHistory }: { stats: DeviceStats; temperatureHistory: number[] }) {
+  const reflowKey = useBreakpointReflowKey(TELEMETRY_REFLOW_QUERIES)
   const cpu = usageTone(stats.cpuPct)
   const mem = usageTone(stats.memPct)
   const disk = usageTone(stats.diskPct)
@@ -120,59 +128,64 @@ export default function DeviceTelemetryStrip({ stats, temperatureHistory }: { st
   ] as const
 
   return (
-    <div className="dashboard-device-section" aria-label="模拟器硬件状态">
-      <div className="dashboard-device-grid">
-        {usageCards.map(({ key, label, pct, sub, tone, badge, Icon }) => (
-          <SmoothPanel
-            key={key}
-            cornerSize="compact"
-            className="dashboard-device-card-shell"
-            surfaceClassName={`dashboard-device-card is-${tone}`}
-          >
-            <DeviceHead label={label} Icon={Icon} badge={badge} tone={tone} />
-            <div className="dashboard-device-body">
-              <div className={`dashboard-device-reading ${tone === 'danger' ? 'is-danger' : ''}`}>
-                {pct != null ? (
-                  <>
-                    <span className="dashboard-device-number">{pct}</span>
-                    <span className="dashboard-device-unit">%</span>
-                  </>
-                ) : (
-                  <span className="dashboard-device-number">--</span>
-                )}
-              </div>
-              <TruncatedText as="div" className="dashboard-device-sub" tooltip={sub}>{sub}</TruncatedText>
-            </div>
-            <UsageGauge ratio={pct != null ? pct / 100 : null} tone={tone} />
-          </SmoothPanel>
-        ))}
+    <SpringLayoutGroup id="dashboard-telemetry">
+      <div className="dashboard-device-section" aria-label="模拟器硬件状态">
+        <div className="dashboard-device-grid">
+          {usageCards.map(({ key, label, pct, sub, tone, badge, Icon }) => (
+            <SpringCard key={key} className="min-w-0 h-full" layoutDependency={reflowKey}>
+              <SmoothPanel
+                cornerSize="compact"
+                className="dashboard-device-card-shell h-full"
+                surfaceClassName={`dashboard-device-card is-${tone}`}
+              >
+                <DeviceHead label={label} Icon={Icon} badge={badge} tone={tone} />
+                <div className="dashboard-device-body">
+                  <div className={`dashboard-device-reading ${tone === 'danger' ? 'is-danger' : ''}`}>
+                    {pct != null ? (
+                      <>
+                        <span className="dashboard-device-number">{pct}</span>
+                        <span className="dashboard-device-unit">%</span>
+                      </>
+                    ) : (
+                      <span className="dashboard-device-number">--</span>
+                    )}
+                  </div>
+                  <TruncatedText as="div" className="dashboard-device-sub" tooltip={sub}>{sub}</TruncatedText>
+                </div>
+                <UsageGauge ratio={pct != null ? pct / 100 : null} tone={tone} />
+              </SmoothPanel>
+            </SpringCard>
+          ))}
 
-        <SmoothPanel
-          cornerSize="compact"
-          className="dashboard-device-card-shell"
-          surfaceClassName={`dashboard-device-card is-${thermal.tone}`}
-          title={tempSub.tooltip}
-        >
-          <DeviceHead label="温度" Icon={Thermometer} badge={thermal.badge} tone={thermal.tone} />
-          <div className="dashboard-device-body">
-            <div
-              className={`dashboard-device-reading ${thermal.tone === 'danger' ? 'is-danger' : ''}`}
-              aria-label={stats.temp != null ? `当前温度 ${stats.temp} 摄氏度${thermal.badge ? `，${thermal.badge}` : ''}` : '等待温度采样'}
+          <SpringCard className="min-w-0 h-full" layoutDependency={reflowKey}>
+            <SmoothPanel
+              cornerSize="compact"
+              className="dashboard-device-card-shell h-full"
+              surfaceClassName={`dashboard-device-card is-${thermal.tone}`}
+              title={tempSub.tooltip}
             >
-              {stats.temp != null ? (
-                <>
-                  <span className="dashboard-device-number">{stats.temp}</span>
-                  <span className="dashboard-device-unit">°C</span>
-                </>
-              ) : (
-                <span className="dashboard-device-number">--</span>
-              )}
-            </div>
-            <TruncatedText as="div" className="dashboard-device-sub" tooltip={tempSub.tooltip}>{tempSub.text}</TruncatedText>
-          </div>
-          <UsageGauge ratio={thermal.ratio} tone={thermal.tone} />
-        </SmoothPanel>
+              <DeviceHead label="温度" Icon={Thermometer} badge={thermal.badge} tone={thermal.tone} />
+              <div className="dashboard-device-body">
+                <div
+                  className={`dashboard-device-reading ${thermal.tone === 'danger' ? 'is-danger' : ''}`}
+                  aria-label={stats.temp != null ? `当前温度 ${stats.temp} 摄氏度${thermal.badge ? `，${thermal.badge}` : ''}` : '等待温度采样'}
+                >
+                  {stats.temp != null ? (
+                    <>
+                      <span className="dashboard-device-number">{stats.temp}</span>
+                      <span className="dashboard-device-unit">°C</span>
+                    </>
+                  ) : (
+                    <span className="dashboard-device-number">--</span>
+                  )}
+                </div>
+                <TruncatedText as="div" className="dashboard-device-sub" tooltip={tempSub.tooltip}>{tempSub.text}</TruncatedText>
+              </div>
+              <UsageGauge ratio={thermal.ratio} tone={thermal.tone} />
+            </SmoothPanel>
+          </SpringCard>
+        </div>
       </div>
-    </div>
+    </SpringLayoutGroup>
   )
 }

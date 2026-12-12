@@ -9,10 +9,19 @@ import Icons from './Icons'
 import NotificationSettings from './NotificationSettings'
 import { EmptyState, PageHeader, Button, IconButton, Input, SmoothPanel, Switch, CjkText, TruncatedText, Select } from './common'
 import { Modal } from './common/Modal'
-import SmoothCollapse from './common/SmoothCollapse'
 import { Skeleton } from './common/BoneyardSkeleton'
 import { CheckboxField, GlassSelectWithFill } from '@/components/common/fields'
 import { GlassDateReel } from '@/components/glass'
+import {
+  SpringCard,
+  SpringItem,
+  SpringLayoutGroup,
+  SpringPanelTransition,
+  SpringPresence,
+  SpringReflow,
+  useBreakpointReflowKey,
+  useSpringTransition,
+} from '@/components/motion'
 import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
 import { keepNumberWithUnit } from '../utils/typography'
@@ -397,9 +406,9 @@ function AdvancedDetails({ children }: { children: ReactNode }) {
         <span className="flex items-center gap-2"><SlidersHorizontal size={15} strokeWidth={1.9} />高级设置</span>
         <ChevronDown size={15} strokeWidth={2} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      <SmoothCollapse open={open}>
+      <SpringPresence show={open} preset="collapse" spring="collapse" presenceKey="automation-advanced-details">
         <div className="mt-3 space-y-3 border-t border-[var(--app-border)] pt-3">{children}</div>
-      </SmoothCollapse>
+      </SpringPresence>
     </div>
   )
 }
@@ -562,8 +571,8 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
           <span>添加关卡</span>
         </button>
 
-        <SmoothCollapse open={lastDeleted?.taskId === task.id}>
-          {lastDeleted?.taskId === task.id && (
+        <SpringPresence show={lastDeleted?.taskId === task.id} preset="collapse" spring="collapse" presenceKey="automation-deleted-stage">
+          {lastDeleted?.taskId === task.id ? (
             <div className="flex min-h-11 items-center justify-between gap-4 border-t border-[var(--app-border)] px-1 text-xs text-secondary" role="status">
               <span className="min-w-0 truncate">已删除关卡{deletedName ? `「${deletedName}」` : ''}</span>
               <button
@@ -577,8 +586,8 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
                 className="min-h-11 shrink-0 rounded-[var(--app-radius-sm)] px-2 font-medium text-[var(--app-accent-strong)] transition-colors hover:bg-[var(--app-accent-soft)] active:bg-[var(--app-accent-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-not-allowed disabled:opacity-40"
               >撤销</button>
             </div>
-          )}
-        </SmoothCollapse>
+          ) : null}
+        </SpringPresence>
       </div>
 
       <div className={`automation-smart-stage-entry${hasSmart ? ' is-active' : ''}`}>
@@ -605,6 +614,9 @@ export default function AutomationTasks() {
     if (id) runResultById.set(id, r)
   }
   const shouldReduceMotion = useReducedMotion()
+  const workspaceReflowKey = useBreakpointReflowKey()
+  const snappyTransition = useSpringTransition('snappy')
+  const reflowTransition = useSpringTransition('reflow')
   const setStatusMessage = useStatusStore(s => s.setMessage)
   const setIsActiveStatus = useStatusStore(s => s.setActive)
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
@@ -1250,14 +1262,12 @@ export default function AutomationTasks() {
     return (
       <div className={cfg.wrapClass}>
         <CheckboxRow checked={Boolean(task.params[cfg.flag])} onChange={v => updateTaskParam(index, cfg.flag, v)} disabled={dis} label={cfg.label} />
-        <SmoothCollapse open={Boolean(task.params[cfg.flag])}>
-          {task.params[cfg.flag] && (
-            <div className={`${cfg.wrapClass ? '' : 'mt-2 '}flex items-center gap-2 pl-6`}>
-              <label htmlFor={`${task.id}-${cfg.idSuffix}`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">{cfg.idLabel}</label>
-              <Input id={`${task.id}-${cfg.idSuffix}`} type="text" value={toTextInputValue(task.params[cfg.idKey])} onChange={v => updateTaskParam(index, cfg.idKey, v)} placeholder={cfg.placeholder} clearLabel={cfg.clearLabel} disabled={dis} className="min-w-0 flex-1" />
-            </div>
-          )}
-        </SmoothCollapse>
+        <SpringPresence show={Boolean(task.params[cfg.flag])} preset="collapse" spring="collapse" presenceKey={`report-${task.id}-${cfg.flag}`}>
+          <div className={`${cfg.wrapClass ? '' : 'mt-2 '}flex items-center gap-2 pl-6`}>
+            <label htmlFor={`${task.id}-${cfg.idSuffix}`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">{cfg.idLabel}</label>
+            <Input id={`${task.id}-${cfg.idSuffix}`} type="text" value={toTextInputValue(task.params[cfg.idKey])} onChange={v => updateTaskParam(index, cfg.idKey, v)} placeholder={cfg.placeholder} clearLabel={cfg.clearLabel} disabled={dis} className="min-w-0 flex-1" />
+          </div>
+        </SpringPresence>
       </div>
     )
   }
@@ -1278,9 +1288,10 @@ export default function AutomationTasks() {
         <div className="app-stack-section">
           <PageHeader title="自动化任务" subtitle="编排日常任务流程，一键执行或定时运行" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
-          <div className="automation-workspace-grid">
-            <div className="automation-sequence-column">
-              <SmoothPanel className="automation-sequence-panel" surfaceClassName="automation-sequence-surface">
+          <SpringLayoutGroup id="automation-workspace">
+            <div className="automation-workspace-grid">
+              <SpringReflow className="automation-sequence-column" layoutDependency={workspaceReflowKey}>
+                <SmoothPanel className="automation-sequence-panel" surfaceClassName="automation-sequence-surface">
                 <div className="automation-flow-header">
                   <div className="min-w-0">
                     <h3><ClipboardList size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>任务流程</CjkText></span></h3>
@@ -1347,6 +1358,7 @@ export default function AutomationTasks() {
                         return (
                           <motion.div
                             key={task.id} layout={!shouldReduceMotion && draggedIndex === null}
+                            transition={reflowTransition}
                             ref={n => { if (n) sequenceItemRefs.current.set(task.id, n); else sequenceItemRefs.current.delete(task.id) }}
                             className={`automation-sequence-item${isSel ? ' is-selected' : ''}${isCur ? ' is-current' : ''}${isDone ? ' is-completed' : ''}${!task.enabled ? ' is-disabled' : ''}${draggedIndex === index ? ' is-dragging' : ''}`}
                             data-selected={isSel ? 'true' : 'false'} data-execution-state={isCur ? 'running' : isDone ? 'completed' : 'idle'}
@@ -1356,7 +1368,7 @@ export default function AutomationTasks() {
                             <button type="button" className="automation-sequence-select" onPointerDown={() => { suppressSelectClickRef.current = false }} onClick={() => { if (suppressSelectClickRef.current) { suppressSelectClickRef.current = false; return }; selectTaskForEditing(task.id) }} aria-controls="automation-task-editor" aria-pressed={isSel} aria-current={isCur ? 'step' : undefined}>
                               <span className="automation-sequence-node" aria-hidden="true">
                                 <AnimatePresence initial={false} mode="wait">
-                                  <motion.span key={state} initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} transition={{ duration: shouldReduceMotion ? 0 : 0.16 }}>
+                                  <motion.span key={state} initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} transition={snappyTransition}>
                                     {state === 'failed' ? <AlertTriangle size={14} strokeWidth={2.4} /> : state === 'skipped' || state === 'stopped' ? <Minus size={14} strokeWidth={2.4} /> : isDone ? <Check size={14} strokeWidth={2.5} /> : isCur ? <LoaderCircle className="automation-sequence-progress" size={15} strokeWidth={2.2} /> : (task.icon ?? String(index + 1).padStart(2, '0'))}
                                   </motion.span>
                                 </AnimatePresence>
@@ -1388,14 +1400,14 @@ export default function AutomationTasks() {
                   )}
                 </Skeleton>
 
-                <SmoothCollapse open={Boolean(lastDeletedTask)}>
-                  {lastDeletedTask && (
+                <SpringPresence show={Boolean(lastDeletedTask)} preset="collapse" spring="collapse" presenceKey="automation-deleted-task">
+                  {lastDeletedTask ? (
                     <div className="mx-3.5 flex min-h-11 items-center justify-between gap-4 border-t border-[var(--app-border)] text-xs text-secondary sm:mx-4" role="status">
                       <span className="min-w-0 truncate">已删除“{lastDeletedTask.task.name}”</span>
                       <button type="button" onClick={restoreDeletedTask} disabled={isRunning} className="min-h-11 shrink-0 rounded-[var(--app-radius-sm)] px-2 font-medium text-[var(--app-accent-strong)] transition-colors hover:bg-[var(--app-accent-soft)] active:bg-[var(--app-accent-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-not-allowed disabled:opacity-40">恢复</button>
                     </div>
-                  )}
-                </SmoothCollapse>
+                  ) : null}
+                </SpringPresence>
 
                 <div className="automation-sequence-footer">
                   <div className={`automation-sequence-actions${isRunning ? ' is-running' : ''}`}>
@@ -1495,81 +1507,70 @@ export default function AutomationTasks() {
                             </div>
                           </div>
 
-                          <AnimatePresence initial={false}>
-                            {executionDetailsOpen && hasExecDetails && (
-                              <motion.div
-                                key="exec-details"
-                                initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                                transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: 'easeOut' }}
-                                className="overflow-hidden"
-                              >
-                                <div className="automation-recent-details">
-                                  {stageSummaries.length > 0 && (
-                                    <div className="automation-recent-group">
-                                      {stageSummaries.map((s, i) => (
-                                        <div key={`${s.task}-${s.stage || i}`} className="automation-recent-stage-row">
-                                          <div className="automation-recent-stage-top">
-                                            <span className="automation-recent-stage-name">{s.stage || s.task}</span>
-                                            <div className="automation-recent-stage-meta tabular-nums">
-                                              {s.times && <span>{keepNumberWithUnit(`${s.times} 次`)}</span>}
-                                              {s.duration && <span>{s.duration}</span>}
-                                            </div>
-                                          </div>
-                                          {s.drops && <p className="automation-recent-stage-drops">{s.drops}</p>}
+                          <SpringPresence show={Boolean(executionDetailsOpen && hasExecDetails)} preset="collapse" spring="collapse" presenceKey="exec-details">
+                            <div className="automation-recent-details">
+                              {stageSummaries.length > 0 && (
+                                <div className="automation-recent-group">
+                                  {stageSummaries.map((s, i) => (
+                                    <div key={`${s.task}-${s.stage || i}`} className="automation-recent-stage-row">
+                                      <div className="automation-recent-stage-top">
+                                        <span className="automation-recent-stage-name">{s.stage || s.task}</span>
+                                        <div className="automation-recent-stage-meta tabular-nums">
+                                          {s.times && <span>{keepNumberWithUnit(`${s.times} 次`)}</span>}
+                                          {s.duration && <span>{s.duration}</span>}
                                         </div>
-                                      ))}
+                                      </div>
+                                      {s.drops && <p className="automation-recent-stage-drops">{s.drops}</p>}
                                     </div>
-                                  )}
-
-                                  {lastExecutionSummary.actions?.length > 0 && (
-                                    <div className="automation-recent-group">
-                                      {lastExecutionSummary.actions.map((a, i) => (
-                                        <div key={`${a.action}-${a.task}-${i}`} className="automation-recent-action-row">
-                                          <span className={`automation-recent-row-icon is-${a.status}`} aria-hidden="true">
-                                            {a.status === 'success'
-                                              ? <CheckCircle2 size={13} strokeWidth={2.2} />
-                                              : a.status === 'skipped'
-                                                ? <CircleMinus size={13} strokeWidth={2.2} />
-                                                : <AlertTriangle size={13} strokeWidth={2.2} />}
-                                          </span>
-                                          <span className="automation-recent-row-text">{a.message}</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {lastExecutionSummary.reports.length > 0 && (
-                                    <div className="automation-recent-group">
-                                      {lastExecutionSummary.reports.map((r, i) => (
-                                        <div key={`${r.provider}-${r.stage || i}-${i}`} className="automation-recent-action-row">
-                                          <span className={`automation-recent-row-icon ${r.status === 'success' ? 'is-success' : 'is-warning'}`} aria-hidden="true">
-                                            {r.status === 'success' ? <CheckCircle2 size={13} strokeWidth={2.2} /> : <AlertTriangle size={13} strokeWidth={2.2} />}
-                                          </span>
-                                          <span className="automation-recent-row-text">{r.message}{r.stage ? ` · ${r.stage}` : ''}</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {unmergedErrors.map((e, i) => (
-                                    <p key={`${typeof e === 'string' ? e : e.task}-${i}`} className="automation-recent-callout is-danger">
-                                      <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                                      <span>{typeof e === 'string' ? e : `${e.task}：${e.error}`}</span>
-                                    </p>
-                                  ))}
-
-                                  {lastExecutionSummary.warnings.map((w, i) => (
-                                    <p key={`${w}-${i}`} className="automation-recent-callout is-warning">
-                                      <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                                      <span>{w}</span>
-                                    </p>
                                   ))}
                                 </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+                              )}
+
+                              {lastExecutionSummary.actions?.length > 0 && (
+                                <div className="automation-recent-group">
+                                  {lastExecutionSummary.actions.map((a, i) => (
+                                    <div key={`${a.action}-${a.task}-${i}`} className="automation-recent-action-row">
+                                      <span className={`automation-recent-row-icon is-${a.status}`} aria-hidden="true">
+                                        {a.status === 'success'
+                                          ? <CheckCircle2 size={13} strokeWidth={2.2} />
+                                          : a.status === 'skipped'
+                                            ? <CircleMinus size={13} strokeWidth={2.2} />
+                                            : <AlertTriangle size={13} strokeWidth={2.2} />}
+                                      </span>
+                                      <span className="automation-recent-row-text">{a.message}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {lastExecutionSummary.reports.length > 0 && (
+                                <div className="automation-recent-group">
+                                  {lastExecutionSummary.reports.map((r, i) => (
+                                    <div key={`${r.provider}-${r.stage || i}-${i}`} className="automation-recent-action-row">
+                                      <span className={`automation-recent-row-icon ${r.status === 'success' ? 'is-success' : 'is-warning'}`} aria-hidden="true">
+                                        {r.status === 'success' ? <CheckCircle2 size={13} strokeWidth={2.2} /> : <AlertTriangle size={13} strokeWidth={2.2} />}
+                                      </span>
+                                      <span className="automation-recent-row-text">{r.message}{r.stage ? ` · ${r.stage}` : ''}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {unmergedErrors.map((e, i) => (
+                                <p key={`${typeof e === 'string' ? e : e.task}-${i}`} className="automation-recent-callout is-danger">
+                                  <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                                  <span>{typeof e === 'string' ? e : `${e.task}：${e.error}`}</span>
+                                </p>
+                              ))}
+
+                              {lastExecutionSummary.warnings.map((w, i) => (
+                                <p key={`${w}-${i}`} className="automation-recent-callout is-warning">
+                                  <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                                  <span>{w}</span>
+                                </p>
+                              ))}
+                            </div>
+                          </SpringPresence>
                         </div>
                       ) : (
                         <div className="automation-recent-empty">
@@ -1581,9 +1582,9 @@ export default function AutomationTasks() {
                   )
                 })()}
               </SmoothPanel>
-            </div>
+            </SpringReflow>
 
-            <div ref={editorColumnRef} id="automation-task-editor" className="automation-editor-column" tabIndex={-1}>
+            <SpringReflow ref={editorColumnRef} id="automation-task-editor" className="automation-editor-column" tabIndex={-1} layoutDependency={workspaceReflowKey}>
               <SmoothPanel className="automation-editor-panel" surfaceClassName="automation-editor-surface">
                 <div className="automation-editor-heading">
                   <div>
@@ -1613,6 +1614,7 @@ export default function AutomationTasks() {
                     <EmptyState className="automation-editor-empty" compact icon={<SlidersHorizontal size={22} strokeWidth={1.7} />} title="暂无可配置任务" description="先从任务流程中添加一个任务" />
                   ) : (
                     <div className="automation-editor-content app-single-screen-scroll">
+                    <SpringPanelTransition panelKey={activeTaskId} spring="presence">
                     {taskFlow.filter(t => t.id === activeTaskId).map(task => {
                       const index = taskFlow.findIndex(i => i.id === task.id)
                       const dis = isRunning || !task.enabled
@@ -1669,11 +1671,9 @@ export default function AutomationTasks() {
                                             )
                                           })}
                                         </div>
-                                        <SmoothCollapse open={task.id === 'recruit' && field.key === 'select' && Array.isArray(task.params.select) && task.params.select.includes(6)}>
-                                          {task.id === 'recruit' && field.key === 'select' && Array.isArray(task.params.select) && task.params.select.includes(6) && (
-                                            <div className="mt-2 rounded-xl px-3 py-2 text-xs brand-chip">已开启 6 星自动公招：遇到高级资深干员等高价值标签时，会优先保留并自动选择。</div>
-                                          )}
-                                        </SmoothCollapse>
+                                        <SpringPresence show={task.id === 'recruit' && field.key === 'select' && Array.isArray(task.params.select) && task.params.select.includes(6)} preset="collapse" spring="collapse" presenceKey={`recruit-6star-${task.id}`}>
+                                          <div className="mt-2 rounded-xl px-3 py-2 text-xs brand-chip">已开启 6 星自动公招：遇到高级资深干员等高价值标签时，会优先保留并自动选择。</div>
+                                        </SpringPresence>
                                       </fieldset>
                                     ) : field.type === 'facility-select' ? (
                                       <fieldset>
@@ -1683,10 +1683,12 @@ export default function AutomationTasks() {
                                             const cur = toStringArray(task.params[field.key])
                                             const oid = `${fid}-${f.value}`
                                             return (
-                                              <label key={f.value} htmlFor={oid} className="group flex min-h-11 cursor-pointer items-center space-x-1 text-sm text-secondary">
-                                                <CheckboxField id={oid} checked={cur.includes(f.value)} onChange={v => updateTaskParam(index, field.key, v ? [...cur, f.value] : cur.filter(x => x !== f.value))} disabled={dis} />
-                                                <span className="group-hover:text-[var(--app-accent)] transition-colors">{f.label}</span>
-                                              </label>
+                                              <SpringItem key={f.value} className="min-w-0" layoutDependency={workspaceReflowKey}>
+                                                <label htmlFor={oid} className="group flex min-h-11 cursor-pointer items-center space-x-1 text-sm text-secondary">
+                                                  <CheckboxField id={oid} checked={cur.includes(f.value)} onChange={v => updateTaskParam(index, field.key, v ? [...cur, f.value] : cur.filter(x => x !== f.value))} disabled={dis} />
+                                                  <span className="group-hover:text-[var(--app-accent)] transition-colors">{f.label}</span>
+                                                </label>
+                                              </SpringItem>
                                             )
                                           })}
                                         </div>
@@ -1738,13 +1740,13 @@ export default function AutomationTasks() {
                                   </>
                                 ) : null
                                 return isConditional ? (
-                                  <SmoothCollapse key={field.key} open={visible} className={`automation-param-field is-${field.type} is-${span}`}>
+                                  <SpringPresence key={field.key} show={visible} preset="collapse" spring="collapse" className={`automation-param-field is-${field.type} is-${span}`} presenceKey={`field-${task.id}-${field.key}`}>
                                     {fieldBody}
-                                  </SmoothCollapse>
+                                  </SpringPresence>
                                 ) : (
-                                  <div key={field.key} className={`automation-param-field is-${field.type} is-${span}`}>
+                                  <SpringReflow key={field.key} className={`automation-param-field is-${field.type} is-${span}`} layoutDependency={workspaceReflowKey}>
                                     {fieldBody}
-                                  </div>
+                                  </SpringReflow>
                                 )
                               })}
                             </div>
@@ -1805,17 +1807,13 @@ export default function AutomationTasks() {
                                 <div>
                                   <CheckboxRow checked={Boolean(task.params.fiammetta_recovery_enabled)} onChange={v => updateTaskParam(index, 'fiammetta_recovery_enabled', v)} disabled={dis} label="菲亚梅塔恢复" />
                                   <InfoHint text="第一轮宿舍优先配对菲亚梅塔；默认关闭" />
-                                  <SmoothCollapse open={Boolean(task.params.fiammetta_recovery_enabled)}>
-                                    {task.params.fiammetta_recovery_enabled && (
-                                      <>
-                                        <div className="mt-2 flex items-center gap-2 pl-6">
-                                          <label htmlFor={`${task.id}-fiammetta-targets`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">恢复目标:</label>
-                                          <Input id={`${task.id}-fiammetta-targets`} type="text" value={Array.isArray(task.params.fiammetta_targets) ? task.params.fiammetta_targets.join(',') : (task.params.fiammetta_targets || '')} onChange={v => updateTaskParam(index, 'fiammetta_targets', v)} placeholder="清流,可露希尔,但书" clearLabel="清空恢复目标" disabled={dis} className="min-w-0 flex-1" />
-                                        </div>
-                                        <InfoHint text="多个干员用逗号分隔；留空使用默认名单" className="mt-1.5 pl-6" />
-                                      </>
-                                    )}
-                                  </SmoothCollapse>
+                                  <SpringPresence show={Boolean(task.params.fiammetta_recovery_enabled)} preset="collapse" spring="collapse" presenceKey={`fiammetta-${task.id}`}>
+                                    <div className="mt-2 flex items-center gap-2 pl-6">
+                                      <label htmlFor={`${task.id}-fiammetta-targets`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">恢复目标:</label>
+                                      <Input id={`${task.id}-fiammetta-targets`} type="text" value={Array.isArray(task.params.fiammetta_targets) ? task.params.fiammetta_targets.join(',') : (task.params.fiammetta_targets || '')} onChange={v => updateTaskParam(index, 'fiammetta_targets', v)} placeholder="清流,可露希尔,但书" clearLabel="清空恢复目标" disabled={dis} className="min-w-0 flex-1" />
+                                    </div>
+                                    <InfoHint text="多个干员用逗号分隔；留空使用默认名单" className="mt-1.5 pl-6" />
+                                  </SpringPresence>
                                 </div>
                                 {INFRAST_COMBO_TOGGLES.map(c => (
                                   <div key={c.key}>
@@ -1896,39 +1894,31 @@ export default function AutomationTasks() {
                               >
                                 {connFb ? '重新测试' : '测试连接'}
                               </Button>
-                              <AnimatePresence initial={false}>
-                                {connFb && (
-                                  <motion.div
-                                    key={task.id}
-                                    initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                                    animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
-                                    exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                                    transition={{ duration: shouldReduceMotion ? 0.08 : 0.18, ease: 'easeOut' }}
-                                    className="overflow-hidden"
+                              <SpringPresence show={Boolean(connFb)} preset="collapse" spring="collapse" presenceKey={`conn-fb-${task.id}`}>
+                                {connFb ? (
+                                  <div
+                                    className={`app-info-card mt-3 flex min-w-0 items-start gap-2 text-sm ${connFb.success ? 'status-success' : 'status-danger'}`}
+                                    role={connFb.success ? 'status' : 'alert'} aria-live={connFb.success ? 'polite' : undefined}
                                   >
-                                    <div
-                                      className={`app-info-card mt-3 flex min-w-0 items-start gap-2 text-sm ${connFb.success ? 'status-success' : 'status-danger'}`}
-                                      role={connFb.success ? 'status' : 'alert'} aria-live={connFb.success ? 'polite' : undefined}
-                                    >
-                                      {connFb.success ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" strokeWidth={2.2} aria-hidden="true" /> : <AlertTriangle size={18} className="mt-0.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />}
-                                      <span className="min-w-0 break-words leading-5">{connFb.message}</span>
-                                    </div>
-                                  </motion.div>
-                                )}
-                              </AnimatePresence>
+                                    {connFb.success ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" strokeWidth={2.2} aria-hidden="true" /> : <AlertTriangle size={18} className="mt-0.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />}
+                                    <span className="min-w-0 break-words leading-5">{connFb.message}</span>
+                                  </div>
+                                ) : null}
+                              </SpringPresence>
                             </div>
                           )}
                         </div>
                       )
                     })}
+                    </SpringPanelTransition>
                   </div>
                   )}
                 </Skeleton>
               </SmoothPanel>
-            </div>
+            </SpringReflow>
 
-            <div className="automation-support-column">
-              <div className="automation-schedule-column">
+            <SpringReflow className="automation-support-column" layoutDependency={workspaceReflowKey}>
+              <SpringCard className="automation-schedule-column" layoutDependency={workspaceReflowKey}>
                 <SmoothPanel className="automation-schedule-panel" surfaceClassName="automation-schedule-surface">
                   <div className="automation-schedule-heading">
                     <div>
@@ -1940,58 +1930,55 @@ export default function AutomationTasks() {
                     </div>
                   </div>
                   <div className="automation-schedule-scroll app-single-screen-scroll">
-                    <SmoothCollapse open={scheduleEnabled}>
-                      {scheduleEnabled && (
-                        <div className="automation-schedule-body">
-                          <div className="automation-schedule-list-heading">
-                            <span>执行时间</span>
-                            <div className="automation-schedule-list-heading-actions">
-                              <small aria-label={`已设置 ${scheduleEntries.length} 个执行时间`}>{scheduleEntries.length} 个</small>
-                              <button type="button" onClick={addScheduleTime} disabled={isRunning || scheduleEntries.length >= 6} className="automation-schedule-add">
-                                <span className="automation-schedule-add-plus" aria-hidden="true">+</span>
-                                <span className="automation-schedule-add-text">新增定时</span>
-                              </button>
-                            </div>
-                          </div>
-                          <div className="automation-schedule-times">
-                            {scheduleEntries.map((entry, idx) => (
-                              <div key={`schedule-time-${idx}`} className={`automation-schedule-time-row${entry.enabled ? '' : ' is-disabled'}`}>
-                                {scheduleEntries.length > 1 ? (
-                                  <IconButton icon={<CircleMinus size={22} strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={() => commitScheduleEntries(scheduleEntries.filter((_, i) => i !== idx))} disabled={isRunning} className="automation-schedule-remove min-h-11 min-w-11" title="删除时间点" aria-label={`删除第 ${idx + 1} 个时间点`} />
-                                ) : <span className="automation-schedule-remove-placeholder" aria-hidden="true" />}
-                                <button
-                                  type="button"
-                                  disabled={isRunning}
-                                  onClick={() => openScheduleTimePicker(idx)}
-                                  className="automation-schedule-time-trigger min-h-11"
-                                  aria-label={`编辑第 ${idx + 1} 个执行时间，当前 ${entry.time}`}
-                                >
-                                  <span className="automation-schedule-time-value tabular-nums">{entry.time}</span>
-                                  <ChevronRight size={14} strokeWidth={2.2} className="automation-schedule-time-chevron" aria-hidden="true" />
-                                </button>
-                                <div className="automation-schedule-time-enable">
-                                  <span className="automation-schedule-time-enable-label" aria-hidden="true">开启</span>
-                                  <Switch checked={entry.enabled} onChange={en => updateScheduleTimeEnabled(idx, en)} disabled={isRunning} label={`第 ${idx + 1} 个执行时间开启`} compact className="automation-schedule-time-switch" />
-                                </div>
-                              </div>
-                            ))}
+                    <SpringPresence show={scheduleEnabled} preset="collapse" spring="collapse" presenceKey="schedule-enabled">
+                      <div className="automation-schedule-body">
+                        <div className="automation-schedule-list-heading">
+                          <span>执行时间</span>
+                          <div className="automation-schedule-list-heading-actions">
+                            <small aria-label={`已设置 ${scheduleEntries.length} 个执行时间`}>{scheduleEntries.length} 个</small>
+                            <button type="button" onClick={addScheduleTime} disabled={isRunning || scheduleEntries.length >= 6} className="automation-schedule-add">
+                              <span className="automation-schedule-add-plus" aria-hidden="true">+</span>
+                              <span className="automation-schedule-add-text">新增定时</span>
+                            </button>
                           </div>
                         </div>
-                      )}
-                    </SmoothCollapse>
-                    <SmoothCollapse open={!scheduleEnabled}>
-                      {!scheduleEnabled && (
-                        <div className="automation-schedule-empty"><strong>定时运行已关闭</strong><p>打开右上角开关后设置执行时间</p></div>
-                      )}
-                    </SmoothCollapse>
+                        <div className="automation-schedule-times">
+                          {scheduleEntries.map((entry, idx) => (
+                            <div key={`schedule-time-${idx}`} className={`automation-schedule-time-row${entry.enabled ? '' : ' is-disabled'}`}>
+                              {scheduleEntries.length > 1 ? (
+                                <IconButton icon={<CircleMinus size={22} strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={() => commitScheduleEntries(scheduleEntries.filter((_, i) => i !== idx))} disabled={isRunning} className="automation-schedule-remove min-h-11 min-w-11" title="删除时间点" aria-label={`删除第 ${idx + 1} 个时间点`} />
+                              ) : <span className="automation-schedule-remove-placeholder" aria-hidden="true" />}
+                              <button
+                                type="button"
+                                disabled={isRunning}
+                                onClick={() => openScheduleTimePicker(idx)}
+                                className="automation-schedule-time-trigger min-h-11"
+                                aria-label={`编辑第 ${idx + 1} 个执行时间，当前 ${entry.time}`}
+                              >
+                                <span className="automation-schedule-time-value tabular-nums">{entry.time}</span>
+                                <ChevronRight size={14} strokeWidth={2.2} className="automation-schedule-time-chevron" aria-hidden="true" />
+                              </button>
+                              <div className="automation-schedule-time-enable">
+                                <span className="automation-schedule-time-enable-label" aria-hidden="true">开启</span>
+                                <Switch checked={entry.enabled} onChange={en => updateScheduleTimeEnabled(idx, en)} disabled={isRunning} label={`第 ${idx + 1} 个执行时间开启`} compact className="automation-schedule-time-switch" />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </SpringPresence>
+                    <SpringPresence show={!scheduleEnabled} preset="collapse" spring="collapse" presenceKey="schedule-disabled">
+                      <div className="automation-schedule-empty"><strong>定时运行已关闭</strong><p>打开右上角开关后设置执行时间</p></div>
+                    </SpringPresence>
                   </div>
                 </SmoothPanel>
-              </div>
-              <div className="automation-notification-column">
+              </SpringCard>
+              <SpringCard className="automation-notification-column" layoutDependency={workspaceReflowKey}>
                 <SmoothPanel className="automation-notification-card" surfaceClassName="automation-notification-surface"><NotificationSettings /></SmoothPanel>
-              </div>
-            </div>
+              </SpringCard>
+            </SpringReflow>
           </div>
+          </SpringLayoutGroup>
         </div>
       </div>
 
