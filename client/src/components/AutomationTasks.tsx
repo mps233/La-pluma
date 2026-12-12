@@ -1313,9 +1313,12 @@ export default function AutomationTasks() {
                         <div key={task.id} className="automation-sequence-item">
                           <span className="automation-sequence-drag min-h-11 min-w-11" aria-hidden="true"><GripVertical size={18} strokeWidth={1.8} /></span>
                           <div className="automation-sequence-select">
-                            <span className="automation-sequence-node">{String(idx + 1).padStart(2, '0')}</span>
+                            <span className="automation-sequence-node">{task.icon}</span>
                             <span className="automation-sequence-copy">
-                              <strong>{task.name}</strong>
+                              <span className="automation-sequence-title-row">
+                                <strong>{task.name}</strong>
+                                <span className="automation-sequence-step">{String(idx + 1).padStart(2, '0')}</span>
+                              </span>
                               <small>{task.description}</small>
                             </span>
                           </div>
@@ -1349,17 +1352,20 @@ export default function AutomationTasks() {
                             data-selected={isSel ? 'true' : 'false'} data-execution-state={isCur ? 'running' : isDone ? 'completed' : 'idle'}
                             onPointerDown={e => { if (e.pointerType !== 'touch' && !(e.target as HTMLElement).closest('[data-drag-ignore]')) handleSortPointerDown(e, task.id) }}
                           >
-                            <button type="button" onPointerDown={e => handleSortPointerDown(e, task.id)} onKeyDown={e => handleSortKeyDown(e, task.id)} className={`automation-sequence-drag min-h-11 min-w-11 touch-none${isRunning ? ' is-placeholder' : ''}`} title={isRunning ? '执行期间不能排序' : '拖动排序，或使用上下方向键调整'} aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`} disabled={isRunning}><GripVertical size={18} strokeWidth={1.8} /></button>
+                            <button type="button" onPointerDown={e => handleSortPointerDown(e, task.id)} onKeyDown={e => handleSortKeyDown(e, task.id)} className={`automation-sequence-drag touch-none${isRunning ? ' is-placeholder' : ''}`} title={isRunning ? '执行期间不能排序' : '拖动排序，或使用上下方向键调整'} aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`} disabled={isRunning}><GripVertical size={15} strokeWidth={1.8} /></button>
                             <button type="button" className="automation-sequence-select" onPointerDown={() => { suppressSelectClickRef.current = false }} onClick={() => { if (suppressSelectClickRef.current) { suppressSelectClickRef.current = false; return }; selectTaskForEditing(task.id) }} aria-controls="automation-task-editor" aria-pressed={isSel} aria-current={isCur ? 'step' : undefined}>
                               <span className="automation-sequence-node" aria-hidden="true">
                                 <AnimatePresence initial={false} mode="wait">
                                   <motion.span key={state} initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} transition={{ duration: shouldReduceMotion ? 0 : 0.16 }}>
-                                    {state === 'failed' ? <AlertTriangle size={11} strokeWidth={2.8} /> : state === 'skipped' || state === 'stopped' ? <Minus size={11} strokeWidth={2.8} /> : isDone ? <Check size={11} strokeWidth={2.8} /> : isCur ? <LoaderCircle className="automation-sequence-progress" size={13} strokeWidth={2.3} /> : String(index + 1).padStart(2, '0')}
+                                    {state === 'failed' ? <AlertTriangle size={14} strokeWidth={2.4} /> : state === 'skipped' || state === 'stopped' ? <Minus size={14} strokeWidth={2.4} /> : isDone ? <Check size={14} strokeWidth={2.5} /> : isCur ? <LoaderCircle className="automation-sequence-progress" size={15} strokeWidth={2.2} /> : (task.icon ?? String(index + 1).padStart(2, '0'))}
                                   </motion.span>
                                 </AnimatePresence>
                               </span>
                               <span className="automation-sequence-copy">
-                                <TruncatedText as="strong" tooltip={task.name}>{task.name}</TruncatedText>
+                                <span className="automation-sequence-title-row">
+                                  <TruncatedText as="strong" tooltip={task.name}>{task.name}</TruncatedText>
+                                  <span className="automation-sequence-step" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                                </span>
                                 <TruncatedText as="small" tooltip={label}>{label}</TruncatedText>
                               </span>
                             </button>
@@ -1567,9 +1573,6 @@ export default function AutomationTasks() {
                         </div>
                       ) : (
                         <div className="automation-recent-empty">
-                          <span className="automation-recent-empty-icon" aria-hidden="true">
-                            <Activity size={18} strokeWidth={1.8} />
-                          </span>
                           <strong className="automation-recent-empty-title">暂无执行记录</strong>
                           <span className="automation-recent-empty-desc">点击上方「立即执行」或等待定时运行</span>
                         </div>

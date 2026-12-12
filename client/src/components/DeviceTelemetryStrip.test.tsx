@@ -7,7 +7,7 @@ import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 afterEach(cleanup)
 
 describe('DeviceTelemetryStrip', () => {
-  it('renders radial gauges for CPU, memory, disk, and the thermal dial without linear bars', () => {
+  it('renders precision icon medallions, calibrated usage gauges, and thermal scale', () => {
     const { container } = render(
       <DeviceTelemetryStrip
         stats={{
@@ -26,17 +26,20 @@ describe('DeviceTelemetryStrip', () => {
     )
 
     expect(container.querySelectorAll('.dashboard-device-card-shell')).toHaveLength(4)
-    expect(container.querySelectorAll('.dashboard-device-dial-svg')).toHaveLength(4)
+    expect(container.querySelectorAll('.dashboard-device-icon-well')).toHaveLength(4)
+    expect(container.querySelectorAll('.dashboard-device-meter-track')).toHaveLength(4)
+    expect(container.querySelectorAll('.dashboard-device-meter-ticks')).toHaveLength(4)
+    expect(container.querySelectorAll('.dashboard-device-meter-fill')).toHaveLength(4)
     expect(screen.getByText('负载 1.3')).toBeTruthy()
     expect(screen.getByText('5.5G / 5.8G')).toBeTruthy()
     expect(screen.getByText('20G / 125G')).toBeTruthy()
     expect(screen.getByText('紧张')).toBeTruthy()
-    expect(screen.getByText('舒适')).toBeTruthy()
     expect(screen.getByText('恒温稳定')).toBeTruthy()
-    expect(container.querySelector('.dashboard-thermal-bead')).not.toBeNull()
+    expect(container.querySelector('.dashboard-device-thermal-marker')).toBeNull()
+    expect(container.querySelector('.dashboard-device-thermal-range')).toBeNull()
   })
 
-  it('shows temperature range when history fluctuates and handles missing readings cleanly', () => {
+  it('shows warning badge when temperature is elevated and handles missing readings cleanly', () => {
     const { rerender, container } = render(
       <DeviceTelemetryStrip
         stats={{ cpuPct: 80, memPct: 40, diskPct: 20, temp: 47 }}
@@ -50,6 +53,6 @@ describe('DeviceTelemetryStrip', () => {
 
     rerender(<DeviceTelemetryStrip stats={{}} temperatureHistory={[]} />)
     expect(screen.getByText('等待采样')).toBeTruthy()
-    expect(container.querySelector('.dashboard-thermal-bead')).toBeNull()
+    expect(container.querySelectorAll('.dashboard-device-meter-fill')).toHaveLength(0)
   })
 })

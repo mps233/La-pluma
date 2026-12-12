@@ -56,7 +56,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
           <div className="space-y-3 min-w-0">
             <div className="scrcpy-view-header dashboard-preview-header is-compact flex items-center justify-between gap-3">
               <div className="scrcpy-view-title-row flex min-w-0 items-center gap-3">
-                <span className={`dashboard-preview-mark ${liveClass}`} aria-hidden="true"><Smartphone className="h-4 w-4" strokeWidth={2} /></span>
+                <span className={`dashboard-preview-mark ${liveClass}`} aria-hidden="true"><Smartphone className="h-6 w-6" strokeWidth={2} /></span>
                 <div className="min-w-0">
                   <h2 className="scrcpy-view-title dashboard-preview-title truncate text-primary">模拟器画面</h2>
                   <div className="dashboard-preview-subtitle truncate">{subtitle}</div>
@@ -80,37 +80,39 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
               </div>
             </div>
 
-            <div
-              data-dashboard-preview-frame
-              className={`scrcpy-video-frame status-border-beam relative flex aspect-video w-full items-center justify-center overflow-hidden shadow-xs ${isConnecting ? 'is-active ' : ''}${hasFrame ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-[var(--app-border)]'}`}
-              aria-busy={isConnecting}
-            >
-              <video
-                ref={videoRef} autoPlay muted playsInline
-                aria-label={showLivePreview ? '模拟器实时画面' : undefined} aria-hidden={showLivePreview ? undefined : 'true'}
-                aria-disabled={!showLivePreview || !inputReady ? true : undefined}
-                className={`relative h-full w-full bg-black object-contain ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
-                onPointerDown={previewInput.onPointerDown} onPointerMove={previewInput.onPointerMove} onWheel={previewInput.onWheel}
-                onPointerUp={previewInput.onPointerUp} onPointerCancel={previewInput.onPointerCancel} onLostPointerCapture={previewInput.onLostPointerCapture}
-              />
-              {!showLivePreview && fallbackSnapshot && (
-                <img src={fallbackSnapshot} alt="模拟器画面快照" width={1280} height={720} draggable={false} className="absolute inset-0 h-full w-full select-none object-contain pointer-events-none" />
-              )}
-              {mode === 'live' && showLivePreview && !inputReady && (
-                <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status" aria-live="polite">
-                  触控连接中，画面暂不可操作
-                </div>
-              )}
-              {!hasFrame && (
-                <div className="scrcpy-empty-state absolute inset-0 flex items-center justify-center px-6 text-center" role={mode === 'live' && connectionError ? 'alert' : 'status'} aria-live="polite">
-                  <div className="scrcpy-empty-content w-full max-w-sm">
-                    <div className="device-preview-empty-icon mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
-                    <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{emptyState.title}</div>
-                    <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>
-                    {emptyState.action && <div className="scrcpy-empty-actions mt-4 flex justify-center gap-2">{emptyState.action}</div>}
+            <div className="dashboard-preview-viewport">
+              <div
+                data-dashboard-preview-frame
+                className={`scrcpy-video-frame status-border-beam relative flex aspect-video w-full items-center justify-center overflow-hidden shadow-xs ${isConnecting ? 'is-active ' : ''}${hasFrame ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-[var(--app-border)]'}`}
+                aria-busy={isConnecting}
+              >
+                <video
+                  ref={videoRef} autoPlay muted playsInline
+                  aria-label={showLivePreview ? '模拟器实时画面' : undefined} aria-hidden={showLivePreview ? undefined : 'true'}
+                  aria-disabled={!showLivePreview || !inputReady ? true : undefined}
+                  className={`relative h-full w-full bg-black object-contain ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
+                  onPointerDown={previewInput.onPointerDown} onPointerMove={previewInput.onPointerMove} onWheel={previewInput.onWheel}
+                  onPointerUp={previewInput.onPointerUp} onPointerCancel={previewInput.onPointerCancel} onLostPointerCapture={previewInput.onLostPointerCapture}
+                />
+                {!showLivePreview && fallbackSnapshot && (
+                  <img src={fallbackSnapshot} alt="模拟器画面快照" width={1280} height={720} draggable={false} className="absolute inset-0 h-full w-full select-none object-contain pointer-events-none" />
+                )}
+                {mode === 'live' && showLivePreview && !inputReady && (
+                  <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status" aria-live="polite">
+                    触控连接中，画面暂不可操作
                   </div>
-                </div>
-              )}
+                )}
+                {!hasFrame && (
+                  <div className="scrcpy-empty-state absolute inset-0 flex items-center justify-center px-4 text-center" role={mode === 'live' && connectionError ? 'alert' : 'status'} aria-live="polite">
+                    <div className="scrcpy-empty-content w-full max-w-sm">
+                      <div className="device-preview-empty-icon mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
+                      <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{emptyState.title}</div>
+                      <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>
+                      {emptyState.action && <div className="scrcpy-empty-actions mt-3 flex justify-center gap-2">{emptyState.action}</div>}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="dashboard-preview-settings">

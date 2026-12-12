@@ -349,7 +349,7 @@ export default function Dashboard() {
                 <div className={`dashboard-flow-hero ${heroTone}`}>
                   <div className="dashboard-flow-header">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-4 w-4" strokeWidth={2} /></div>
+                      <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-6 w-6" strokeWidth={2} /></div>
                       <div className="min-w-0">
                         <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
                         <div className="dashboard-flow-subtitle truncate tabular-nums">
@@ -365,12 +365,14 @@ export default function Dashboard() {
                   </div>
 
                   <div className={`dashboard-flow-command ${heroTone}`}>
-                    <div className="min-w-0">
-                      <div className="dashboard-flow-context-slot">
-                        {flowContextLabel ? <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div> : <span className="dashboard-flow-context-placeholder" aria-hidden="true">&nbsp;</span>}
-                      </div>
+                    <div className="dashboard-flow-copy min-w-0">
+                      {flowContextLabel && (
+                        <div className="dashboard-flow-context-slot">
+                          <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
+                        </div>
+                      )}
                       <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
-                      <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+                      <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
                         <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
                           {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
                         </span>
@@ -420,9 +422,36 @@ export default function Dashboard() {
                 <div className="dashboard-flow-metrics">
                   {metrics.map(({ id, label, value, sub, Icon, progress }) => (
                     <div key={label} className="dashboard-flow-metric" data-flow-metric={id}>
-                      <div className="flex items-center gap-1.5">
-                        <Icon className="h-3.5 w-3.5 text-tertiary" strokeWidth={1.9} />
-                        <span className="text-[11.5px] font-medium text-secondary">{label}</span>
+                      <div className="dashboard-flow-metric-head">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Icon className="h-3.5 w-3.5 shrink-0 text-tertiary" strokeWidth={1.9} />
+                          <span className="truncate text-[11.5px] font-medium text-secondary">{label}</span>
+                        </div>
+                        {id === 'activity' && activitySummary.available && (
+                          <button
+                            type="button"
+                            onClick={prepareCurrentActivity}
+                            disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                            aria-busy={activityPreflightLoading || undefined}
+                            aria-label={activityCompleted ? '重新准备当前活动' : '开打当前活动'}
+                            title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
+                            className={`dashboard-flow-metric-action ${activityCompleted ? 'is-completed' : ''}`}
+                          >
+                            {activityPreflightLoading ? (
+                              <ActivityIndicator size="sm" />
+                            ) : activityCompleted ? (
+                              <>
+                                <CheckCircle2 className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                <span>已通关</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>开打</span>
+                                <ChevronRight className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                       <TruncatedText as="div" className="dashboard-flow-metric-value mt-2 tabular-nums text-primary" tooltip={value}>{value}</TruncatedText>
                       <TruncatedText as="div" className="mt-1 text-xs text-secondary" tooltip={sub}>{sub}</TruncatedText>
@@ -480,7 +509,7 @@ export default function Dashboard() {
 
         <div className="dashboard-summary-grid">
           <SummaryCard
-            kind="is-training" icon={<Target className="h-4 w-4" strokeWidth={1.8} />} title="养成摘要" subtitle="当前优先培养的干员目标"
+            kind="is-training" icon={<Target className="h-6 w-6" strokeWidth={1.8} />} title="养成摘要" subtitle="当前优先培养的干员目标"
             actionLabel="打开养成" onAction={() => setActiveTab('training')} count={trainingSummary.count} countLabel="培养目标"
             stateTitle={trainingSummary.count > 0 ? '队列已建立' : '等待添加目标'}
             stateDetail={trainingSummary.count > 0 ? '按优先级推进当前培养计划' : '添加干员后会在这里汇总优先目标'}
@@ -490,7 +519,7 @@ export default function Dashboard() {
               : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加首个培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
           />
           <SummaryCard
-            kind="is-drops" icon={<PackageOpen className="h-4 w-4" strokeWidth={1.8} />} title="今日掉落摘要" subtitle="最近作战产出"
+            kind="is-drops" icon={<PackageOpen className="h-6 w-6" strokeWidth={1.8} />} title="今日掉落摘要" subtitle="最近作战产出"
             actionLabel="打开掉落记录" onAction={openDropStatistics} count={dropSummary.count} countLabel="掉落记录"
             stateTitle={dropSummary.count > 0 ? '今日已记录' : '尚无作战产出'}
             stateDetail={dropSummary.count > 0 ? '最近的关卡与材料已完成汇总' : '完成作战后会自动记录关卡与材料'}

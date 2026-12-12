@@ -120,7 +120,7 @@ export function Modal({
             )}
           </div>
         )}
-        <div id={descriptionId} ref={bodyRef} className="app-scroll-stable min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div id={descriptionId} ref={bodyRef} className="app-modal-body min-h-0 flex-1 overflow-y-auto">{children}</div>
         {footer && <GlassDialogFooter className="mt-0">{footer}</GlassDialogFooter>}
       </GlassDialogContent>
     </GlassDialog>

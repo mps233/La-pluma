@@ -19,7 +19,7 @@ import StatisticsSummary from './StatisticsSummary'
 import { PageHeader, Button, Card, EmptyState, Input, Loading, CjkText, SwipeModePager } from './common'
 import SmoothCollapse from './common/SmoothCollapse'
 import { keepNumberWithUnit } from '../utils/typography'
-import { useStatusStore, useUIStore } from '@/state'
+import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'
@@ -175,7 +175,7 @@ function FilterMenu({
   }
 
   return (
-    <div ref={containerRef} className="filter-menu-container relative w-[calc(33.333%_-_0.5rem)] sm:w-auto" data-menu-key={menuKey}>
+    <div ref={containerRef} className="filter-menu-container relative min-w-0" data-menu-key={menuKey}>
       <button
         ref={triggerRef}
         type="button"
@@ -238,6 +238,12 @@ function InlineDataError({ title, description, isRetrying, onRetry }: { title: s
 const OperatorCard = memo(function OperatorCard({ oper, owned }: { oper: OperatorDetailed; owned: boolean }) {
   const [imageLoaded, setImageLoaded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
+  const maxMastery = owned && oper.skills?.length
+    ? oper.skills.reduce((max, sk) => Math.max(max, sk.level || 0), 0)
+    : 0
+  const maxEquipLevel = owned && oper.equips?.length
+    ? oper.equips.reduce((max, eq) => (eq.locked ? max : Math.max(max, eq.level || 0)), 0)
+    : 0
   return (
     <div className={`data-statistics-operator-item relative min-w-0 ${owned ? '' : 'opacity-70 grayscale-[0.15]'}`}>
       {!owned && <div className="absolute left-2 top-2 z-10 rounded-full bg-[var(--app-surface-solid)] px-2 py-0.5 text-xs font-semibold text-secondary">未拥有</div>}
@@ -263,6 +269,8 @@ const OperatorCard = memo(function OperatorCard({ oper, owned }: { oper: Operato
         <div className="flex min-h-[1.375rem] flex-wrap items-center justify-center gap-1 text-xs tabular-nums">
           {owned && oper.elite !== undefined && <span className={chipClass}>精{oper.elite}</span>}
           {owned && oper.level !== undefined && <span className={chipClass}>Lv.{oper.level}</span>}
+          {maxMastery > 0 && <span className="rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap brand-chip">专{maxMastery}</span>}
+          {maxEquipLevel > 0 && <span className={chipClass}>模{maxEquipLevel}</span>}
         </div>
         <div className="min-h-4 text-xs tabular-nums text-secondary">
           {owned && oper.potential !== undefined ? `潜能 ${oper.potential}` : <span aria-hidden="true">{'\u00A0'}</span>}
@@ -277,6 +285,11 @@ export default function DataStatistics() {
   const [isRunning, setIsRunning] = useState(false)
   const [activeTask, setActiveTask] = useState<ActiveTask>(null)
   const setStatusMessage = useStatusStore(s => s.setMessage)
+  const sklandConfigured = useSklandStore(s => Boolean(s.status?.configured))
+  const sklandPending = useSklandStore(s => s.pending)
+  const sklandSyncRev = useSklandStore(s => s.lastSyncedRevision)
+  const syncSklandFromStore = useSklandStore(s => s.sync)
+  const setSklandModalOpen = useSklandStore(s => s.setAccountModalOpen)
   const [depotData, setDepotData] = useState<DepotDataDetailed | null>(null)
   const [operBoxData, setOperBoxData] = useState<OperBoxData | null>(null)
   const [allOperators, setAllOperators] = useState<OperatorDetailed[]>([])
@@ -421,7 +434,7 @@ export default function DataStatistics() {
       const res = await maaApi.getDepotData()
       if (id !== depotReqRef.current) return
       if (!res.success) { setDepotDataError('暂时无法读取仓库数据，请检查服务连接后重试。'); return }
-      setDepotData(res.data ? { itemCount: res.data.itemCount, items: res.data.items || [], timestamp: res.data.timestamp, complete: res.data.complete } : null)
+      setDepotData(res.data ? { itemCount: res.data.itemCount, items: res.data.items || [], timestamp: res.data.timestamp, source: res.data.source, complete: res.data.complete } : null)
     } catch {
       if (id === depotReqRef.current) setDepotDataError('暂时无法读取仓库数据，请检查服务连接后重试。')
     } finally {
@@ -436,7 +449,7 @@ export default function DataStatistics() {
       const res = await getOperBoxData()
       if (id !== operBoxReqRef.current) return
       if (!res.success) { setOperBoxDataError('暂时无法读取干员识别结果，请检查服务连接后重试。'); return }
-      setOperBoxData(res.data ? { operCount: res.data.operCount, totalOperCount: res.data.totalOperCount, data: res.data.data || [], allOpers: res.data.allOpers || [], timestamp: res.data.timestamp } : null)
+      setOperBoxData(res.data ? { operCount: res.data.operCount, totalOperCount: res.data.totalOperCount, data: res.data.data || [], allOpers: res.data.allOpers || [], timestamp: res.data.timestamp, source: res.data.source } : null)
     } catch {
       if (id === operBoxReqRef.current) setOperBoxDataError('暂时无法读取干员识别结果，请检查服务连接后重试。')
     } finally {
@@ -481,6 +494,22 @@ export default function DataStatistics() {
     void loadOperatorData()
     return () => { depotReqRef.current += 1; operBoxReqRef.current += 1; catalogReqRef.current += 1 }
   }, [loadDepotData, loadOperatorData])
+
+  useEffect(() => {
+    if (sklandSyncRev <= 0) return
+    void loadDepotData()
+    void loadOperatorData()
+  }, [sklandSyncRev, loadDepotData, loadOperatorData])
+
+  const handleSklandSyncAction = async () => {
+    if (!sklandConfigured) {
+      setSklandModalOpen(true)
+      return
+    }
+    const ok = await syncSklandFromStore()
+    if (ok) setStatusMessage('森空岛干员与仓库数据已同步', 'success')
+    else setStatusMessage(useSklandStore.getState().error || '森空岛同步失败', 'error')
+  }
 
   useEffect(() => {
     void loadDropData()
@@ -671,6 +700,7 @@ export default function DataStatistics() {
                       </div>
                     </div>
                     <div className="data-statistics-task-actions flex shrink-0 items-center gap-2">
+                      <Button onClick={() => void handleSklandSyncAction()} disabled={isRunning || sklandPending !== null} loading={sklandPending === 'sync'} loadingText="同步中" variant="secondary" size="md" icon={<Icons.RefreshCw className="h-4 w-4" aria-hidden="true" />}>{sklandConfigured ? '同步森空岛' : '森空岛同步'}</Button>
                       <Button onClick={handleFetchMaterials} disabled={isRunning} loading={isRunning && activeTask === null} loadingText="正在获取" variant="outline" size="md" icon={<Download size={16} aria-hidden="true" />}>获取材料数据</Button>
                       <Button onClick={executeOperBox} disabled={isRunning} loading={activeTask === 'operbox' && isRunning} loadingText="正在执行" variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
                     </div>
@@ -701,7 +731,10 @@ export default function DataStatistics() {
                           meterText: hasOperatorCatalog ? `${operatorCoverage}%，已拥有 ${ownedOperatorCount} 位，共 ${operatorCatalogCount} 位` : undefined,
                         }}
                         stats={[{ label: '已拥有', value: ownedOperatorCount, unit: '位' }, { label: '全干员', value: operatorCatalogCount, unit: '位' }]}
-                        meta={operBoxData.timestamp ? [{ label: '更新于', value: formatDateTime(operBoxData.timestamp) }] : undefined}
+                        meta={[
+                          ...(operBoxData.source ? [{ label: '来源', value: operBoxData.source === 'skland' ? '森空岛' : 'MAA 识别' }] : []),
+                          ...(operBoxData.timestamp ? [{ label: '更新于', value: formatDateTime(operBoxData.timestamp) }] : []),
+                        ]}
                       />
 
                       <section className="data-statistics-filter-section" aria-labelledby="operator-filter-title">
@@ -796,7 +829,8 @@ export default function DataStatistics() {
                         <p className="mt-1 text-sm leading-relaxed text-secondary">汇总物品库存、材料分类与数量</p>
                       </div>
                     </div>
-                    <div className="data-statistics-task-actions shrink-0">
+                    <div className="data-statistics-task-actions flex shrink-0 items-center gap-2">
+                      <Button onClick={() => void handleSklandSyncAction()} disabled={isRunning || sklandPending !== null} loading={sklandPending === 'sync'} loadingText="同步中" variant="secondary" size="md" icon={<Icons.RefreshCw className="h-4 w-4" aria-hidden="true" />}>{sklandConfigured ? '同步森空岛' : '森空岛同步'}</Button>
                       <Button onClick={executeDepot} disabled={isRunning} loading={activeTask === 'depot' && isRunning} loadingText="正在执行" variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
                     </div>
                   </div>
@@ -824,7 +858,11 @@ export default function DataStatistics() {
                         reserveMeta
                         primary={{ label: '库存总量', value: depotOverview.totalCount.toLocaleString(), unit: '件', detail: '含货币与经验道具' }}
                         stats={[{ label: '物品种类', value: depotData.itemCount, unit: '种' }, { label: '材料种类', value: depotOverview.materialKinds, unit: '种' }]}
-                        meta={[{ label: '库存最多', value: depotOverview.topItemName }, ...(depotData.timestamp ? [{ label: '最近识别', value: formatDateTime(depotData.timestamp) }] : [])]}
+                        meta={[
+                          { label: '库存最多', value: depotOverview.topItemName },
+                          ...(depotData.source ? [{ label: '来源', value: depotData.source === 'skland' ? '森空岛' : 'MAA 识别' }] : []),
+                          ...(depotData.timestamp ? [{ label: '最近更新', value: formatDateTime(depotData.timestamp) }] : []),
+                        ]}
                       />
 
                       <section className="depot-inventory" aria-labelledby="depot-inventory-title">

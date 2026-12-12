@@ -6,6 +6,7 @@ import { useDashboardFlowLayout } from './useDashboardFlowLayout'
 
 let resizeCallback: ResizeObserverCallback | null = null
 let flowHeight = 474
+let desktop = true
 
 const rect = (width: number, height: number): DOMRect => ({
   x: 0,
@@ -44,11 +45,12 @@ function Harness({ showFeedback }: { showFeedback: boolean }) {
 describe('useDashboardFlowLayout', () => {
   beforeEach(() => {
     flowHeight = 474
+    desktop = true
     resizeCallback = null
 
     vi.stubGlobal('matchMedia', () => ({
-      matches: true,
-      media: '(min-width: 1280px)',
+      get matches() { return desktop },
+      media: '(min-width: 960px)',
       onchange: null,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -75,6 +77,54 @@ describe('useDashboardFlowLayout', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+  })
+
+  it('reserves space for the flow without limiting its height to the preview', async () => {
+    render(<Harness showFeedback={false} />)
+    const grid = screen.getByTestId('grid')
+    const flow = screen.getByTestId('flow')
+    const card = document.querySelector<HTMLElement>('[data-dashboard-preview-card]')!
+    const frame = document.querySelector<HTMLElement>('[data-dashboard-preview-frame]')!
+    let gridWidth = 821
+    grid.style.columnGap = '9px'
+    grid.getBoundingClientRect = () => rect(gridWidth, 394)
+    flow.getBoundingClientRect = () => rect(456, 394)
+    card.getBoundingClientRect = () => rect(356, 394)
+    frame.getBoundingClientRect = () => rect(332, 187)
+
+    const measure = async () => {
+      await act(async () => resizeCallback?.([], {} as ResizeObserver))
+      return grid.style.getPropertyValue('--dashboard-flow-columns')
+    }
+    expect(await measure()).toBe('minmax(0, 456px) minmax(0, 356px)')
+    expect(grid.style.getPropertyValue('--dashboard-flow-max-height')).toBe('')
+
+    // An expanded sidebar takes a larger share of a compact desktop.
+    gridWidth = 720.5
+    expect(await measure()).toBe('minmax(0, 391px) minmax(0, 320px)')
+    desktop = false
+    expect(await measure()).not.toContain('px')
+    desktop = true
+    gridWidth = 821
+    expect(await measure()).toBe('minmax(0, 456px) minmax(0, 356px)')
+  })
+
+  it('ignores the empty space above and below a centered preview when widening', async () => {
+    render(<Harness showFeedback={false} />)
+    const grid = screen.getByTestId('grid')
+    const card = document.querySelector<HTMLElement>('[data-dashboard-preview-card]')!
+    const frame = document.querySelector<HTMLElement>('[data-dashboard-preview-frame]')!
+    const slot = document.createElement('div')
+    slot.className = 'dashboard-preview-viewport'
+    card.append(slot)
+    slot.append(frame)
+    grid.getBoundingClientRect = () => rect(1400, 500)
+    screen.getByTestId('flow').getBoundingClientRect = () => rect(456, 500)
+    card.getBoundingClientRect = () => rect(356, 500)
+    slot.getBoundingClientRect = () => rect(332, 360)
+    frame.getBoundingClientRect = () => rect(332, 187)
+    await act(async () => resizeCallback?.([], {} as ResizeObserver))
+    expect(grid.style.getPropertyValue('--dashboard-flow-columns')).toBe('minmax(0, 716px) minmax(0, 664px)')
   })
 
   it('keeps the columns stable when transient feedback is removed', async () => {

@@ -411,8 +411,8 @@ export function GlassDateReel({
     }
   }, [reels])
 
-  // The way in: the first time half of it is on screen, each reel turns in from DATE_REEL.intro rows
-  // back (a reel that ends comes from its other end), one after another, as it fades in.
+  // In short landscape sheets the visible band can be less than half the drum.
+  // Start the intro as soon as the band enters the viewport.
   useEffect(() => {
     if (introState !== 'wait' || !root.current) return
     const el = root.current
@@ -437,7 +437,7 @@ export function GlassDateReel({
         setIntro('play')
         reels.wake()
       },
-      { threshold: 0.5 },
+      { threshold: 0 },
     )
     io.observe(el)
     return () => io.disconnect()

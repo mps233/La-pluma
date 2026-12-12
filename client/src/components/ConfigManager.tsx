@@ -573,12 +573,12 @@ export default function ConfigManager() {
                     />
                   </div>
 
-                  <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2 md:items-end">
+                  <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
                     <Select label="平台配置" value={configData.config} onChange={v => updateConnectionConfig(c => ({ ...c, config: v }))} options={PLATFORM_OPTIONS} hint="选择与服务器系统匹配的平台预设" />
                     <Select label="客户端类型" value={configData.client_type || 'Official'} onChange={v => updateConnectionConfig(c => ({ ...c, client_type: v }))} options={CLIENT_TYPE_OPTIONS} hint="用于动态任务、作业集和活动识别" />
                   </div>
 
-                  <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2 md:items-end">
+                  <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
                     <Select label="连接预设" value={configData.preset || ''} onChange={v => updateConnectionConfig(c => ({ ...c, preset: v }))} options={PRESET_OPTIONS} hint="对应 maa-cli 的 connection.preset；自动时不写入" />
                     <Select label="触控模式" value={configData.touch_mode || ''} onChange={v => updateConnectionConfig(c => ({ ...c, touch_mode: v }))} options={TOUCH_MODE_OPTIONS} hint="对应 instance_options.touch_mode；自动时不写入" />
                     <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
@@ -737,7 +737,7 @@ export default function ConfigManager() {
             <Card smoothCorners padding="none" className="config-update-card">
               <CardHeader title="组件更新" />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
-                <div className="grid gap-[var(--app-space-card)] md:grid-cols-2">
+                <div className="config-update-components grid">
                   <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MaaCore</h3>
@@ -792,10 +792,10 @@ export default function ConfigManager() {
                         <p className="mt-2 text-xs leading-5 text-[var(--app-warning-text)]">{versionInfo.resource.message}</p>
                       )}
                     </SmoothCollapse>
-                    <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
+                    <div className="config-update-actions mt-auto grid gap-2 pt-4">
                       <Button onClick={handleUpdateCore} disabled={updateBusy} loading={updating.core} loadingText="更新中" variant="primary" className="w-full" icon={<Download size={16} aria-hidden="true" />}>更新 MaaCore</Button>
                       <Button type="button" onClick={handleToggleCoreVersion} disabled={updateBusy} variant="secondary" className="w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>{coreIsBeta ? '切换正式版' : '切换测试版'}</Button>
-                      <Button onClick={handleHotUpdate} disabled={updateBusy} loading={hotUpdating} loadingText="同步中" variant="outline" className="w-full sm:col-span-2" icon={<RefreshCw size={16} aria-hidden="true" />}>仅同步游戏资源</Button>
+                      <Button onClick={handleHotUpdate} disabled={updateBusy} loading={hotUpdating} loadingText="同步中" variant="outline" className="col-span-full w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>仅同步游戏资源</Button>
                     </div>
                   </section>
 
