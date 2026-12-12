@@ -99,13 +99,17 @@ export interface DropStatistics {
 }
 
 interface DepotItem { id: string; name: string; iconId: string; count: number; classifyType: string }
-export interface DepotDataDetailed { itemCount: number; items: DepotItem[]; path?: string; timestamp: string; complete?: boolean }
+export interface DepotDataDetailed { itemCount: number; items: DepotItem[]; path?: string; timestamp: string; source?: string; complete?: boolean }
 interface OperatorCatalogEntry { id: string; name: string; rarity: number; own: boolean }
+export interface OperatorSkillState { id: string; level: number }
+export interface OperatorEquipState { id: string; name?: string; typeIcon?: string; level: number; locked?: boolean }
 export interface OperatorDetailed {
   id: string; name: string; rarity: number; profession: string; position?: string
   level: number; elite: number; potential: number; currentElite?: number; hasMaterialData?: boolean
+  favor?: number; mainSkillLevel?: number; skinId?: string; defaultEquipId?: string
+  skills?: OperatorSkillState[]; equips?: OperatorEquipState[]
 }
-export interface OperBoxData { operCount: number; totalOperCount?: number; data: OperatorDetailed[]; allOpers?: OperatorCatalogEntry[]; path?: string; timestamp: string }
+export interface OperBoxData { operCount: number; totalOperCount?: number; data: OperatorDetailed[]; allOpers?: OperatorCatalogEntry[]; path?: string; timestamp: string; source?: string }
 
 export type FilterRarity = 'all' | '1' | '2' | '3' | '4' | '5' | '6'
 export type FilterElite = 'all' | '0' | '1' | '2'
@@ -183,13 +187,38 @@ export interface MasteryQueueStatus {
   scheduler?: { running: boolean; tickMs: number; lastTickAt: string | null; lastTickError: string | null; tickInFlight: boolean }
 }
 
-interface SklandTraining { traineeId?: string; traineeName?: string; targetSkill: number; trainerId?: string; trainerName?: string; remainSecs: number; slotState: number }
-interface SklandCharacter { id: string; name: string; evolvePhase: number; level: number; skills: Array<{ id: string; level: number }> }
-interface SklandSanity { current: number; max: number; reportAt: string; completeRecoveryTime?: number }
-export interface SklandSnapshot { fetchedAt: string; uid: string; nickname?: string; characters: SklandCharacter[]; training?: SklandTraining | null; sanity?: SklandSanity | null }
+export interface SklandBinding { uid: string; channelName: string; nickname: string; isOfficial: boolean; isDefault?: boolean }
+export interface SklandEquip { id: string; name?: string; typeIcon?: string; level: number; locked?: boolean }
+export interface SklandProfile {
+  level?: number; avatarType?: string; avatarId?: string; secretaryCharId?: string; secretarySkinId?: string
+  resume?: string; registerTs?: number; lastOnlineTs?: number; mainStageProgress?: string
+  charCount?: number; skinCount?: number; furnitureCount?: number
+}
+export interface SklandRoutine { dailyCurrent: number; dailyTotal: number; weeklyCurrent: number; weeklyTotal: number }
+export interface SklandCampaign { current: number; total: number }
+export interface SklandBuildingSummary {
+  laborCurrent: number; laborMax: number; tiredCount: number; recruitReady: number; recruitTotal: number
+  clueBoardCount: number; clueSharing?: boolean; hireRefreshCount: number
+}
+export interface SklandTraining { traineeId?: string; traineeName?: string; targetSkill: number; trainerId?: string; trainerName?: string; remainSecs: number; slotState: number }
+export interface SklandCharacter {
+  id: string; name: string; rarity?: number; profession?: string; evolvePhase: number; level: number
+  potentialRank?: number; favorPercent?: number; mainSkillLevel?: number; skinId?: string; defaultEquipId?: string
+  skills: Array<{ id: string; level: number }>; equips?: SklandEquip[]
+}
+export interface SklandSanity { current: number; max: number; reportAt: string; completeRecoveryTime?: number }
+export interface SklandSnapshot {
+  fetchedAt: string; uid: string; nickname?: string; characters: SklandCharacter[]
+  items?: Array<{ id: string; count: number }>
+  profile?: SklandProfile | null; routine?: SklandRoutine | null; campaign?: SklandCampaign | null
+  building?: SklandBuildingSummary | null; training?: SklandTraining | null; sanity?: SklandSanity | null
+}
 export interface SklandStatus {
-  configured: boolean; uid?: string; channel?: string; nickname?: string; updatedAt?: string; lastSyncedAt?: string
-  characterCount: number; training?: SklandTraining | null; sanity?: SklandSanity | null; autoRefresh?: boolean
+  configured: boolean; uid?: string; channel?: string; nickname?: string; bindings?: SklandBinding[]
+  updatedAt?: string; lastSyncedAt?: string; characterCount: number; itemCount?: number
+  profile?: SklandProfile | null; routine?: SklandRoutine | null; campaign?: SklandCampaign | null
+  building?: SklandBuildingSummary | null; training?: SklandTraining | null; sanity?: SklandSanity | null
+  autoRefresh?: boolean
 }
 export interface MasteryPreflight {
   supported: boolean; masteryData: { available: boolean; operatorCount: number; error: string | null }

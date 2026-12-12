@@ -277,6 +277,7 @@ export const loginSkland = (account: string, password: string, uid?: string) => 
 export const saveSklandCredentials = (cred: string, token: string, uid?: string) => post<SklandStatus>('/agent/skland/credentials', { cred, token, uid: uid || '' })
 export const clearSklandCredentials = () => del('/agent/skland/credentials')
 export const syncSkland = () => post<SklandStatus>('/agent/skland/sync', {})
+export const selectSklandUid = (uid: string) => post<SklandStatus>('/agent/skland/select-uid', { uid })
 
 export const searchParadoxCopilot = (operatorName: string) => get<ParadoxSearchResult>(`/agent/paradox/search?name=${enc(operatorName)}`)
 export const searchCopilot = (stageName: string) => get<CopilotSearchResult>(`/agent/copilot/search?stage=${enc(stageName)}`)

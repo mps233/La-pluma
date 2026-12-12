@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getSklandStatus, maaApi } from '@/services/api'
+import { useSklandStore } from '@/state'
 import { projectSanity, type SanityProjection, type SanityReading } from '@/utils/maaSanity'
 
 const parseReportAt = (value: string) => {
@@ -10,12 +11,31 @@ const parseReportAt = (value: string) => {
 export function useMaaSanity(running: boolean, enabled = true): SanityProjection | null {
   const [reading, setReading] = useState<SanityReading | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const sklandSyncRev = useSklandStore(s => s.lastSyncedRevision)
+  const storeSanity = useSklandStore(s => s.status?.sanity ?? null)
 
   useEffect(() => {
     if (!enabled) return undefined
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [enabled])
+
+  useEffect(() => {
+    if (!enabled || !storeSanity || !Number.isFinite(storeSanity.current) || !Number.isFinite(storeSanity.max) || storeSanity.max <= 0) return
+    const parsed = Date.parse(storeSanity.reportAt)
+    const reportAt = Number.isFinite(parsed) ? parsed : Date.now()
+    let current = storeSanity.current
+    if (storeSanity.completeRecoveryTime && storeSanity.completeRecoveryTime > 0) {
+      const rem = storeSanity.completeRecoveryTime * 1000 - reportAt
+      if (rem > 0) {
+        const computed = Math.max(0, storeSanity.max - Math.ceil(rem / 360_000))
+        if (Math.abs(current - computed) > 1) current = computed
+      } else {
+        current = storeSanity.max
+      }
+    }
+    setReading(prev => (!prev || reportAt >= prev.reportAt ? { current, max: storeSanity.max, reportAt } : prev))
+  }, [enabled, storeSanity])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -59,7 +79,7 @@ export function useMaaSanity(running: boolean, enabled = true): SanityProjection
 
     void tick()
     return () => { disposed = true; if (timer !== null) window.clearTimeout(timer); controller?.abort() }
-  }, [enabled, running])
+  }, [enabled, running, sklandSyncRev])
 
   return reading ? projectSanity(reading, now) : null
 }

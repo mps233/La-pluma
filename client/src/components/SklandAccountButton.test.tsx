@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSklandStore } from '@/state'
+import SklandAccountButton from './SklandAccountButton'
+
+const mocks = vi.hoisted(() => ({
+  getSklandStatus: vi.fn(),
+  getSklandSnapshot: vi.fn(),
+  loginSkland: vi.fn(),
+  saveSklandCredentials: vi.fn(),
+  clearSklandCredentials: vi.fn(),
+  syncSkland: vi.fn(),
+  selectSklandUid: vi.fn(),
+}))
+
+vi.mock('@/services/api', () => ({
+  getSklandStatus: mocks.getSklandStatus,
+  getSklandSnapshot: mocks.getSklandSnapshot,
+  loginSkland: mocks.loginSkland,
+  saveSklandCredentials: mocks.saveSklandCredentials,
+  clearSklandCredentials: mocks.clearSklandCredentials,
+  syncSkland: mocks.syncSkland,
+  selectSklandUid: mocks.selectSklandUid,
+}))
+
+vi.mock('@/services/operatorQuotes', () => ({
+  getOperatorAvatarUrl: (id: string) => `/api/maa-assets/avatar/${id}`,
+}))
+
+vi.mock('@/hooks/useMobileSheet', () => ({
+  useMobileSheet: () => false,
+}))
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+beforeEach(() => {
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: false,
+    media: '',
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })
+  useSklandStore.setState({
+    status: null,
+    snapshot: null,
+    initialized: false,
+    pending: null,
+    error: null,
+    accountModalOpen: false,
+    lastSyncedRevision: 0,
+  })
+  mocks.getSklandStatus.mockResolvedValue({ success: true, data: { configured: false, characterCount: 0 } })
+  mocks.getSklandSnapshot.mockResolvedValue({ success: true, data: { available: false, snapshot: null } })
+  mocks.loginSkland.mockResolvedValue({
+    success: true,
+    data: { configured: true, uid: 'uid-1', channel: '官服', nickname: '博士', characterCount: 0, autoRefresh: true },
+  })
+  mocks.syncSkland.mockResolvedValue({
+    success: true,
+    data: {
+      configured: true,
+      uid: 'uid-1',
+      channel: '官服',
+      nickname: '博士',
+      characterCount: 180,
+      itemCount: 95,
+      autoRefresh: true,
+      profile: { level: 120, secretaryCharId: 'char_002_amiya' },
+      sanity: { current: 110, max: 135, reportAt: '2026-12-11T04:00:00.000Z' },
+      bindings: [
+        { uid: 'uid-1', channelName: '官服', nickname: '博士', isOfficial: true, isDefault: true },
+        { uid: 'uid-2', channelName: 'B服', nickname: '小号', isOfficial: false },
+      ],
+    },
+  })
+  mocks.selectSklandUid.mockResolvedValue({
+    success: true,
+    data: {
+      configured: true,
+      uid: 'uid-2',
+      channel: 'B服',
+      nickname: '小号',
+      characterCount: 52,
+      itemCount: 40,
+      autoRefresh: true,
+    },
+  })
+  mocks.clearSklandCredentials.mockResolvedValue({ success: true })
+})
+
+describe('SklandAccountButton and SklandAccountModal', () => {
+  it('opens the login modal and signs in with phone and password', async () => {
+    const user = userEvent.setup()
+    render(<SklandAccountButton />)
+
+    const trigger = await screen.findByRole('button', { name: '登录森空岛账号' })
+    await user.click(trigger)
+
+    await screen.findByPlaceholderText('森空岛账号手机号')
+    await user.type(screen.getByPlaceholderText('森空岛账号手机号'), '13800138000')
+    await user.type(screen.getByPlaceholderText('森空岛账号密码'), 'secret-pass')
+    await user.click(screen.getByRole('button', { name: '登录并同步' }))
+
+    await waitFor(() => {
+      expect(mocks.loginSkland).toHaveBeenCalledWith('13800138000', 'secret-pass', undefined)
+      expect(mocks.syncSkland).toHaveBeenCalledTimes(1)
+    })
+    expect(useSklandStore.getState().lastSyncedRevision).toBe(1)
+  })
+
+  it('displays doctor avatar and profile details when configured', async () => {
+    const user = userEvent.setup()
+    mocks.getSklandStatus.mockResolvedValue({
+      success: true,
+      data: {
+        configured: true,
+        uid: 'uid-1',
+        channel: '官服',
+        nickname: '博士',
+        characterCount: 180,
+        itemCount: 95,
+        autoRefresh: true,
+        profile: { level: 120, secretaryCharId: 'char_002_amiya' },
+        sanity: { current: 110, max: 135, reportAt: '2026-12-11T04:00:00.000Z' },
+        bindings: [
+          { uid: 'uid-1', channelName: '官服', nickname: '博士', isOfficial: true, isDefault: true },
+          { uid: 'uid-2', channelName: 'B服', nickname: '小号', isOfficial: false },
+        ],
+      },
+    })
+
+    render(<SklandAccountButton />)
+
+    const trigger = await screen.findByRole('button', { name: '博士（森空岛账号）' })
+    expect(trigger.querySelector('img')?.getAttribute('src')).toBe('/api/maa-assets/avatar/char_002_amiya')
+
+    await user.click(trigger)
+    expect(await screen.findByText('Lv.120')).toBeTruthy()
+    expect(screen.getByText('110 / 135')).toBeTruthy()
+    expect(screen.getByText('180 名')).toBeTruthy()
+    expect(screen.getByText('95 种')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '立即同步' }))
+    await waitFor(() => expect(mocks.syncSkland).toHaveBeenCalledTimes(1))
+  })
+})

@@ -42,6 +42,13 @@ vi.mock('framer-motion', async () => {
 })
 
 vi.mock('./ThemeToggle', () => ({ default: () => <button type="button">主题</button> }))
+vi.mock('./SklandAccountButton', () => ({
+  default: () => (
+    <button type="button" className="link la-pluma-account-trigger h-11 w-11" aria-label="登录森空岛账号">
+      <svg aria-hidden="true" />
+    </button>
+  ),
+}))
 vi.mock('./IslandHost', () => ({ default: () => null }))
 vi.mock('./FloatingStatusIndicator', () => ({
   default: ({ floating }: { floating?: boolean }) => (
@@ -188,10 +195,9 @@ describe('top-level application navigation', () => {
     const track = container.querySelector('.la-pluma-tabbar .lg-track')
     expect(container.querySelector('.la-pluma-tabbar-nav [data-material]')?.getAttribute('data-material')).toBe('tinted')
     expect(track?.getAttribute('data-glass-host')).toBe('')
-    // The navbar's live clear glass repaints every frame; the touch fallback
-    // is the fixed tinted body as well.
-    const brand = container.querySelector('.la-pluma-navbar .la-pluma-brand')
-    expect(brand?.closest('[data-glass-host]')?.getAttribute('data-material')).toBe('tinted')
+    const brand = container.querySelector<HTMLButtonElement>('.la-pluma-navbar .la-pluma-brand')
+    expect(brand).not.toBeNull()
+    expect(brand?.closest('[data-glass-host]')).toBeNull()
   })
 
   it('takes the current view back to its top when its tab is tapped again', async () => {
@@ -490,15 +496,15 @@ describe('top-level application navigation', () => {
     expect(identity.querySelector('img')?.getAttribute('src')).toContain('/avatar/char_002_amiya')
   })
 
-  it('exposes the GitHub repository as a secure external action', () => {
+  it('renders the Skland account control in place of the GitHub repository link', () => {
     renderLayout()
 
-    const githubLink = container.querySelector<HTMLAnchorElement>('.la-pluma-github-link')!
-    expect(githubLink.getAttribute('aria-label')).toBe('打开 GitHub 仓库')
-    expect(githubLink.getAttribute('href')).toBe('https://github.com/mps233/La-pluma')
-    expect(githubLink.getAttribute('target')).toBe('_blank')
-    expect(githubLink.getAttribute('rel')?.split(/\s+/).sort()).toEqual(['noopener', 'noreferrer'])
-    expect(githubLink.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1)
+    expect(container.querySelector('.la-pluma-github-link')).toBeNull()
+    expect(container.querySelector('a[href*="github.com"]')).toBeNull()
+    const accountTrigger = container.querySelector<HTMLButtonElement>('.la-pluma-account-trigger')!
+    expect(accountTrigger).not.toBeNull()
+    expect(accountTrigger.getAttribute('aria-label')).toBe('登录森空岛账号')
+    expect(accountTrigger.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1)
   })
 
   it('opens the overflow menu, navigates, and restores trigger focus on Escape', async () => {

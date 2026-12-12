@@ -1,0 +1,181 @@
+import { create } from 'zustand'
+import {
+  clearSklandCredentials,
+  getSklandSnapshot,
+  getSklandStatus,
+  loginSkland,
+  saveSklandCredentials,
+  selectSklandUid,
+  syncSkland,
+} from '@/services/api'
+import { getErrorMessage } from '@/utils/errorMessage'
+import type { SklandSnapshot, SklandStatus } from '@/types/components'
+
+export type SklandPendingAction = 'load' | 'login' | 'save' | 'save-sync' | 'sync' | 'switch' | 'clear' | null
+
+interface SklandState {
+  status: SklandStatus | null
+  snapshot: SklandSnapshot | null
+  initialized: boolean
+  pending: SklandPendingAction
+  error: string | null
+  accountModalOpen: boolean
+  lastSyncedRevision: number
+
+  setAccountModalOpen: (open: boolean) => void
+  clearError: () => void
+  load: (withSnapshot?: boolean) => Promise<void>
+  login: (account: string, password: string, uid?: string) => Promise<boolean>
+  saveCredentials: (cred: string, token: string, uid?: string, withSync?: boolean) => Promise<boolean>
+  sync: () => Promise<boolean>
+  selectUid: (uid: string) => Promise<boolean>
+  clear: () => Promise<boolean>
+}
+
+export const useSklandStore = create<SklandState>((set, get) => ({
+  status: null,
+  snapshot: null,
+  initialized: false,
+  pending: null,
+  error: null,
+  accountModalOpen: false,
+  lastSyncedRevision: 0,
+
+  setAccountModalOpen: (open) => set(open ? { accountModalOpen: true, error: null } : { accountModalOpen: false }),
+  clearError: () => set({ error: null }),
+
+  load: async (withSnapshot = true) => {
+    try {
+      const res = await getSklandStatus()
+      if (res.success && res.data) {
+        set({ status: res.data, initialized: true })
+        if (!res.data.configured) {
+          set({ snapshot: null })
+          return
+        }
+      } else {
+        set({ initialized: true })
+      }
+      if (withSnapshot) {
+        const snap = await getSklandSnapshot()
+        if (snap.success && snap.data) {
+          set({ snapshot: snap.data.available ? snap.data.snapshot : null })
+        }
+      }
+    } catch {
+      set({ initialized: true })
+    }
+  },
+
+  login: async (account, password, uid) => {
+    set({ pending: 'login', error: null })
+    try {
+      const res = await loginSkland(account, password, uid)
+      if (!res.success) {
+        set({ error: res.message || '森空岛登录失败' })
+        return false
+      }
+      set({ status: res.data || null })
+      const syncRes = await syncSkland()
+      if (!syncRes.success) {
+        set({ error: syncRes.message || '登录成功，但数据同步失败' })
+        return false
+      }
+      set(state => ({ status: syncRes.data || state.status, lastSyncedRevision: state.lastSyncedRevision + 1 }))
+      await get().load(true)
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '森空岛登录失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  saveCredentials: async (cred, token, uid, withSync = true) => {
+    set({ pending: withSync ? 'save-sync' : 'save', error: null })
+    try {
+      const res = await saveSklandCredentials(cred, token, uid)
+      if (!res.success) {
+        set({ error: res.message || '森空岛凭证保存失败' })
+        return false
+      }
+      set({ status: res.data || null })
+      if (withSync) {
+        const syncRes = await syncSkland()
+        if (!syncRes.success) {
+          set({ error: syncRes.message || '森空岛同步失败' })
+          return false
+        }
+        set(state => ({ status: syncRes.data || state.status, lastSyncedRevision: state.lastSyncedRevision + 1 }))
+      }
+      await get().load(true)
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '森空岛凭证保存失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  sync: async () => {
+    set({ pending: 'sync', error: null })
+    try {
+      const res = await syncSkland()
+      if (!res.success) {
+        set({ error: res.message || '森空岛同步失败' })
+        return false
+      }
+      set(state => ({ status: res.data || state.status, lastSyncedRevision: state.lastSyncedRevision + 1 }))
+      await get().load(true)
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '森空岛同步失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  selectUid: async (uid) => {
+    set({ pending: 'switch', error: null })
+    try {
+      const res = await selectSklandUid(uid)
+      if (!res.success) {
+        set({ error: res.message || '切换角色失败' })
+        return false
+      }
+      set(state => ({ status: res.data || state.status, lastSyncedRevision: state.lastSyncedRevision + 1 }))
+      await get().load(true)
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '切换角色失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  clear: async () => {
+    set({ pending: 'clear', error: null })
+    try {
+      const res = await clearSklandCredentials()
+      if (!res.success) {
+        set({ error: res.message || '森空岛凭证清除失败' })
+        return false
+      }
+      set(state => ({
+        status: { configured: false, characterCount: 0 },
+        snapshot: null,
+        lastSyncedRevision: state.lastSyncedRevision + 1,
+      }))
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '森空岛凭证清除失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+}))

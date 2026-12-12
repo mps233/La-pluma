@@ -4,4 +4,5 @@ export { useDashboardStore, type ActivitySummary, type DashboardBusinessSnapshot
 export { useRunStore } from './runStore'
 export { useStatusStore } from './statusStore'
 export { useMasteryStore, type MasteryOutcome } from './masteryStore'
+export { useSklandStore, type SklandPendingAction } from './sklandStore'
 export { MAA_UPDATE_LABELS, useMaaUpdateStore, type MaaUpdateKind, type MaaUpdateOperation } from './maaUpdateStore'
