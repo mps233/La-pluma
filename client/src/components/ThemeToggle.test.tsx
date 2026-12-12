@@ -24,7 +24,8 @@ vi.mock('framer-motion', () => ({
       animate?: unknown
       exit?: unknown
       transition?: unknown
-    }>(function MockMotionDiv({ initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props }, ref) {
+      layoutId?: string
+    }>(function MockMotionDiv({ initial: _initial, animate: _animate, exit: _exit, transition: _transition, layoutId: _layoutId, ...props }, ref) {
       return <div ref={ref} {...props} />
     }),
   },

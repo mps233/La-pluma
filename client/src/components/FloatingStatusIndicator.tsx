@@ -1,10 +1,12 @@
 import { DEFAULT_RANDOM_OPERATOR_QUOTE, loadRandomOperatorQuote, type OperatorQuote } from '../services/operatorQuotes'
 import { useShallow } from 'zustand/react/shallow'
+import { motion, useReducedMotion } from 'framer-motion'
 import { useStatusStore } from '@/state'
 import { detectStatusMessageType, getStatusVisualConfig } from '../utils/statusMessage'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { AlertCircle, AlertTriangle, CheckCircle2 } from '@/icons'
+import { SPRING_PRESENCE, SPRING_REDUCED } from './shellMotion'
 
 export default function FloatingStatusIndicator({ className = '', textClassName = '', floating = true }: {
   className?: string; textClassName?: string; floating?: boolean
@@ -14,6 +16,7 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
     runStatus: s.runStatus, backendStatus: s.backendStatus, backendMessage: s.backendMessage,
   })))
   const isOnline = useOnlineStatus()
+  const prefersReducedMotion = Boolean(useReducedMotion())
   const [readyQuote, setReadyQuote] = useState<OperatorQuote>(DEFAULT_RANDOM_OPERATOR_QUOTE)
   const [isDockedOutOfView, setIsDockedOutOfView] = useState(false)
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -30,17 +33,29 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
     const scrollHost = anchor.closest<HTMLElement>('.la-pluma-scroll-host')
     const navbar = anchor.closest<HTMLElement>('.la-pluma-page')?.querySelector<HTMLElement>('.la-pluma-navbar') ?? document.querySelector<HTMLElement>('.la-pluma-navbar')
     let lastFloating: boolean | null = null
+    let resizeFrame: number | null = null
     const measure = () => {
       const rect = anchor.getBoundingClientRect()
       const visibleTop = scrollHost?.getBoundingClientRect().top ?? navbar?.getBoundingClientRect().bottom ?? 0
       const next = rect.width > 0 && rect.height > 0 && rect.bottom <= visibleTop + 1
       if (next !== lastFloating) { lastFloating = next; setIsDockedOutOfView(next) }
     }
+    const scheduleMeasure = () => {
+      if (resizeFrame !== null) return
+      resizeFrame = window.requestAnimationFrame(() => {
+        resizeFrame = null
+        measure()
+      })
+    }
     measure()
     const target: HTMLElement | Window = scrollHost ?? window
     target.addEventListener('scroll', measure, { passive: true })
-    window.addEventListener('resize', measure, { passive: true })
-    return () => { target.removeEventListener('scroll', measure); window.removeEventListener('resize', measure) }
+    window.addEventListener('resize', scheduleMeasure, { passive: true })
+    return () => {
+      target.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', scheduleMeasure)
+      if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame)
+    }
   }, [floating])
 
   const isChecking = isOnline && (backendStatus === 'unknown' || backendStatus === 'checking')
@@ -75,8 +90,18 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
   return (
     <>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{displayText}</span>
-      <div ref={anchorRef} className="floating-status-anchor inline-block min-h-[1px] min-w-[1px]">{pill}</div>
-      {floating && !isReady && isDockedOutOfView && <div className="floating-status-overlay" aria-hidden="true">{pill}</div>}
+      <div ref={anchorRef} className="floating-status-anchor inline-block min-h-[1px] min-w-[1px] max-w-full">{pill}</div>
+      {floating && !isReady && isDockedOutOfView && (
+        <motion.div
+          className="floating-status-overlay"
+          aria-hidden="true"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -10, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={prefersReducedMotion ? SPRING_REDUCED : SPRING_PRESENCE}
+        >
+          {pill}
+        </motion.div>
+      )}
     </>
   )
 }

@@ -1,5 +1,7 @@
 import React, { Activity, lazy, useEffect, useState } from 'react'
+import { MotionConfig } from 'framer-motion'
 import { BoneSuspense } from './components/common/BoneyardSkeleton'
+import { SPRING_SHELL } from './components/shellMotion'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
@@ -120,17 +122,19 @@ function App() {
   }, [isDark])
 
   return (
-    <RoundedDrawerProvider underToolbar={!desktopShell}>
-      <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
-        <PreviewSessionProvider>
-          <Layout>
-            {({ activeTab }) => <VisitedWorkspaces activeTab={activeTab} />}
-          </Layout>
-        </PreviewSessionProvider>
-        <PWAInstallPrompt />
-        <AccessTokenGate />
-      </div>
-    </RoundedDrawerProvider>
+    <MotionConfig reducedMotion="user" transition={SPRING_SHELL}>
+      <RoundedDrawerProvider underToolbar={!desktopShell}>
+        <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
+          <PreviewSessionProvider>
+            <Layout>
+              {({ activeTab }) => <VisitedWorkspaces activeTab={activeTab} />}
+            </Layout>
+          </PreviewSessionProvider>
+          <PWAInstallPrompt />
+          <AccessTokenGate />
+        </div>
+      </RoundedDrawerProvider>
+    </MotionConfig>
   )
 }
 

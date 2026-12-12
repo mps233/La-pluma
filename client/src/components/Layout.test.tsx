@@ -9,18 +9,24 @@ import Layout from './Layout'
 
 const mocks = vi.hoisted(() => ({
   loadDailyOperatorQuote: vi.fn(),
+  reducedMotion: false,
+  animateSpy: vi.fn(),
 }))
 
 vi.mock('framer-motion', async () => {
   const React = await import('react')
   type MotionTestProps = Record<string, unknown> & { children?: ReactNode }
-  const motionComponent = (tag: 'div' | 'section') => React.forwardRef<HTMLElement, MotionTestProps>(
+  const motionComponent = (tag: 'div' | 'section' | 'span' | 'button') => React.forwardRef<HTMLElement, MotionTestProps>(
     ({
       children,
       initial: _initial,
       animate: _animate,
       exit: _exit,
       transition: _transition,
+      whileTap: _whileTap,
+      whileHover: _whileHover,
+      layout: _layout,
+      layoutId: _layoutId,
       drag: _drag,
       dragConstraints: _dragConstraints,
       dragElastic: _dragElastic,
@@ -33,11 +39,20 @@ vi.mock('framer-motion', async () => {
 
   return {
     AnimatePresence: ({ children }: { children: ReactNode }) => children,
+    animate: (...args: unknown[]) => {
+      mocks.animateSpy(...args)
+      return {
+        stop: vi.fn(),
+        then: (cb?: () => void) => Promise.resolve().then(cb),
+      }
+    },
     motion: {
       div: motionComponent('div'),
       section: motionComponent('section'),
+      span: motionComponent('span'),
+      button: motionComponent('button'),
     },
-    useReducedMotion: () => false,
+    useReducedMotion: () => mocks.reducedMotion,
   }
 })
 
@@ -151,6 +166,8 @@ describe('top-level application navigation', () => {
       return frameClock
     })
     window.cancelAnimationFrame = vi.fn()
+    mocks.reducedMotion = false
+    mocks.animateSpy.mockReset()
     mocks.loadDailyOperatorQuote.mockReset()
     mocks.loadDailyOperatorQuote.mockResolvedValue({
       operatorId: 'char_172_svrash',
@@ -551,5 +568,136 @@ describe('top-level application navigation', () => {
     await user.keyboard('{Escape}')
     expect(settledTrigger.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(settledTrigger)
+  })
+
+  it('auto-collapses into the icon rail in the 960–1023px band and expands smoothly above 1024px', async () => {
+    let viewportWidth = 1440
+    const listeners = new Map<string, Set<() => void>>()
+    const evalQuery = (query: string) => {
+      if (query === '(min-width: 960px)') return viewportWidth >= 960
+      if (query === '(min-width: 960px) and (max-width: 1023px)') return viewportWidth >= 960 && viewportWidth <= 1023
+      if (query === '(min-width: 1280px)') return viewportWidth >= 1280
+      return false
+    }
+    window.matchMedia = vi.fn((query: string) => {
+      const mql: MediaQueryList = {
+        get matches() { return evalQuery(query) },
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn((_event: string, fn: EventListenerOrEventListenerObject) => {
+          if (typeof fn !== 'function') return
+          let set = listeners.get(query)
+          if (!set) { set = new Set(); listeners.set(query, set) }
+          set.add(fn as () => void)
+        }),
+        removeEventListener: vi.fn((_event: string, fn: EventListenerOrEventListenerObject) => {
+          if (typeof fn === 'function') listeners.get(query)?.delete(fn as () => void)
+        }),
+        dispatchEvent: vi.fn(),
+      }
+      return mql
+    })
+    const setViewport = (width: number) => {
+      viewportWidth = width
+      for (const set of listeners.values()) {
+        for (const fn of set) fn()
+      }
+    }
+
+    renderLayout()
+    const page = container.querySelector<HTMLElement>('.la-pluma-page')!
+    const status = container.querySelector<HTMLElement>('.la-pluma-navbar-status')!
+    const firstLabel = container.querySelector<HTMLElement>('.la-pluma-sidebar-label')!
+
+    expect(page.getAttribute('data-shell-mode')).toBe('desktop')
+    expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
+    expect(page.style.getPropertyValue('--shell-collapse')).toBe('0')
+    expect(status.getAttribute('data-status-visible')).toBe('true')
+    expect(firstLabel.getAttribute('aria-hidden')).toBeNull()
+
+    // Narrow into the 960-1023px compact rail band.
+    await waitFor(() => {
+      setViewport(1000)
+      expect(page.getAttribute('data-sidebar-collapsed')).toBe('true')
+    })
+    expect(status.getAttribute('data-status-visible')).toBe('false')
+    expect(firstLabel.getAttribute('aria-hidden')).toBe('true')
+
+    // Widen back to >= 1024px: auto-collapsed rail expands smoothly back.
+    await waitFor(() => {
+      setViewport(1320)
+      expect(page.getAttribute('data-sidebar-collapsed')).toBeNull()
+    })
+    expect(status.getAttribute('data-status-visible')).toBe('true')
+    expect(firstLabel.getAttribute('aria-hidden')).toBeNull()
+  })
+
+  it('morphs cleanly between desktop sidebar and mobile dock across 960px and respects reduced motion', async () => {
+    vi.useFakeTimers()
+    try {
+      let viewportWidth = 1280
+      const listeners = new Map<string, Set<() => void>>()
+      const evalQuery = (query: string) => {
+        if (query === '(min-width: 960px)') return viewportWidth >= 960
+        if (query === '(min-width: 960px) and (max-width: 1023px)') return viewportWidth >= 960 && viewportWidth <= 1023
+        if (query === '(min-width: 1280px)') return viewportWidth >= 1280
+        return false
+      }
+      window.matchMedia = vi.fn((query: string) => ({
+        get matches() { return evalQuery(query) },
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn((_event: string, fn: EventListenerOrEventListenerObject) => {
+          if (typeof fn !== 'function') return
+          let set = listeners.get(query)
+          if (!set) { set = new Set(); listeners.set(query, set) }
+          set.add(fn as () => void)
+        }),
+        removeEventListener: vi.fn((_event: string, fn: EventListenerOrEventListenerObject) => {
+          if (typeof fn === 'function') listeners.get(query)?.delete(fn as () => void)
+        }),
+        dispatchEvent: vi.fn(),
+      }))
+      const setViewport = (width: number) => {
+        viewportWidth = width
+        for (const set of listeners.values()) {
+          for (const fn of set) fn()
+        }
+      }
+
+      renderLayout()
+      const page = container.querySelector<HTMLElement>('.la-pluma-page')!
+      expect(page.getAttribute('data-shell-mode')).toBe('desktop')
+      expect(page.getAttribute('data-shell-transitioning')).toBeNull()
+
+      setViewport(820)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(page.getAttribute('data-shell-mode')).toBe('mobile')
+      expect(page.getAttribute('data-shell-transitioning')).toBe('true')
+      expect(mocks.animateSpy).toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(500)
+      expect(page.getAttribute('data-shell-transitioning')).toBeNull()
+
+      // Reduced motion snaps immediately without starting a shell morph.
+      cleanup()
+      mocks.reducedMotion = true
+      mocks.animateSpy.mockReset()
+      viewportWidth = 1280
+      listeners.clear()
+      renderLayout()
+      const reducedPage = container.querySelector<HTMLElement>('.la-pluma-page')!
+      setViewport(820)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reducedPage.getAttribute('data-shell-mode')).toBe('mobile')
+      expect(reducedPage.getAttribute('data-shell-transitioning')).toBeNull()
+      expect(mocks.animateSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

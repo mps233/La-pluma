@@ -1,0 +1,371 @@
+/* ==========================================================================
+   App Shell Spring Motion & Live-Resize Performance Rules
+   Loaded after index.css by Layout.tsx so shell physics stay isolated from
+   global tokens and page stylesheets.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Live Window-Resize Zero-Jank Guards
+   Activated automatically when motion-architect sets
+   html[data-window-resizing='true'] during continuous window dragging.
+   -------------------------------------------------------------------------- */
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-page-body,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-navbar .navbar-inner,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-island-layer,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar > .lg-sidebar-panel,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-sidebar-header,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-sidebar-nav,
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-sidebar-footer {
+  transition: none !important;
+}
+
+/* Avoid full-viewport offscreen WebKit mask texture reallocation during drag. */
+html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* --------------------------------------------------------------------------
+   2. Desktop Single-Spring Phase-Locked Sidebar Architecture (>= 960px)
+   --shell-collapse is driven smoothly from 0 (expanded) -> 1 (icon rail)
+   by an analytic velocity-preserving spring in Layout.tsx.
+   -------------------------------------------------------------------------- */
+@media (min-width: 960px) {
+  .la-pluma-page {
+    --shell-collapse: 0;
+    --shell-sidebar-pad-x: 1rem;
+    --shell-rail-pad-x: 0.75rem;
+    --shell-sidebar-live-width: calc(
+      var(--la-pluma-sidebar-width) * (1 - var(--shell-collapse)) +
+      var(--la-pluma-sidebar-rail-width) * var(--shell-collapse)
+    );
+    --shell-live-pad-x: calc(
+      var(--shell-sidebar-pad-x) * (1 - var(--shell-collapse)) +
+      var(--shell-rail-pad-x) * var(--shell-collapse)
+    );
+  }
+
+  /* Fallback when JS inline --shell-collapse is not yet populated. */
+  .la-pluma-page[data-sidebar-collapsed='true'] {
+    --shell-collapse: 1;
+  }
+
+  .la-pluma-app .la-pluma-page-body,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-page-body {
+    grid-template-columns: var(--shell-sidebar-live-width) minmax(0, 1fr);
+    transition: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar,
+  .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] {
+    width: calc(var(--shell-sidebar-live-width) + 24px);
+    transition: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar > .lg-sidebar-panel,
+  .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] > .lg-sidebar-panel {
+    width: calc(var(--shell-sidebar-live-width) - (var(--app-workspace-gap, 0.625rem) * 2));
+    transition: none;
+    will-change: transform, opacity;
+  }
+
+  .la-pluma-app .la-pluma-navbar .navbar-inner,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-navbar .navbar-inner {
+    padding-left: calc(
+      var(--la-pluma-sidebar-width) * (1 - var(--shell-collapse)) +
+      (var(--la-pluma-window-controls-width) + 0.75rem) * var(--shell-collapse)
+    );
+    transition: none;
+  }
+
+  .la-pluma-app .la-pluma-island-layer,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-island-layer {
+    left: calc(
+      var(--la-pluma-sidebar-width) * (1 - var(--shell-collapse)) +
+      var(--la-pluma-window-controls-width) * var(--shell-collapse)
+    );
+    transition: none;
+  }
+
+  /* Keep alignment constant (never snap justify-content/align-items) so icons
+     glide continuously to dead-center of the 40px rail track. */
+  .la-pluma-app .la-pluma-sidebar-header,
+  .la-pluma-app .la-pluma-sidebar-nav,
+  .la-pluma-app .la-pluma-sidebar-footer,
+  .la-pluma-page[data-sidebar-collapsed='true'] :is(
+    .la-pluma-sidebar-header,
+    .la-pluma-sidebar-nav,
+    .la-pluma-sidebar-footer
+  ),
+  .la-pluma-app .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] :is(
+    .lg-sidebar-header,
+    .lg-sidebar-footer,
+    .lg-sidebar-content
+  ) {
+    padding-inline: var(--shell-live-pad-x);
+    align-items: stretch;
+    transition: none;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-nav-group {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-item,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-item,
+  .la-pluma-app .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] .la-pluma-sidebar-item {
+    width: 100%;
+    justify-content: flex-start;
+    padding-inline: calc(0.75rem * (1 - var(--shell-collapse)) + 0.5rem * var(--shell-collapse));
+    gap: calc(0.625rem * (1 - var(--shell-collapse)));
+    transition:
+      color var(--app-duration-base) var(--app-ease-standard),
+      background-color var(--app-duration-base) var(--app-ease-standard),
+      box-shadow var(--app-duration-base) var(--app-ease-standard),
+      transform var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .la-pluma-app .la-pluma-sidebar-identity,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-identity {
+    width: 100%;
+    justify-content: flex-start;
+    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)));
+    gap: calc(0.75rem * (1 - var(--shell-collapse)));
+    transition: none;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-avatar {
+    flex: 0 0 2.5rem;
+  }
+
+  .la-pluma-app .la-pluma-brand-link,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-brand-link {
+    width: 100%;
+    justify-content: flex-start;
+    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)) + 0.125rem * var(--shell-collapse));
+    gap: calc(0.75rem * (1 - var(--shell-collapse)));
+    transition:
+      background var(--app-duration-base) var(--app-ease-standard),
+      color var(--app-duration-base) var(--app-ease-standard);
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-footer {
+    justify-content: flex-start;
+  }
+
+  /* Hand label/group/search choreography over to Framer Motion spring physics
+     so nothing vanishes via instant visibility:hidden or CSS max-width clipping. */
+  .la-pluma-app :is(
+    .la-pluma-sidebar-label,
+    .la-pluma-sidebar-identity-copy,
+    .la-pluma-brand-link > span:last-child
+  ),
+  .la-pluma-page[data-sidebar-collapsed='true'] :is(
+    .la-pluma-sidebar-label,
+    .la-pluma-sidebar-identity-copy,
+    .la-pluma-brand-link > span:last-child
+  ) {
+    max-width: none;
+    opacity: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    transform-origin: left center;
+    transition: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-nav-label,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-nav-label,
+  .la-pluma-app .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] .la-pluma-sidebar-nav-label {
+    opacity: 1;
+    visibility: visible;
+    overflow: hidden;
+    transform-origin: left center;
+    transition: none;
+  }
+
+  .la-pluma-sidebar-search-motion {
+    width: 100%;
+    height: 100%;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-search,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-search {
+    opacity: 1;
+    transition: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-rail-search,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-rail-search {
+    width: 2.5rem;
+    height: 2.5rem;
+    top: 0.125rem;
+    opacity: 1;
+    transition:
+      background var(--app-duration-base) var(--app-ease-standard),
+      color var(--app-duration-base) var(--app-ease-standard);
+  }
+
+  /* Navbar status pill glides cleanly in/out across 1280px instead of popping. */
+  .la-pluma-app .la-pluma-navbar-status {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    align-items: center;
+    overflow: hidden;
+  }
+
+  .la-pluma-app .la-pluma-navbar-status[data-status-visible='false'] {
+    pointer-events: none;
+  }
+
+  .la-pluma-app .la-pluma-navbar-status .floating-status-anchor {
+    display: block;
+    max-width: 100%;
+  }
+
+  .la-pluma-app .la-pluma-navbar-status .floating-status-indicator {
+    width: auto;
+    max-width: 100%;
+    padding-inline: 0.75rem;
+  }
+
+  /* Desktop theme pill spring indicator replaces static CSS ::after transition. */
+  .la-pluma-app .la-pluma-theme-desktop:has(.la-pluma-theme-indicator)::after {
+    display: none;
+    content: none;
+  }
+
+  .la-pluma-app .la-pluma-theme-desktop .theme-toggle-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      color var(--app-duration-fast) var(--app-ease-standard),
+      background-color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .la-pluma-app .la-pluma-theme-desktop .theme-toggle-btn > svg {
+    position: relative;
+    z-index: 1;
+  }
+
+  .la-pluma-theme-indicator {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: 50%;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--app-accent) 82%, var(--la-white)) 0%,
+      var(--app-accent) 58%,
+      color-mix(in srgb, var(--app-accent) 90%, var(--la-shadow-dark)) 100%
+    );
+    box-shadow:
+      inset 0 0.5px 0 color-mix(in srgb, var(--la-white) 48%, transparent),
+      inset 0 -0.5px 0 color-mix(in srgb, var(--la-shadow-dark) 16%, transparent),
+      0 2px 6px color-mix(in srgb, var(--la-shadow-dark) 24%, transparent);
+    pointer-events: none;
+  }
+
+  /* Keep the bottom dock briefly mounted as an overlay while spring-exiting
+     when widening across 960px from mobile -> desktop. */
+  .la-pluma-page[data-shell-transitioning='true'] .la-pluma-tabbar {
+    display: block;
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    box-sizing: border-box;
+    padding: 0
+      max(var(--la-pluma-tabbar-side-inset, 1.25rem), env(safe-area-inset-right, 0px))
+      var(--la-pluma-tabbar-bottom-clearance, 0.75rem)
+      max(var(--la-pluma-tabbar-side-inset, 1.25rem), env(safe-area-inset-left, 0px));
+    pointer-events: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  .la-pluma-page {
+    --shell-sidebar-pad-x: 1.25rem;
+  }
+}
+
+@media (min-width: 1440px) {
+  .la-pluma-page {
+    --shell-sidebar-pad-x: 1.5rem;
+  }
+}
+
+@media (min-width: 1680px) {
+  .la-pluma-page {
+    --shell-rail-pad-x: 0.625rem;
+  }
+}
+
+/* Keep short-window avatar centered in the 40px rail track when avatar shrinks. */
+@media (min-width: 960px) and (max-height: 799px) {
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-avatar {
+    flex: 0 0 2.125rem;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-identity,
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-identity {
+    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)) + 0.1875rem * var(--shell-collapse));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Mobile/Tablet <-> Desktop Breakpoint Morph (< 960px)
+   -------------------------------------------------------------------------- */
+@media (max-width: 959px) {
+  /* Keep the desktop sidebar briefly visible while spring-exiting off the left
+     edge when narrowing across 960px from desktop -> mobile. */
+  .la-pluma-page[data-shell-transitioning='true'] .la-pluma-sidebar-provider > .lg-sidebar {
+    display: flex;
+    position: fixed;
+    inset-block: calc(var(--app-navbar-height) - var(--app-workspace-gap, 0.625rem)) 0;
+    inset-inline-start: 0;
+    z-index: var(--app-z-tabbar);
+    pointer-events: none;
+  }
+
+  .la-pluma-page[data-shell-transitioning='true'] .la-pluma-sidebar-provider > .lg-sidebar > .lg-sidebar-panel {
+    pointer-events: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Navbar Title Swap, Status Anchor Overflow Guard & Sidebar Toggle
+   -------------------------------------------------------------------------- */
+.la-pluma-navbar-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.la-pluma-sidebar-toggle-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.floating-status-anchor {
+  max-width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   5. Reduced Motion Compliance
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .la-pluma-page,
+  .la-pluma-app .la-pluma-page-body,
+  .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar,
+  .la-pluma-app .la-pluma-sidebar-provider > .lg-sidebar > .lg-sidebar-panel,
+  .la-pluma-app .la-pluma-tabbar-inner {
+    will-change: auto;
+  }
+}
