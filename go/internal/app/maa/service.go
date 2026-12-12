@@ -34,19 +34,21 @@ const (
 var sanityMarker = []byte("SanityBeforeStage")
 
 type Service struct {
-	cfg           config.Config
-	logger        *slog.Logger
-	runner        *infraMaa.Runner
-	execution     *execution.Manager
-	runs          *runapp.Service
-	mu            sync.Mutex
-	onLine        func(stream, line string)
-	sanityMu      sync.Mutex
-	sanitySize    int64
-	sanityModTime time.Time
-	sanityReading results.SanityReading
-	sanityOK      bool
-	sanityValid   bool
+	cfg              config.Config
+	logger           *slog.Logger
+	runner           *infraMaa.Runner
+	execution        *execution.Manager
+	runs             *runapp.Service
+	mu               sync.Mutex
+	onLine           func(stream, line string)
+	sanityMu         sync.Mutex
+	sanitySize       int64
+	sanityModTime    time.Time
+	sanityBakSize    int64
+	sanityBakModTime time.Time
+	sanityReading    results.SanityReading
+	sanityOK         bool
+	sanityValid      bool
 }
 
 type RunRequest struct {
@@ -331,7 +333,11 @@ func (s *Service) StopCurrent(ctx context.Context) StopResult {
 func (s *Service) Stop(ctx context.Context) error { return s.StopCurrent(ctx).Err }
 
 func (s *Service) LatestSanity(_ context.Context) (results.SanityReading, bool, error) {
-	f, err := os.Open(filepath.Join(s.cfg.Paths.MaaStateDir, "debug", "asst.log"))
+	debugDir := filepath.Join(s.cfg.Paths.MaaStateDir, "debug")
+	primaryPath := filepath.Join(debugDir, "asst.log")
+	backupPath := filepath.Join(debugDir, "asst.bak.log")
+
+	f, err := os.Open(primaryPath)
 	if err != nil {
 		return results.SanityReading{}, false, err
 	}
@@ -341,19 +347,37 @@ func (s *Service) LatestSanity(_ context.Context) (results.SanityReading, bool, 
 		return results.SanityReading{}, false, err
 	}
 	size, mtime := info.Size(), info.ModTime()
+	bakSize, bakMtime := int64(-1), time.Time{}
+	if bakInfo, bakErr := os.Stat(backupPath); bakErr == nil {
+		bakSize, bakMtime = bakInfo.Size(), bakInfo.ModTime()
+	}
+
 	s.sanityMu.Lock()
-	if s.sanityValid && s.sanitySize == size && s.sanityModTime.Equal(mtime) {
+	if s.sanityValid && s.sanitySize == size && s.sanityModTime.Equal(mtime) && s.sanityBakSize == bakSize && s.sanityBakModTime.Equal(bakMtime) {
 		r, ok := s.sanityReading, s.sanityOK
 		s.sanityMu.Unlock()
 		return r, ok, nil
 	}
 	s.sanityMu.Unlock()
+
 	reading, ok, err := scanLatestSanity(f, size)
 	if err != nil {
 		return results.SanityReading{}, false, err
 	}
+	if !ok && bakSize > 0 {
+		if bf, bErr := os.Open(backupPath); bErr == nil {
+			bReading, bOK, bScanErr := scanLatestSanity(bf, bakSize)
+			_ = bf.Close()
+			if bScanErr == nil && bOK {
+				reading, ok = bReading, true
+			}
+		}
+	}
+
 	s.sanityMu.Lock()
-	s.sanitySize, s.sanityModTime, s.sanityReading, s.sanityOK, s.sanityValid = size, mtime, reading, ok, true
+	s.sanitySize, s.sanityModTime = size, mtime
+	s.sanityBakSize, s.sanityBakModTime = bakSize, bakMtime
+	s.sanityReading, s.sanityOK, s.sanityValid = reading, ok, true
 	s.sanityMu.Unlock()
 	return reading, ok, nil
 }

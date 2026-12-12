@@ -166,3 +166,34 @@ func TestLatestSanityCachesUntilTheLogChanges(t *testing.T) {
 		t.Fatalf("after rewrite = %+v ok=%v err=%v", reading, ok, err)
 	}
 }
+
+// MaaCore rotates asst.log -> asst.bak.log at 64 MB. When a Fight finishes
+// right before rotation and only Infrast/Recruit/Mall/Award/Depot land in the
+// fresh asst.log, LatestSanity must fall back to asst.bak.log.
+func TestLatestSanityFallsBackToBackupLogAfterRotation(t *testing.T) {
+	service, root := newTestService(t)
+	service.cfg.Paths.MaaStateDir = root
+	writeAsstLog(t, service, "Infrast completed\nRecruit completed\nMall completed\n")
+	if err := os.WriteFile(
+		filepath.Join(root, "debug", "asst.bak.log"),
+		[]byte("older noise\n"+sanityLine(10, 210, "2026-12-11 05:04:19.783")+"\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	reading, ok, err := service.LatestSanity(t.Context())
+	if err != nil || !ok {
+		t.Fatalf("expected backup log fallback, got reading=%+v ok=%v err=%v", reading, ok, err)
+	}
+	if reading.Current != 10 || reading.Max != 210 || reading.ReportAt != "2026-12-11 05:04:19.783" {
+		t.Fatalf("backup reading = %+v", reading)
+	}
+
+	// Once the fresh asst.log records a newer Fight callback, it takes priority.
+	writeAsstLog(t, service, sanityLine(4, 210, "2026-12-11 11:10:00.000")+"\n")
+	reading, ok, err = service.LatestSanity(t.Context())
+	if err != nil || !ok || reading.Current != 4 {
+		t.Fatalf("primary log should override backup, got reading=%+v ok=%v err=%v", reading, ok, err)
+	}
+}
