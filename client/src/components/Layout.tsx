@@ -86,8 +86,8 @@ function SidebarTabLink({ tab, index, reducedMotion }: { tab: typeof tabs[number
         className="la-pluma-sidebar-label"
         initial={false}
         animate={collapsed
-          ? { opacity: 0, x: -8, scale: 0.94, maxWidth: 0 }
-          : { opacity: 1, x: 0, scale: 1, maxWidth: 180 }}
+          ? { opacity: 0, x: -8, scale: 0.94 }
+          : { opacity: 1, x: 0, scale: 1 }}
         transition={reducedMotion
           ? SPRING_REDUCED
           : {
@@ -95,7 +95,6 @@ function SidebarTabLink({ tab, index, reducedMotion }: { tab: typeof tabs[number
               opacity: collapsed ? { duration: 0.12, ease: 'easeOut' } : { ...SPRING_PRESENCE, delay: expandDelay },
               x: { ...SPRING_PRESENCE, delay: expandDelay },
               scale: { ...SPRING_PRESENCE, delay: expandDelay },
-              maxWidth: SPRING_SHELL,
             }}
         aria-hidden={collapsed || undefined}
       >
@@ -447,8 +446,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                   data-status-visible={isWideNavbar ? 'true' : 'false'}
                   initial={false}
                   animate={isWideNavbar
-                    ? { opacity: 1, x: 0, scale: 1, width: 'auto' }
-                    : { opacity: 0, x: 12, scale: 0.94, width: 0 }}
+                    ? { opacity: 1, x: 0, scale: 1 }
+                    : { opacity: 0, x: 12, scale: 0.94 }}
                   transition={presenceTransition}
                 >
                   <FloatingStatusIndicator floating={false} className="w-full" textClassName="truncate whitespace-nowrap" />
@@ -513,9 +512,9 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                   className="la-pluma-sidebar-identity-copy"
                   initial={false}
                   animate={sidebarCollapsed
-                    ? { opacity: 0, x: -10, scale: 0.95, maxWidth: 0 }
-                    : { opacity: 1, x: 0, scale: 1, maxWidth: 200 }}
-                  transition={prefersReducedMotion ? SPRING_REDUCED : { ...SPRING_PRESENCE, maxWidth: SPRING_SHELL }}
+                    ? { opacity: 0, x: -10, scale: 0.95 }
+                    : { opacity: 1, x: 0, scale: 1 }}
+                  transition={presenceTransition}
                   aria-hidden={sidebarCollapsed || undefined}
                 >
                   <strong title={sidebarIdentity.operator}>{sidebarIdentity.operator}</strong>
@@ -559,9 +558,9 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                     <motion.span
                       initial={false}
                       animate={sidebarCollapsed
-                        ? { opacity: 0, x: -8, scale: 0.95, maxWidth: 0 }
-                        : { opacity: 1, x: 0, scale: 1, maxWidth: 160 }}
-                      transition={prefersReducedMotion ? SPRING_REDUCED : { ...SPRING_PRESENCE, maxWidth: SPRING_SHELL }}
+                        ? { opacity: 0, x: -8, scale: 0.95 }
+                        : { opacity: 1, x: 0, scale: 1 }}
+                      transition={presenceTransition}
                       aria-hidden={sidebarCollapsed || undefined}
                     >
                       La Pluma
@@ -577,47 +576,50 @@ export default function Layout({ children }: { children: (props: { activeTab: st
           </main>
         </SidebarProvider>
 
-        <footer
-          ref={tabBarRef} className="la-pluma-tabbar" data-folded={isTabBarFolded ? 'true' : undefined}
-          onPointerDownCapture={e => { if (tabBarFolded) e.stopPropagation() }}
-          onClickCapture={e => {
-            if (!tabBarFolded) return
-            e.preventDefault(); e.stopPropagation(); openTabBar()
-            if (e.detail > 0 && document.activeElement instanceof HTMLElement && tabBarRef.current?.contains(document.activeElement)) document.activeElement.blur()
-          }}
-          onFocusCapture={e => {
-            if (!(e.target instanceof HTMLElement)) return
-            try { if (e.target.matches(':focus-visible')) openTabBar() } catch { openTabBar() }
-          }}
-        >
-          <motion.div
-            className="la-pluma-tabbar-inner"
-            data-theme={theme === 'system' ? undefined : theme}
-            initial={false}
-            animate={isDesktop
-              ? { opacity: 0, y: 52, scale: 0.92 }
-              : { opacity: 1, y: isTabBarFolded ? 4 : 0, scale: isTabBarFolded ? 0.97 : 1 }}
-            transition={isTabBarFolded ? snappyTransition : shellTransition}
-          >
-            <div className="la-pluma-tabbar-nav">
-              <GlassNav
-                items={mobileNavItems}
-                activeIndex={activePrimaryMobileIndex}
-                onChange={index => {
-                  const tab = mobileTabs[index]
-                  if (!tab) return
-                  if (tab.id === activeTab) { scrollPageToTop(); openTabBar() } else navigateToTab(tab.id)
-                }}
-                aria-label="主要功能" material="tinted" className="la-pluma-tabbar-glass"
-              />
-            </div>
-            <GlassMenu
-              items={overflowTabs.map(t => ({ label: t.name, icon: <TabIcon tab={t} size="!h-[1.2rem] !w-[1.2rem]" />, checked: t.id === activeTab, onSelect: () => navigateToTab(t.id) }))}
-              icon={<Ellipsis strokeWidth={2.1} aria-hidden="true" />} aria-label="更多工作区" align="end" plainTrigger
-              className={`la-pluma-tabbar-more-anchor${overflowTabs.some(t => t.id === activeTab) ? ' is-active' : ''}`}
-            />
-          </motion.div>
-        </footer>
+        <AnimatePresence initial={false}>
+          {!isDesktop && (
+            <motion.footer
+              key="mobile-tabbar"
+              ref={tabBarRef}
+              className="la-pluma-tabbar"
+              data-folded={isTabBarFolded ? 'true' : undefined}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 52, scale: 0.92 }}
+              animate={{ opacity: 1, y: isTabBarFolded ? 4 : 0, scale: isTabBarFolded ? 0.97 : 1 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0, y: 52, scale: 0.92 }}
+              transition={isTabBarFolded ? snappyTransition : shellTransition}
+              onPointerDownCapture={e => { if (tabBarFolded) e.stopPropagation() }}
+              onClickCapture={e => {
+                if (!tabBarFolded) return
+                e.preventDefault(); e.stopPropagation(); openTabBar()
+                if (e.detail > 0 && document.activeElement instanceof HTMLElement && tabBarRef.current?.contains(document.activeElement)) document.activeElement.blur()
+              }}
+              onFocusCapture={e => {
+                if (!(e.target instanceof HTMLElement)) return
+                try { if (e.target.matches(':focus-visible')) openTabBar() } catch { openTabBar() }
+              }}
+            >
+              <div className="la-pluma-tabbar-inner" data-theme={theme === 'system' ? undefined : theme}>
+                <div className="la-pluma-tabbar-nav">
+                  <GlassNav
+                    items={mobileNavItems}
+                    activeIndex={activePrimaryMobileIndex}
+                    onChange={index => {
+                      const tab = mobileTabs[index]
+                      if (!tab) return
+                      if (tab.id === activeTab) { scrollPageToTop(); openTabBar() } else navigateToTab(tab.id)
+                    }}
+                    aria-label="主要功能" material="tinted" className="la-pluma-tabbar-glass"
+                  />
+                </div>
+                <GlassMenu
+                  items={overflowTabs.map(t => ({ label: t.name, icon: <TabIcon tab={t} size="!h-[1.2rem] !w-[1.2rem]" />, checked: t.id === activeTab, onSelect: () => navigateToTab(t.id) }))}
+                  icon={<Ellipsis strokeWidth={2.1} aria-hidden="true" />} aria-label="更多工作区" align="end" plainTrigger
+                  className={`la-pluma-tabbar-more-anchor${overflowTabs.some(t => t.id === activeTab) ? ' is-active' : ''}`}
+                />
+              </div>
+            </motion.footer>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   )

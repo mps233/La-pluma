@@ -155,8 +155,13 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     justify-content: flex-start;
   }
 
-  /* Hand label/group/search choreography over to Framer Motion spring physics
-     so nothing vanishes via instant visibility:hidden or CSS max-width clipping. */
+  .la-pluma-app .la-pluma-sidebar-identity-copy {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  /* Hand label/group/search choreography over to Framer Motion GPU-composited
+     spring physics (opacity + x + scale) without layout-thrashing max-width. */
   .la-pluma-app :is(
     .la-pluma-sidebar-label,
     .la-pluma-sidebar-identity-copy,
@@ -207,7 +212,12 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
       color var(--app-duration-base) var(--app-ease-standard);
   }
 
-  /* Navbar status pill glides cleanly in/out across 1280px instead of popping. */
+  /* Navbar status pill glides cleanly via GPU opacity/transform across 1280px
+     without layout-triggering width animations. */
+  .la-pluma-app .la-pluma-navbar-actions {
+    position: relative;
+  }
+
   .la-pluma-app .la-pluma-navbar-status {
     display: flex;
     flex: 0 1 auto;
@@ -217,6 +227,8 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
   }
 
   .la-pluma-app .la-pluma-navbar-status[data-status-visible='false'] {
+    position: absolute;
+    right: calc(100% + 0.625rem);
     pointer-events: none;
   }
 
@@ -270,9 +282,9 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     pointer-events: none;
   }
 
-  /* Keep the bottom dock briefly mounted as an overlay while spring-exiting
-     when widening across 960px from mobile -> desktop. */
-  .la-pluma-page[data-shell-transitioning='true'] .la-pluma-tabbar {
+  /* Keep the bottom dock visible ONLY while AnimatePresence runs its spring
+     exit on mobile -> desktop crossing; once settled it unmounts completely. */
+  .la-pluma-app .la-pluma-tabbar {
     display: block;
     position: fixed;
     right: 0;

@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('framer-motion', async () => {
   const React = await import('react')
   type MotionTestProps = Record<string, unknown> & { children?: ReactNode }
-  const motionComponent = (tag: 'div' | 'section' | 'span' | 'button') => React.forwardRef<HTMLElement, MotionTestProps>(
+  const motionComponent = (tag: 'div' | 'section' | 'span' | 'button' | 'footer') => React.forwardRef<HTMLElement, MotionTestProps>(
     ({
       children,
       initial: _initial,
@@ -51,6 +51,7 @@ vi.mock('framer-motion', async () => {
       section: motionComponent('section'),
       span: motionComponent('span'),
       button: motionComponent('button'),
+      footer: motionComponent('footer'),
     },
     useReducedMotion: () => mocks.reducedMotion,
   }
@@ -673,11 +674,14 @@ describe('top-level application navigation', () => {
       const page = container.querySelector<HTMLElement>('.la-pluma-page')!
       expect(page.getAttribute('data-shell-mode')).toBe('desktop')
       expect(page.getAttribute('data-shell-transitioning')).toBeNull()
+      // Desktop does not mount the mobile dock's liquid-glass canvases/observers.
+      expect(container.querySelector('.la-pluma-tabbar')).toBeNull()
 
       setViewport(820)
       await vi.advanceTimersByTimeAsync(0)
       expect(page.getAttribute('data-shell-mode')).toBe('mobile')
       expect(page.getAttribute('data-shell-transitioning')).toBe('true')
+      expect(container.querySelector('.la-pluma-tabbar')).not.toBeNull()
       expect(mocks.animateSpy).toHaveBeenCalled()
 
       await vi.advanceTimersByTimeAsync(500)
