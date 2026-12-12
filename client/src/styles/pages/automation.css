@@ -628,3 +628,6 @@ button.automation-schedule-add:disabled { cursor: not-allowed; opacity: 0.4; }
 @media (hover: hover) {
   .automation-recent-toggle:hover { background: color-mix(in srgb, var(--app-text) 10%, var(--app-surface-muted)); color: var(--app-text); }
 }
+html[data-window-resizing="true"] [data-automation-tasks] :is(.automation-sequence-item, .automation-sequence-item::before, .automation-stage-row, .automation-schedule-time-row) {
+  transition: none !important;
+}

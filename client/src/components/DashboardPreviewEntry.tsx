@@ -2,6 +2,7 @@ import { memo, type ReactNode } from 'react'
 import { Play, Radio, RotateCw, Smartphone } from '@/icons'
 import { SmoothPanel } from './common'
 import { GlassButton } from '@/components/glass'
+import { SpringPresence, useMediaQuery } from '@/components/motion'
 import PreviewModeControls, { PreviewAutoStartToggle } from './PreviewModeControls'
 import { useDashboardPreview } from '../hooks/useDashboardPreview'
 import { useScrcpyInput } from '../hooks/useScrcpyInput'
@@ -25,6 +26,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
     isConnecting, statusText, headerStatusText, connectionStatus, connectionError, reconnectPreview,
   } = useDashboardPreview()
   const setMode = usePreviewStore(s => s.setMode)
+  const showSettingLabel = !useMediaQuery('(max-width: 1279px)', false)
   const previewInput = useScrcpyInput({ enabled: mode === 'live' && showLivePreview, inputReady, sendTouch, sendScroll })
   const hasFrame = showLivePreview || Boolean(fallbackSnapshot)
   const statusDotClass = showLivePreview ? 'bg-[var(--app-success)]' : hasFrame ? 'bg-[var(--app-accent)]' : 'bg-[var(--app-text-soft)]'
@@ -76,7 +78,9 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                     </button>
                   )
                 )}
-                {mode !== 'off' && <PreviewAutoStartToggle />}
+                <SpringPresence show={mode !== 'off'} preset="scaleFade" spring="snappy" as="span" className="inline-flex">
+                  <PreviewAutoStartToggle />
+                </SpringPresence>
               </div>
             </div>
 
@@ -97,27 +101,37 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 {!showLivePreview && fallbackSnapshot && (
                   <img src={fallbackSnapshot} alt="模拟器画面快照" width={1280} height={720} draggable={false} className="absolute inset-0 h-full w-full select-none object-contain pointer-events-none" />
                 )}
-                {mode === 'live' && showLivePreview && !inputReady && (
-                  <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status" aria-live="polite">
-                    触控连接中，画面暂不可操作
+                <SpringPresence
+                  show={mode === 'live' && showLivePreview && !inputReady}
+                  preset="slideUp"
+                  spring="snappy"
+                  className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90"
+                  role="status"
+                >
+                  触控连接中，画面暂不可操作
+                </SpringPresence>
+                <SpringPresence
+                  show={!hasFrame}
+                  preset="scaleFade"
+                  spring="presence"
+                  className="scrcpy-empty-state absolute inset-0 flex items-center justify-center px-4 text-center"
+                  role={mode === 'live' && connectionError ? 'alert' : 'status'}
+                >
+                  <div className="scrcpy-empty-content w-full max-w-sm">
+                    <div className="device-preview-empty-icon mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
+                    <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{emptyState.title}</div>
+                    <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>
+                    {emptyState.action && <div className="scrcpy-empty-actions mt-3 flex justify-center gap-2">{emptyState.action}</div>}
                   </div>
-                )}
-                {!hasFrame && (
-                  <div className="scrcpy-empty-state absolute inset-0 flex items-center justify-center px-4 text-center" role={mode === 'live' && connectionError ? 'alert' : 'status'} aria-live="polite">
-                    <div className="scrcpy-empty-content w-full max-w-sm">
-                      <div className="device-preview-empty-icon mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
-                      <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{emptyState.title}</div>
-                      <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>
-                      {emptyState.action && <div className="scrcpy-empty-actions mt-3 flex justify-center gap-2">{emptyState.action}</div>}
-                    </div>
-                  </div>
-                )}
+                </SpringPresence>
               </div>
             </div>
 
             <div className="dashboard-preview-settings">
               <div className="dashboard-preview-setting-row">
-                <span className="dashboard-preview-setting-label">预览模式</span>
+                <SpringPresence show={showSettingLabel} preset="inlineLabel" spring="snappy" as="span" className="dashboard-preview-setting-label">
+                  预览模式
+                </SpringPresence>
                 <PreviewModeControls />
               </div>
             </div>
