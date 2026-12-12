@@ -17,7 +17,7 @@ import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
 import DropRecords from './DropRecords'
 import StatisticsSummary from './StatisticsSummary'
 import { PageHeader, Button, Card, EmptyState, Input, Loading, CjkText, SwipeModePager } from './common'
-import SmoothCollapse from './common/SmoothCollapse'
+import { SPRING_PRESENCE, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
@@ -665,12 +665,13 @@ export default function DataStatistics() {
   const panelMotion = {
     initial: shouldReduceMotion ? false as const : { opacity: 0, y: 8 },
     animate: { opacity: 1, y: 0 },
-    transition: shouldReduceMotion ? { duration: 0 } : { type: 'spring' as const, stiffness: 420, damping: 38, mass: 0.72 },
+    transition: shouldReduceMotion ? { duration: 0 } : SPRING_PRESENCE,
     className: 'data-statistics-tabpanel min-w-0',
   }
 
   return (
-    <div className="app-page ios-workspace-page ios-borderless-cards data-statistics-page app-swipe-surface" {...statisticsTrack.handlers}>
+    <SpringLayoutGroup id="data-statistics">
+      <div className="app-page ios-workspace-page ios-borderless-cards data-statistics-page app-swipe-surface" {...statisticsTrack.handlers}>
       <div className="app-stack-section">
         <PageHeader
           title="数据" subtitle="识别并查看仓库、干员与掉落数据" mobileLayout="inline"
@@ -709,12 +710,12 @@ export default function DataStatistics() {
                   {!operatorDataError && !operBoxData && (operatorDataLoading || (activeTask === 'operbox' && isRunning)) && (
                     <div className="py-12" aria-live="polite"><Loading text={activeTask === 'operbox' && isRunning ? '正在识别干员数据' : '正在读取干员数据'} /></div>
                   )}
-                  <SmoothCollapse open={Boolean(operatorDataError)}>
+                  <SpringPresence show={Boolean(operatorDataError)} preset="collapse">
                     {operatorDataError && <InlineDataError title="干员数据读取失败" description={operatorDataError} isRetrying={operatorDataLoading} onRetry={() => void loadOperatorData()} />}
-                  </SmoothCollapse>
-                  {!operatorDataLoading && !operatorDataError && !isRunning && (!operBoxData?.data || !operBoxData.data.length) && (
+                  </SpringPresence>
+                  <SpringPresence show={!operatorDataLoading && !operatorDataError && !isRunning && (!operBoxData?.data || !operBoxData.data.length)} preset="fadeSlide">
                     <EmptyState compact className="py-10" icon={<Users className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="还没有干员识别结果" description="完成一次干员识别后，清单会显示在这里。" />
-                  )}
+                  </SpringPresence>
                   {Boolean(operBoxData?.data?.length) && operBoxData && (
                     <div className="data-statistics-loaded-body app-stack-card">
                       <StatisticsSummary
@@ -737,7 +738,7 @@ export default function DataStatistics() {
                         ]}
                       />
 
-                      <section className="data-statistics-filter-section" aria-labelledby="operator-filter-title">
+                      <SpringReflow as="section" className="data-statistics-filter-section" aria-labelledby="operator-filter-title">
                         <div className="data-statistics-filter-head">
                           <h3 id="operator-filter-title" className="min-w-0 text-sm font-semibold text-primary"><CjkText>筛选与排序</CjkText></h3>
                           <p className="shrink-0 text-xs tabular-nums text-secondary" aria-live="polite">
@@ -787,7 +788,7 @@ export default function DataStatistics() {
                             <ChevronDown className="data-statistics-sortbar-caret" size={12} aria-hidden="true" />
                           </div>
                         </div>
-                      </section>
+                      </SpringReflow>
 
                       <div ref={setOperboxScrollEl} className="data-statistics-grid-scroll app-single-screen-scroll app-scroll-stable">
                         {!getFilteredAndSortedOperators.length ? (
@@ -838,21 +839,21 @@ export default function DataStatistics() {
                   {!depotDataError && !depotData && (depotDataLoading || (activeTask === 'depot' && isRunning)) && (
                     <div className="py-12" aria-live="polite"><Loading text={activeTask === 'depot' && isRunning ? '正在识别仓库数据' : '正在读取仓库数据'} /></div>
                   )}
-                  <SmoothCollapse open={Boolean(depotDataError)}>
+                  <SpringPresence show={Boolean(depotDataError)} preset="collapse">
                     {depotDataError && <InlineDataError title="仓库数据读取失败" description={depotDataError} isRetrying={depotDataLoading} onRetry={() => void loadDepotData()} />}
-                  </SmoothCollapse>
-                  {!depotDataLoading && !depotDataError && !isRunning && !depotData && (
+                  </SpringPresence>
+                  <SpringPresence show={!depotDataLoading && !depotDataError && !isRunning && !depotData} preset="fadeSlide">
                     <EmptyState compact className="py-10" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="还没有仓库识别结果" description="完成一次仓库识别后，物品清单会显示在这里。" />
-                  )}
+                  </SpringPresence>
                   {depotData && (
                     <div className="data-statistics-loaded-body app-stack-card">
-                      <SmoothCollapse open={depotData.complete === false}>
+                      <SpringPresence show={depotData.complete === false} preset="collapse">
                         {depotData.complete === false && (
                           <div role="status" className="status-warning flex min-h-11 items-center rounded-lg px-3 py-2 text-sm leading-6">
                             最近一次仓库识别没有完整结束，物品清单可能缺少部分内容。
                           </div>
                         )}
-                      </SmoothCollapse>
+                      </SpringPresence>
                       <StatisticsSummary
                         ariaLabel="仓库数据概览"
                         reserveMeta
@@ -945,5 +946,6 @@ export default function DataStatistics() {
         </div>
       </div>
     </div>
+    </SpringLayoutGroup>
   )
 }

@@ -4,7 +4,7 @@ import { GlassSegmented } from '@/components/glass'
 import { Cable, Clock3, Compass, Download, FolderOpen, LockKeyhole, MonitorSmartphone, RefreshCw, RotateCcw, Save, Search } from '@/icons'
 import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Checkbox, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { Skeleton } from './common/BoneyardSkeleton'
-import SmoothCollapse from './common/SmoothCollapse'
+import { SpringCard, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore } from '@/state'
 import { startMaaUpdate } from '../hooks/useMaaUpdateIsland'
@@ -513,7 +513,8 @@ export default function ConfigManager() {
   })
 
   return (
-    <div className="app-page app-stack-section ios-workspace-page ios-borderless-cards app-swipe-surface config-page" data-page="config" {...configTrack.handlers}>
+    <SpringLayoutGroup id="config-manager">
+      <div className="app-page app-stack-section ios-workspace-page ios-borderless-cards app-swipe-surface config-page" data-page="config" {...configTrack.handlers}>
       <PageHeader
         title="配置"
         subtitle="连接设备、管理运行选项与组件更新"
@@ -539,7 +540,7 @@ export default function ConfigManager() {
 
       <SwipeModePager track={configTrack} index={configSectionIndex} className="config-editor-pager">
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1.12fr)_minmax(18rem,0.88fr)] xl:grid-cols-[minmax(0,1.2fr)_minmax(21rem,0.8fr)] lg:items-stretch">
-          <div className="config-workspace-primary app-stack-section min-w-0">
+          <SpringReflow className="config-workspace-primary app-stack-section min-w-0" layoutDependency={configType}>
             <Card smoothCorners padding="none" className="config-editor-card">
               <CardHeader
                 title="连接配置"
@@ -552,9 +553,9 @@ export default function ConfigManager() {
               />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable">
                 <div className="app-stack-card">
-                  <SmoothCollapse open={Boolean(configFeedback)}>
+                  <SpringPresence show={Boolean(configFeedback)} preset="collapse">
                     {configFeedback && <FeedbackBanner feedback={configFeedback} />}
-                  </SmoothCollapse>
+                  </SpringPresence>
 
                   <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
                     <Input
@@ -592,9 +593,9 @@ export default function ConfigManager() {
                 </div>
               </CardContent>
             </Card>
-          </div>
+          </SpringReflow>
 
-          <div className="config-workspace-secondary app-stack-section min-w-0">
+          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0" layoutDependency={configType}>
             <Card smoothCorners padding="none" className="config-discovery-card">
               <CardHeader
                 title="模拟器连接"
@@ -608,10 +609,10 @@ export default function ConfigManager() {
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable">
                 <section aria-label="模拟器查找与连接测试">
                   <p className="text-xs leading-5 text-tertiary">查找本机模拟器，或测试当前连接地址。</p>
-                  <SmoothCollapse open={Boolean(discoveryMessage)}>
+                  <SpringPresence show={Boolean(discoveryMessage)} preset="collapse">
                     {discoveryMessage && <p className="mt-3 text-xs text-secondary" role="status">{discoveryMessage}</p>}
-                  </SmoothCollapse>
-                  <SmoothCollapse open={discoveredDevices.length > 0}>
+                  </SpringPresence>
+                  <SpringPresence show={discoveredDevices.length > 0} preset="collapse">
                     {discoveredDevices.length > 0 && (
                       <div className="config-device-list mt-3 divide-y divide-[var(--app-border)] overflow-hidden rounded-[var(--app-radius-md)] bg-[var(--app-surface)] shadow-[inset_0_0_0_1px_var(--app-border)]">
                         {discoveredDevices.map(device => {
@@ -635,17 +636,17 @@ export default function ConfigManager() {
                         })}
                       </div>
                     )}
-                  </SmoothCollapse>
-                  <SmoothCollapse open={hasSearchedDevices && !discoveredDevices.length}>
+                  </SpringPresence>
+                  <SpringPresence show={hasSearchedDevices && !discoveredDevices.length} preset="collapse">
                     <p className="mt-3 text-xs leading-5 text-tertiary">未找到已连接设备。启动模拟器后重新查找，或手动填写连接地址。</p>
-                  </SmoothCollapse>
-                  <SmoothCollapse open={Boolean(connectionFeedback)}>
+                  </SpringPresence>
+                  <SpringPresence show={Boolean(connectionFeedback)} preset="collapse">
                     {connectionFeedback && (
                       <div className={`mt-3 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs ${connectionFeedback.success ? 'status-success' : 'status-danger'}`} role={connectionFeedback.success ? 'status' : 'alert'}>
                         {connectionFeedback.message}
                       </div>
                     )}
-                  </SmoothCollapse>
+                  </SpringPresence>
                 </section>
               </CardContent>
             </Card>
@@ -692,11 +693,11 @@ export default function ConfigManager() {
                 </section>
               </CardContent>
             </Card>
-          </div>
+          </SpringReflow>
         </div>
 
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(16.5rem,0.85fr)_minmax(0,1.15fr)] xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.15fr)] lg:items-stretch">
-          <div className="config-workspace-primary app-stack-section min-w-0">
+          <SpringReflow className="config-workspace-primary app-stack-section min-w-0" layoutDependency={configType}>
             <Card smoothCorners padding="none" className="config-auto-update-card">
               <CardHeader
                 title="自动更新"
@@ -711,7 +712,7 @@ export default function ConfigManager() {
                   </div>
                 </div>
 
-                <SmoothCollapse open={autoUpdate.enabled}>
+                <SpringPresence show={autoUpdate.enabled} preset="collapse">
                   <div className="grid gap-4 border-t border-[var(--app-border)] pt-4">
                     <Input type="text" label="更新时间" value={autoUpdate.time} onChange={v => handleAutoUpdateChange('time', v)} placeholder="HH:MM" className="max-w-48" />
                     <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2">
@@ -719,11 +720,11 @@ export default function ConfigManager() {
                       <Checkbox checked={autoUpdate.updateCli} onChange={v => handleAutoUpdateChange('updateCli', v)} label="更新 MAA CLI" />
                     </div>
                   </div>
-                </SmoothCollapse>
+                </SpringPresence>
 
-                <SmoothCollapse open={Boolean(autoUpdateFeedback)}>
+                <SpringPresence show={Boolean(autoUpdateFeedback)} preset="collapse">
                   {autoUpdateFeedback && <FeedbackBanner feedback={autoUpdateFeedback} />}
-                </SmoothCollapse>
+                </SpringPresence>
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t border-[var(--app-border)] pt-4">
                   <p className="text-xs text-tertiary">{autoUpdateDirty ? '有尚未保存的更改' : '设置会在保存后生效'}</p>
@@ -731,14 +732,14 @@ export default function ConfigManager() {
                 </div>
               </CardContent>
             </Card>
-          </div>
+          </SpringReflow>
 
-          <div className="config-workspace-secondary app-stack-section min-w-0">
+          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0" layoutDependency={configType}>
             <Card smoothCorners padding="none" className="config-update-card">
               <CardHeader title="组件更新" />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
                 <div className="config-update-components grid">
-                  <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
+                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MaaCore</h3>
                       <Skeleton
@@ -787,19 +788,19 @@ export default function ConfigManager() {
                         ) : null}
                       </Skeleton>
                     </div>
-                    <SmoothCollapse open={Boolean(versionInfo?.resource && versionInfo.resource.status !== 'current')}>
+                    <SpringPresence show={Boolean(versionInfo?.resource && versionInfo.resource.status !== 'current')} preset="collapse">
                       {versionInfo?.resource && versionInfo.resource.status !== 'current' && (
                         <p className="mt-2 text-xs leading-5 text-[var(--app-warning-text)]">{versionInfo.resource.message}</p>
                       )}
-                    </SmoothCollapse>
+                    </SpringPresence>
                     <div className="config-update-actions mt-auto grid gap-2 pt-4">
                       <Button onClick={handleUpdateCore} disabled={updateBusy} loading={updating.core} loadingText="更新中" variant="primary" className="w-full" icon={<Download size={16} aria-hidden="true" />}>更新 MaaCore</Button>
                       <Button type="button" onClick={handleToggleCoreVersion} disabled={updateBusy} variant="secondary" className="w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>{coreIsBeta ? '切换正式版' : '切换测试版'}</Button>
                       <Button onClick={handleHotUpdate} disabled={updateBusy} loading={hotUpdating} loadingText="同步中" variant="outline" className="col-span-full w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>仅同步游戏资源</Button>
                     </div>
-                  </section>
+                  </SpringCard>
 
-                  <section className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
+                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MAA CLI</h3>
                       <Skeleton
@@ -816,10 +817,10 @@ export default function ConfigManager() {
                     <div className="mt-auto pt-4">
                       <Button onClick={handleUpdateCli} disabled={updateBusy} loading={updating.cli} loadingText="更新中" variant="primary" fullWidth icon={<Download size={16} aria-hidden="true" />}>更新 MAA CLI</Button>
                     </div>
-                  </section>
+                  </SpringCard>
                 </div>
 
-                <SmoothCollapse open={Boolean(updateFeedback)}>
+                <SpringPresence show={Boolean(updateFeedback)} preset="collapse">
                   {updateFeedback && (
                     <div className={`mt-4 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs leading-5 ${updateFeedback.type === 'success' ? 'status-success' : 'status-warning'}`} role={updateFeedback.type === 'error' ? 'alert' : 'status'}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -830,19 +831,19 @@ export default function ConfigManager() {
                       </div>
                     </div>
                   )}
-                </SmoothCollapse>
+                </SpringPresence>
               </CardContent>
             </Card>
-          </div>
+          </SpringReflow>
         </div>
 
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1.1fr)_minmax(16.5rem,0.9fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(21rem,0.9fr)] lg:items-stretch">
-          <div className="config-workspace-primary app-stack-section min-w-0">
+          <SpringReflow className="config-workspace-primary app-stack-section min-w-0" layoutDependency={configType}>
             <div className="config-access-token"><AccessTokenSettings /></div>
             <DesktopSettings />
-          </div>
+          </SpringReflow>
 
-          <div className="config-workspace-secondary app-stack-section min-w-0">
+          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0" layoutDependency={configType}>
             <Card smoothCorners padding="none" className="config-managed-card">
               <CardHeader
                 title="MAA 托管配置"
@@ -850,19 +851,20 @@ export default function ConfigManager() {
               />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
                 {MANAGED_SECTIONS.map(item => (
-                  <section key={item.id} className="surface-soft flex items-start gap-4 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-labelledby={item.id}>
+                  <SpringCard as="section" key={item.id} className="surface-soft flex items-start gap-4 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-labelledby={item.id}>
                     <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text"><LockKeyhole size={18} aria-hidden="true" /></span>
                     <div className="min-w-0">
                       <h3 id={item.id} className="text-sm font-semibold text-primary"><CjkText>{item.title}</CjkText></h3>
                       <p className="mt-1 text-sm leading-6 text-secondary">{item.body}</p>
                     </div>
-                  </section>
+                  </SpringCard>
                 ))}
               </CardContent>
             </Card>
-          </div>
+          </SpringReflow>
         </div>
       </SwipeModePager>
-    </div>
+      </div>
+    </SpringLayoutGroup>
   )
 }

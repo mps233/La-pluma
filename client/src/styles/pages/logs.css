@@ -3,7 +3,8 @@
 .log-count { display: inline-flex; min-width: 3.75rem; min-height: 1.75rem; align-items: center; justify-content: center; border-radius: var(--app-radius-pill); padding: 0.25rem 0.625rem; background: var(--app-surface-muted); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); font-size: 0.6875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .log-console-frame { position: relative; min-width: 0; }
 .log-console-fade { position: absolute; right: 0; left: 0; z-index: 1; height: 2.5rem; border-radius: var(--app-radius-md); opacity: 0; pointer-events: none; transition: opacity var(--app-duration-base) var(--app-ease-standard); }
-.log-console-jump { position: absolute; bottom: 0.75rem; left: 50%; z-index: 2; transform: translateX(-50%); }
+.log-console-jump { position: absolute; right: 0; bottom: 0.75rem; left: 0; z-index: 2; display: flex; justify-content: center; pointer-events: none; }
+.log-console-jump > * { pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) {
   .log-console-fade { transition: none; }
 }

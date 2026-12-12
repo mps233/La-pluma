@@ -12,7 +12,7 @@ interface DropTrendChartProps {
 export default function DropTrendChart({ data }: DropTrendChartProps) {
   return (
     <div className="drop-records-chart-canvas">
-      <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 640, height: 220 }}>
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={120} initialDimension={{ width: 640, height: 220 }}>
         <BarChart
           data={data}
           layout="vertical"

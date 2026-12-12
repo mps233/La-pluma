@@ -4,7 +4,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, GripVertical, GraduationCap, Pac
 import { Button, IconButton, Input, Select, Checkbox, Switch, EmptyState, Loading, CjkText } from '../common'
 import { ConfirmDialog, Modal } from '../common/Modal'
 import { Skeleton } from '../common/BoneyardSkeleton'
-import SmoothCollapse from '../common/SmoothCollapse'
+import { SpringPresence } from '@/components/motion'
 import {
   TrainingCatalogPagination,
   TrainingOperatorCard,
@@ -224,7 +224,7 @@ function MasteryTargetModal({
                       <span className="shrink-0 text-xs text-tertiary">未记录</span>
                     )}
                   </div>
-                  <SmoothCollapse open={showControls}>
+                  <SpringPresence show={showControls} preset="collapse">
                     <div className="mt-2.5 space-y-2.5 border-t border-[var(--app-border)] pt-2.5">
                       <div className="grid grid-cols-2 gap-2">
                         <Select
@@ -251,15 +251,15 @@ function MasteryTargetModal({
                         <MaterialPreview nodes={nextLevel?.materialNodes || []} />
                       </div>
                     </div>
-                  </SmoothCollapse>
+                  </SpringPresence>
                 </div>
               )
             })}
           </div>
 
-          <SmoothCollapse open={Boolean(error)}>
+          <SpringPresence show={Boolean(error)} preset="collapse">
             {error && <div className="rounded-xl px-3.5 py-2.5 text-sm status-danger">{error}</div>}
-          </SmoothCollapse>
+          </SpringPresence>
         </div>
       ) : error ? (
         <div className="rounded-xl px-4 py-4 text-sm status-danger">{error}</div>
@@ -551,13 +551,13 @@ export default function MasteryTrainingWorkspace() {
         queueBadgeText={CAMPAIGN_LABELS[campaignStatus] || '空闲'}
         queueBadgeClassName={campaignStatus === 'running' ? 'status-info' : campaignStatus === 'blocked' ? 'status-warning' : campaignStatus === 'completed' ? 'status-success' : 'surface-soft text-secondary'}
         queueBanner={(
-          <SmoothCollapse open={startBlocked || preflightLoading} className="shrink-0">
+          <SpringPresence show={startBlocked || preflightLoading} preset="collapse" className="shrink-0">
             {startBlocked ? (
               <div className="border-b border-[var(--app-border)] px-4 py-3 text-xs leading-5 status-warning">{startBlockedReason}</div>
             ) : preflightLoading ? (
               <div className="border-b border-[var(--app-border)] px-4 py-3 text-xs leading-5 text-tertiary">正在检查运行环境...</div>
             ) : null}
-          </SmoothCollapse>
+          </SpringPresence>
         )}
         queueBody={statusLoading ? (
           <div className="flex min-h-[18rem] flex-1 items-center justify-center px-4 py-8"><Loading text="正在读取专精队列..." /></div>
@@ -687,9 +687,9 @@ export default function MasteryTrainingWorkspace() {
             </div>
 
             <div className="shrink-0 px-4 py-2.5">
-              <SmoothCollapse open={Boolean(actionError)}>
+              <SpringPresence show={Boolean(actionError)} preset="collapse">
                 {actionError && <div className="mb-3 rounded-xl px-3 py-2 text-xs status-danger">{actionError}</div>}
-              </SmoothCollapse>
+              </SpringPresence>
               <div className="flex flex-wrap gap-2">
                 {campaignStatus === 'running' ? (
                   <>

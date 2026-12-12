@@ -9,7 +9,7 @@ import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Swi
 import { Modal } from './common/Modal'
 import { Skeleton } from './common/BoneyardSkeleton'
 import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
-import SmoothCollapse from './common/SmoothCollapse'
+import { SPRING_SNAPPY, SpringItem, SpringPanelTransition, SpringPresence } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import MasteryTrainingWorkspace from './training/MasteryTrainingWorkspace'
@@ -517,7 +517,8 @@ export default function OperatorTraining() {
           </div>
         </div>
 
-        {trainingMode === 'elite' && (
+        <SpringPanelTransition panelKey={trainingMode} className="flex min-h-0 flex-1 flex-col">
+        {trainingMode === 'elite' ? (
           <TrainingWorkspaceLayout
             catalogTitleId="elite-operator-title"
             catalogTitle="添加养成目标"
@@ -630,72 +631,73 @@ export default function OperatorTraining() {
                       const visibleMissing = isCurrent ? itemMissing.slice(0, 3) : []
                       const hiddenMissing = Math.max(itemMissing.length - visibleMissing.length, 0)
                       return (
-                        <TrainingQueueItemRow
-                          key={item.operatorId}
-                          index={idx}
-                          active={isCurrent}
-                          title={item.operator.name}
-                          badges={(
-                            <>
-                              {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">当前目标</span>}
-                              <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-soft text-secondary">{item.operator.rarity}★</span>
-                            </>
-                          )}
-                          meta={(
-                            <>
-                              <span className="whitespace-nowrap font-semibold text-secondary">精{item.currentElite} → 精{item.targetElite}</span>
-                              <span className="whitespace-nowrap font-semibold brand-text">{item.progress}%</span>
-                              {isCurrent && (
-                                itemMissing.length > 0
-                                  ? <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemMissing.length} 种材料`)}</span>
-                                  : <span className="whitespace-nowrap text-[var(--app-success-text)]">材料已集齐</span>
-                              )}
-                            </>
-                          )}
-                          extra={(
-                            <>
-                              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
-                                <motion.div className="h-full rounded-full bg-[var(--app-accent)]" initial={shouldReduceMotion ? false : { width: 0 }} animate={{ width: `${item.progress}%` }} transition={{ duration: shouldReduceMotion ? 0 : 0.6, ease: 'easeOut' }} />
-                              </div>
-                              {visibleMissing.length > 0 && (
-                                <div className="mt-2 flex flex-wrap gap-1">
-                                  {visibleMissing.map(m => (
-                                    <span key={m.id} className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums surface-panel text-secondary">
-                                      {m.name} <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>
-                                    </span>
-                                  ))}
-                                  {hiddenMissing > 0 && <span className="rounded-full px-2 py-0.5 text-[11px] tabular-nums surface-soft text-tertiary">+{hiddenMissing}</span>}
+                        <SpringItem key={item.operatorId} layoutDependency={queue.length}>
+                          <TrainingQueueItemRow
+                            index={idx}
+                            active={isCurrent}
+                            title={item.operator.name}
+                            badges={(
+                              <>
+                                {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">当前目标</span>}
+                                <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-soft text-secondary">{item.operator.rarity}★</span>
+                              </>
+                            )}
+                            meta={(
+                              <>
+                                <span className="whitespace-nowrap font-semibold text-secondary">精{item.currentElite} → 精{item.targetElite}</span>
+                                <span className="whitespace-nowrap font-semibold brand-text">{item.progress}%</span>
+                                {isCurrent && (
+                                  itemMissing.length > 0
+                                    ? <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemMissing.length} 种材料`)}</span>
+                                    : <span className="whitespace-nowrap text-[var(--app-success-text)]">材料已集齐</span>
+                                )}
+                              </>
+                            )}
+                            extra={(
+                              <>
+                                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
+                                  <motion.div className="h-full rounded-full bg-[var(--app-accent)]" initial={shouldReduceMotion ? false : { width: 0 }} animate={{ width: `${item.progress}%` }} transition={shouldReduceMotion ? { duration: 0 } : SPRING_SNAPPY} />
                                 </div>
-                              )}
-                            </>
-                          )}
-                          leftActions={(
-                            <>
-                              <IconButton icon={<ChevronUp size={14} strokeWidth={2} />} variant="ghost" size="sm" title="上移" aria-label={`上移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, -1)} disabled={idx === 0 || queueMutationPending} />
-                              <IconButton icon={<ChevronDown size={14} strokeWidth={2} />} variant="ghost" size="sm" title="下移" aria-label={`下移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, 1)} disabled={idx === queue.length - 1 || queueMutationPending} />
-                            </>
-                          )}
-                          rightActions={(
-                            <IconButton
-                              onClick={() => handleRemoveFromQueue(item.operatorId)}
-                              disabled={queueMutationPending}
-                              variant="ghost"
-                              size="sm"
-                              title={isPending ? '正在移除' : '移除'}
-                              aria-label={isPending ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
-                              className="text-[var(--app-danger-text)]"
-                              icon={isPending
-                                ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
-                                : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
-                            />
-                          )}
-                        />
+                                {visibleMissing.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap gap-1">
+                                    {visibleMissing.map(m => (
+                                      <span key={m.id} className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums surface-panel text-secondary">
+                                        {m.name} <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>
+                                      </span>
+                                    ))}
+                                    {hiddenMissing > 0 && <span className="rounded-full px-2 py-0.5 text-[11px] tabular-nums surface-soft text-tertiary">+{hiddenMissing}</span>}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            leftActions={(
+                              <>
+                                <IconButton icon={<ChevronUp size={14} strokeWidth={2} />} variant="ghost" size="sm" title="上移" aria-label={`上移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, -1)} disabled={idx === 0 || queueMutationPending} />
+                                <IconButton icon={<ChevronDown size={14} strokeWidth={2} />} variant="ghost" size="sm" title="下移" aria-label={`下移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, 1)} disabled={idx === queue.length - 1 || queueMutationPending} />
+                              </>
+                            )}
+                            rightActions={(
+                              <IconButton
+                                onClick={() => handleRemoveFromQueue(item.operatorId)}
+                                disabled={queueMutationPending}
+                                variant="ghost"
+                                size="sm"
+                                title={isPending ? '正在移除' : '移除'}
+                                aria-label={isPending ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
+                                className="text-[var(--app-danger-text)]"
+                                icon={isPending
+                                  ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+                                  : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
+                              />
+                            )}
+                          />
+                        </SpringItem>
                       )
                     })}
                   </div>
                 )}
 
-                <SmoothCollapse open={Boolean(plan)} className="shrink-0">
+                <SpringPresence show={Boolean(plan)} preset="collapse" className="shrink-0">
                   {plan && (
                     <div className="px-4 py-2.5">
                       <div className="flex items-center justify-between gap-2 text-xs">
@@ -722,7 +724,7 @@ export default function OperatorTraining() {
                       </div>
                     </div>
                   )}
-                </SmoothCollapse>
+                </SpringPresence>
 
                 <section className="training-settings-panel shrink-0 px-4 py-2.5" aria-labelledby="training-automation-settings-title">
                   <h3 id="training-automation-settings-title" className="text-sm font-semibold text-primary"><CjkText>自动化设置</CjkText></h3>
@@ -750,7 +752,10 @@ export default function OperatorTraining() {
               </div>
             )}
           />
+        ) : (
+          <MasteryTrainingWorkspace />
         )}
+        </SpringPanelTransition>
 
         <Modal isOpen={Boolean(plan) && planDetailsOpen} onClose={() => setPlanDetailsOpen(false)} title="材料、未开放关卡与计算详情" size="xl">
           {plan && (
@@ -819,14 +824,18 @@ export default function OperatorTraining() {
             </div>
           )}
         </Modal>
-
-        {trainingMode === 'mastery' && <MasteryTrainingWorkspace />}
       </div>
 
-      {recentlyRemoved && createPortal(
-        <div className="fixed bottom-24 left-1/2 z-[var(--app-z-toast)] flex min-h-11 w-[min(92vw,28rem)] -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface-solid)] px-4 py-3 text-sm shadow-lg" role="status" aria-live="polite">
-          <TruncatedText className="min-w-0 text-primary" tooltip={`已移除 ${recentlyRemoved.item.operator.name}`} triggerClassName="flex-1 min-w-0">已移除 {recentlyRemoved.item.operator.name}</TruncatedText>
-          <Button type="button" variant="ghost" size="sm" onClick={handleUndoRemove} disabled={queueMutationPending} className="shrink-0">撤销</Button>
+      {typeof document !== 'undefined' && createPortal(
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-[var(--app-z-toast)] w-[min(92vw,28rem)] -translate-x-1/2">
+          <SpringPresence show={Boolean(recentlyRemoved)} preset="slideUp">
+            {recentlyRemoved && (
+              <div className="pointer-events-auto flex min-h-11 items-center justify-between gap-4 rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface-solid)] px-4 py-3 text-sm shadow-lg" role="status" aria-live="polite">
+                <TruncatedText className="min-w-0 text-primary" tooltip={`已移除 ${recentlyRemoved.item.operator.name}`} triggerClassName="flex-1 min-w-0">已移除 {recentlyRemoved.item.operator.name}</TruncatedText>
+                <Button type="button" variant="ghost" size="sm" onClick={handleUndoRemove} disabled={queueMutationPending} className="shrink-0">撤销</Button>
+              </div>
+            )}
+          </SpringPresence>
         </div>,
         document.body,
       )}

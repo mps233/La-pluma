@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { SpringCard, SpringLayoutGroup, SpringReflow } from '@/components/motion'
 
 interface ReadoutStat {
   label: string
@@ -50,63 +51,67 @@ export default function StatisticsSummary({
     : Math.min(Math.max(primary.meter, 0), 100)
 
   return (
-    <section className={`data-readout ${className}`.trim()} aria-label={ariaLabel}>
-      <div className="data-readout-grid">
-        <div className="data-readout-primary">
-          <p className="data-readout-label">{primary.label}</p>
-          <p className="data-readout-value is-primary">
-            <span className="data-readout-number">{primary.value}</span>
-            {primary.unit && <span className="data-readout-unit">{primary.unit}</span>}
-          </p>
-          {meter !== null ? (
-            <div
-              className="data-readout-meter"
-              role="progressbar"
-              aria-label={primary.meterLabel ?? `${primary.label}进度`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={meter}
-              aria-valuetext={primary.meterText}
-            >
-              <span style={{ width: `${meter}%` }} />
-            </div>
-          ) : reserveMeter ? (
-            <div className="data-readout-meter is-placeholder" aria-hidden="true" />
-          ) : null}
-          {primary.detail && (
-            <p className="data-readout-detail">{primary.detail}</p>
-          )}
+    <SpringLayoutGroup>
+      <section className={`data-readout ${className}`.trim()} aria-label={ariaLabel}>
+        <div className="data-readout-grid">
+          <SpringCard className="data-readout-primary">
+            <p className="data-readout-label">{primary.label}</p>
+            <p className="data-readout-value is-primary">
+              <span className="data-readout-number">{primary.value}</span>
+              {primary.unit && <span className="data-readout-unit">{primary.unit}</span>}
+            </p>
+            {meter !== null ? (
+              <div
+                className="data-readout-meter"
+                role="progressbar"
+                aria-label={primary.meterLabel ?? `${primary.label}进度`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={meter}
+                aria-valuetext={primary.meterText}
+              >
+                <span style={{ width: `${meter}%` }} />
+              </div>
+            ) : reserveMeter ? (
+              <div className="data-readout-meter is-placeholder" aria-hidden="true" />
+            ) : null}
+            {primary.detail && (
+              <p className="data-readout-detail">{primary.detail}</p>
+            )}
+          </SpringCard>
+
+          <SpringReflow className="min-w-0">
+            <dl className="data-readout-stats" data-count={stats.length}>
+              {stats.map((stat) => (
+                <SpringCard
+                  key={stat.label}
+                  className={`data-readout-stat${stat.muted ? ' is-muted' : ''}`}
+                >
+                  <dt className="data-readout-label">{stat.label}</dt>
+                  <dd className="data-readout-value">
+                    <span className="data-readout-number">{stat.value}</span>
+                    {stat.unit && <span className="data-readout-unit">{stat.unit}</span>}
+                  </dd>
+                </SpringCard>
+              ))}
+            </dl>
+          </SpringReflow>
         </div>
 
-        <dl className="data-readout-stats" data-count={stats.length}>
-          {stats.map((stat) => (
-            <div
-              key={stat.label}
-              className={`data-readout-stat${stat.muted ? ' is-muted' : ''}`}
-            >
-              <dt className="data-readout-label">{stat.label}</dt>
-              <dd className="data-readout-value">
-                <span className="data-readout-number">{stat.value}</span>
-                {stat.unit && <span className="data-readout-unit">{stat.unit}</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-
-      {meta && meta.length > 0 ? (
-        <div className="data-readout-meta">
-          {meta.map((item, index) => (
-            <span key={`${item.label ?? 'meta'}-${index}`}>
-              {item.label && <span className="data-readout-meta-label">{item.label}</span>}
-              {item.label ? ' ' : null}
-              {item.value}
-            </span>
-          ))}
-        </div>
-      ) : reserveMeta ? (
-        <div className="data-readout-meta is-placeholder" aria-hidden="true">&nbsp;</div>
-      ) : null}
-    </section>
+        {meta && meta.length > 0 ? (
+          <div className="data-readout-meta">
+            {meta.map((item, index) => (
+              <span key={`${item.label ?? 'meta'}-${index}`}>
+                {item.label && <span className="data-readout-meta-label">{item.label}</span>}
+                {item.label ? ' ' : null}
+                {item.value}
+              </span>
+            ))}
+          </div>
+        ) : reserveMeta ? (
+          <div className="data-readout-meta is-placeholder" aria-hidden="true">&nbsp;</div>
+        ) : null}
+      </section>
+    </SpringLayoutGroup>
   )
 }

@@ -4,6 +4,7 @@ import { Bell, Save, Send } from '@/icons'
 import { cloneNotificationConfig, maaApi, notificationsApi, type NotificationConfig, type TelegramConfig } from '@/services/api'
 import { CjkText, Button, Input, Switch } from './common'
 import SmoothCollapse from './common/SmoothCollapse'
+import { SpringReflow } from '@/components/motion'
 
 export default function NotificationSettings() {
   const [config, setConfig] = useState<NotificationConfig>(() => cloneNotificationConfig())
@@ -108,7 +109,7 @@ export default function NotificationSettings() {
           {notice && !loadError && <div className={`automation-notification-notice is-${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.text}</div>}
         </SmoothCollapse>
 
-        <div className="automation-notification-channel">
+        <SpringReflow className="automation-notification-channel">
           <div className="automation-notification-channel-heading">
             <div><strong>Telegram</strong><small>机器人通知</small></div>
             <Switch checked={telegram.enabled} onChange={enabled => updateTelegram({ enabled })} disabled={locked} label="Telegram 通知" className="automation-section-switch" />
@@ -132,7 +133,7 @@ export default function NotificationSettings() {
             <Button variant="secondary" icon={<Send size={14} aria-hidden="true" />} onClick={testNotification} disabled={locked || testing || !canTest} loading={loading || testing} loadingText={loading ? '加载中' : '发送中'}>测试</Button>
             <Button variant="primary" icon={<Save size={14} aria-hidden="true" />} onClick={saveConfig} disabled={locked || testing} loading={loading || saving} loadingText={loading ? '加载中' : '保存中'}>保存</Button>
           </div>
-        </div>
+        </SpringReflow>
       </div>
     </section>
   )
