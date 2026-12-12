@@ -91,6 +91,7 @@ export function useSpringTransition(
 export interface SpringReflowOptions {
   spring?: SpringPresetName | MotionSpringPreset
   jumpThreshold?: number
+  watchBreakpoints?: boolean
   disabled?: boolean
 }
 
@@ -98,6 +99,7 @@ interface TrackedNode {
   el: HTMLElement
   config: SpringConfig
   jumpThreshold: number
+  watchBreakpoints: boolean
   disabled: boolean
   scrollHost: HTMLElement | null
   prevLeft: number | null
@@ -107,12 +109,15 @@ interface TrackedNode {
   springX: Spring | null
   springY: Spring | null
   pendingForce: boolean
+  needsBaseline: boolean
 }
 
 const trackedNodes = new Map<HTMLElement, TrackedNode>()
 let coordinatorRaf = 0
 let coordinatorTailUntil = 0
+let microtaskScheduled = false
 let resizeUnsub: (() => void) | null = null
+let tierUnsub: (() => void) | null = null
 
 function resolveSpringConfig(preset: SpringPresetName | MotionSpringPreset | undefined): SpringConfig {
   if (!preset) return SPRING_REFLOW
@@ -133,6 +138,30 @@ function getScrollOffset(scrollHost: HTMLElement | null): { scrollLeft: number; 
   return { scrollLeft: 0, scrollTop: 0 }
 }
 
+function findTrackedParent(el: HTMLElement): TrackedNode | null {
+  let cur = el.parentElement
+  while (cur) {
+    const parentNode = trackedNodes.get(cur)
+    if (parentNode) return parentNode
+    cur = cur.parentElement
+  }
+  return null
+}
+
+function getAncestorTransformOffset(node: TrackedNode): { ax: number; ay: number; depth: number } {
+  let ax = 0
+  let ay = 0
+  let depth = 0
+  let parent = findTrackedParent(node.el)
+  while (parent) {
+    ax += parent.x
+    ay += parent.y
+    depth += 1
+    parent = findTrackedParent(parent.el)
+  }
+  return { ax, ay, depth }
+}
+
 function applyNodeTransform(node: TrackedNode) {
   const moving = Math.abs(node.x) >= 0.25 || Math.abs(node.y) >= 0.25
     || Boolean(node.springX?.active) || Boolean(node.springY?.active)
@@ -144,7 +173,10 @@ function applyNodeTransform(node: TrackedNode) {
     return
   }
   if (!node.el.dataset.springMoving) node.el.dataset.springMoving = 'true'
-  node.el.style.transform = `translate3d(${node.x.toFixed(2)}px, ${node.y.toFixed(2)}px, 0)`
+  const next = `translate3d(${node.x.toFixed(2)}px, ${node.y.toFixed(2)}px, 0)`
+  if (node.el.style.transform !== next) {
+    node.el.style.transform = next
+  }
 }
 
 function ensureNodeSprings(node: TrackedNode) {
@@ -179,71 +211,114 @@ function runCoordinatorFrame(now: number) {
 
   const reduced = prefersReducedMotion()
 
-  // Phase 1: Pure READ pass (zero DOM writes -> zero layout thrashing).
+  // Phase 1: Pure READ pass across ALL tracked nodes (1 layout total, zero DOM writes).
   const snapshots: Array<{
     node: TrackedNode
     visible: boolean
     layoutLeft: number
     layoutTop: number
+    depth: number
   }> = []
+
+  // Cache scroll offsets per scrollHost so we read scrollLeft/scrollTop once per host.
+  const scrollCache = new Map<HTMLElement | null, { scrollLeft: number; scrollTop: number }>()
 
   for (const node of trackedNodes.values()) {
     if (!node.el.isConnected) continue
     const rect = node.el.getBoundingClientRect()
     if (rect.width <= 0 && rect.height <= 0) {
-      snapshots.push({ node, visible: false, layoutLeft: 0, layoutTop: 0 })
+      snapshots.push({ node, visible: false, layoutLeft: 0, layoutTop: 0, depth: 0 })
       continue
     }
     if (!node.scrollHost || !node.scrollHost.isConnected) {
       node.scrollHost = findScrollHost(node.el)
     }
-    const { scrollLeft, scrollTop } = getScrollOffset(node.scrollHost)
+    let scroll = scrollCache.get(node.scrollHost)
+    if (!scroll) {
+      scroll = getScrollOffset(node.scrollHost)
+      scrollCache.set(node.scrollHost, scroll)
+    }
+    const { ax, ay, depth } = getAncestorTransformOffset(node)
     snapshots.push({
       node,
       visible: true,
-      layoutLeft: rect.left - node.x + scrollLeft,
-      layoutTop: rect.top - node.y + scrollTop,
+      layoutLeft: rect.left - node.x - ax + scroll.scrollLeft,
+      layoutTop: rect.top - node.y - ay + scroll.scrollTop,
+      depth,
     })
   }
 
-  // Phase 2: Evaluate deltas and apply spring FLIP transforms only on real reflows.
+  // Evaluate ancestors before descendants (React useLayoutEffect registers children
+  // before parents, so Map order is bottom-up).
+  snapshots.sort((a, b) => a.depth - b.depth)
+
+  // Compute raw layout deltas in Phase 1.5 before any writes, so nested children
+  // can subtract their tracked ancestor's delta and avoid double-offsetting.
+  const appliedDeltas = new Map<TrackedNode, { dx: number; dy: number }>()
+  const pendingWrites: Array<{ node: TrackedNode; dx: number; dy: number }> = []
+
   for (const snap of snapshots) {
     const { node, visible, layoutLeft, layoutTop } = snap
     if (!visible) {
       node.prevLeft = null
       node.prevTop = null
       node.pendingForce = false
+      node.needsBaseline = false
       stopNodeSprings(node)
       continue
     }
 
-    if (node.disabled || reduced) {
+    if (node.disabled || reduced || node.needsBaseline) {
       node.prevLeft = layoutLeft
       node.prevTop = layoutTop
       node.pendingForce = false
-      stopNodeSprings(node)
+      node.needsBaseline = false
+      if (node.disabled || reduced) stopNodeSprings(node)
       continue
     }
 
     if (node.prevLeft !== null && node.prevTop !== null) {
-      const dx = node.prevLeft - layoutLeft
-      const dy = node.prevTop - layoutTop
+      const rawDx = node.prevLeft - layoutLeft
+      const rawDy = node.prevTop - layoutTop
+
+      // Subtract any already-scheduled FLIP delta from tracked ancestors so
+      // a child card inside a moving column only animates its relative shift.
+      let ancestorDx = 0
+      let ancestorDy = 0
+      let parent = findTrackedParent(node.el)
+      while (parent) {
+        const pd = appliedDeltas.get(parent)
+        if (pd) {
+          ancestorDx += pd.dx
+          ancestorDy += pd.dy
+        }
+        parent = findTrackedParent(parent.el)
+      }
+
+      const dx = rawDx - ancestorDx
+      const dy = rawDy - ancestorDy
       const dist = Math.hypot(dx, dy)
       const isJump = Math.abs(dx) >= node.jumpThreshold || Math.abs(dy) >= node.jumpThreshold
       const shouldFlip = (node.pendingForce && dist >= 2) || isJump
 
       if (shouldFlip && dist < 4000) {
-        ensureNodeSprings(node)
-        node.springX!.tune(node.config)
-        node.springY!.tune(node.config)
-        if (Math.abs(dx) >= 0.5) node.springX!.shift(dx)
-        if (Math.abs(dy) >= 0.5) node.springY!.shift(dy)
+        appliedDeltas.set(node, { dx, dy })
+        pendingWrites.push({ node, dx, dy })
       }
     }
 
     node.prevLeft = layoutLeft
     node.prevTop = layoutTop
     node.pendingForce = false
+  }
+
+  // Phase 2: Pure WRITE pass (only touches elements that actually reflowed).
+  for (const { node, dx, dy } of pendingWrites) {
+    ensureNodeSprings(node)
+    node.springX!.tune(node.config)
+    node.springY!.tune(node.config)
+    if (Math.abs(dx) >= 0.5) node.springX!.shift(dx)
+    if (Math.abs(dy) >= 0.5) node.springY!.shift(dy)
   }
 
   if (isWindowResizing() || now < coordinatorTailUntil) {
@@ -262,27 +337,66 @@ function scheduleCoordinator(tailMs = 0) {
   }
 }
 
-function ensureResizeSubscription() {
-  if (resizeUnsub || typeof window === 'undefined') return
-  resizeUnsub = subscribeWindowResizing(() => {
-    if (isWindowResizing()) {
-      scheduleCoordinator(220)
-    } else {
-      // Sample one tail window after drag settles so late container/media reflows animate cleanly.
-      scheduleCoordinator(200)
-    }
+/**
+ * Coalesces all `useLayoutEffect` registrations and breakpoint/dependency triggers
+ * from a single React commit into ONE pre-paint microtask read-then-write pass.
+ * Prevents N cards crossing a breakpoint from causing N interleaved forced reflows.
+ */
+function scheduleBatchedMicrotaskFlush(tailMs = 0) {
+  if (tailMs > 0 && typeof performance !== 'undefined') {
+    const target = performance.now() + tailMs
+    if (target > coordinatorTailUntil) coordinatorTailUntil = target
+  }
+  if (microtaskScheduled) return
+  microtaskScheduled = true
+  queueMicrotask(() => {
+    microtaskScheduled = false
+    if (trackedNodes.size === 0) return
+    const now = typeof performance !== 'undefined' ? performance.now() : 0
+    runCoordinatorFrame(now)
   })
 }
 
-function cleanupResizeSubscriptionIfUnused() {
+function ensureGlobalSubscriptions() {
+  if (typeof window === 'undefined') return
+  if (!resizeUnsub) {
+    resizeUnsub = subscribeWindowResizing(() => {
+      if (isWindowResizing()) {
+        scheduleCoordinator(220)
+      } else {
+        // Sample one tail window after drag settles so late container/media reflows animate cleanly.
+        scheduleCoordinator(200)
+      }
+    })
+  }
+  if (!tierUnsub) {
+    tierUnsub = subscribeViewportTier(() => {
+      let hasWatcher = false
+      for (const node of trackedNodes.values()) {
+        if (node.watchBreakpoints && !node.disabled) {
+          node.pendingForce = true
+          hasWatcher = true
+        }
+      }
+      if (hasWatcher) {
+        scheduleBatchedMicrotaskFlush(180)
+      }
+    })
+  }
+}
+
+function cleanupGlobalSubscriptionsIfUnused() {
   if (trackedNodes.size > 0) return
   if (coordinatorRaf) {
     cancelAnimationFrame(coordinatorRaf)
     coordinatorRaf = 0
   }
   coordinatorTailUntil = 0
+  microtaskScheduled = false
   resizeUnsub?.()
   resizeUnsub = null
+  tierUnsub?.()
+  tierUnsub = null
 }
 
 export function registerSpringReflowNode(
@@ -293,6 +407,7 @@ export function registerSpringReflowNode(
     el,
     config: resolveSpringConfig(options.spring),
     jumpThreshold: options.jumpThreshold ?? 36,
+    watchBreakpoints: options.watchBreakpoints ?? true,
     disabled: Boolean(options.disabled),
     scrollHost: findScrollHost(el),
     prevLeft: null,
@@ -302,21 +417,17 @@ export function registerSpringReflowNode(
     springX: null,
     springY: null,
     pendingForce: false,
+    needsBaseline: true,
   }
   trackedNodes.set(el, node)
-  ensureResizeSubscription()
-  // Capture baseline position synchronously when layout is available so the very
-  // first breakpoint crossing or state change already has a valid "First" rect.
-  const rect = el.getBoundingClientRect()
-  if (rect.width > 0 || rect.height > 0) {
-    const { scrollLeft, scrollTop } = getScrollOffset(node.scrollHost)
-    node.prevLeft = rect.left + scrollLeft
-    node.prevTop = rect.top + scrollTop
-  }
+  ensureGlobalSubscriptions()
+  // Batch baseline rect capture across all newly mounted nodes in one microtask
+  // before first paint (1 layout total instead of N interleaved reads).
+  scheduleBatchedMicrotaskFlush(0)
   return () => {
     stopNodeSprings(node)
     trackedNodes.delete(el)
-    cleanupResizeSubscriptionIfUnused()
+    cleanupGlobalSubscriptionsIfUnused()
   }
 }
 
@@ -328,6 +439,7 @@ export function updateSpringReflowNode(
   if (!node) return
   node.config = resolveSpringConfig(options.spring)
   node.jumpThreshold = options.jumpThreshold ?? 36
+  node.watchBreakpoints = options.watchBreakpoints ?? true
   node.disabled = Boolean(options.disabled)
   if (node.disabled) stopNodeSprings(node)
 }
@@ -339,11 +451,7 @@ export function triggerSpringReflowCheck(el?: HTMLElement, force = true): void {
   } else {
     for (const node of trackedNodes.values()) node.pendingForce = force
   }
-  // Evaluate synchronously before browser paint (when called from useLayoutEffect)
-  // so the FLIP inverse translate3d lands with zero 1-frame flash, then keep
-  // sampling briefly for any follow-up layout settle.
-  if (typeof performance !== 'undefined') {
-    runCoordinatorFrame(performance.now())
-  }
-  scheduleCoordinator(180)
+  // Coalesce all triggers from the current React commit into ONE single
+  // read-then-write pass before paint (O(N) instead of O(N²) forced reflows).
+  scheduleBatchedMicrotaskFlush(180)
 }

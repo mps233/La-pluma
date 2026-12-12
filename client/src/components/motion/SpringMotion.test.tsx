@@ -123,7 +123,7 @@ describe('SpringMotion primitives and resize integration', () => {
     rectSpy.mockRestore()
   })
 
-  it('triggers SpringReflow FLIP when layoutDependency changes', () => {
+  it('triggers SpringReflow FLIP when layoutDependency changes', async () => {
     let rect = { left: 260, top: 64, width: 480, height: 220 }
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
       ...rect,
@@ -140,15 +140,18 @@ describe('SpringMotion primitives and resize integration', () => {
       </SpringReflow>,
     )
     const el = container.querySelector<HTMLElement>('.spring-reflow-item')!
+    await act(async () => {
+      await Promise.resolve()
+    })
 
-    act(() => {
-      rect = { left: 96, top: 64, width: 644, height: 220 }
-      rerender(
-        <SpringReflow layoutDependency="collapsed">
-          <div>Panel</div>
-        </SpringReflow>,
-      )
-      vi.advanceTimersByTime(20)
+    rect = { left: 96, top: 64, width: 644, height: 220 }
+    rerender(
+      <SpringReflow layoutDependency="collapsed">
+        <div>Panel</div>
+      </SpringReflow>,
+    )
+    await act(async () => {
+      await Promise.resolve()
     })
 
     expect(el.style.transform).toContain('translate3d(')
@@ -175,5 +178,98 @@ describe('SpringMotion primitives and resize integration', () => {
       vi.advanceTimersByTime(200)
     })
     expect(surface.getAttribute('data-slot')).toBe('smooth-corners')
+  })
+
+  it('batches N simultaneous SpringCard breakpoint triggers into a single read-then-write pass', async () => {
+    let shiftX = 0
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const idx = Number(this.getAttribute('data-idx') ?? '0')
+      const left = idx * 120 + shiftX
+      return {
+        left,
+        top: 40,
+        width: 100,
+        height: 80,
+        right: left + 100,
+        bottom: 120,
+        x: left,
+        y: 40,
+        toJSON: () => ({}),
+      }
+    })
+
+    const count = 10
+    const renderCards = (dep: string) => (
+      <div>
+        {Array.from({ length: count }, (_, idx) => (
+          <SpringCard key={idx} data-idx={String(idx)} layoutDependency={dep}>
+            {idx}
+          </SpringCard>
+        ))}
+      </div>
+    )
+
+    const { container, rerender } = render(renderCards('tier-a'))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    rectSpy.mockClear()
+
+    shiftX = 180
+    rerender(renderCards('tier-b'))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    // Strictly O(N): 1 batched read pass across 10 cards (10 reads, NOT 100 interleaved reads).
+    expect(rectSpy).toHaveBeenCalledTimes(count)
+    const items = container.querySelectorAll<HTMLElement>('.spring-reflow-item')
+    expect(items).toHaveLength(count)
+    for (const item of items) {
+      expect(item.style.transform).toContain('translate3d(')
+    }
+
+    rectSpy.mockRestore()
+  })
+
+  it('avoids double-offsetting nested SpringCard children when their parent SpringReflow moves', async () => {
+    let parentLeft = 400
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+      left: parentLeft,
+      top: 80,
+      width: 300,
+      height: 200,
+      right: parentLeft + 300,
+      bottom: 280,
+      x: parentLeft,
+      y: 80,
+      toJSON: () => ({}),
+    }))
+
+    const renderNested = (dep: string) => (
+      <SpringReflow className="outer-col" layoutDependency={dep}>
+        <SpringCard className="inner-card" layoutDependency={dep}>
+          Nested
+        </SpringCard>
+      </SpringReflow>
+    )
+
+    const { container, rerender } = render(renderNested('wide'))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    parentLeft = 80
+    rerender(renderNested('narrow'))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const outer = container.querySelector<HTMLElement>('.outer-col')!
+    const inner = container.querySelector<HTMLElement>('.inner-card')!
+    expect(outer.style.transform).toContain('translate3d(')
+    expect(inner.style.transform).toBe('')
+
+    rectSpy.mockRestore()
   })
 })

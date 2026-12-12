@@ -77,7 +77,9 @@ function SmoothCornersEffect({
   useLayoutEffect(() => {
     const el = targetRef.current
     return () => {
-      el?.setAttribute('data-slot', 'smooth-corners')
+      if (el && el.getAttribute('data-slot') !== 'smooth-corners') {
+        el.setAttribute('data-slot', 'smooth-corners')
+      }
     }
   }, [targetRef])
 
