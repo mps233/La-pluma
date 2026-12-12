@@ -42,6 +42,7 @@ export {
   registerSpringReflowNode,
   updateSpringReflowNode,
   triggerSpringReflowCheck,
+  refreshSpringReflowBaselines,
   type SpringReflowOptions,
 } from './resizeState'
 

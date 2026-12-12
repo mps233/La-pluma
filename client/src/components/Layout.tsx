@@ -16,6 +16,7 @@ import { brandMarkUrl } from '@/utils/brandAssets'
 import { preloadPage } from '@/utils/pagePreload'
 import { DEFAULT_OPERATOR_QUOTE, getOperatorAvatarUrl, loadDailyOperatorQuote } from '@/services/operatorQuotes'
 import { createSpring, type Spring } from '@/lib/spring'
+import { refreshSpringReflowBaselines } from '@/components/motion'
 import {
   COMPACT_RAIL_QUERY,
   DESKTOP_SHELL_QUERY,
@@ -140,11 +141,15 @@ export default function Layout({ children }: { children: (props: { activeTab: st
         setSidebarCollapsed(false)
       } else if (compactRailMq.matches) {
         setSidebarCollapsed(prev => {
-          if (!prev) autoCollapsedRef.current = true
+          if (!prev) {
+            autoCollapsedRef.current = true
+            document.documentElement.dataset.shellCollapsing = 'true'
+          }
           return true
         })
       } else if (autoCollapsedRef.current) {
         autoCollapsedRef.current = false
+        document.documentElement.dataset.shellCollapsing = 'true'
         setSidebarCollapsed(false)
       }
     }
@@ -161,25 +166,42 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     if (!page) return
     const initial = sidebarCollapsed ? 1 : 0
     page.style.setProperty('--shell-collapse', String(initial))
-    const spring = createSpring(initial, SHELL_SPRING_CONFIG, value => {
+    const spring = createSpring(initial, SHELL_SPRING_CONFIG, (value, velocity) => {
       const clamped = Math.max(0, Math.min(1, value))
       const formatted = clamped <= 0 ? '0' : clamped >= 1 ? '1' : clamped.toFixed(4)
       page.style.setProperty('--shell-collapse', formatted)
+      if (Math.abs(velocity) === 0 && (clamped <= 0 || clamped >= 1)) {
+        if (document.documentElement.dataset.shellCollapsing) {
+          delete document.documentElement.dataset.shellCollapsing
+          refreshSpringReflowBaselines()
+        }
+      }
     })
     collapseSpringRef.current = spring
     return () => {
       spring.stop()
       collapseSpringRef.current = null
+      delete document.documentElement.dataset.shellCollapsing
     }
     // Initialize spring once; updates flow through the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    // Only animate --shell-collapse while the desktop sidebar is active; on
-    // mobile (<960px) snap immediately so hidden rail state never runs an rAF
-    // custom-property loop over the root page container during rapid drag.
-    collapseSpringRef.current?.set(sidebarCollapsed ? 1 : 0, prefersReducedMotion || !isDesktop)
+  useLayoutEffect(() => {
+    const spring = collapseSpringRef.current
+    if (!spring) return
+    const target = sidebarCollapsed ? 1 : 0
+    const instant = prefersReducedMotion || !isDesktop
+    if (instant || Math.abs(spring.value - target) < 1e-4) {
+      if (document.documentElement.dataset.shellCollapsing) {
+        delete document.documentElement.dataset.shellCollapsing
+      }
+      spring.set(target, true)
+      refreshSpringReflowBaselines()
+      return
+    }
+    document.documentElement.dataset.shellCollapsing = 'true'
+    spring.set(target, false)
   }, [sidebarCollapsed, prefersReducedMotion, isDesktop])
 
   // Smooth spring morph when crossing the 960px desktop <-> mobile threshold.

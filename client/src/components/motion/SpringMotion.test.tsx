@@ -82,7 +82,7 @@ describe('SpringMotion primitives and resize integration', () => {
     }
   })
 
-  it('skips continuous rAF polling during drag and FLIPs on post-settle breakpoint jumps', async () => {
+  it('skips continuous rAF polling during drag and silently syncs baselines on settle without a delayed bounce', async () => {
     let rect = { left: 400, top: 100, width: 320, height: 180 }
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
       ...rect,
@@ -116,16 +116,17 @@ describe('SpringMotion primitives and resize integration', () => {
     expect(rectSpy).not.toHaveBeenCalled()
     expect(card.style.transform).toBe('')
 
-    // Discontinuous column jump (e.g. 4-col -> 2x2 wrap) triggers GPU translate3d spring FLIP on settle.
+    // Post-settle syncs baselines silently (1 read) without firing a delayed second bounce.
     await act(async () => {
-      rect = { left: 20, top: 260, width: 420, height: 180 }
-      window.innerWidth = 940
+      rect = { left: 220, top: 100, width: 420, height: 180 }
+      window.innerWidth = 1100
       window.dispatchEvent(new Event('resize'))
       vi.advanceTimersByTime(160)
       await Promise.resolve()
     })
-    expect(card.style.transform).toContain('translate3d(')
-    expect(card.dataset.springMoving).toBe('true')
+    expect(rectSpy).toHaveBeenCalledTimes(1)
+    expect(card.style.transform).toBe('')
+    expect(card.dataset.springMoving).toBeUndefined()
 
     rectSpy.mockRestore()
   })
@@ -276,6 +277,73 @@ describe('SpringMotion primitives and resize integration', () => {
     const inner = container.querySelector<HTMLElement>('.inner-card')!
     expect(outer.style.transform).toContain('translate3d(')
     expect(inner.style.transform).toBe('')
+
+    rectSpy.mockRestore()
+  })
+
+  it('does not bounce cards when the scroll host shifts with sidebar collapse or resize settles', async () => {
+    let hostLeft = 244
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isHost = this.classList.contains('la-pluma-scroll-host')
+      const left = isHost ? hostLeft : hostLeft + 24
+      return {
+        left,
+        top: isHost ? 64 : 88,
+        width: isHost ? 1000 : 400,
+        height: isHost ? 800 : 200,
+        right: left + (isHost ? 1000 : 400),
+        bottom: (isHost ? 64 : 88) + (isHost ? 800 : 200),
+        x: left,
+        y: isHost ? 64 : 88,
+        toJSON: () => ({}),
+      }
+    })
+
+    const { container, rerender } = render(
+      <div className="la-pluma-scroll-host">
+        <SpringCard className="right-card" layoutDependency="v1">Card</SpringCard>
+      </div>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    // Sidebar shrinks by 180px: both scroll host and card shift left together.
+    hostLeft = 64
+    rerender(
+      <div className="la-pluma-scroll-host">
+        <SpringCard className="right-card" layoutDependency="v2">Card</SpringCard>
+      </div>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const card = container.querySelector<HTMLElement>('.right-card')!
+    expect(card.style.transform).toBe('')
+
+    // Even if shellCollapsing is active while a 2nd-column card widens, FLIP is suppressed.
+    document.documentElement.dataset.shellCollapsing = 'true'
+    rerender(
+      <div className="la-pluma-scroll-host">
+        <SpringCard className="right-card" layoutDependency="v3">Card</SpringCard>
+      </div>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(card.style.transform).toBe('')
+    delete document.documentElement.dataset.shellCollapsing
+
+    // Resize settle refreshes baselines silently without firing a delayed bounce.
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+      vi.advanceTimersByTime(200)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(card.style.transform).toBe('')
 
     rectSpy.mockRestore()
   })

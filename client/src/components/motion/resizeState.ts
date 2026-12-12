@@ -118,6 +118,7 @@ const trackedNodes = new Map<HTMLElement, TrackedNode>()
 let orderedNodes: TrackedNode[] = []
 let topologyDirty = false
 let microtaskScheduled = false
+let baselineRefreshOnly = false
 let resizeUnsub: (() => void) | null = null
 let tierUnsub: (() => void) | null = null
 
@@ -130,14 +131,21 @@ function findScrollHost(el: HTMLElement): HTMLElement | null {
   return el.closest<HTMLElement>('.la-pluma-scroll-host')
 }
 
-function getScrollOffset(scrollHost: HTMLElement | null): { scrollLeft: number; scrollTop: number } {
+function getScrollOrigin(scrollHost: HTMLElement | null): { originLeft: number; originTop: number } {
   if (scrollHost) {
-    return { scrollLeft: scrollHost.scrollLeft, scrollTop: scrollHost.scrollTop }
+    const hostRect = scrollHost.getBoundingClientRect()
+    return {
+      originLeft: hostRect.left - scrollHost.scrollLeft,
+      originTop: hostRect.top - scrollHost.scrollTop,
+    }
   }
   if (typeof window !== 'undefined') {
-    return { scrollLeft: window.scrollX || 0, scrollTop: window.scrollY || 0 }
+    return {
+      originLeft: -(window.scrollX || 0),
+      originTop: -(window.scrollY || 0),
+    }
   }
-  return { scrollLeft: 0, scrollTop: 0 }
+  return { originLeft: 0, originTop: 0 }
 }
 
 /**
@@ -227,11 +235,16 @@ function stopNodeSprings(node: TrackedNode) {
   if (node.el.dataset.springMoving) delete node.el.dataset.springMoving
 }
 
-function runCoordinatorPass() {
+function isShellCollapsing(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.shellCollapsing === 'true'
+}
+
+function runCoordinatorPass(silentBaselineOnly = false) {
   if (trackedNodes.size === 0) return
   ensureTopology()
 
   const reduced = prefersReducedMotion()
+  const suppressFlip = silentBaselineOnly || isShellCollapsing()
   const hasRealLayout = typeof document !== 'undefined' && document.body.offsetWidth > 0
 
   // Phase 1: Pure READ pass across visible tracked nodes (1 layout total, zero DOM writes).
@@ -242,7 +255,7 @@ function runCoordinatorPass() {
     layoutTop: number
   }> = []
 
-  const scrollCache = new Map<HTMLElement | null, { scrollLeft: number; scrollTop: number }>()
+  const originCache = new Map<HTMLElement | null, { originLeft: number; originTop: number }>()
 
   for (const node of orderedNodes) {
     if (!node.el.isConnected) continue
@@ -259,17 +272,17 @@ function runCoordinatorPass() {
     if (!node.scrollHost || !node.scrollHost.isConnected) {
       node.scrollHost = findScrollHost(node.el)
     }
-    let scroll = scrollCache.get(node.scrollHost)
-    if (!scroll) {
-      scroll = getScrollOffset(node.scrollHost)
-      scrollCache.set(node.scrollHost, scroll)
+    let origin = originCache.get(node.scrollHost)
+    if (!origin) {
+      origin = getScrollOrigin(node.scrollHost)
+      originCache.set(node.scrollHost, origin)
     }
     const { ax, ay } = getAncestorTransformOffset(node)
     snapshots.push({
       node,
       visible: true,
-      layoutLeft: rect.left - node.x - ax + scroll.scrollLeft,
-      layoutTop: rect.top - node.y - ay + scroll.scrollTop,
+      layoutLeft: rect.left - origin.originLeft - node.x - ax,
+      layoutTop: rect.top - origin.originTop - node.y - ay,
     })
   }
 
@@ -288,7 +301,7 @@ function runCoordinatorPass() {
       continue
     }
 
-    if (node.disabled || reduced || node.needsBaseline) {
+    if (node.disabled || reduced || node.needsBaseline || suppressFlip) {
       node.prevLeft = layoutLeft
       node.prevTop = layoutTop
       node.pendingForce = false
@@ -344,23 +357,41 @@ function runCoordinatorPass() {
  * Coalesces all `useLayoutEffect` registrations and discrete breakpoint/dependency
  * triggers from a single commit into ONE pre-paint microtask read-then-write pass.
  */
-function scheduleBatchedMicrotaskFlush() {
+function scheduleBatchedMicrotaskFlush(silentBaselineOnly = false) {
+  if (!silentBaselineOnly) {
+    baselineRefreshOnly = false
+  } else if (!microtaskScheduled) {
+    baselineRefreshOnly = true
+  }
   if (microtaskScheduled) return
   microtaskScheduled = true
   queueMicrotask(() => {
+    const silent = baselineRefreshOnly
     microtaskScheduled = false
-    runCoordinatorPass()
+    baselineRefreshOnly = false
+    runCoordinatorPass(silent)
   })
+}
+
+/**
+ * Silently updates cached FLIP baselines without launching springs. Used when
+ * another spring (e.g. sidebar `--shell-collapse`) or continuous window drag
+ * has already moved cards smoothly to their settled coordinates.
+ */
+export function refreshSpringReflowBaselines(): void {
+  if (trackedNodes.size === 0) return
+  scheduleBatchedMicrotaskFlush(true)
 }
 
 function ensureGlobalSubscriptions() {
   if (typeof window === 'undefined') return
   if (!resizeUnsub) {
-    // Zero continuous rAF polling during live drag: run ONE post-settle pass
-    // once resizing finishes to catch container-query jumps and refresh baselines.
+    // Zero continuous rAF polling during live drag: once dragging settles,
+    // silently sync baselines so smoothly dragged or sidebar-slid cards never
+    // fire a delayed second bounce 140ms after release.
     resizeUnsub = subscribeWindowResizing(() => {
       if (!isWindowResizing()) {
-        scheduleBatchedMicrotaskFlush()
+        scheduleBatchedMicrotaskFlush(true)
       }
     })
   }
@@ -385,6 +416,7 @@ function cleanupGlobalSubscriptionsIfUnused() {
   orderedNodes = []
   topologyDirty = false
   microtaskScheduled = false
+  baselineRefreshOnly = false
   resizeUnsub?.()
   resizeUnsub = null
   tierUnsub?.()
