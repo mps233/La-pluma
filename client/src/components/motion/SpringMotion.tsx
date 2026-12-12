@@ -27,7 +27,6 @@ import {
   registerSpringReflowNode,
   triggerSpringReflowCheck,
   updateSpringReflowNode,
-  useViewportTier,
 } from './resizeState'
 
 export type SpringPresencePreset =
@@ -301,8 +300,6 @@ export function SpringReflow({
   ...rest
 }: SpringReflowProps) {
   const localRef = useRef<HTMLElement | null>(null)
-  const tier = useViewportTier()
-  const prevTierRef = useRef(tier)
   const prevDepRef = useRef(layoutDependency)
   const hasMountedRef = useRef(false)
 
@@ -317,7 +314,7 @@ export function SpringReflow({
   useLayoutEffect(() => {
     const el = localRef.current
     if (!el) return
-    return registerSpringReflowNode(el, { spring, jumpThreshold, disabled })
+    return registerSpringReflowNode(el, { spring, jumpThreshold, watchBreakpoints, disabled })
     // Intentionally register/unregister on mount; option updates are handled below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -325,25 +322,22 @@ export function SpringReflow({
   useLayoutEffect(() => {
     const el = localRef.current
     if (!el) return
-    updateSpringReflowNode(el, { spring, jumpThreshold, disabled })
-  }, [spring, jumpThreshold, disabled])
+    updateSpringReflowNode(el, { spring, jumpThreshold, watchBreakpoints, disabled })
+  }, [spring, jumpThreshold, watchBreakpoints, disabled])
 
   useLayoutEffect(() => {
     const el = localRef.current
     if (!hasMountedRef.current) {
       hasMountedRef.current = true
-      prevTierRef.current = tier
       prevDepRef.current = layoutDependency
       return
     }
-    const tierChanged = watchBreakpoints && prevTierRef.current !== tier
     const depChanged = !Object.is(prevDepRef.current, layoutDependency)
-    prevTierRef.current = tier
     prevDepRef.current = layoutDependency
-    if ((tierChanged || depChanged) && el && !disabled) {
+    if (depChanged && el && !disabled) {
       triggerSpringReflowCheck(el, true)
     }
-  }, [tier, layoutDependency, watchBreakpoints, disabled])
+  }, [layoutDependency, disabled])
 
   const mergedClassName = className ? `spring-reflow-item ${className}` : 'spring-reflow-item'
   const Tag = as
