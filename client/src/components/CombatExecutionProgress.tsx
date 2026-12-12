@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
+import { SpringPresence } from '@/components/motion'
 import { isActiveRunState, type AgentRun } from '../types/run'
 import { formatElapsedDuration, parseTimestamp } from '../utils/format'
 import { resolveRunCurrentMode } from '../utils/copilotDifficulty'
-import SmoothCollapse from './common/SmoothCollapse'
 
 interface CombatExecutionProgressProps {
   run: AgentRun | null
@@ -54,57 +54,53 @@ export default function CombatExecutionProgress({ run, visible }: CombatExecutio
   )
 
   return (
-    <SmoothCollapse open={showProgress}>
-      {showProgress && (
-        <section
-          className="combat-live-banner mb-3 rounded-xl border border-[var(--app-border)] px-3 py-2.5"
-          aria-label="本次执行进度"
-          aria-live="polite"
-        >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${isStopping ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-accent)] motion-safe:animate-pulse'}`} aria-hidden="true" />
-              <span className="sr-only">本次执行进度</span>
-              {currentStep !== null ? (
-                <span className="truncate font-semibold tabular-nums brand-text">
-                  {isStopping ? '正在停止' : '正在执行'} 第 {currentStep}
-                  {totalSteps !== null ? ` / ${totalSteps}` : ''} 项
-                </span>
-              ) : (
-                <span className="truncate font-semibold brand-text">
-                  {isStopping ? '正在停止' : '正在执行'}
-                </span>
-              )}
-            </div>
-            {elapsed && (
-              <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-tertiary">
-                已用时 {elapsed}
+    <SpringPresence show={showProgress} preset="collapse" spring="collapse" presenceKey="combat-execution-progress">
+      <section
+        className="combat-live-banner mb-3 rounded-xl border border-[var(--app-border)] px-3 py-2.5"
+        aria-label="本次执行进度"
+        aria-live="polite"
+      >
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${isStopping ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-accent)] motion-safe:animate-pulse'}`} aria-hidden="true" />
+            <span className="sr-only">本次执行进度</span>
+            {currentStep !== null ? (
+              <span className="truncate font-semibold tabular-nums brand-text">
+                {isStopping ? '正在停止' : '正在执行'} 第 {currentStep}
+                {totalSteps !== null ? ` / ${totalSteps}` : ''} 项
+              </span>
+            ) : (
+              <span className="truncate font-semibold brand-text">
+                {isStopping ? '正在停止' : '正在执行'}
               </span>
             )}
           </div>
-
-          {(stage || mode) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {stage && (
-                <span className="text-sm font-semibold tracking-tight text-primary">
-                  关卡 {stage}
-                </span>
-              )}
-              {mode && (
-                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 ${mode === 'raid' ? 'status-warning' : 'brand-chip'}`}>
-                  {mode === 'raid' ? '突袭模式' : '普通模式'}
-                </span>
-              )}
-            </div>
+          {elapsed && (
+            <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-tertiary">
+              已用时 {elapsed}
+            </span>
           )}
+        </div>
 
-          <SmoothCollapse open={showMessage}>
-            {showMessage && (
-              <p className="mt-1.5 truncate text-xs text-tertiary">{message}</p>
+        {(stage || mode) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {stage && (
+              <span className="text-sm font-semibold tracking-tight text-primary">
+                关卡 {stage}
+              </span>
             )}
-          </SmoothCollapse>
-        </section>
-      )}
-    </SmoothCollapse>
+            {mode && (
+              <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 ${mode === 'raid' ? 'status-warning' : 'brand-chip'}`}>
+                {mode === 'raid' ? '突袭模式' : '普通模式'}
+              </span>
+            )}
+          </div>
+        )}
+
+        <SpringPresence show={showMessage} preset="collapse" spring="collapse" presenceKey="combat-execution-message">
+          <p className="mt-1.5 truncate text-xs text-tertiary">{message}</p>
+        </SpringPresence>
+      </section>
+    </SpringPresence>
   )
 }

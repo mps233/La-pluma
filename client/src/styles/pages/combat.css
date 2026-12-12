@@ -20,7 +20,7 @@
 @media (min-width: 1440px) {
   .combat-mode-panels { grid-template-columns: minmax(21rem, 24.5rem) minmax(0, 1fr); }
 }
-.combat-job-list-section { min-height: 16rem; padding: 0.75rem var(--app-space-panel); }
+.combat-job-list-section { position: relative; min-height: 16rem; padding: 0.75rem var(--app-space-panel); }
 .combat-live-banner { background: color-mix(in srgb, var(--app-surface-muted) 68%, var(--app-surface-solid)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 5%, transparent); }
 .combat-list-action-btn { display: inline-flex; min-height: 2rem; align-items: center; padding-inline: 0.25rem; }
 .combat-job-row { position: relative; min-height: 3.25rem; padding-block: 0.4375rem; }
@@ -79,7 +79,7 @@
 .combat-info-header { display: flex; min-height: 2.75rem; flex: none; align-items: center; gap: var(--app-space-2); padding: 0.375rem var(--app-space-panel); border-bottom: 1px solid var(--app-border); }
 .combat-info-icon { display: inline-flex; width: 1.75rem; height: 1.75rem; flex: none; align-items: center; justify-content: center; border-radius: var(--app-radius-md); background: var(--app-surface-muted); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); }
 .combat-info-title { flex: none; color: var(--app-text); font-size: var(--app-font-card-title); font-weight: 600; line-height: 1.4; white-space: nowrap; }
-.combat-info-body { padding: 0.625rem var(--app-space-panel); }
+.combat-info-body { position: relative; padding: 0.625rem var(--app-space-panel); }
 .combat-info-stack { display: flex; flex-direction: column; gap: 0.5rem; }
 .combat-info-summary-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 0.5rem 1rem; }
 @media (min-width: 640px) {

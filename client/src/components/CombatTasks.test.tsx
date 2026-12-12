@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('framer-motion', async () => {
   const React = await import('react')
   type MotionTestProps = Record<string, unknown> & { children?: ReactNode }
-  const motionComponent = (tag: 'button' | 'div' | 'span') => React.forwardRef<HTMLElement, MotionTestProps>(
+  const motionComponent = (tag: 'button' | 'div' | 'span' | 'section' | 'aside' | 'nav' | 'header' | 'footer') => React.forwardRef<HTMLElement, MotionTestProps>(
     ({ children, initial: _initial, animate: _animate, exit: _exit, transition: _transition, whileHover: _whileHover, whileTap: _whileTap, ...props }, ref) =>
       React.createElement(tag, { ...props, ref }, children as ReactNode),
   )
@@ -45,10 +45,17 @@ vi.mock('framer-motion', async () => {
 
   return {
     AnimatePresence: ({ children }: { children: ReactNode }) => children,
+    LayoutGroup: ({ children }: { children: ReactNode }) => children,
+    MotionConfig: ({ children }: { children: ReactNode }) => children,
     motion: {
       button: motionComponent('button'),
       div: motionComponent('div'),
       span: motionComponent('span'),
+      section: motionComponent('section'),
+      aside: motionComponent('aside'),
+      nav: motionComponent('nav'),
+      header: motionComponent('header'),
+      footer: motionComponent('footer'),
     },
     useMotionValue: (initial: number) => motionValue(initial),
     animate: () => ({

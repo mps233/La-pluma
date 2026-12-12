@@ -1,10 +1,17 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import '../styles/pages/roguelike.css'
 import { GlassSegmented } from '@/components/glass'
+import {
+  SpringCard,
+  SpringItem,
+  SpringLayoutGroup,
+  SpringPanelTransition,
+  SpringPresence,
+  SpringReflow,
+} from '@/components/motion'
 import { Check, Dices, Globe, Play, Square } from '@/icons'
 import { maaApi } from '../services/api'
 import { PageHeader, Input, Select, Button, SmoothPanel, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
-import SmoothCollapse from './common/SmoothCollapse'
 import { CheckboxField } from '@/components/common/fields'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useRunStore, useStatusStore } from '@/state'
@@ -412,12 +419,12 @@ export default function RoguelikeTasks() {
                       <p className="mb-2 text-xs leading-5 text-secondary">{opt.helper}</p>
                       <div className="roguelike-core-char-grid">
                         {getCoreRows(adv[opt.key]).map((row, idx) => (
-                          <div key={idx} className="roguelike-core-char-row grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+                          <SpringItem key={idx} className="roguelike-core-char-row grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
                             <Input id={`roguelike-${task.id}-${slug}-${idx}`} name={`maa-${task.id}-${slug}-${idx}`} type="text" label={`第 ${idx + 1} 顺位`} value={row.name} onChange={v => updateCore(opt.key, idx, { name: v })} placeholder="留空自动选择" />
                             <label htmlFor={`roguelike-${task.id}-${slug}-${idx}-support`} className="flex min-h-11 items-center gap-2 whitespace-nowrap text-xs text-secondary">
                               <CheckboxField id={`roguelike-${task.id}-${slug}-${idx}-support`} checked={row.use_support} onChange={c => updateCore(opt.key, idx, { use_support: c })} />助战
                             </label>
-                          </div>
+                          </SpringItem>
                         ))}
                       </div>
                     </fieldset>
@@ -428,10 +435,12 @@ export default function RoguelikeTasks() {
                     <p className="mb-2 text-xs leading-5 text-secondary">{opt.helper}</p>
                     <div className="roguelike-reward-grid grid grid-cols-2 gap-2">
                       {BLACKFLOW_REWARDS.map(r => (
-                        <label key={r.value} htmlFor={`roguelike-${task.id}-blackflow-reward-${r.value}`} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--app-border)] px-2 py-1.5 text-xs text-secondary">
-                          <CheckboxField id={`roguelike-${task.id}-blackflow-reward-${r.value}`} checked={(rewardMask & r.value) === r.value} onChange={c => setAdv(task.id, 'blackflowStartRewards', c ? rewardMask | r.value : rewardMask & ~r.value)} />
-                          {r.label}
-                        </label>
+                        <SpringItem key={r.value} className="flex min-w-0">
+                          <label htmlFor={`roguelike-${task.id}-blackflow-reward-${r.value}`} className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg border border-[var(--app-border)] px-2 py-1.5 text-xs text-secondary">
+                            <CheckboxField id={`roguelike-${task.id}-blackflow-reward-${r.value}`} checked={(rewardMask & r.value) === r.value} onChange={c => setAdv(task.id, 'blackflowStartRewards', c ? rewardMask | r.value : rewardMask & ~r.value)} />
+                            {r.label}
+                          </label>
+                        </SpringItem>
                       ))}
                     </div>
                   </fieldset>
@@ -444,10 +453,12 @@ export default function RoguelikeTasks() {
                       <p className="mb-2 text-xs leading-5 text-secondary">{opt.helper}</p>
                       <div className="roguelike-reward-grid grid grid-cols-2 gap-2">
                         {COLLECTIBLE_REWARDS.map(r => (
-                          <label key={r.key} htmlFor={`roguelike-${task.id}-collectible-${r.key}`} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--app-border)] px-2 py-1.5 text-xs text-secondary">
-                            <CheckboxField id={`roguelike-${task.id}-collectible-${r.key}`} checked={Boolean(map[r.key])} onChange={c => setAdv(task.id, 'collectibleModeStartList', { ...map, [r.key]: c })} />
-                            {r.label}
-                          </label>
+                          <SpringItem key={r.key} className="flex min-w-0">
+                            <label htmlFor={`roguelike-${task.id}-collectible-${r.key}`} className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg border border-[var(--app-border)] px-2 py-1.5 text-xs text-secondary">
+                              <CheckboxField id={`roguelike-${task.id}-collectible-${r.key}`} checked={Boolean(map[r.key])} onChange={c => setAdv(task.id, 'collectibleModeStartList', { ...map, [r.key]: c })} />
+                              {r.label}
+                            </label>
+                          </SpringItem>
                         ))}
                       </div>
                     </fieldset>
@@ -459,13 +470,13 @@ export default function RoguelikeTasks() {
               </>
             ) : null
             return isConditional ? (
-              <SmoothCollapse key={opt.key} open={visible} className={isCustom ? 'roguelike-custom-field col-span-full' : ''}>
+              <SpringPresence key={opt.key} show={visible} preset="collapse" spring="collapse" presenceKey={`field-${task.id}-${opt.key}`} className={isCustom ? 'roguelike-custom-field col-span-full' : 'min-w-0'}>
                 {content}
-              </SmoothCollapse>
+              </SpringPresence>
             ) : (
-              <div key={opt.key} className={isCustom ? 'roguelike-custom-field' : undefined} style={isCustom ? { gridColumn: '1 / -1' } : undefined}>
+              <SpringItem key={opt.key} className={isCustom ? 'roguelike-custom-field' : 'min-w-0'} style={isCustom ? { gridColumn: '1 / -1' } : undefined}>
                 {content}
-              </div>
+              </SpringItem>
             )
           })}
         </div>
@@ -483,9 +494,9 @@ export default function RoguelikeTasks() {
               </div>
             ) : null
             return isConditional ? (
-              <SmoothCollapse key={opt.key} open={visible} className="roguelike-toggle-collapse">
+              <SpringPresence key={opt.key} show={visible} preset="collapse" spring="collapse" presenceKey={`toggle-${task.id}-${opt.key}`} className="roguelike-toggle-collapse">
                 {row}
-              </SmoothCollapse>
+              </SpringPresence>
             ) : (
               <div key={opt.key} className="roguelike-toggle-row">
                 <label htmlFor={`roguelike-${task.id}-${opt.key}`} className="roguelike-toggle-label min-h-11">{opt.label}</label>
@@ -510,14 +521,12 @@ export default function RoguelikeTasks() {
       <div className="app-stack-section">
         <PageHeader title="肉鸽模式" subtitle="集成战略与生息演算配置" mobileLayout="inline" actions={<FloatingStatusIndicator className="w-full overflow-hidden sm:w-auto" textClassName="truncate whitespace-nowrap" />} />
 
-        <SmoothCollapse open={Boolean(configSyncError)}>
-          {configSyncError && (
-            <div role="alert" className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5">
-              <span className="min-w-0 flex-1">{configSyncError}</span>
-              <Button type="button" variant="ghost" size="sm" loading={isRetryingConfigSave} loadingText="同步中" onClick={() => void retryConfigSave()} className="min-h-11 shrink-0">重新同步</Button>
-            </div>
-          )}
-        </SmoothCollapse>
+        <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="roguelike-config-sync-error">
+          <div role="alert" className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5">
+            <span className="min-w-0 flex-1">{configSyncError}</span>
+            <Button type="button" variant="ghost" size="sm" loading={isRetryingConfigSave} loadingText="同步中" onClick={() => void retryConfigSave()} className="min-h-11 shrink-0">重新同步</Button>
+          </div>
+        </SpringPresence>
 
         <div className="roguelike-workspace-grid">
           <div className="roguelike-mode-area">
@@ -535,42 +544,54 @@ export default function RoguelikeTasks() {
             {TASKS.map(task => {
               const themeId = task.id as RoguelikeMode, taskTheme = taskInputs[task.id] || '', advSec = renderAdvanced(task)
               return (
-                <div key={task.id} className="roguelike-mode-panels">
-                  <SmoothPanel className="roguelike-panel roguelike-theme-panel" surfaceClassName="roguelike-panel-surface">
-                    <div className="roguelike-panel-heading">
-                      <div><h3><CjkText>主题</CjkText></h3><p>选择本次运行内容与常用开关</p></div>
-                      <span>{keepNumberWithUnit(`${THEME_PRESETS[themeId].length} 个可用`)}</span>
-                    </div>
-                    <div className="roguelike-panel-body app-single-screen-scroll">
-                      <div className="roguelike-theme-grid">
-                        {THEME_PRESETS[themeId].map(opt => {
-                          const selected = taskTheme === opt.value
-                          return (
-                            <button key={opt.value} type="button" onClick={() => setTaskInputs(cur => ({ ...cur, [task.id]: opt.value }))} aria-pressed={selected} className={`roguelike-theme-option min-h-11 ${selected ? 'is-active' : ''}`}>
-                              <span className="roguelike-theme-copy"><strong>{opt.label}</strong><small>{opt.value}</small></span>
-                              <Check size={15} strokeWidth={2.4} aria-hidden="true" className={`shrink-0 transition-opacity ${selected ? 'opacity-100' : 'opacity-0'}`} />
-                            </button>
-                          )
-                        })}
-                      </div>
-                      <Input id={`roguelike-${task.id}-theme`} name={`maa-${task.id}-theme`} type="text" label="自定义主题代号" placeholder={task.placeholder} value={taskTheme} onChange={v => setTaskInputs(cur => ({ ...cur, [task.id]: v }))} className="roguelike-custom-theme" />
-                      {advSec?.toggles}
-                    </div>
-                    <div className="roguelike-panel-footer">
-                      {isRunning
-                        ? <Button onClick={handleStopTask} disabled={isStopping} loading={isStopping} loadingText="正在终止" variant="danger" size="md" icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined} className="roguelike-run-button">终止执行</Button>
-                        : <Button onClick={() => handleExecute(task)} disabled={!automationAvailable} title={!automationAvailable ? unavailableMessage : undefined} variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />} className="roguelike-run-button">立即执行</Button>}
-                    </div>
-                  </SmoothPanel>
+                <SpringLayoutGroup key={task.id} id={`roguelike-${task.id}-panels`}>
+                  <div className="roguelike-mode-panels">
+                    <SpringReflow className="flex h-full min-h-0 min-w-0 flex-col">
+                      <SmoothPanel className="roguelike-panel roguelike-theme-panel" surfaceClassName="roguelike-panel-surface">
+                        <div className="roguelike-panel-heading">
+                          <div><h3><CjkText>主题</CjkText></h3><p>选择本次运行内容与常用开关</p></div>
+                          <span>{keepNumberWithUnit(`${THEME_PRESETS[themeId].length} 个可用`)}</span>
+                        </div>
+                        <div className="roguelike-panel-body app-single-screen-scroll">
+                          <div className="roguelike-theme-grid">
+                            {THEME_PRESETS[themeId].map(opt => {
+                              const selected = taskTheme === opt.value
+                              return (
+                                <SpringCard key={opt.value} className="flex min-w-0">
+                                  <button type="button" onClick={() => setTaskInputs(cur => ({ ...cur, [task.id]: opt.value }))} aria-pressed={selected} className={`roguelike-theme-option min-h-11 w-full ${selected ? 'is-active' : ''}`}>
+                                    <span className="roguelike-theme-copy"><strong>{opt.label}</strong><small>{opt.value}</small></span>
+                                    <Check size={15} strokeWidth={2.4} aria-hidden="true" className={`shrink-0 transition-opacity ${selected ? 'opacity-100' : 'opacity-0'}`} />
+                                  </button>
+                                </SpringCard>
+                              )
+                            })}
+                          </div>
+                          <Input id={`roguelike-${task.id}-theme`} name={`maa-${task.id}-theme`} type="text" label="自定义主题代号" placeholder={task.placeholder} value={taskTheme} onChange={v => setTaskInputs(cur => ({ ...cur, [task.id]: v }))} className="roguelike-custom-theme" />
+                          {advSec?.toggles}
+                        </div>
+                        <div className="roguelike-panel-footer">
+                          {isRunning
+                            ? <Button onClick={handleStopTask} disabled={isStopping} loading={isStopping} loadingText="正在终止" variant="danger" size="md" icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined} className="roguelike-run-button">终止执行</Button>
+                            : <Button onClick={() => handleExecute(task)} disabled={!automationAvailable} title={!automationAvailable ? unavailableMessage : undefined} variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />} className="roguelike-run-button">立即执行</Button>}
+                        </div>
+                      </SmoothPanel>
+                    </SpringReflow>
 
-                  <SmoothPanel className="roguelike-panel roguelike-settings-panel" surfaceClassName="roguelike-panel-surface">
-                    <div className="roguelike-panel-heading">
-                      <div><h3><CjkText>策略设置</CjkText></h3><TruncatedText as="p" tooltip={task.name}>{task.name}</TruncatedText></div>
-                      <span>{keepNumberWithUnit(`${advSec?.fieldCount ?? 0} 项`)}</span>
-                    </div>
-                    <div className="roguelike-panel-body roguelike-settings-body app-single-screen-scroll">{advSec?.fields}</div>
-                  </SmoothPanel>
-                </div>
+                    <SpringReflow className="flex h-full min-h-0 min-w-0 flex-col">
+                      <SmoothPanel className="roguelike-panel roguelike-settings-panel" surfaceClassName="roguelike-panel-surface">
+                        <div className="roguelike-panel-heading">
+                          <div><h3><CjkText>策略设置</CjkText></h3><TruncatedText as="p" tooltip={task.name}>{task.name}</TruncatedText></div>
+                          <span>{keepNumberWithUnit(`${advSec?.fieldCount ?? 0} 项`)}</span>
+                        </div>
+                        <div className="roguelike-panel-body roguelike-settings-body app-single-screen-scroll">
+                          <SpringPanelTransition panelKey={`${task.id}-${taskTheme || 'default'}`} className="min-w-0">
+                            {advSec?.fields}
+                          </SpringPanelTransition>
+                        </div>
+                      </SmoothPanel>
+                    </SpringReflow>
+                  </div>
+                </SpringLayoutGroup>
               )
             })}
           </SwipeModePager>
