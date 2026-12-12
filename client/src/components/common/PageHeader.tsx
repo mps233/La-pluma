@@ -25,7 +25,7 @@ export default function PageHeader({
 }: PageHeaderProps) {
   return (
     <div
-      className={`app-page-header ${mobileLayout === 'inline' ? 'is-mobile-inline' : ''}`}
+      className={`app-page-header min-w-0 ${mobileLayout === 'inline' ? 'is-mobile-inline' : ''}`}
     >
       <div className="app-page-heading">
         {icon && (
@@ -44,9 +44,9 @@ export default function PageHeader({
           )}
         </div>
       </div>
-      
+
       {actions && (
-        <div className="app-page-actions">
+        <div className="app-page-actions min-w-0">
           {actions}
         </div>
       )}

@@ -164,7 +164,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     page.style.setProperty('--shell-collapse', String(initial))
     const spring = createSpring(initial, SHELL_SPRING_CONFIG, value => {
       const clamped = Math.max(0, Math.min(1, value))
-      page.style.setProperty('--shell-collapse', clamped.toFixed(4))
+      const formatted = clamped <= 0 ? '0' : clamped >= 1 ? '1' : clamped.toFixed(4)
+      page.style.setProperty('--shell-collapse', formatted)
     })
     collapseSpringRef.current = spring
     return () => {
@@ -176,8 +177,11 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   }, [])
 
   useEffect(() => {
-    collapseSpringRef.current?.set(sidebarCollapsed ? 1 : 0, prefersReducedMotion)
-  }, [sidebarCollapsed, prefersReducedMotion])
+    // Only animate --shell-collapse while the desktop sidebar is active; on
+    // mobile (<960px) snap immediately so hidden rail state never runs an rAF
+    // custom-property loop over the root page container during rapid drag.
+    collapseSpringRef.current?.set(sidebarCollapsed ? 1 : 0, prefersReducedMotion || !isDesktop)
+  }, [sidebarCollapsed, prefersReducedMotion, isDesktop])
 
   // Smooth spring morph when crossing the 960px desktop <-> mobile threshold.
   useEffect(() => {

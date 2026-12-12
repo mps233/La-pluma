@@ -354,7 +354,43 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 }
 
 .floating-status-anchor {
+  min-width: 0;
   max-width: 100%;
+}
+
+/* Keep PageHeader actions & FloatingStatusIndicator strictly inside the
+   viewport across 640-959px (beats @layer utilities sm:max-w-sm / sm:w-auto). */
+.la-pluma-app .app-page-header {
+  max-width: 100%;
+}
+
+.la-pluma-app .app-page-actions {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+
+.la-pluma-app .app-page-actions > *,
+.la-pluma-app .app-page-actions .dashboard-status-slot {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.la-pluma-app .app-page-actions .floating-status-anchor {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.la-pluma-app .app-page-actions .floating-status-indicator {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+@media (min-width: 640px) and (max-width: 959px) {
+  .la-pluma-app .app-page-actions {
+    max-width: min(20rem, 52%);
+  }
 }
 
 /* --------------------------------------------------------------------------

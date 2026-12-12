@@ -21,5 +21,7 @@ describe('PageHeader mobile layout', () => {
 
     rerender(<PageHeader title="配置" actions={<button type="button">保存</button>} />)
     expect(container.querySelector('.app-page-header')?.classList.contains('is-mobile-inline')).toBe(false)
+    expect(container.querySelector('.app-page-header')?.classList.contains('min-w-0')).toBe(true)
+    expect(container.querySelector('.app-page-actions')?.classList.contains('min-w-0')).toBe(true)
   })
 })

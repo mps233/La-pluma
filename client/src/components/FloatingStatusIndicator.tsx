@@ -78,7 +78,7 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
         : null
 
   const pill = (
-    <div className={`floating-status-indicator inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium sm:max-w-sm sm:px-4 sm:py-2 sm:text-sm ${config.className} ${className}`}>
+    <div className={`floating-status-indicator inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 overflow-hidden rounded-full px-3 py-1.5 text-xs font-medium sm:max-w-sm sm:px-4 sm:py-2 sm:text-sm ${config.className} ${className}`}>
       <div className={`floating-status-dot h-2 w-2 shrink-0 rounded-full${isReady ? '' : ' is-pulsing'}`} style={{ backgroundColor: config.dotColor, '--status-pulse-rgb': config.pulseRgb } as CSSProperties} />
       {statusIcon}
       <div className={`floating-status-text min-w-0 flex-1 truncate leading-5 ${textClassName}`} title={displayText}>
@@ -90,7 +90,7 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
   return (
     <>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{displayText}</span>
-      <div ref={anchorRef} className="floating-status-anchor inline-block min-h-[1px] min-w-[1px] max-w-full">{pill}</div>
+      <div ref={anchorRef} className="floating-status-anchor inline-block min-h-[1px] min-w-0 max-w-full">{pill}</div>
       {floating && !isReady && isDockedOutOfView && (
         <motion.div
           className="floating-status-overlay"
