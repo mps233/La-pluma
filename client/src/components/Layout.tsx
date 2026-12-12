@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motion'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from 'glisse'
 import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, PanelLeftClose, PanelLeftOpen, Search, Settings2, Swords, Wrench } from '@/icons'
 import { GlassSearch } from '@/components/glass'
@@ -14,6 +15,21 @@ import { useTabBarFold } from '@/hooks/useTabBarFold'
 import { brandMarkUrl } from '@/utils/brandAssets'
 import { preloadPage } from '@/utils/pagePreload'
 import { DEFAULT_OPERATOR_QUOTE, getOperatorAvatarUrl, loadDailyOperatorQuote } from '@/services/operatorQuotes'
+import { createSpring, type Spring } from '@/lib/spring'
+import {
+  COMPACT_RAIL_QUERY,
+  DESKTOP_SHELL_QUERY,
+  SHELL_SPRING_CONFIG,
+  SPRING_PRESENCE,
+  SPRING_REDUCED,
+  SPRING_SHELL,
+  SPRING_SNAPPY,
+  WIDE_NAVBAR_QUERY,
+  bindMediaQuery,
+  matchesMedia,
+  useMediaMatch,
+} from './shellMotion'
+import '@/styles/shell-motion.css'
 
 const tabs = [
   { id: 'dashboard', name: '控制台', icon: LayoutGrid },
@@ -28,12 +44,13 @@ const tabs = [
 ] satisfies Array<{ id: AppTab; name: string; icon: typeof LayoutGrid }>
 
 const desktopTabGroups = [
-  { id: 'tasks', label: '任务与执行', tabs: tabs.slice(0, 6) },
-  { id: 'library', label: '记录与设置', tabs: tabs.slice(6) },
+  { id: 'tasks', label: '任务与执行', tabs: tabs.slice(0, 6), offset: 0 },
+  { id: 'library', label: '记录与设置', tabs: tabs.slice(6), offset: 6 },
 ]
 const mobileTabs = tabs.filter(t => ['dashboard', 'automation', 'combat', 'config'].includes(t.id))
 const overflowTabs = tabs.filter(t => !mobileTabs.some(m => m.id === t.id))
 
+const SHELL_TRANSITION_SETTLE_MS = 460
 const getScrollHost = () => document.querySelector<HTMLElement>('.la-pluma-scroll-host')
 const getScrollTop = () => getScrollHost()?.scrollTop ?? window.scrollY
 const setScrollTop = (top: number) => { const h = getScrollHost(); if (h) h.scrollTop = top; else window.scrollTo({ top, left: 0, behavior: 'auto' }) }
@@ -53,8 +70,10 @@ function TabIcon({ tab, size = 'h-5 w-5' }: { tab: typeof tabs[number]; size?: s
   return <Icon className={size} strokeWidth={1.9} aria-hidden="true" />
 }
 
-function SidebarTabLink({ tab }: { tab: typeof tabs[number] }) {
+function SidebarTabLink({ tab, index, reducedMotion }: { tab: typeof tabs[number]; index: number; reducedMotion: boolean }) {
   const { state } = useSidebar()
+  const collapsed = state === 'collapsed'
+  const expandDelay = collapsed ? 0 : index * 0.012
   return (
     <SidebarMenuButton
       type="button" data-app-tab={tab.id} value={tab.id} aria-label={tab.name}
@@ -63,7 +82,25 @@ function SidebarTabLink({ tab }: { tab: typeof tabs[number] }) {
       className="la-pluma-sidebar-item"
     >
       <span className="la-pluma-sidebar-icon"><TabIcon tab={tab} size="h-5 w-5" /></span>
-      <span className="la-pluma-sidebar-label">{tab.name}</span>
+      <motion.span
+        className="la-pluma-sidebar-label"
+        initial={false}
+        animate={collapsed
+          ? { opacity: 0, x: -8, scale: 0.94, maxWidth: 0 }
+          : { opacity: 1, x: 0, scale: 1, maxWidth: 180 }}
+        transition={reducedMotion
+          ? SPRING_REDUCED
+          : {
+              ...SPRING_PRESENCE,
+              opacity: collapsed ? { duration: 0.12, ease: 'easeOut' } : { ...SPRING_PRESENCE, delay: expandDelay },
+              x: { ...SPRING_PRESENCE, delay: expandDelay },
+              scale: { ...SPRING_PRESENCE, delay: expandDelay },
+              maxWidth: SPRING_SHELL,
+            }}
+        aria-hidden={collapsed || undefined}
+      >
+        {tab.name}
+      </motion.span>
     </SidebarMenuButton>
   )
 }
@@ -73,23 +110,31 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const setActiveTab = useUIStore(s => s.setActiveTab)
   const theme = useUIStore(s => s.theme)
   const brandMark = brandMarkUrl(useResolvedTheme())
+  const prefersReducedMotion = Boolean(useReducedMotion())
   const activeTab: AppTab = isAppTab(storedActiveTab) ? storedActiveTab : 'dashboard'
   const [sidebarIdentity, setSidebarIdentity] = useState(DEFAULT_OPERATOR_QUOTE)
   const pageRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const sidebarPanelRef = useRef<HTMLElement>(null)
+  const collapseSpringRef = useRef<Spring | null>(null)
   const scrollPositions = useRef(new Map<AppTab, number>())
   const previousTab = useRef<AppTab>(activeTab)
   const navSource = useRef<'initial' | 'store' | 'link' | 'popstate'>('initial')
   const restoreFrame = useRef<number | null>(null)
   const scrollRestoreCleanupRef = useRef<(() => void) | null>(null)
   const { folded: tabBarFolded, open: openTabBar, barRef: tabBarRef } = useTabBarFold()
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const autoCollapsedRef = useRef(false)
+  const isDesktop = useMediaMatch(DESKTOP_SHELL_QUERY)
+  const isWideNavbar = useMediaMatch(WIDE_NAVBAR_QUERY)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => matchesMedia(COMPACT_RAIL_QUERY))
+  const autoCollapsedRef = useRef(matchesMedia(COMPACT_RAIL_QUERY))
   const sidebarSearchRef = useRef<HTMLElement>(null)
+  const prevDesktopRef = useRef(isDesktop)
+  const hasMountedTabRef = useRef(false)
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
-    const desktopMq = window.matchMedia('(min-width: 960px)')
-    const compactRailMq = window.matchMedia('(min-width: 960px) and (max-width: 1023px)')
+    const desktopMq = window.matchMedia(DESKTOP_SHELL_QUERY)
+    const compactRailMq = window.matchMedia(COMPACT_RAIL_QUERY)
     const sync = () => {
       if (!desktopMq.matches) {
         autoCollapsedRef.current = false
@@ -104,16 +149,90 @@ export default function Layout({ children }: { children: (props: { activeTab: st
         setSidebarCollapsed(false)
       }
     }
-    sync()
-    const bind = (mq: MediaQueryList) => {
-      if (typeof mq.addEventListener === 'function') { mq.addEventListener('change', sync); return () => mq.removeEventListener('change', sync) }
-      mq.addListener(sync)
-      return () => mq.removeListener(sync)
-    }
-    const cleanDesktop = bind(desktopMq)
-    const cleanRail = bind(compactRailMq)
+    const cleanDesktop = bindMediaQuery(desktopMq, sync)
+    const cleanRail = bindMediaQuery(compactRailMq, sync)
     return () => { cleanDesktop(); cleanRail() }
   }, [])
+
+  // Drive --shell-collapse (0 expanded <-> 1 rail) through a single real
+  // analytic spring so sidebar width, grid column, navbar padding, island
+  // offset, and icon track padding move in frame-locked physical harmony.
+  useLayoutEffect(() => {
+    const page = pageRef.current
+    if (!page) return
+    const initial = sidebarCollapsed ? 1 : 0
+    page.style.setProperty('--shell-collapse', String(initial))
+    const spring = createSpring(initial, SHELL_SPRING_CONFIG, value => {
+      const clamped = Math.max(0, Math.min(1, value))
+      page.style.setProperty('--shell-collapse', clamped.toFixed(4))
+    })
+    collapseSpringRef.current = spring
+    return () => {
+      spring.stop()
+      collapseSpringRef.current = null
+    }
+    // Initialize spring once; updates flow through the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    collapseSpringRef.current?.set(sidebarCollapsed ? 1 : 0, prefersReducedMotion)
+  }, [sidebarCollapsed, prefersReducedMotion])
+
+  // Smooth spring morph when crossing the 960px desktop <-> mobile threshold.
+  useEffect(() => {
+    if (prevDesktopRef.current === isDesktop) return
+    prevDesktopRef.current = isDesktop
+    const page = pageRef.current
+    if (prefersReducedMotion || !page) return
+    page.dataset.shellTransitioning = 'true'
+
+    const panel = sidebarPanelRef.current
+    let panelControls: ReturnType<typeof animate> | undefined
+    if (panel && typeof animate === 'function') {
+      panelControls = isDesktop
+        ? animate(panel, { x: [-30, 0], opacity: [0, 1], scale: [0.97, 1] }, SPRING_SHELL)
+        : animate(panel, { x: [0, -30], opacity: [1, 0], scale: [1, 0.97] }, SPRING_SHELL)
+      void panelControls.then(() => {
+        panel.style.transform = ''
+        panel.style.opacity = ''
+      })
+    }
+
+    const timer = window.setTimeout(() => {
+      delete page.dataset.shellTransitioning
+      if (panel) {
+        panel.style.transform = ''
+        panel.style.opacity = ''
+      }
+    }, SHELL_TRANSITION_SETTLE_MS)
+    return () => {
+      window.clearTimeout(timer)
+      panelControls?.stop?.()
+      delete page.dataset.shellTransitioning
+    }
+  }, [isDesktop, prefersReducedMotion])
+
+  // Crisp GPU-composited spring entrance when switching active workspaces.
+  useEffect(() => {
+    if (!hasMountedTabRef.current) {
+      hasMountedTabRef.current = true
+      return
+    }
+    if (prefersReducedMotion) return
+    const el = contentRef.current
+    if (!el || typeof animate !== 'function') return
+    const controls = animate(el, { opacity: [0.72, 1], y: [8, 0] }, SPRING_PRESENCE)
+    void controls.then(() => {
+      el.style.transform = ''
+      el.style.opacity = ''
+    })
+    return () => {
+      controls.stop?.()
+      el.style.transform = ''
+      el.style.opacity = ''
+    }
+  }, [activeTab, prefersReducedMotion])
 
   useLayoutEffect(() => {
     if (!tabBarFolded) return
@@ -227,21 +346,62 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   }, [])
 
   const activePrimaryMobileIndex = mobileTabs.findIndex(t => t.id === activeTab)
+  const isTabBarFolded = tabBarFolded && activePrimaryMobileIndex >= 0
   const activeTabDef = tabs.find(t => t.id === activeTab)
   const pageContent = useMemo(() => children({ activeTab }), [children, activeTab])
+  const searchLayers = useMemo(() => [{
+    value: 'workspaces',
+    label: '工作区',
+    icon: <Search aria-hidden="true" />,
+    items: tabs.map(t => ({ value: t.id, label: t.name, icon: <TabIcon tab={t} size="h-4 w-4" /> })),
+  }], [])
+  const mobileNavItems = useMemo(
+    () => mobileTabs.map(t => ({ id: t.id, label: t.name, icon: <TabIcon tab={t} size="h-6 w-6" /> })),
+    [],
+  )
+  const presenceTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_PRESENCE
+  const shellTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_SHELL
+  const snappyTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_SNAPPY
 
   return (
     <div className="view view-main la-pluma-view">
-      <div ref={pageRef} className="page no-swipeback la-pluma-page" data-name="la-pluma" data-active-tab={activeTab} data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}>
+      <div
+        ref={pageRef}
+        className="page no-swipeback la-pluma-page"
+        data-name="la-pluma"
+        data-active-tab={activeTab}
+        data-shell-mode={isDesktop ? 'desktop' : 'mobile'}
+        data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}
+      >
         <AsciiFieldBackdrop />
         <div className="desktop-titlebar" aria-hidden="true" />
         <div className="la-pluma-window-controls">
           <span className="la-pluma-window-lights" aria-hidden="true">
             <span className="la-pluma-window-light is-red" /><span className="la-pluma-window-light is-yellow" /><span className="la-pluma-window-light is-green" />
           </span>
-          <button type="button" className="la-pluma-sidebar-toggle" aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!sidebarCollapsed} aria-controls="la-pluma-sidebar" onClick={() => { autoCollapsedRef.current = false; setSidebarCollapsed(c => !c) }}>
-            {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-          </button>
+          <motion.button
+            type="button"
+            className="la-pluma-sidebar-toggle"
+            aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="la-pluma-sidebar"
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+            transition={snappyTransition}
+            onClick={() => { autoCollapsedRef.current = false; setSidebarCollapsed(c => !c) }}
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={sidebarCollapsed ? 'expand' : 'collapse'}
+                className="la-pluma-sidebar-toggle-glyph"
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.8, rotate: sidebarCollapsed ? -14 : 14 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.8, rotate: sidebarCollapsed ? 14 : -14 }}
+                transition={snappyTransition}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
         </div>
 
         <header className="navbar la-pluma-navbar">
@@ -249,18 +409,46 @@ export default function Layout({ children }: { children: (props: { activeTab: st
           <div className="navbar-inner">
             <div className="left">
               <div className="la-pluma-navbar-left">
-                <button type="button" className="link la-pluma-brand" aria-label="La Pluma 控制台" onClick={() => navigateToTab('dashboard')}>
+                <motion.button
+                  type="button"
+                  className="link la-pluma-brand"
+                  aria-label="La Pluma 控制台"
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  transition={snappyTransition}
+                  onClick={() => navigateToTab('dashboard')}
+                >
                   <img src={brandMark} alt="" width={36} height={36} className="la-pluma-brand-mark" />
-                </button>
+                </motion.button>
               </div>
             </div>
             <div className="title">
-              {activeTabDef && <span className="la-pluma-navbar-title-icon" aria-hidden="true"><TabIcon tab={activeTabDef} size="h-[1.375rem] w-[1.375rem]" /></span>}
-              <h1 className="la-pluma-navbar-title">{activeTabDef?.name ?? ''}</h1>
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.div
+                  key={activeTab}
+                  className="la-pluma-navbar-title-group"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 7, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -7, scale: 0.96 }}
+                  transition={presenceTransition}
+                >
+                  {activeTabDef && <span className="la-pluma-navbar-title-icon" aria-hidden="true"><TabIcon tab={activeTabDef} size="h-[1.375rem] w-[1.375rem]" /></span>}
+                  <h1 className="la-pluma-navbar-title">{activeTabDef?.name ?? ''}</h1>
+                </motion.div>
+              </AnimatePresence>
             </div>
             <div className="right">
               <div className="la-pluma-navbar-actions">
-                <div className="la-pluma-navbar-status"><FloatingStatusIndicator floating={false} className="w-full" textClassName="truncate whitespace-nowrap" /></div>
+                <motion.div
+                  className="la-pluma-navbar-status"
+                  data-status-visible={isWideNavbar ? 'true' : 'false'}
+                  initial={false}
+                  animate={isWideNavbar
+                    ? { opacity: 1, x: 0, scale: 1, width: 'auto' }
+                    : { opacity: 0, x: 12, scale: 0.94, width: 0 }}
+                  transition={presenceTransition}
+                >
+                  <FloatingStatusIndicator floating={false} className="w-full" textClassName="truncate whitespace-nowrap" />
+                </motion.div>
                 <ThemeToggle />
                 <SklandAccountButton />
               </div>
@@ -270,24 +458,45 @@ export default function Layout({ children }: { children: (props: { activeTab: st
         </header>
 
         <SidebarProvider className="la-pluma-page-body la-pluma-sidebar-provider" open={!sidebarCollapsed} onOpenChange={open => { autoCollapsedRef.current = false; setSidebarCollapsed(!open) }} shortcut={false} breakpoint={0} data-glisse-refraction="off">
-          <Sidebar id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能" collapsible="icon" value={activeTab} onValueChange={v => { if (isAppTab(v)) navigateToTab(v) }}>
+          <Sidebar ref={sidebarPanelRef} id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能" collapsible="icon" value={activeTab} onValueChange={v => { if (isAppTab(v)) navigateToTab(v) }}>
             <SidebarHeader className="la-pluma-sidebar-header">
               <div className="la-pluma-sidebar-search-slot">
-                <button
-                  type="button" className="la-pluma-sidebar-rail-search" aria-label="展开侧栏并搜索" tabIndex={sidebarCollapsed ? undefined : -1} aria-hidden={!sidebarCollapsed || undefined}
+                <motion.button
+                  type="button"
+                  className="la-pluma-sidebar-rail-search"
+                  aria-label="展开侧栏并搜索"
+                  tabIndex={sidebarCollapsed ? undefined : -1}
+                  aria-hidden={!sidebarCollapsed || undefined}
+                  initial={false}
+                  animate={sidebarCollapsed
+                    ? { opacity: 1, scale: 1, x: '-50%' }
+                    : { opacity: 0, scale: 0.82, x: '-50%' }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  style={{ pointerEvents: sidebarCollapsed ? 'auto' : 'none' }}
+                  transition={presenceTransition}
                   onClick={() => { autoCollapsedRef.current = false; setSidebarCollapsed(false); window.requestAnimationFrame(() => window.requestAnimationFrame(() => sidebarSearchRef.current?.querySelector<HTMLInputElement>('input')?.focus())) }}
                 >
                   <Search className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" strokeWidth={1.9} />
-                </button>
-                <search ref={sidebarSearchRef} className="la-pluma-sidebar-search" role="search" aria-hidden={sidebarCollapsed || undefined} inert={sidebarCollapsed ? true : undefined}>
-                  <form className="w-full" autoComplete="off" onSubmit={e => e.preventDefault()}>
-                    <GlassSearch
-                      label="搜索工作区" placeholder="搜索工作区" className="w-full"
-                      layers={[{ value: 'workspaces', label: '工作区', icon: <Search aria-hidden="true" />, items: tabs.map(t => ({ value: t.id, label: t.name, icon: <TabIcon tab={t} size="h-4 w-4" /> })) }]}
-                      onAction={item => { if (isAppTab(item.value)) navigateToTab(item.value) }}
-                    />
-                  </form>
-                </search>
+                </motion.button>
+                <motion.div
+                  className="la-pluma-sidebar-search-motion"
+                  initial={false}
+                  animate={sidebarCollapsed
+                    ? { opacity: 0, scale: 0.94, x: -8 }
+                    : { opacity: 1, scale: 1, x: 0 }}
+                  style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
+                  transition={presenceTransition}
+                >
+                  <search ref={sidebarSearchRef} className="la-pluma-sidebar-search" role="search" aria-hidden={sidebarCollapsed || undefined} inert={sidebarCollapsed ? true : undefined}>
+                    <form className="w-full" autoComplete="off" onSubmit={e => e.preventDefault()}>
+                      <GlassSearch
+                        label="搜索工作区" placeholder="搜索工作区" className="w-full"
+                        layers={searchLayers}
+                        onAction={item => { if (isAppTab(item.value)) navigateToTab(item.value) }}
+                      />
+                    </form>
+                  </search>
+                </motion.div>
               </div>
               <div className="la-pluma-sidebar-identity" aria-label={`${sidebarIdentity.operator}：${sidebarIdentity.quote}`}>
                 <span className="la-pluma-sidebar-avatar" aria-hidden="true">
@@ -296,19 +505,43 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                     onError={e => { const t = e.currentTarget; if (t.dataset.fallbackApplied !== 'true') { t.dataset.fallbackApplied = 'true'; t.src = brandMark } }}
                   />
                 </span>
-                <span className="la-pluma-sidebar-identity-copy">
+                <motion.span
+                  className="la-pluma-sidebar-identity-copy"
+                  initial={false}
+                  animate={sidebarCollapsed
+                    ? { opacity: 0, x: -10, scale: 0.95, maxWidth: 0 }
+                    : { opacity: 1, x: 0, scale: 1, maxWidth: 200 }}
+                  transition={prefersReducedMotion ? SPRING_REDUCED : { ...SPRING_PRESENCE, maxWidth: SPRING_SHELL }}
+                  aria-hidden={sidebarCollapsed || undefined}
+                >
                   <strong title={sidebarIdentity.operator}>{sidebarIdentity.operator}</strong>
                   <small title={sidebarIdentity.quote}>{sidebarIdentity.quote}</small>
-                </span>
+                </motion.span>
               </div>
             </SidebarHeader>
 
             <SidebarContent className="la-pluma-sidebar-nav">
               {desktopTabGroups.map(group => (
                 <SidebarGroup key={group.id} className="la-pluma-sidebar-nav-group" role="group" aria-label={group.label}>
-                  <SidebarGroupLabel className="la-pluma-sidebar-nav-label" aria-hidden="true">{group.label}</SidebarGroupLabel>
+                  <SidebarGroupLabel className="la-pluma-sidebar-nav-label" aria-hidden="true">
+                    <motion.span
+                      initial={false}
+                      animate={sidebarCollapsed
+                        ? { opacity: 0, x: -6, scale: 0.95 }
+                        : { opacity: 1, x: 0, scale: 1 }}
+                      transition={presenceTransition}
+                    >
+                      {group.label}
+                    </motion.span>
+                  </SidebarGroupLabel>
                   <SidebarGroupContent>
-                    <SidebarMenu>{group.tabs.map(tab => <SidebarMenuItem key={tab.id}><SidebarTabLink tab={tab} /></SidebarMenuItem>)}</SidebarMenu>
+                    <SidebarMenu>
+                      {group.tabs.map((tab, idx) => (
+                        <SidebarMenuItem key={tab.id}>
+                          <SidebarTabLink tab={tab} index={group.offset + idx} reducedMotion={prefersReducedMotion} />
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
                   </SidebarGroupContent>
                 </SidebarGroup>
               ))}
@@ -318,7 +551,17 @@ export default function Layout({ children }: { children: (props: { activeTab: st
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton type="button" className="link la-pluma-brand-link" aria-label="La Pluma 控制台" onClick={() => navigateToTab('dashboard')}>
-                    <img src={brandMark} alt="" width={36} height={36} className="la-pluma-brand-mark" /><span>La Pluma</span>
+                    <img src={brandMark} alt="" width={36} height={36} className="la-pluma-brand-mark" />
+                    <motion.span
+                      initial={false}
+                      animate={sidebarCollapsed
+                        ? { opacity: 0, x: -8, scale: 0.95, maxWidth: 0 }
+                        : { opacity: 1, x: 0, scale: 1, maxWidth: 160 }}
+                      transition={prefersReducedMotion ? SPRING_REDUCED : { ...SPRING_PRESENCE, maxWidth: SPRING_SHELL }}
+                      aria-hidden={sidebarCollapsed || undefined}
+                    >
+                      La Pluma
+                    </motion.span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>
@@ -326,12 +569,12 @@ export default function Layout({ children }: { children: (props: { activeTab: st
           </Sidebar>
 
           <main className="la-pluma-scroll-host">
-            <div className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
+            <div ref={contentRef} className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
           </main>
         </SidebarProvider>
 
         <footer
-          ref={tabBarRef} className="la-pluma-tabbar" data-folded={tabBarFolded && activePrimaryMobileIndex >= 0 ? 'true' : undefined}
+          ref={tabBarRef} className="la-pluma-tabbar" data-folded={isTabBarFolded ? 'true' : undefined}
           onPointerDownCapture={e => { if (tabBarFolded) e.stopPropagation() }}
           onClickCapture={e => {
             if (!tabBarFolded) return
@@ -343,10 +586,18 @@ export default function Layout({ children }: { children: (props: { activeTab: st
             try { if (e.target.matches(':focus-visible')) openTabBar() } catch { openTabBar() }
           }}
         >
-          <div className="la-pluma-tabbar-inner" data-theme={theme === 'system' ? undefined : theme}>
+          <motion.div
+            className="la-pluma-tabbar-inner"
+            data-theme={theme === 'system' ? undefined : theme}
+            initial={false}
+            animate={isDesktop
+              ? { opacity: 0, y: 52, scale: 0.92 }
+              : { opacity: 1, y: isTabBarFolded ? 4 : 0, scale: isTabBarFolded ? 0.97 : 1 }}
+            transition={isTabBarFolded ? snappyTransition : shellTransition}
+          >
             <div className="la-pluma-tabbar-nav">
               <GlassNav
-                items={mobileTabs.map(t => ({ id: t.id, label: t.name, icon: <TabIcon tab={t} size="h-6 w-6" /> }))}
+                items={mobileNavItems}
                 activeIndex={activePrimaryMobileIndex}
                 onChange={index => {
                   const tab = mobileTabs[index]
@@ -361,7 +612,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
               icon={<Ellipsis strokeWidth={2.1} aria-hidden="true" />} aria-label="更多工作区" align="end" plainTrigger
               className={`la-pluma-tabbar-more-anchor${overflowTabs.some(t => t.id === activeTab) ? ' is-active' : ''}`}
             />
-          </div>
+          </motion.div>
         </footer>
       </div>
     </div>

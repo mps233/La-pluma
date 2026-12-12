@@ -122,11 +122,11 @@ describe('App motion preferences', () => {
     appMocks.automationShouldThrow = false
   })
 
-  it('renders the app shell without a global animation provider', () => {
+  it('wraps the app shell in MotionConfig honoring user reduced-motion preferences', () => {
     const { container } = render(<App />)
 
     expect(container.querySelector('#app-root')?.className).toContain('la-pluma-app')
-    expect(screen.queryByTestId('motion-config')).toBeNull()
+    expect(screen.getByTestId('motion-config').getAttribute('data-reduced-motion')).toBe('user')
   })
 
   it('preserves page state while pausing effects on hidden workspaces', async () => {

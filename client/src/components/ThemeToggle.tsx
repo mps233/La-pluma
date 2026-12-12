@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import { Moon, Sun, SystemTheme, type IconComponent } from '@/icons'
 import {
   GlassButtonGroup,
@@ -6,6 +7,7 @@ import {
   type ResolvedTheme,
 } from '@/components/glass'
 import { GlassMenu } from './LayoutGlassChrome'
+import { SPRING_REDUCED, SPRING_SNAPPY } from './shellMotion'
 import { useUIStore } from '@/state'
 
 type ThemeMode = 'light' | 'dark' | 'system'
@@ -45,6 +47,7 @@ export default function ThemeToggle() {
   // 使用 UI Store 管理主题
   const theme = useUIStore(state => state.theme)
   const setTheme = useUIStore(state => state.setTheme)
+  const prefersReducedMotion = Boolean(useReducedMotion())
 
   const currentTheme = themeOptions.find(option => option.value === theme) ?? systemThemeOption
   const CurrentThemeIcon = currentTheme.icon
@@ -87,6 +90,14 @@ export default function ThemeToggle() {
               aria-label={option.label}
               aria-pressed={selected}
             >
+              {selected && (
+                <motion.div
+                  layoutId="la-pluma-theme-pill"
+                  className="la-pluma-theme-indicator"
+                  transition={prefersReducedMotion ? SPRING_REDUCED : SPRING_SNAPPY}
+                  aria-hidden="true"
+                />
+              )}
               <ThemeIcon strokeWidth={1.8} aria-hidden="true" />
             </GlassButtonGroupItem>
           )
