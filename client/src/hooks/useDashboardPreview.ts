@@ -51,8 +51,12 @@ export function useDashboardPreview() {
   useEffect(() => {
     if (mode === 'off') return undefined
     let cancelled = false, inFlight = false
+    const isDashboardInactive = () => {
+      const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
+      return Boolean(host && host.dataset.activeTab !== 'dashboard')
+    }
     const fetchStatus = () => {
-      if (cancelled || inFlight || document.hidden) return
+      if (cancelled || inFlight || document.hidden || isDashboardInactive()) return
       inFlight = true
       maaApi.getWebrtcStatus()
         .then(res => { if (!cancelled && res.success) setWebrtcStatus(res.data ?? null) })
@@ -61,7 +65,7 @@ export function useDashboardPreview() {
     }
     fetchStatus()
     const timer = setInterval(fetchStatus, 10000)
-    const onVis = () => { if (!document.hidden) fetchStatus() }
+    const onVis = () => { if (!document.hidden && !isDashboardInactive()) fetchStatus() }
     document.addEventListener('visibilitychange', onVis)
     return () => { cancelled = true; clearInterval(timer); document.removeEventListener('visibilitychange', onVis) }
   }, [mode])
@@ -83,12 +87,20 @@ export function useDashboardPreview() {
   }, [mode, serverRunning, scrcpyOptions, statusSettled])
 
   useEffect(() => {
+    if (mode !== 'live') {
+      queueMicrotask(() => setShowLivePreview(false))
+      return undefined
+    }
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = SAMPLE
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return
+    if (!ctx) return undefined
+    const isDashboardInactive = () => {
+      const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
+      return Boolean(host && host.dataset.activeTab !== 'dashboard')
+    }
     const timer = setInterval(() => {
-      if (mode !== 'live') { setShowLivePreview(false); return }
+      if (document.hidden || isDashboardInactive()) return
       const video = videoRef.current
       let visible = false
       if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth && video.videoHeight) {
@@ -111,13 +123,17 @@ export function useDashboardPreview() {
     if (!statusSettled || !shouldShowSnapshot) return
     let cancelled = false, inFlight = false
     const controller = new AbortController()
+    const isDashboardInactive = () => {
+      const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
+      return Boolean(host && host.dataset.activeTab !== 'dashboard')
+    }
     const updateFallback = (next: string) => {
       if (fallbackUrlRef.current && fallbackUrlRef.current !== next) URL.revokeObjectURL(fallbackUrlRef.current)
       fallbackUrlRef.current = next.startsWith('blob:') ? next : null
       setFallbackSnapshot(next)
     }
     const fetchSnapshot = async () => {
-      if (document.hidden || inFlight) return
+      if (document.hidden || inFlight || isDashboardInactive()) return
       inFlight = true
       try {
         if (serverRunning) {

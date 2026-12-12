@@ -382,9 +382,16 @@ export default function LogViewer() {
   }
 
   useEffect(() => {
+    const isLogsInactive = () => {
+      const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
+      return Boolean(host && host.dataset.activeTab !== 'logs')
+    }
     mountedRef.current = true; void loadHistoryFiles(); void loadRealtimeLogs()
-    const timer = window.setInterval(() => void loadRealtimeLogs(), 2_000)
-    const onVis = () => { if (document.hidden) stopRealtime(); else if (!viewingHistRef.current) void loadRealtimeLogs() }
+    const timer = window.setInterval(() => {
+      if (document.hidden || isLogsInactive()) return
+      void loadRealtimeLogs()
+    }, 2_000)
+    const onVis = () => { if (document.hidden || isLogsInactive()) stopRealtime(); else if (!viewingHistRef.current) void loadRealtimeLogs() }
     document.addEventListener('visibilitychange', onVis)
     return () => { mountedRef.current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVis); stopRealtime() }
   }, [loadHistoryFiles, loadRealtimeLogs, stopRealtime])

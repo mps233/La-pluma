@@ -85,7 +85,7 @@ export function useSpringTransition(
 }
 
 // ============================================================================
-// Batched GPU-Transform FLIP Coordinator for Breakpoint & State Card Reflows
+// Discrete Batched GPU-Transform FLIP Coordinator (zero continuous rAF polling)
 // ============================================================================
 
 export interface SpringReflowOptions {
@@ -102,6 +102,8 @@ interface TrackedNode {
   watchBreakpoints: boolean
   disabled: boolean
   scrollHost: HTMLElement | null
+  trackedParent: TrackedNode | null
+  depth: number
   prevLeft: number | null
   prevTop: number | null
   x: number
@@ -113,8 +115,8 @@ interface TrackedNode {
 }
 
 const trackedNodes = new Map<HTMLElement, TrackedNode>()
-let coordinatorRaf = 0
-let coordinatorTailUntil = 0
+let orderedNodes: TrackedNode[] = []
+let topologyDirty = false
 let microtaskScheduled = false
 let resizeUnsub: (() => void) | null = null
 let tierUnsub: (() => void) | null = null
@@ -138,28 +140,48 @@ function getScrollOffset(scrollHost: HTMLElement | null): { scrollLeft: number; 
   return { scrollLeft: 0, scrollTop: 0 }
 }
 
-function findTrackedParent(el: HTMLElement): TrackedNode | null {
-  let cur = el.parentElement
-  while (cur) {
-    const parentNode = trackedNodes.get(cur)
-    if (parentNode) return parentNode
-    cur = cur.parentElement
+/**
+ * Recomputes cached ancestor links and parent-before-child ordering ONLY when
+ * tracked node membership changes, avoiding per-frame DOM parent walks.
+ */
+function ensureTopology() {
+  if (!topologyDirty) return
+  topologyDirty = false
+  for (const node of trackedNodes.values()) {
+    let parent: TrackedNode | null = null
+    let cur = node.el.parentElement
+    while (cur) {
+      const candidate = trackedNodes.get(cur)
+      if (candidate) {
+        parent = candidate
+        break
+      }
+      cur = cur.parentElement
+    }
+    node.trackedParent = parent
   }
-  return null
+  for (const node of trackedNodes.values()) {
+    let depth = 0
+    let p = node.trackedParent
+    while (p) {
+      depth += 1
+      p = p.trackedParent
+    }
+    node.depth = depth
+  }
+  orderedNodes = [...trackedNodes.values()].sort((a, b) => a.depth - b.depth)
 }
 
-function getAncestorTransformOffset(node: TrackedNode): { ax: number; ay: number; depth: number } {
+function getAncestorTransformOffset(node: TrackedNode): { ax: number; ay: number } {
   let ax = 0
   let ay = 0
-  let depth = 0
-  let parent = findTrackedParent(node.el)
+  let parent = node.trackedParent
   while (parent) {
     ax += parent.x
     ay += parent.y
-    depth += 1
-    parent = findTrackedParent(parent.el)
+    parent = parent.trackedParent
   }
-  return { ax, ay, depth }
+  return { ax, ay }
 }
 
 function applyNodeTransform(node: TrackedNode) {
@@ -205,29 +227,33 @@ function stopNodeSprings(node: TrackedNode) {
   if (node.el.dataset.springMoving) delete node.el.dataset.springMoving
 }
 
-function runCoordinatorFrame(now: number) {
-  coordinatorRaf = 0
+function runCoordinatorPass() {
   if (trackedNodes.size === 0) return
+  ensureTopology()
 
   const reduced = prefersReducedMotion()
+  const hasRealLayout = typeof document !== 'undefined' && document.body.offsetWidth > 0
 
-  // Phase 1: Pure READ pass across ALL tracked nodes (1 layout total, zero DOM writes).
+  // Phase 1: Pure READ pass across visible tracked nodes (1 layout total, zero DOM writes).
   const snapshots: Array<{
     node: TrackedNode
     visible: boolean
     layoutLeft: number
     layoutTop: number
-    depth: number
   }> = []
 
-  // Cache scroll offsets per scrollHost so we read scrollLeft/scrollTop once per host.
   const scrollCache = new Map<HTMLElement | null, { scrollLeft: number; scrollTop: number }>()
 
-  for (const node of trackedNodes.values()) {
+  for (const node of orderedNodes) {
     if (!node.el.isConnected) continue
+    // Skip nodes inside hidden <Activity mode="hidden"> subtrees BEFORE getBoundingClientRect().
+    if (hasRealLayout && node.el.offsetParent === null && node.el.style.position !== 'fixed') {
+      snapshots.push({ node, visible: false, layoutLeft: 0, layoutTop: 0 })
+      continue
+    }
     const rect = node.el.getBoundingClientRect()
     if (rect.width <= 0 && rect.height <= 0) {
-      snapshots.push({ node, visible: false, layoutLeft: 0, layoutTop: 0, depth: 0 })
+      snapshots.push({ node, visible: false, layoutLeft: 0, layoutTop: 0 })
       continue
     }
     if (!node.scrollHost || !node.scrollHost.isConnected) {
@@ -238,22 +264,16 @@ function runCoordinatorFrame(now: number) {
       scroll = getScrollOffset(node.scrollHost)
       scrollCache.set(node.scrollHost, scroll)
     }
-    const { ax, ay, depth } = getAncestorTransformOffset(node)
+    const { ax, ay } = getAncestorTransformOffset(node)
     snapshots.push({
       node,
       visible: true,
       layoutLeft: rect.left - node.x - ax + scroll.scrollLeft,
       layoutTop: rect.top - node.y - ay + scroll.scrollTop,
-      depth,
     })
   }
 
-  // Evaluate ancestors before descendants (React useLayoutEffect registers children
-  // before parents, so Map order is bottom-up).
-  snapshots.sort((a, b) => a.depth - b.depth)
-
-  // Compute raw layout deltas in Phase 1.5 before any writes, so nested children
-  // can subtract their tracked ancestor's delta and avoid double-offsetting.
+  // Phase 1.5: Compute ancestor-relative deltas in parent-before-child order.
   const appliedDeltas = new Map<TrackedNode, { dx: number; dy: number }>()
   const pendingWrites: Array<{ node: TrackedNode; dx: number; dy: number }> = []
 
@@ -281,18 +301,16 @@ function runCoordinatorFrame(now: number) {
       const rawDx = node.prevLeft - layoutLeft
       const rawDy = node.prevTop - layoutTop
 
-      // Subtract any already-scheduled FLIP delta from tracked ancestors so
-      // a child card inside a moving column only animates its relative shift.
       let ancestorDx = 0
       let ancestorDy = 0
-      let parent = findTrackedParent(node.el)
+      let parent = node.trackedParent
       while (parent) {
         const pd = appliedDeltas.get(parent)
         if (pd) {
           ancestorDx += pd.dx
           ancestorDy += pd.dy
         }
-        parent = findTrackedParent(parent.el)
+        parent = parent.trackedParent
       }
 
       const dx = rawDx - ancestorDx
@@ -320,52 +338,29 @@ function runCoordinatorFrame(now: number) {
     if (Math.abs(dx) >= 0.5) node.springX!.shift(dx)
     if (Math.abs(dy) >= 0.5) node.springY!.shift(dy)
   }
-
-  if (isWindowResizing() || now < coordinatorTailUntil) {
-    coordinatorRaf = requestAnimationFrame(runCoordinatorFrame)
-  }
-}
-
-function scheduleCoordinator(tailMs = 0) {
-  if (typeof requestAnimationFrame !== 'function' || trackedNodes.size === 0) return
-  if (tailMs > 0) {
-    const target = performance.now() + tailMs
-    if (target > coordinatorTailUntil) coordinatorTailUntil = target
-  }
-  if (!coordinatorRaf) {
-    coordinatorRaf = requestAnimationFrame(runCoordinatorFrame)
-  }
 }
 
 /**
- * Coalesces all `useLayoutEffect` registrations and breakpoint/dependency triggers
- * from a single React commit into ONE pre-paint microtask read-then-write pass.
- * Prevents N cards crossing a breakpoint from causing N interleaved forced reflows.
+ * Coalesces all `useLayoutEffect` registrations and discrete breakpoint/dependency
+ * triggers from a single commit into ONE pre-paint microtask read-then-write pass.
  */
-function scheduleBatchedMicrotaskFlush(tailMs = 0) {
-  if (tailMs > 0 && typeof performance !== 'undefined') {
-    const target = performance.now() + tailMs
-    if (target > coordinatorTailUntil) coordinatorTailUntil = target
-  }
+function scheduleBatchedMicrotaskFlush() {
   if (microtaskScheduled) return
   microtaskScheduled = true
   queueMicrotask(() => {
     microtaskScheduled = false
-    if (trackedNodes.size === 0) return
-    const now = typeof performance !== 'undefined' ? performance.now() : 0
-    runCoordinatorFrame(now)
+    runCoordinatorPass()
   })
 }
 
 function ensureGlobalSubscriptions() {
   if (typeof window === 'undefined') return
   if (!resizeUnsub) {
+    // Zero continuous rAF polling during live drag: run ONE post-settle pass
+    // once resizing finishes to catch container-query jumps and refresh baselines.
     resizeUnsub = subscribeWindowResizing(() => {
-      if (isWindowResizing()) {
-        scheduleCoordinator(220)
-      } else {
-        // Sample one tail window after drag settles so late container/media reflows animate cleanly.
-        scheduleCoordinator(200)
+      if (!isWindowResizing()) {
+        scheduleBatchedMicrotaskFlush()
       }
     })
   }
@@ -379,7 +374,7 @@ function ensureGlobalSubscriptions() {
         }
       }
       if (hasWatcher) {
-        scheduleBatchedMicrotaskFlush(180)
+        scheduleBatchedMicrotaskFlush()
       }
     })
   }
@@ -387,11 +382,8 @@ function ensureGlobalSubscriptions() {
 
 function cleanupGlobalSubscriptionsIfUnused() {
   if (trackedNodes.size > 0) return
-  if (coordinatorRaf) {
-    cancelAnimationFrame(coordinatorRaf)
-    coordinatorRaf = 0
-  }
-  coordinatorTailUntil = 0
+  orderedNodes = []
+  topologyDirty = false
   microtaskScheduled = false
   resizeUnsub?.()
   resizeUnsub = null
@@ -410,6 +402,8 @@ export function registerSpringReflowNode(
     watchBreakpoints: options.watchBreakpoints ?? true,
     disabled: Boolean(options.disabled),
     scrollHost: findScrollHost(el),
+    trackedParent: null,
+    depth: 0,
     prevLeft: null,
     prevTop: null,
     x: 0,
@@ -420,13 +414,13 @@ export function registerSpringReflowNode(
     needsBaseline: true,
   }
   trackedNodes.set(el, node)
+  topologyDirty = true
   ensureGlobalSubscriptions()
-  // Batch baseline rect capture across all newly mounted nodes in one microtask
-  // before first paint (1 layout total instead of N interleaved reads).
-  scheduleBatchedMicrotaskFlush(0)
+  scheduleBatchedMicrotaskFlush()
   return () => {
     stopNodeSprings(node)
     trackedNodes.delete(el)
+    topologyDirty = true
     cleanupGlobalSubscriptionsIfUnused()
   }
 }
@@ -451,7 +445,5 @@ export function triggerSpringReflowCheck(el?: HTMLElement, force = true): void {
   } else {
     for (const node of trackedNodes.values()) node.pendingForce = force
   }
-  // Coalesce all triggers from the current React commit into ONE single
-  // read-then-write pass before paint (O(N) instead of O(N²) forced reflows).
-  scheduleBatchedMicrotaskFlush(180)
+  scheduleBatchedMicrotaskFlush()
 }

@@ -82,7 +82,7 @@ describe('SpringMotion primitives and resize integration', () => {
     }
   })
 
-  it('keeps SpringReflow transform-free during small continuous drags and FLIPs on breakpoint jumps', () => {
+  it('skips continuous rAF polling during drag and FLIPs on post-settle breakpoint jumps', async () => {
     let rect = { left: 400, top: 100, width: 320, height: 180 }
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
       ...rect,
@@ -99,23 +99,30 @@ describe('SpringMotion primitives and resize integration', () => {
       </SpringCard>,
     )
     const card = container.querySelector<HTMLElement>('.spring-reflow-item')!
+    await act(async () => {
+      await Promise.resolve()
+    })
+    rectSpy.mockClear()
     expect(card.style.transform).toBe('')
 
-    // Small 10px continuous width drag should NOT trigger FLIP transform.
-    act(() => {
+    // Continuous active drag within the same breakpoint does ZERO getBoundingClientRect() polling.
+    await act(async () => {
       rect = { left: 392, top: 100, width: 310, height: 180 }
       window.innerWidth = 1240
       window.dispatchEvent(new Event('resize'))
-      vi.advanceTimersByTime(20)
+      vi.advanceTimersByTime(60)
+      await Promise.resolve()
     })
+    expect(rectSpy).not.toHaveBeenCalled()
     expect(card.style.transform).toBe('')
 
-    // Discontinuous column jump (e.g. 4-col -> 2x2 wrap) triggers GPU translate3d spring FLIP.
-    act(() => {
+    // Discontinuous column jump (e.g. 4-col -> 2x2 wrap) triggers GPU translate3d spring FLIP on settle.
+    await act(async () => {
       rect = { left: 20, top: 260, width: 420, height: 180 }
       window.innerWidth = 940
       window.dispatchEvent(new Event('resize'))
-      vi.advanceTimersByTime(20)
+      vi.advanceTimersByTime(160)
+      await Promise.resolve()
     })
     expect(card.style.transform).toContain('translate3d(')
     expect(card.dataset.springMoving).toBe('true')
