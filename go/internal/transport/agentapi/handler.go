@@ -103,6 +103,7 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /skland/credentials":                     h.saveSklandCredentials,
 		"DELETE /skland/credentials":                   h.clearSklandCredentials,
 		"POST /skland/sync":                            h.syncSkland,
+		"POST /skland/select-uid":                      h.selectSklandUID,
 		"GET /version":                                 h.version,
 		"GET /activity":                                h.activity,
 		"GET /activity/preflight":                      h.activityPreflight,

@@ -292,7 +292,7 @@ func (s *Service) RecognizeDepotRequest(ctx context.Context, req Request) (*Depo
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].SortID < items[j].SortID })
 	outPath := s.outputPath(req, config.DepotFile)
-	out := DepotOutput{Timestamp: timefmt.FormatMillis(s.now()), ItemCount: len(entries), Items: items, Complete: sel.Complete}
+	out := DepotOutput{Timestamp: timefmt.FormatMillis(s.now()), Source: "maa", ItemCount: len(entries), Items: items, Complete: sel.Complete}
 	if err := jsonstore.Write(outPath, out, true); err != nil {
 		return nil, recErr("AGENT_DEPOT_PROCESSING_FAILED", "解析仓库数据失败: "+err.Error(), http.StatusInternalServerError, logPath)
 	}
@@ -352,7 +352,7 @@ func (s *Service) RecognizeOperBoxRequest(ctx context.Context, req Request) (*Op
 		}
 	}
 	outPath := s.outputPath(req, config.OperBoxFile)
-	out := OperBoxOutput{Timestamp: timefmt.FormatMillis(s.now()), OperCount: len(opers), TotalOperCount: len(allOpers), Data: opers, AllOpers: allOpers}
+	out := OperBoxOutput{Timestamp: timefmt.FormatMillis(s.now()), Source: "maa", OperCount: len(opers), TotalOperCount: len(allOpers), Data: opers, AllOpers: allOpers}
 	if err := jsonstore.Write(outPath, out, true); err != nil {
 		return nil, recErr("AGENT_OPERBOX_PROCESSING_FAILED", "解析干员数据失败: "+err.Error(), http.StatusInternalServerError, logPath)
 	}

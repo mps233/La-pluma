@@ -24,6 +24,7 @@ type DepotItem struct {
 // DepotOutput is the exact depot.json document shape.
 type DepotOutput struct {
 	Timestamp string      `json:"timestamp"`
+	Source    string      `json:"source,omitempty"`
 	ItemCount int         `json:"itemCount"`
 	Items     []DepotItem `json:"items"`
 	Complete  bool        `json:"complete"`
@@ -42,6 +43,7 @@ type OperBoxRecord struct {
 // legacy pre-Data list that training still falls back to when Data is absent.
 type OperBoxOutput struct {
 	Timestamp      string          `json:"timestamp"`
+	Source         string          `json:"source,omitempty"`
 	OperCount      int             `json:"operCount"`
 	TotalOperCount int             `json:"totalOperCount"`
 	Data           []any           `json:"data"`

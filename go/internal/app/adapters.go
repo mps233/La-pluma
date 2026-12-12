@@ -582,6 +582,45 @@ func (p masteryTrainingProbe) TrainingState(ctx context.Context) (mastery.Traini
 	return mastery.TrainingState{TraineeID: s.TraineeID, TraineeName: s.TraineeName, RemainSecs: s.RemainSecs, SlotState: s.SlotState}, true
 }
 
+func syncRecognitionFromSkland(recogSvc *recognition.Service, snap skland.Snapshot, logger *slog.Logger) {
+	if recogSvc == nil {
+		return
+	}
+	if len(snap.Characters) > 0 {
+		ops := make([]recognition.SklandOperatorInput, 0, len(snap.Characters))
+		for _, ch := range snap.Characters {
+			skills := make([]recognition.SklandSkillInput, 0, len(ch.Skills))
+			for _, sk := range ch.Skills {
+				skills = append(skills, recognition.SklandSkillInput{ID: sk.ID, Level: sk.Level})
+			}
+			equips := make([]recognition.SklandEquipInput, 0, len(ch.Equips))
+			for _, eq := range ch.Equips {
+				equips = append(equips, recognition.SklandEquipInput{
+					ID: eq.ID, Name: eq.Name, TypeIcon: eq.TypeIcon, Level: eq.Level, Locked: eq.Locked,
+				})
+			}
+			ops = append(ops, recognition.SklandOperatorInput{
+				ID: ch.ID, Name: ch.Name, Rarity: ch.Rarity, Profession: ch.Profession,
+				EvolvePhase: ch.EvolvePhase, Level: ch.Level, PotentialRank: ch.PotentialRank,
+				FavorPercent: ch.FavorPercent, MainSkillLevel: ch.MainSkillLevel,
+				SkinID: ch.SkinID, DefaultEquipID: ch.DefaultEquipID, Skills: skills, Equips: equips,
+			})
+		}
+		if err := recogSvc.SyncOperBoxFromSkland(ops, snap.FetchedAt); err != nil && logger != nil {
+			logger.Warn("同步森空岛干员箱到 operbox 失败", "error", err)
+		}
+	}
+	if len(snap.Items) > 0 {
+		items := make([]recognition.SklandItemInput, 0, len(snap.Items))
+		for _, it := range snap.Items {
+			items = append(items, recognition.SklandItemInput{ID: it.ID, Count: it.Count})
+		}
+		if err := recogSvc.SyncDepotFromSkland(items, snap.FetchedAt); err != nil && logger != nil {
+			logger.Warn("同步森空岛仓库材料到 depot 失败", "error", err)
+		}
+	}
+}
+
 func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe mastery.TrainingProbe) *mastery.Service {
 	svc := mastery.NewService(mastery.ServiceOptions{
 		Paths: cfg.Paths, Logger: logger, Executor: execAdapter,

@@ -136,7 +136,14 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		OnResourcesUpdated: func() { copilotSvc.Resource().ClearCache(); activitySvc.ClearResourceCache() },
 	})
 	recogSvc := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
-	sklandSvc := skland.NewService(skland.Options{Paths: cfg.Paths, Logger: logger})
+	sklandSvc := skland.NewService(skland.Options{
+		Paths:  cfg.Paths,
+		Logger: logger,
+		OnSync: func(snap skland.Snapshot) {
+			syncRecognitionFromSkland(recogSvc, snap, logger)
+		},
+	})
+	sklandSvc.StartAutoSync(context.Background())
 	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, activitySvc, recogSvc, notifSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles)
 	masterySvc := newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc})
 
@@ -231,6 +238,9 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		if a.Mastery != nil {
 			a.Mastery.StopScheduler()
+		}
+		if a.Skland != nil {
+			a.Skland.StopAutoSync()
 		}
 		if err := a.MAAService.Stop(ctx); err != nil {
 			first = err

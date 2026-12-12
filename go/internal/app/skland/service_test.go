@@ -185,3 +185,144 @@ func writeEnvelope(t *testing.T, w http.ResponseWriter, data any) {
 		t.Errorf("encode envelope: %v", err)
 	}
 }
+
+func TestRichSnapshotParsingAndBindingSwitch(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 11, 4, 0, 0, 0, time.UTC)
+	var syncedSnapshots []Snapshot
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/game/player/binding":
+			writeEnvelope(t, w, map[string]any{
+				"list": []any{map[string]any{
+					"appCode":    "arknights",
+					"defaultUid": "uid-b",
+					"bindingList": []any{
+						map[string]any{"uid": "uid-a", "channelName": "官服", "nickName": "博士甲", "isOfficial": true},
+						map[string]any{"uid": "uid-b", "channelName": "B服", "nickName": "博士乙", "isOfficial": false, "isDefault": true},
+					},
+				}},
+			})
+		case "/api/v1/game/cultivate/player":
+			writeEnvelope(t, w, map[string]any{
+				"characters": []any{
+					map[string]any{
+						"id": "char_002_amiya", "evolvePhase": 2, "level": 80,
+						"subSkills": []any{map[string]any{"id": "skchr_amiya_2", "specializeLevel": 3}},
+						"equips":    []any{map[string]any{"id": "uniequip_002_amiya", "level": 2}},
+					},
+				},
+				"items": []any{
+					map[string]any{"id": "30013", "count": "42"},
+					map[string]any{"id": "4001", "count": 123456},
+				},
+			})
+		case "/api/v1/game/player/info":
+			uid := r.URL.Query().Get("uid")
+			name := "博士乙"
+			if uid == "uid-a" {
+				name = "博士甲"
+			}
+			writeEnvelope(t, w, map[string]any{
+				"status": map[string]any{
+					"uid": uid, "name": name, "level": 120, "resume": "罗德岛待命中",
+					"mainStageProgress": "main_14-21",
+					"secretary":         map[string]any{"charId": "char_002_amiya", "skinId": "char_002_amiya#2"},
+					"avatar":            map[string]any{"type": "ASSISTANT", "id": "char_002_amiya"},
+					"ap":                map[string]any{"current": 100, "max": 135, "completeRecoveryTime": time.Now().Add(35 * 6 * time.Minute).Unix()},
+				},
+				"chars": []any{
+					map[string]any{
+						"charId": "char_002_amiya", "level": 80, "evolvePhase": 2,
+						"potentialRank": 5, "favorPercent": 200, "mainSkillLvl": 7,
+						"defaultEquipId": "uniequip_002_amiya",
+						"skills":         []any{map[string]any{"id": "skchr_amiya_2", "specializeLevel": 3}},
+						"equip":          []any{map[string]any{"id": "uniequip_002_amiya", "level": 3, "locked": false}},
+					},
+					map[string]any{
+						"charId": "char_172_svrash", "level": 90, "evolvePhase": 2,
+						"potentialRank": 2, "favorPercent": 200,
+						"skills": []any{map[string]any{"id": "skchr_svrash_3", "specializeLevel": 3}},
+					},
+				},
+				"charInfoMap": map[string]any{
+					"char_002_amiya":  map[string]any{"id": "char_002_amiya", "name": "阿米娅", "rarity": 4, "profession": "CASTER"},
+					"char_172_svrash": map[string]any{"id": "char_172_svrash", "name": "银灰", "rarity": 5, "profession": "WARRIOR"},
+				},
+				"equipmentInfoMap": map[string]any{
+					"uniequip_002_amiya": map[string]any{"id": "uniequip_002_amiya", "name": "黑冕", "typeIcon": "cas-x"},
+				},
+				"skins": []any{map[string]any{"id": "skin_1"}, map[string]any{"id": "skin_2"}},
+				"building": map[string]any{
+					"tiredChars": []any{map[string]any{"charId": "char_1"}},
+					"labor":      map[string]any{"value": 180, "maxValue": 200},
+					"meeting":    map[string]any{"clue": map[string]any{"board": []any{"1", "2", "3"}, "sharing": true}},
+					"hire":       map[string]any{"refreshCount": 2},
+				},
+				"recruit":  []any{map[string]any{"state": 3}, map[string]any{"state": 2, "finishTs": time.Now().Add(time.Hour).Unix()}},
+				"campaign": map[string]any{"reward": map[string]any{"current": 1800, "total": 1800}},
+				"routine":  map[string]any{"daily": map[string]any{"current": 100, "total": 100}, "weekly": map[string]any{"current": 400, "total": 500}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(Options{
+		Paths:   config.Paths{DataDir: dir},
+		BaseURL: server.URL,
+		Now:     func() time.Time { return now },
+		OnSync:  func(s Snapshot) { syncedSnapshots = append(syncedSnapshots, s) },
+	})
+
+	st, err := svc.SaveCredentials(context.Background(), "cred-1", "token-1", "")
+	if err != nil {
+		t.Fatalf("save credentials: %v", err)
+	}
+	if st.UID != "uid-b" || st.Nickname != "博士乙" || len(st.Bindings) != 2 {
+		t.Fatalf("expected default binding uid-b with 2 bindings, got %+v", st)
+	}
+
+	st, err = svc.Sync(context.Background())
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if st.CharacterCount != 2 || st.ItemCount != 2 {
+		t.Fatalf("counts = %d / %d", st.CharacterCount, st.ItemCount)
+	}
+	if st.Profile == nil || st.Profile.Level != 120 || st.Profile.SecretaryCharID != "char_002_amiya" || st.Profile.SkinCount != 2 {
+		t.Fatalf("unexpected profile: %+v", st.Profile)
+	}
+	if st.Campaign == nil || st.Campaign.Current != 1800 || st.Routine == nil || st.Routine.DailyCurrent != 100 {
+		t.Fatalf("unexpected campaign/routine: %+v / %+v", st.Campaign, st.Routine)
+	}
+	if st.Building == nil || st.Building.LaborCurrent != 180 || st.Building.TiredCount != 1 || st.Building.RecruitReady != 1 {
+		t.Fatalf("unexpected building: %+v", st.Building)
+	}
+	if len(syncedSnapshots) != 1 {
+		t.Fatalf("expected OnSync called once, got %d", len(syncedSnapshots))
+	}
+	snap := syncedSnapshots[0]
+	if snap.Characters[0].Name != "阿米娅" || snap.Characters[0].Rarity != 5 || snap.Characters[0].PotentialRank != 5 || snap.Characters[0].FavorPercent != 200 {
+		t.Fatalf("unexpected merged char[0]: %+v", snap.Characters[0])
+	}
+	if len(snap.Characters[0].Equips) != 1 || snap.Characters[0].Equips[0].Level != 3 || snap.Characters[0].Equips[0].Name != "黑冕" {
+		t.Fatalf("unexpected equips: %+v", snap.Characters[0].Equips)
+	}
+	if snap.Items[0].ID != "30013" || snap.Items[0].Count != 42 || snap.Items[1].Count != 123456 {
+		t.Fatalf("unexpected items: %+v", snap.Items)
+	}
+
+	st, err = svc.SwitchBinding(context.Background(), "uid-a")
+	if err != nil {
+		t.Fatalf("switch binding: %v", err)
+	}
+	if st.UID != "uid-a" || st.Nickname != "博士甲" || st.Channel != "官服" {
+		t.Fatalf("unexpected switched status: %+v", st)
+	}
+	if len(syncedSnapshots) != 2 || syncedSnapshots[1].UID != "uid-a" {
+		t.Fatalf("expected second OnSync for uid-a, got %d", len(syncedSnapshots))
+	}
+}

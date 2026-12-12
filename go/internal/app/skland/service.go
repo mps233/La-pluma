@@ -24,33 +24,98 @@ import (
 )
 
 const (
-	defaultBaseURL    = "https://zonai.skland.com"
-	hypergryphBaseURL = "https://as.hypergryph.com"
-	sklandAppCode     = "4ca99fa6b56cc2ba"
-	sklandUserAgent   = "Skland/1.53.0 (com.hypergryph.skland; build:105300018; Android 31; ) Okhttp/4.11.0"
+	defaultBaseURL          = "https://zonai.skland.com"
+	hypergryphBaseURL       = "https://as.hypergryph.com"
+	sklandAppCode           = "4ca99fa6b56cc2ba"
+	sklandUserAgent         = "Skland/1.53.0 (com.hypergryph.skland; build:105300018; Android 31; ) Okhttp/4.11.0"
+	defaultAutoSyncInterval = 15 * time.Minute
+	defaultAutoSyncStaleAge = 10 * time.Minute
 )
 
 type Credentials struct {
-	Cred      string `json:"cred"`
-	Token     string `json:"token"`
-	UID       string `json:"uid"`
-	Channel   string `json:"channel,omitempty"`
-	Nickname  string `json:"nickname,omitempty"`
-	UpdatedAt string `json:"updatedAt"`
-	Account   string `json:"account,omitempty"`
-	Password  string `json:"password,omitempty"`
+	Cred      string           `json:"cred"`
+	Token     string           `json:"token"`
+	UID       string           `json:"uid"`
+	Channel   string           `json:"channel,omitempty"`
+	Nickname  string           `json:"nickname,omitempty"`
+	Bindings  []BindingAccount `json:"bindings,omitempty"`
+	UpdatedAt string           `json:"updatedAt"`
+	Account   string           `json:"account,omitempty"`
+	Password  string           `json:"password,omitempty"`
 }
+
 type Skill struct {
 	ID    string `json:"id"`
 	Level int    `json:"level"`
 }
-type Character struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	EvolvePhase int     `json:"evolvePhase"`
-	Level       int     `json:"level"`
-	Skills      []Skill `json:"skills"`
+
+type Equip struct {
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	TypeIcon string `json:"typeIcon,omitempty"`
+	Level    int    `json:"level"`
+	Locked   bool   `json:"locked,omitempty"`
 }
+
+type Character struct {
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Rarity         int     `json:"rarity,omitempty"`
+	Profession     string  `json:"profession,omitempty"`
+	EvolvePhase    int     `json:"evolvePhase"`
+	Level          int     `json:"level"`
+	PotentialRank  int     `json:"potentialRank,omitempty"`
+	FavorPercent   int     `json:"favorPercent,omitempty"`
+	MainSkillLevel int     `json:"mainSkillLevel,omitempty"`
+	SkinID         string  `json:"skinId,omitempty"`
+	DefaultEquipID string  `json:"defaultEquipId,omitempty"`
+	Skills         []Skill `json:"skills"`
+	Equips         []Equip `json:"equips,omitempty"`
+}
+
+type DepotItem struct {
+	ID    string `json:"id"`
+	Count int    `json:"count"`
+}
+
+type Profile struct {
+	Level             int    `json:"level,omitempty"`
+	AvatarType        string `json:"avatarType,omitempty"`
+	AvatarID          string `json:"avatarId,omitempty"`
+	SecretaryCharID   string `json:"secretaryCharId,omitempty"`
+	SecretarySkinID   string `json:"secretarySkinId,omitempty"`
+	Resume            string `json:"resume,omitempty"`
+	RegisterTs        int64  `json:"registerTs,omitempty"`
+	LastOnlineTs      int64  `json:"lastOnlineTs,omitempty"`
+	MainStageProgress string `json:"mainStageProgress,omitempty"`
+	CharCount         int    `json:"charCount,omitempty"`
+	SkinCount         int    `json:"skinCount,omitempty"`
+	FurnitureCount    int    `json:"furnitureCount,omitempty"`
+}
+
+type Routine struct {
+	DailyCurrent  int `json:"dailyCurrent"`
+	DailyTotal    int `json:"dailyTotal"`
+	WeeklyCurrent int `json:"weeklyCurrent"`
+	WeeklyTotal   int `json:"weeklyTotal"`
+}
+
+type Campaign struct {
+	Current int `json:"current"`
+	Total   int `json:"total"`
+}
+
+type BuildingSummary struct {
+	LaborCurrent     int  `json:"laborCurrent"`
+	LaborMax         int  `json:"laborMax"`
+	TiredCount       int  `json:"tiredCount"`
+	RecruitReady     int  `json:"recruitReady"`
+	RecruitTotal     int  `json:"recruitTotal"`
+	ClueBoardCount   int  `json:"clueBoardCount"`
+	ClueSharing      bool `json:"clueSharing,omitempty"`
+	HireRefreshCount int  `json:"hireRefreshCount"`
+}
+
 type Training struct {
 	TraineeID   string `json:"traineeId,omitempty"`
 	TraineeName string `json:"traineeName,omitempty"`
@@ -60,37 +125,79 @@ type Training struct {
 	RemainSecs  int    `json:"remainSecs"`
 	SlotState   int    `json:"slotState"`
 }
+
 type Sanity struct {
 	Current              int    `json:"current"`
 	Max                  int    `json:"max"`
 	ReportAt             string `json:"reportAt"`
 	CompleteRecoveryTime int64  `json:"completeRecoveryTime,omitempty"`
 }
+
 type Snapshot struct {
-	FetchedAt  string      `json:"fetchedAt"`
-	UID        string      `json:"uid"`
-	Nickname   string      `json:"nickname,omitempty"`
-	Characters []Character `json:"characters"`
-	Training   *Training   `json:"training,omitempty"`
-	Sanity     *Sanity     `json:"sanity,omitempty"`
+	FetchedAt  string           `json:"fetchedAt"`
+	UID        string           `json:"uid"`
+	Nickname   string           `json:"nickname,omitempty"`
+	Characters []Character      `json:"characters"`
+	Items      []DepotItem      `json:"items,omitempty"`
+	Profile    *Profile         `json:"profile,omitempty"`
+	Routine    *Routine         `json:"routine,omitempty"`
+	Campaign   *Campaign        `json:"campaign,omitempty"`
+	Building   *BuildingSummary `json:"building,omitempty"`
+	Training   *Training        `json:"training,omitempty"`
+	Sanity     *Sanity          `json:"sanity,omitempty"`
 }
+
 type Status struct {
-	Configured     bool      `json:"configured"`
-	UID            string    `json:"uid,omitempty"`
-	Channel        string    `json:"channel,omitempty"`
-	Nickname       string    `json:"nickname,omitempty"`
-	UpdatedAt      string    `json:"updatedAt,omitempty"`
-	LastSyncedAt   string    `json:"lastSyncedAt,omitempty"`
-	CharacterCount int       `json:"characterCount"`
-	Training       *Training `json:"training,omitempty"`
-	Sanity         *Sanity   `json:"sanity,omitempty"`
-	AutoRefresh    bool      `json:"autoRefresh"`
+	Configured     bool             `json:"configured"`
+	UID            string           `json:"uid,omitempty"`
+	Channel        string           `json:"channel,omitempty"`
+	Nickname       string           `json:"nickname,omitempty"`
+	Bindings       []BindingAccount `json:"bindings,omitempty"`
+	UpdatedAt      string           `json:"updatedAt,omitempty"`
+	LastSyncedAt   string           `json:"lastSyncedAt,omitempty"`
+	CharacterCount int              `json:"characterCount"`
+	ItemCount      int              `json:"itemCount,omitempty"`
+	Profile        *Profile         `json:"profile,omitempty"`
+	Routine        *Routine         `json:"routine,omitempty"`
+	Campaign       *Campaign        `json:"campaign,omitempty"`
+	Building       *BuildingSummary `json:"building,omitempty"`
+	Training       *Training        `json:"training,omitempty"`
+	Sanity         *Sanity          `json:"sanity,omitempty"`
+	AutoRefresh    bool             `json:"autoRefresh"`
 }
+
 type BindingAccount struct {
 	UID         string `json:"uid"`
 	ChannelName string `json:"channelName"`
 	Nickname    string `json:"nickname"`
 	IsOfficial  bool   `json:"isOfficial"`
+	IsDefault   bool   `json:"isDefault,omitempty"`
+}
+
+func (b *BindingAccount) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		UID         string `json:"uid"`
+		ChannelName string `json:"channelName"`
+		Nickname    string `json:"nickname"`
+		NickName    string `json:"nickName"`
+		IsOfficial  bool   `json:"isOfficial"`
+		IsDefault   bool   `json:"isDefault"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	name := strings.TrimSpace(raw.Nickname)
+	if name == "" {
+		name = strings.TrimSpace(raw.NickName)
+	}
+	*b = BindingAccount{
+		UID:         strings.TrimSpace(raw.UID),
+		ChannelName: strings.TrimSpace(raw.ChannelName),
+		Nickname:    name,
+		IsOfficial:  raw.IsOfficial,
+		IsDefault:   raw.IsDefault,
+	}
+	return nil
 }
 
 // --- Client & Login ---
@@ -170,6 +277,7 @@ func (c *Client) Binding(ctx context.Context) ([]BindingAccount, error) {
 	var payload struct {
 		List []struct {
 			AppCode     string           `json:"appCode"`
+			DefaultUID  string           `json:"defaultUid"`
 			BindingList []BindingAccount `json:"bindingList"`
 		} `json:"list"`
 	}
@@ -179,7 +287,12 @@ func (c *Client) Binding(ctx context.Context) ([]BindingAccount, error) {
 	accounts := make([]BindingAccount, 0)
 	for _, app := range payload.List {
 		if app.AppCode == "arknights" {
-			accounts = append(accounts, app.BindingList...)
+			for _, b := range app.BindingList {
+				if !b.IsDefault && app.DefaultUID != "" && b.UID == app.DefaultUID {
+					b.IsDefault = true
+				}
+				accounts = append(accounts, b)
+			}
 		}
 	}
 	if len(accounts) == 0 {
@@ -301,23 +414,35 @@ func (c *Client) Login(ctx context.Context, account, password string) (Credentia
 // --- Service ---
 
 type Options struct {
-	Paths   config.Paths
-	Logger  *slog.Logger
-	BaseURL string
-	HTTP    *http.Client
-	Now     func() time.Time
+	Paths            config.Paths
+	Logger           *slog.Logger
+	BaseURL          string
+	HTTP             *http.Client
+	Now              func() time.Time
+	OnSync           func(Snapshot)
+	AutoSyncInterval time.Duration
+	AutoSyncStaleAge time.Duration
 }
 
 type Service struct {
-	store      *Store
-	logger     *slog.Logger
-	baseURL    string
-	http       *http.Client
-	now        func() time.Time
+	store            *Store
+	logger           *slog.Logger
+	baseURL          string
+	http             *http.Client
+	now              func() time.Time
+	onSync           func(Snapshot)
+	autoSyncInterval time.Duration
+	autoSyncStaleAge time.Duration
+
+	syncMu     sync.Mutex
 	trainingMu sync.Mutex
 	trainingAt time.Time
 	training   Training
 	trainingOK bool
+
+	autoMu     sync.Mutex
+	autoCancel context.CancelFunc
+	autoDone   chan struct{}
 }
 
 func NewService(o Options) *Service {
@@ -327,10 +452,101 @@ func NewService(o Options) *Service {
 	if o.Now == nil {
 		o.Now = func() time.Time { return time.Now().UTC() }
 	}
-	return &Service{store: NewStore(o.Paths), logger: o.Logger, baseURL: o.BaseURL, http: o.HTTP, now: o.Now}
+	interval := o.AutoSyncInterval
+	if interval <= 0 {
+		interval = defaultAutoSyncInterval
+	}
+	staleAge := o.AutoSyncStaleAge
+	if staleAge <= 0 {
+		staleAge = defaultAutoSyncStaleAge
+	}
+	return &Service{
+		store:            NewStore(o.Paths),
+		logger:           o.Logger,
+		baseURL:          o.BaseURL,
+		http:             o.HTTP,
+		now:              o.Now,
+		onSync:           o.OnSync,
+		autoSyncInterval: interval,
+		autoSyncStaleAge: staleAge,
+	}
 }
 
 func (s *Service) client(c Credentials) *Client { return NewClient(s.baseURL, c.Cred, c.Token, s.http) }
+
+func (s *Service) StartAutoSync(ctx context.Context) {
+	s.autoMu.Lock()
+	if s.autoCancel != nil {
+		s.autoMu.Unlock()
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.autoCancel = cancel
+	s.autoDone = done
+	interval := s.autoSyncInterval
+	s.autoMu.Unlock()
+
+	go func() {
+		defer close(done)
+		// Initial delayed sync so startup stays fast and responsive.
+		initialDelay := 5 * time.Second
+		if interval < initialDelay {
+			initialDelay = interval
+		}
+		timer := time.NewTimer(initialDelay)
+		defer timer.Stop()
+		select {
+		case <-runCtx.Done():
+			return
+		case <-timer.C:
+			s.syncIfStale(runCtx)
+		}
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				s.syncIfStale(runCtx)
+			}
+		}
+	}()
+}
+
+func (s *Service) StopAutoSync() {
+	s.autoMu.Lock()
+	cancel, done := s.autoCancel, s.autoDone
+	s.autoCancel, s.autoDone = nil, nil
+	s.autoMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+}
+
+func (s *Service) syncIfStale(ctx context.Context) {
+	_, configured, err := s.store.LoadCredentials()
+	if err != nil || !configured {
+		return
+	}
+	if snap, ok, err := s.store.LoadSnapshot(); err == nil && ok && snap.FetchedAt != "" {
+		if ts, parseErr := time.Parse(time.RFC3339Nano, snap.FetchedAt); parseErr == nil {
+			if s.now().Sub(ts) < s.autoSyncStaleAge {
+				return
+			}
+		}
+	}
+	syncCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	if _, err := s.Sync(syncCtx); err != nil {
+		s.logger.Debug("森空岛后台自动同步跳过或失败", "error", err)
+	}
+}
 
 func (s *Service) Status() (Status, error) {
 	creds, configured, err := s.store.LoadCredentials()
@@ -344,10 +560,19 @@ func (s *Service) Status() (Status, error) {
 	st := Status{Configured: configured}
 	if configured {
 		st.UID, st.Channel, st.Nickname, st.UpdatedAt = creds.UID, creds.Channel, creds.Nickname, creds.UpdatedAt
+		st.Bindings = creds.Bindings
 		st.AutoRefresh = creds.Account != "" && creds.Password != ""
 	}
 	if hasSnap {
-		st.LastSyncedAt, st.CharacterCount, st.Training, st.Sanity = snap.FetchedAt, len(snap.Characters), snap.Training, snap.Sanity
+		st.LastSyncedAt = snap.FetchedAt
+		st.CharacterCount = len(snap.Characters)
+		st.ItemCount = len(snap.Items)
+		st.Profile = snap.Profile
+		st.Routine = snap.Routine
+		st.Campaign = snap.Campaign
+		st.Building = snap.Building
+		st.Training = snap.Training
+		st.Sanity = snap.Sanity
 		if st.Nickname == "" {
 			st.Nickname = snap.Nickname
 		}
@@ -361,6 +586,12 @@ func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid string
 		return Status{}, err
 	}
 	chosen := accounts[0]
+	for _, a := range accounts {
+		if a.IsDefault {
+			chosen = a
+			break
+		}
+	}
 	if uid = strings.TrimSpace(uid); uid != "" {
 		found := false
 		for _, a := range accounts {
@@ -374,6 +605,7 @@ func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid string
 		}
 	}
 	creds.UID, creds.Channel, creds.Nickname = chosen.UID, chosen.ChannelName, chosen.Nickname
+	creds.Bindings = accounts
 	if creds.UpdatedAt == "" {
 		creds.UpdatedAt = timefmt.FormatMillis(s.now())
 	}
@@ -403,6 +635,31 @@ func (s *Service) Login(ctx context.Context, account, password, uid string) (Sta
 	}
 	creds.Account, creds.Password = account, password
 	return s.bindAndSave(ctx, creds, uid)
+}
+
+func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error) {
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_BINDING_INVALID", "请指定要切换的角色 UID", http.StatusBadRequest, false, nil)
+	}
+	creds, configured, err := s.store.LoadCredentials()
+	if err != nil || !configured {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_NOT_CONFIGURED", "尚未配置森空岛凭证", http.StatusConflict, false, nil)
+	}
+	if _, err := s.bindAndSave(ctx, creds, uid); err != nil {
+		if isAuthInvalid(err) {
+			if refreshed, ok, rErr := s.refreshCredentials(ctx, creds); rErr == nil && ok {
+				if _, err = s.bindAndSave(ctx, refreshed, uid); err != nil {
+					return Status{}, err
+				}
+			} else {
+				return Status{}, err
+			}
+		} else {
+			return Status{}, err
+		}
+	}
+	return s.Sync(ctx)
 }
 
 func (s *Service) Training(ctx context.Context) (Training, bool, error) {
@@ -486,6 +743,9 @@ func (s *Service) refreshCredentials(ctx context.Context, creds Credentials) (Cr
 }
 
 func (s *Service) Sync(ctx context.Context) (Status, error) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+
 	creds, configured, err := s.store.LoadCredentials()
 	if err != nil || !configured {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_NOT_CONFIGURED", "尚未配置森空岛凭证", http.StatusConflict, false, nil)
@@ -497,6 +757,7 @@ func (s *Service) Sync(ctx context.Context) (Status, error) {
 			return Status{}, apperrors.WithStatus("AGENT_SKLAND_AUTH_INVALID", "森空岛凭证已失效，自动续期失败："+rErr.Error(), http.StatusUnauthorized, false, nil)
 		}
 		if ok {
+			creds = refreshed
 			snap, err = s.fetchSnapshot(ctx, refreshed)
 		}
 	}
@@ -507,6 +768,9 @@ func (s *Service) Sync(ctx context.Context) (Status, error) {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "森空岛快照保存失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
+	if s.onSync != nil {
+		s.onSync(snap)
+	}
 	return s.Status()
 }
 
@@ -537,124 +801,4 @@ func (s *Service) Snapshot() (Snapshot, bool, error) {
 		return Snapshot{}, false, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	return snap, ok, nil
-}
-
-type playerPayload struct {
-	Status struct {
-		Name string `json:"name"`
-		AP   struct {
-			Current              *int   `json:"current"`
-			Max                  *int   `json:"max"`
-			CompleteRecoveryTime *int64 `json:"completeRecoveryTime"`
-		} `json:"ap"`
-	} `json:"status"`
-	Building struct {
-		Training *struct {
-			Trainee *struct {
-				CharID      string `json:"charId"`
-				TargetSkill int    `json:"targetSkill"`
-			} `json:"trainee"`
-			Trainer *struct {
-				CharID string `json:"charId"`
-			} `json:"trainer"`
-			RemainSecs int `json:"remainSecs"`
-			SlotState  int `json:"slotState"`
-		} `json:"training"`
-	} `json:"building"`
-}
-
-func buildSanity(currentPtr, maxPtr *int, completePtr *int64) *Sanity {
-	var current, maxVal int
-	var complete int64
-	if currentPtr != nil {
-		current = *currentPtr
-	}
-	if maxPtr != nil {
-		maxVal = *maxPtr
-	}
-	if completePtr != nil {
-		complete = *completePtr
-	}
-	if complete > 10_000_000_000 {
-		complete /= 1000
-	}
-	if complete > 0 {
-		if rem := int(time.Until(time.Unix(complete, 0).UTC()).Seconds()); rem > 0 {
-			missing := (rem + 359) / 360
-			if maxVal == 0 && currentPtr != nil {
-				maxVal = current + missing
-			}
-			if maxVal > 0 {
-				computed := maxVal - missing
-				if computed < 0 {
-					computed = 0
-				}
-				delta := current - computed
-				if delta < 0 {
-					delta = -delta
-				}
-				if currentPtr == nil || delta > 1 {
-					current = computed
-				}
-			}
-		} else {
-			if maxVal == 0 && currentPtr != nil {
-				maxVal = current
-			}
-			if maxVal > 0 {
-				current = maxVal
-			}
-		}
-	}
-	if maxVal == 0 {
-		maxVal = current
-	}
-	if current < 0 {
-		current = 0
-	}
-	if maxVal < current {
-		maxVal = current
-	}
-	if maxVal == 0 {
-		return nil
-	}
-	return &Sanity{Current: current, Max: maxVal, ReportAt: timefmt.FormatMillis(time.Now()), CompleteRecoveryTime: complete}
-}
-
-func buildSnapshot(cultivateRaw, playerRaw json.RawMessage) (Snapshot, error) {
-	var cultivate struct {
-		Characters []Character `json:"characters"`
-	}
-	if json.Unmarshal(cultivateRaw, &cultivate) != nil {
-		return Snapshot{}, apperrors.WithStatus("AGENT_SKLAND_RESPONSE_INVALID", "森空岛养成数据无法解析", http.StatusBadGateway, true, nil)
-	}
-	var player playerPayload
-	if json.Unmarshal(playerRaw, &player) != nil {
-		return Snapshot{}, apperrors.WithStatus("AGENT_SKLAND_RESPONSE_INVALID", "森空岛实时数据无法解析", http.StatusBadGateway, true, nil)
-	}
-	names := make(map[string]string, len(cultivate.Characters))
-	for i := range cultivate.Characters {
-		if cultivate.Characters[i].Skills == nil {
-			cultivate.Characters[i].Skills = []Skill{}
-		}
-		names[cultivate.Characters[i].ID] = cultivate.Characters[i].Name
-	}
-	if cultivate.Characters == nil {
-		cultivate.Characters = []Character{}
-	}
-	snap := Snapshot{
-		Nickname: player.Status.Name, Characters: cultivate.Characters,
-		Sanity: buildSanity(player.Status.AP.Current, player.Status.AP.Max, player.Status.AP.CompleteRecoveryTime),
-	}
-	if tr := player.Building.Training; tr != nil && tr.Trainee != nil {
-		entry := &Training{
-			TraineeID: tr.Trainee.CharID, TraineeName: names[tr.Trainee.CharID],
-			TargetSkill: tr.Trainee.TargetSkill, RemainSecs: tr.RemainSecs, SlotState: tr.SlotState,
-		}
-		if tr.Trainer != nil {
-			entry.TrainerID, entry.TrainerName = tr.Trainer.CharID, names[tr.Trainer.CharID]
-		}
-		snap.Training = entry
-	}
-	return snap, nil
 }
