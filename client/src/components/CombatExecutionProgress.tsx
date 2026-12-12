@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isActiveRunState, type AgentRun } from '../types/run'
 import { formatElapsedDuration, parseTimestamp } from '../utils/format'
+import { resolveRunCurrentMode } from '../utils/copilotDifficulty'
 import SmoothCollapse from './common/SmoothCollapse'
 
 interface CombatExecutionProgressProps {
@@ -8,9 +9,10 @@ interface CombatExecutionProgressProps {
   visible: boolean
 }
 
+const GENERIC_MESSAGES = new Set(['正在执行作业集', '准备执行'])
+
 /**
- * 本次执行进度：补足列表中看不到的队列位置、当前关卡和已用时。
- * 运行状态与逐项结果仍由执行卡片和作业列表负责，这里不复制。
+ * 本次执行进度：呈现当前关卡、普通/突袭模式、队列位置与已用时。
  */
 export default function CombatExecutionProgress({ run, visible }: CombatExecutionProgressProps) {
   const active = Boolean(run && isActiveRunState(run.state)) && visible
@@ -36,41 +38,69 @@ export default function CombatExecutionProgress({ run, visible }: CombatExecutio
   const stage = typeof progress.currentStage === 'string' && progress.currentStage.trim()
     ? progress.currentStage.trim()
     : null
+  const mode = active && run ? resolveRunCurrentMode(run) : null
   const message = typeof progress.message === 'string' && progress.message.trim()
     ? progress.message.trim()
     : null
-  const showProgress = Boolean(active && run && (currentStep !== null || stage || message))
+  const showProgress = Boolean(active && run && (currentStep !== null || stage || mode || message))
 
   const startedAt = active && run ? parseTimestamp(run.startedAt) : null
   const elapsed = formatElapsedDuration(startedAt === null ? null : Math.max(0, now - startedAt))
   const isStopping = run?.state === 'stopping'
-  const showMessage = Boolean(message && message !== `正在执行 ${stage || ''}`.trim())
+  const showMessage = Boolean(
+    message
+    && !GENERIC_MESSAGES.has(message)
+    && message !== `正在执行 ${stage || ''}`.trim(),
+  )
 
   return (
     <SmoothCollapse open={showProgress}>
       {showProgress && (
         <section
-          className="mb-3 py-2.5"
+          className="combat-live-banner mb-3 rounded-xl border border-[var(--app-border)] px-3 py-2.5"
           aria-label="本次执行进度"
           aria-live="polite"
         >
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              <span className="font-semibold text-primary">本次执行进度</span>
-              {currentStep !== null && (
-                <span className="font-medium tabular-nums brand-text">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${isStopping ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-accent)] motion-safe:animate-pulse'}`} aria-hidden="true" />
+              <span className="sr-only">本次执行进度</span>
+              {currentStep !== null ? (
+                <span className="truncate font-semibold tabular-nums brand-text">
                   {isStopping ? '正在停止' : '正在执行'} 第 {currentStep}
                   {totalSteps !== null ? ` / ${totalSteps}` : ''} 项
                 </span>
+              ) : (
+                <span className="truncate font-semibold brand-text">
+                  {isStopping ? '正在停止' : '正在执行'}
+                </span>
               )}
-              {!currentStep && stage && <span className="text-secondary">正在执行 {stage}</span>}
-              {stage && currentStep !== null && <span className="text-secondary">关卡 {stage}</span>}
             </div>
-            {elapsed && <span className="inline-block min-w-[9ch] text-right text-xs tabular-nums text-tertiary">已用时 {elapsed}</span>}
+            {elapsed && (
+              <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-tertiary">
+                已用时 {elapsed}
+              </span>
+            )}
           </div>
+
+          {(stage || mode) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {stage && (
+                <span className="text-sm font-semibold tracking-tight text-primary">
+                  关卡 {stage}
+                </span>
+              )}
+              {mode && (
+                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 ${mode === 'raid' ? 'status-warning' : 'brand-chip'}`}>
+                  {mode === 'raid' ? '突袭模式' : '普通模式'}
+                </span>
+              )}
+            </div>
+          )}
+
           <SmoothCollapse open={showMessage}>
             {showMessage && (
-              <p className="mt-1 truncate text-xs text-tertiary">{message}</p>
+              <p className="mt-1.5 truncate text-xs text-tertiary">{message}</p>
             )}
           </SmoothCollapse>
         </section>

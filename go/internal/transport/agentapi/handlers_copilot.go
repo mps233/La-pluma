@@ -58,6 +58,7 @@ func parseCopilotSearchItem(item any) map[string]any {
 		return nil
 	}
 	title, stageName := "无标题", ""
+	difficulty, difficultyMode := 0, "unknown"
 	if doc, ok := rec["doc"].(map[string]any); ok {
 		if v, ok := doc["title"].(string); ok && v != "" {
 			title = v
@@ -72,12 +73,14 @@ func parseCopilotSearchItem(item any) map[string]any {
 				}
 			}
 			stageName, _ = content["stage_name"].(string)
+			difficulty, difficultyMode = copilot.ResolveCopilotDifficulty(content, copilot.IsPresetFormationCopilot(content))
 		}
 	}
 	id := rec["id"]
 	return map[string]any{
 		"id": id, "uri": "prts://" + fmt.Sprint(id), "views": rec["views"],
 		"hotScore": rec["hot_score"], "uploader": rec["uploader_id"], "title": title, "stageName": stageName,
+		"difficulty": difficulty, "difficultyMode": difficultyMode,
 	}
 }
 

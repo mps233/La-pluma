@@ -133,6 +133,86 @@ func commandResult(r infraMaa.Result) map[string]any {
 	return map[string]any{"exitCode": r.ExitCode, "stdout": r.Stdout, "stderr": r.Stderr}
 }
 
+func copilotRaidArg(args []string) string {
+	for i := 0; i < len(args); i++ {
+		arg := strings.TrimSpace(args[i])
+		var val string
+		if arg == "--raid" && i+1 < len(args) {
+			val = strings.ToLower(strings.TrimSpace(args[i+1]))
+		} else if strings.HasPrefix(arg, "--raid=") {
+			val = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--raid=")))
+		}
+		if val == "raid" || val == "both" || val == "normal" {
+			return val
+		}
+	}
+	return "normal"
+}
+
+func detectCopilotRaidStarted(logText string) bool {
+	if strings.Contains(logText, `"is_raid":true`) || strings.Contains(logText, `"is_raid": true`) {
+		return true
+	}
+	return strings.Count(logText, "CopilotListLoadTaskFileSuccess") >= 2
+}
+
+func (s *Service) startCopilotModeTracker(ctx context.Context, scope *runapp.Scope, req RunRequest) func() {
+	if req.Command != "copilot" || scope == nil {
+		return func() {}
+	}
+	raidArg := copilotRaidArg(req.Args)
+	initialMode := "normal"
+	if raidArg == "raid" {
+		initialMode = "raid"
+	}
+	_, _ = scope.Progress(map[string]any{"currentMode": initialMode, "currentTask": req.TaskName}, nil)
+	if raidArg != "both" || strings.TrimSpace(s.cfg.Paths.MaaStateDir) == "" {
+		return func() {}
+	}
+	logPath := filepath.Join(s.cfg.Paths.MaaStateDir, "debug", "asst.log")
+	var startOffset int64
+	if info, err := os.Stat(logPath); err == nil {
+		startOffset = info.Size()
+	}
+	tCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-tCtx.Done():
+				return
+			case <-ticker.C:
+				info, err := os.Stat(logPath)
+				if err != nil {
+					continue
+				}
+				offset := startOffset
+				if info.Size() < offset {
+					offset = 0
+				}
+				if info.Size() <= offset {
+					continue
+				}
+				f, err := os.Open(logPath)
+				if err != nil {
+					continue
+				}
+				buf := make([]byte, min(info.Size()-offset, 2*1024*1024))
+				n, _ := f.ReadAt(buf, offset)
+				_ = f.Close()
+				if n > 0 && detectCopilotRaidStarted(string(buf[:n])) {
+					_, _ = scope.Progress(map[string]any{"currentMode": "raid", "currentTask": req.TaskName}, nil)
+					return
+				}
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
 func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool, error) {
 	if strings.TrimSpace(req.Command) == "" {
 		return domainrun.DTO{}, false, apperrors.Validation("MAA_COMMAND_REQUIRED", "MAA 命令不能为空", nil)
@@ -162,6 +242,8 @@ func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool,
 			defer req.OnFinish()
 		}
 		dto, err := scope.Execute(c, func(actionCtx context.Context) (any, error) {
+			stopTracker := s.startCopilotModeTracker(actionCtx, scope, req)
+			defer stopTracker()
 			res, err := s.runProcess(actionCtx, scope.RunID(), req)
 			if err != nil {
 				return nil, err

@@ -40,7 +40,7 @@ export interface MaaVersionData {
 export interface MaaSanityReadingData { current: number; max: number; reportAt: string }
 export interface TaskStatusData {
   isRunning: boolean; taskName: string | null; startTime: number | null; taskType: string | null
-  currentStage?: string | null; currentStep?: number | null; totalSteps?: number | null
+  currentStage?: string | null; currentMode?: string | null; currentStep?: number | null; totalSteps?: number | null
   stopRequested: boolean; logs: unknown[]; sanity?: MaaSanityReadingData
 }
 export interface ScheduleExecutionStatusData {

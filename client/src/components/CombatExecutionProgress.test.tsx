@@ -31,6 +31,45 @@ describe('CombatExecutionProgress', () => {
     expect(section.textContent).toContain('已用时 1 分')
   })
 
+  it('shows normal and raid execution mode pills without stale battle kill counters', () => {
+    const { rerender } = render(
+      <CombatExecutionProgress
+        run={{
+          ...activeRun,
+          progress: {
+            ...activeRun.progress,
+            currentStage: 'DS-EX-2',
+            currentMode: 'normal',
+            battle: { kills: 0, total: 33 },
+          },
+        }}
+        visible
+      />,
+    )
+
+    const section = screen.getByRole('region', { name: '本次执行进度' })
+    expect(section.textContent).toContain('关卡 DS-EX-2')
+    expect(section.textContent).toContain('普通模式')
+    expect(section.textContent).not.toContain('0/33')
+
+    rerender(
+      <CombatExecutionProgress
+        run={{
+          ...activeRun,
+          progress: {
+            ...activeRun.progress,
+            currentStage: 'DS-EX-2',
+            currentMode: 'raid',
+            battle: { kills: 14, total: 35 },
+          },
+        }}
+        visible
+      />,
+    )
+    expect(section.textContent).toContain('突袭模式')
+    expect(section.textContent).not.toContain('14/35')
+  })
+
   it('hides when the run is not active or the set is not current', () => {
     const { container, rerender } = render(
       <CombatExecutionProgress run={{ ...activeRun, state: 'succeeded' }} visible />,

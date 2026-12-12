@@ -385,7 +385,8 @@ func (s *Service) executeDynamicEntries(ctx context.Context, exec dynamicExecuti
 		}
 		baseProgress := map[string]any{
 			"setId": exec.planID, "name": exec.name, "phase": "running", "message": "正在执行作业集",
-			"currentStage": group.entries[0].DisplayStage, "currentStep": stepByItem[group.entries[0].ItemIndex], "totalSteps": totalSteps,
+			"currentStage": group.entries[0].DisplayStage, "currentMode": group.entries[0].Mode,
+			"currentStep": stepByItem[group.entries[0].ItemIndex], "totalSteps": totalSteps,
 		}
 		emitExecutionProgress(exec.lifecycle, exec.tracker, baseProgress)
 
@@ -549,7 +550,7 @@ func (s *Service) startExecutionProgressSampler(ctx context.Context, lifecycle *
 		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		lastKills, lastTotal, lastStageIdx, lastStep, lastStage := -1, -1, -1, 0, ""
+		lastKills, lastTotal, lastStageIdx, lastStep, lastStage, lastMode := -1, -1, -1, 0, "", ""
 		sample := func() {
 			if sCtx.Err() != nil {
 				return
@@ -561,6 +562,9 @@ func (s *Service) startExecutionProgressSampler(ctx context.Context, lifecycle *
 					lastStageIdx, lastStage, changed = st.Index, st.DisplayStage, true
 					if st.Index < len(items) && items[st.Index].Entry != nil {
 						e := *items[st.Index].Entry
+						if e.Mode != "" {
+							lastMode = e.Mode
+						}
 						if step, ok := stepByItem[e.ItemIndex]; ok {
 							lastStep = step
 						}
@@ -570,6 +574,9 @@ func (s *Service) startExecutionProgressSampler(ctx context.Context, lifecycle *
 			}
 			if lastStageIdx >= 0 {
 				prog["currentStage"], prog["totalSteps"] = lastStage, totalSteps
+				if lastMode != "" {
+					prog["currentMode"] = lastMode
+				}
 				if lastStep > 0 {
 					prog["currentStep"] = lastStep
 				}

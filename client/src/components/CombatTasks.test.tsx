@@ -1092,7 +1092,7 @@ describe('CombatTasks execution recovery', () => {
     expect(secondRow?.querySelector('[data-status="running"]')).not.toBeNull()
     expect(firstRow?.textContent).toContain('已完成')
     expect(secondRow?.textContent).toContain('执行中')
-    expect(secondRow?.textContent).toContain('17/41')
+    expect(secondRow?.textContent).not.toContain('17/41')
 
     await act(async () => useRunStore.getState().applyRun(null))
   })
@@ -1215,5 +1215,94 @@ describe('CombatTasks execution recovery', () => {
 
     click(buttonsByText('终止执行')[0]!)
     expect(mocks.stopTask).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the active row running during normal+raid when normal is running and raid is still pending', async () => {
+    mocks.getCopilotSetPlan.mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          { id: 111908, stage: 'DS-EX-1', stageId: 'act_ds_ex01', supportsRaid: true, difficulty: 3, difficultyMode: 'both' },
+          { id: 111910, stage: 'DS-EX-2', stageId: 'act_ds_ex02', supportsRaid: true, difficulty: 3, difficultyMode: 'both' },
+          { id: 111912, stage: 'DS-EX-3', stageId: 'act_ds_ex03', supportsRaid: true, difficulty: 1, difficultyMode: 'normal' },
+        ],
+        entries: [],
+      },
+    })
+
+    await renderComponent()
+    const input = container.querySelector<HTMLInputElement>('input[name="maa-copilot-uri"]')!
+    changeInput(input, 'prts://s60001')
+    click(buttonsByText('预览')[0]!)
+    await flush()
+
+    await act(async () => {
+      useRunStore.getState().applyRun({
+        runId: 'run-both',
+        operationId: 'run_copilot_set',
+        state: 'running',
+        progress: {
+          setId: '60001',
+          phase: 'running',
+          currentStage: 'DS-EX-2',
+          currentMode: 'normal',
+          currentStep: 2,
+          totalSteps: 3,
+          battle: { kills: 6, total: 30 },
+        },
+        taskResults: [
+          { itemIndex: 0, mode: 'normal', status: 'success' },
+          { itemIndex: 0, mode: 'raid', status: 'success' },
+          { itemIndex: 1, mode: 'normal', status: 'running' },
+          { itemIndex: 1, mode: 'raid', status: 'pending' },
+          { itemIndex: 2, mode: 'normal', status: 'pending' },
+          { itemIndex: 2, mode: 'raid', status: 'pending' },
+        ],
+      })
+    })
+    await flush()
+
+    const firstRow = container.querySelector('[data-copilot-index="0"]')
+    const secondRow = container.querySelector('[data-copilot-index="1"]')
+    const thirdRow = container.querySelector('[data-copilot-index="2"]')
+    expect(firstRow?.textContent).toContain('已完成')
+    expect(secondRow?.querySelector('[data-status="running"]')).not.toBeNull()
+    expect(secondRow?.textContent).toContain('普通执行中')
+    expect(secondRow?.textContent).not.toContain('6/30')
+    expect(thirdRow?.textContent).toContain('仅普通')
+    expect(container.textContent).toContain('普通模式')
+    expect(container.textContent).toContain('完成 1')
+    expect(container.textContent).toContain('33%')
+
+    await act(async () => {
+      useRunStore.getState().applyRun({
+        runId: 'run-both',
+        operationId: 'run_copilot_set',
+        state: 'running',
+        progress: {
+          setId: '60001',
+          phase: 'running',
+          currentStage: 'DS-EX-2',
+          currentMode: 'raid',
+          currentStep: 2,
+          totalSteps: 3,
+        },
+        taskResults: [
+          { itemIndex: 0, mode: 'normal', status: 'success' },
+          { itemIndex: 0, mode: 'raid', status: 'success' },
+          { itemIndex: 1, mode: 'normal', status: 'success' },
+          { itemIndex: 1, mode: 'raid', status: 'running' },
+          { itemIndex: 2, mode: 'normal', status: 'pending' },
+          { itemIndex: 2, mode: 'raid', status: 'pending' },
+        ],
+      })
+    })
+    await flush()
+
+    expect(secondRow?.textContent).toContain('普通完成')
+    expect(secondRow?.textContent).toContain('突袭执行中')
+    expect(container.textContent).toContain('突袭模式')
+
+    await act(async () => useRunStore.getState().applyRun(null))
   })
 })

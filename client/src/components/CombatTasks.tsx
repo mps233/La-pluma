@@ -24,6 +24,16 @@ import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'
 import { useTaskRestoreMonitor } from '../hooks/useTaskRestoreMonitor'
 import { useOwnedRunActive } from '../hooks/useOwnedRun'
 import { createConfigSyncGate } from '../utils/configSync'
+import {
+  aggregateItemRunResults,
+  formatDifficultyBadge,
+  formatExecutionModeLabel,
+  normalizeDifficultyMode,
+  resolveCopilotDifficulty,
+  resolveRunCurrentMode,
+  type AggregatedItemRunResult,
+  type CopilotExecutionMode,
+} from '../utils/copilotDifficulty'
 
 type CopilotSetExecutionMode = 'manual' | 'cli'
 type CopilotUriInfo = { id: string; isSet: boolean }
@@ -35,7 +45,7 @@ type CombatUserConfig = {
   taskInputs: CombatTaskInputs; advancedParams: CombatAdvancedParams; autoFormation: AutoFormationConfig
   copilotSetExecutionMode: CopilotSetExecutionMode; copilotSetSelections: CopilotSetSelections
 }
-interface CopilotContent { stage_name?: string; doc?: { title?: string }; opers?: Array<{ name?: string }>; groups?: Array<{ name?: string }> }
+interface CopilotContent { stage_name?: string; difficulty?: number; doc?: { title?: string; details?: string }; opers?: Array<{ name?: string }>; groups?: Array<{ name?: string }> }
 
 const AUTO_NAVIGABLE_ACTIVITY_STAGE = /^[A-Z0-9]+-\d+$/i
 const COMBAT_CONFIG_SYNC_PENDING_KEY = 'combatConfigSyncPending'
@@ -166,14 +176,22 @@ const formatFormationLabel = (m: FormationMode) => m === 'on' ? '自动编队' :
 const formatRaidLabel = (v: unknown) => { const r = normalizeRaidValue(v); return r === 'raid' ? '突袭模式' : r === 'both' ? '普通+突袭' : '普通模式' }
 const formatSupportUsageLabel = (v: unknown) => ({ '1': '缺一个时使用', '2': '指定助战', '3': '随机助战' }[String(v || '0')] || '不使用助战')
 
-function SingleCopilotSummary({ info, compact = false }: { info: Pick<CopilotSetInfo, 'id' | 'name' | 'stage' | 'operators'>; compact?: boolean }) {
+function SingleCopilotSummary({ info, compact = false }: { info: Pick<CopilotSetInfo, 'id' | 'name' | 'stage' | 'operators' | 'difficultyMode'>; compact?: boolean }) {
   const ops = (info.operators || '').split('、').map(o => o.trim()).filter(Boolean)
+  const diffBadge = formatDifficultyBadge(info.difficultyMode)
   return (
     <div className={compact ? 'space-y-2' : 'space-y-3'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-1 text-[11px] font-semibold text-secondary">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--app-accent)]" aria-hidden="true" />单个作业
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-1 text-[11px] font-semibold text-secondary">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--app-accent)]" aria-hidden="true" />单个作业
+          </span>
+          {diffBadge && (
+            <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4 ${diffBadge.className}`}>
+              {diffBadge.label}
+            </span>
+          )}
+        </div>
         <span className="font-mono text-[11px] text-tertiary">prts://{info.id}</span>
       </div>
       <p className={`${compact ? 'text-sm' : 'text-base'} break-words font-semibold leading-6 text-primary`}>{info.name}</p>
@@ -221,12 +239,14 @@ function CopilotOperatorChips({ operators }: { operators: string[] }) {
 }
 
 function resolveRowVisuals(
-  runEntry: RunTaskResult | undefined,
+  runEntry: AggregatedItemRunResult | undefined,
   localResult: { success: boolean } | undefined,
   isSelected: boolean,
   isRunning: boolean,
   isCurrentIdx: boolean,
   isPastCurrent: boolean,
+  fallbackMode: CopilotExecutionMode | null = null,
+  hasPersistedCompletion = false,
 ) {
   const hasRun = Boolean(runEntry)
   const st = runEntry?.status
@@ -235,26 +255,33 @@ function resolveRowVisuals(
   const isSuccess = hasRun ? st === 'success' : localResult?.success
   const isCurrent = hasRun ? st === 'running' : (isCurrentIdx && isRunning)
   const isPersistedDone = !isSelected && !isCompleted
+  const activeMode = isCurrent ? (runEntry?.activeMode ?? fallbackMode) : null
+  const modePrefix = activeMode === 'raid' ? '突袭' : activeMode === 'normal' ? '普通' : ''
 
+  const runningLabel = modePrefix ? `${modePrefix}执行中` : '执行中'
+  const persistedLabel = hasPersistedCompletion ? '已完成' : '已跳过'
   const label = hasRun
-    ? (st === 'running' ? '执行中' : st === 'success' ? '已完成' : st === 'failed' ? '待重试' : st === 'stopped' ? '已终止' : st === 'skipped' ? '已完成/跳过' : '待执行')
-    : isCurrent ? '执行中' : isCompleted ? (isSuccess ? '已完成' : '待重试') : isPastCurrent ? '已完成' : isPersistedDone ? '已完成/跳过' : '待执行'
+    ? (st === 'running' ? runningLabel : st === 'success' ? '已完成' : st === 'failed' ? '待重试' : st === 'stopped' ? '已终止' : st === 'skipped' ? '已跳过' : '待执行')
+    : isCurrent ? runningLabel : isCompleted ? (isSuccess ? '已完成' : '待重试') : isPastCurrent ? '已完成' : isPersistedDone ? persistedLabel : '待执行'
 
   const markStatus: 'running' | 'done' | 'failed' | 'cancelled' | 'pending' = hasRun
     ? (st === 'running' ? 'running' : st === 'success' || st === 'skipped' ? 'done' : st === 'failed' ? 'failed' : st === 'stopped' ? 'cancelled' : 'pending')
     : isCurrent ? 'running' : isCompleted ? (isSuccess ? 'done' : 'failed') : (isPastCurrent || isPersistedDone) ? 'done' : 'pending'
 
   const color = hasRun
-    ? (st === 'running' ? 'var(--app-accent)' : st === 'failed' ? 'var(--app-danger)' : st === 'stopped' ? 'var(--app-warning-text)' : st === 'success' || st === 'skipped' ? 'var(--app-text-soft)' : isSelected ? 'var(--app-accent)' : 'var(--app-text-muted)')
-    : isCurrent ? 'var(--app-accent)' : isCompleted && !isSuccess ? 'var(--app-danger)' : isPastCurrent ? 'var(--app-text-soft)' : isSelected ? 'var(--app-accent)' : isPersistedDone ? 'var(--app-text-soft)' : 'var(--app-text-muted)'
+    ? (st === 'running' ? (activeMode === 'raid' ? 'var(--app-warning-text)' : 'var(--app-accent)') : st === 'failed' ? 'var(--app-danger)' : st === 'stopped' ? 'var(--app-warning-text)' : st === 'success' || st === 'skipped' ? 'var(--app-text-soft)' : isSelected ? 'var(--app-accent)' : 'var(--app-text-muted)')
+    : isCurrent ? (activeMode === 'raid' ? 'var(--app-warning-text)' : 'var(--app-accent)') : isCompleted && !isSuccess ? 'var(--app-danger)' : isPastCurrent ? 'var(--app-text-soft)' : isSelected ? 'var(--app-accent)' : 'var(--app-text-muted)'
 
-  const doneColor = isRunQuiet || (isPersistedDone && !hasRun) ? 'var(--app-text-soft)' : 'var(--app-success)'
-  const rowBg = isCurrent ? 'bg-[var(--app-accent-soft)]'
-    : isCompleted && !isRunQuiet ? (isSuccess ? 'bg-[color-mix(in_srgb,var(--app-success)_10%,transparent)]' : 'bg-[color-mix(in_srgb,var(--app-danger)_10%,transparent)]')
-      : isPersistedDone || isRunQuiet ? 'bg-[var(--app-surface-muted)] opacity-70'
-        : 'hover:bg-[var(--app-surface-muted)]'
+  const doneColor = isRunQuiet || (isPersistedDone && !hasRun && !hasPersistedCompletion) ? 'var(--app-text-soft)' : 'var(--app-success)'
+  const rowBg = isCurrent
+    ? (activeMode === 'raid' ? 'is-running is-raid' : 'is-running')
+    : isCompleted && !isRunQuiet
+      ? (isSuccess ? 'hover:bg-[var(--app-surface-muted)]/60' : 'is-failed')
+      : isPersistedDone || isRunQuiet
+        ? 'opacity-75 hover:opacity-100'
+        : 'hover:bg-[var(--app-surface-muted)]/60'
 
-  return { isRunCurrent: st === 'running', label, markStatus, color, doneColor, rowBg }
+  return { isRunCurrent: st === 'running', activeMode, isDone: markStatus === 'done', label, markStatus, color, doneColor, rowBg }
 }
 
 export default function CombatTasks() {
@@ -322,9 +349,26 @@ export default function CombatTasks() {
   const runBelongsToSet = Boolean(currentRun && copilotSetInfo && (
     runSetId === copilotSetInfo.id || (!runSetId && currentRun.operationId === 'run_current_activity_copilots' && activityPrefillSetId === copilotSetInfo.id)
   ))
-  const runResultByItem = new Map<number, RunTaskResult>()
-  if (runBelongsToSet) for (const r of runTaskResults) if (typeof r.itemIndex === 'number') runResultByItem.set(r.itemIndex, r)
-  const runCurrentItemIndex = runBelongsToSet ? (runTaskResults.find(r => r.status === 'running')?.itemIndex ?? null) : null
+  const runBelongsToSingle = Boolean(currentRun && isRunning && copilotSetInfo?.type === 'single' && !runSetId)
+  const runResultsByItem = new Map<number, RunTaskResult[]>()
+  if (runBelongsToSet) {
+    for (const r of runTaskResults) {
+      if (typeof r.itemIndex === 'number') {
+        const list = runResultsByItem.get(r.itemIndex)
+        if (list) list.push(r)
+        else runResultsByItem.set(r.itemIndex, [r])
+      }
+    }
+  }
+  const runResultByItem = new Map<number, AggregatedItemRunResult>()
+  for (const [idx, entries] of runResultsByItem) {
+    const agg = aggregateItemRunResults(entries)
+    if (agg) runResultByItem.set(idx, agg)
+  }
+  const runCurrentMode = resolveRunCurrentMode(currentRun)
+  const runCurrentItemIndex = runBelongsToSet
+    ? (runTaskResults.find(r => r.status === 'running' && typeof r.itemIndex === 'number')?.itemIndex ?? null)
+    : null
 
   const applySelectedCopilotIndexes = (indexes: Set<number>, setId = copilotSetInfo?.id) => {
     const norm = new Set(serializeIndexes(indexes))
@@ -371,10 +415,6 @@ export default function CombatTasks() {
       behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     })
   }
-
-  const runBattle = runBelongsToSet ? currentRun?.progress?.battle ?? null : null
-  const validRunBattle = runBattle && Number.isFinite(runBattle.kills) && Number.isFinite(runBattle.total)
-    && runBattle.total > 0 && runBattle.kills >= 0 && runBattle.kills <= runBattle.total ? runBattle : null
 
   const beginExecution = () => {
     stopWaitCtrlRef.current?.abort(); stopWaitCtrlRef.current = null
@@ -616,8 +656,10 @@ export default function CombatTasks() {
         if (idx !== -1) setCopilotSetInfo(p => p && p.currentIndex !== idx ? { ...p, currentIndex: idx } : p)
       }
       const step = st.data?.currentStep, total = st.data?.totalSteps
+      const modeLabel = formatExecutionModeLabel(st.data?.currentMode)
+      const modeSuffix = modeLabel ? ` · ${modeLabel}` : ''
       const suffix = typeof step === 'number' && typeof total === 'number' && step >= 0 && total > 0 ? `（${step}/${total}）` : ''
-      setStatusMessage(`正在执行 ${stage}${suffix}`)
+      setStatusMessage(`正在执行 ${stage}${modeSuffix}${suffix}`)
     }).catch(() => undefined)
   }, 2000)
 
@@ -829,7 +871,10 @@ export default function CombatTasks() {
   const fetchCopilotDetail = async (id: number): Promise<CopilotSetItem> => {
     try {
       const content = getCopilotContent(await maaApi.getCopilotInfo(String(id)))
-      if (content) return { id, name: content.doc?.title || '未命名作业', stage: content.stage_name, operators: extractOperators(content), uri: `prts://${id}` }
+      if (content) {
+        const diff = resolveCopilotDifficulty(content)
+        return { id, name: content.doc?.title || '未命名作业', stage: content.stage_name, operators: extractOperators(content), difficulty: diff.difficulty, difficultyMode: diff.difficultyMode, uri: `prts://${id}` }
+      }
     } catch { /* fallback */ }
     return { id, uri: `prts://${id}` }
   }
@@ -847,6 +892,8 @@ export default function CombatTasks() {
           stageId: typeof it.stageId === 'string' ? it.stageId : undefined,
           presetFormation: Boolean(it.presetFormation),
           supportsRaid: it.supportsRaid !== false,
+          difficulty: typeof it.difficulty === 'number' ? it.difficulty : undefined,
+          difficultyMode: normalizeDifficultyMode(it.difficultyMode),
           completedModes: entries.filter(e => e.itemIndex === i && e.completed).map(e => e.mode as 'normal' | 'raid'),
           uri: `prts://${String(it.id)}`,
         }])
@@ -911,7 +958,8 @@ export default function CombatTasks() {
         const content = getCopilotContent(await maaApi.getCopilotInfo(parsed.id))
         if (!isCur()) return
         if (content) {
-          setCopilotSetInfo({ type: 'single', id: parsed.id, name: content.doc?.title || '未命名作业', stage: extractStageDisplay(content.doc?.title, content.stage_name), operators: extractOperators(content) })
+          const diff = resolveCopilotDifficulty(content)
+          setCopilotSetInfo({ type: 'single', id: parsed.id, name: content.doc?.title || '未命名作业', stage: extractStageDisplay(content.doc?.title, content.stage_name), operators: extractOperators(content), difficulty: diff.difficulty, difficultyMode: diff.difficultyMode })
           setStatusMessage(`已加载作业：${content.doc?.title || content.stage_name}`)
         } else setStatusMessage('作业不存在')
       }
@@ -1188,9 +1236,20 @@ export default function CombatTasks() {
     const hasSet = copilotSetInfo?.type === 'set' && Boolean(copilotSetInfo.copilots?.length)
     const setList = hasSet ? copilotSetInfo!.copilots! : []
     const total = setList.length
-    const pendingCount = selectedCopilotIndexes.size
-    const completedCount = total - pendingCount
-    const failedCount = copilotSetResults.filter(r => !r.success).length
+    const hasLiveRunResults = runBelongsToSet && runResultByItem.size > 0
+    const completedCount = hasLiveRunResults
+      ? setList.filter((_, i) => {
+        const agg = runResultByItem.get(i)
+        if (agg) return agg.status === 'success' || agg.status === 'skipped'
+        return !selectedCopilotIndexes.has(i)
+      }).length
+      : total - selectedCopilotIndexes.size
+    const failedCount = hasLiveRunResults
+      ? setList.filter((_, i) => runResultByItem.get(i)?.status === 'failed').length
+      : copilotSetResults.filter(r => !r.success).length
+    const pendingCount = hasLiveRunResults
+      ? Math.max(total - completedCount - failedCount, 0)
+      : selectedCopilotIndexes.size
     const nextIndex = hasSet ? setList.findIndex((_, i) => selectedCopilotIndexes.has(i)) : -1
     const isLink = isCopilotLinkInput(taskInputs.copilot || '')
     const curCopilot = setList[effectiveCurrentIndex] ?? null
@@ -1283,6 +1342,7 @@ export default function CombatTasks() {
                         <div className="combat-search-results-scroll min-h-0 flex-1" role="group" aria-labelledby="combat-copilot-search-heading" aria-describedby="combat-copilot-search-count combat-copilot-search-hint">
                           {copilotSearchResult.copilots.map((c, idx) => {
                             const isRec = copilotSearchResult.recommended ? c.uri === copilotSearchResult.recommended.uri : idx === 0
+                            const diffBadge = formatDifficultyBadge(c.difficultyMode)
                             return (
                               <button
                                 key={c.id} type="button"
@@ -1293,6 +1353,7 @@ export default function CombatTasks() {
                                   <span className="break-words text-sm font-semibold leading-5 text-primary">{c.title?.trim() || c.uri}</span>
                                   <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                     <span className="break-all font-mono text-[11px] leading-4 text-tertiary">{c.uri}</span>
+                                    {diffBadge && <span className={`whitespace-nowrap rounded-full px-2 text-[11px] font-semibold leading-4 ${diffBadge.className}`}>{diffBadge.label}</span>}
                                     {isRec && <span className="whitespace-nowrap rounded-full px-2 text-[11px] font-semibold leading-4 brand-chip">推荐</span>}
                                   </span>
                                 </span>
@@ -1305,17 +1366,17 @@ export default function CombatTasks() {
                     </div>
                   ) : hasSet ? (
                     <>
-                      <div className="mb-2.5 flex flex-col gap-1.5">
+                      <div className="mb-3 flex flex-col gap-2">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <div className="flex items-center gap-1.5 tabular-nums">
-                            <span className="min-w-[3.25rem] rounded-md px-1.5 py-0.5 text-center brand-chip">待 {pendingCount}</span>
-                            <span className="min-w-[3.75rem] rounded-md border border-[var(--app-border)] px-1.5 py-0.5 text-center text-secondary">完成 {completedCount}</span>
-                            {failedCount > 0 && <span className="min-w-[3.75rem] rounded-md px-1.5 py-0.5 text-center status-danger">失败 {failedCount}</span>}
+                          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                            <span className="rounded-full px-2.5 py-0.5 font-semibold brand-chip">待 {pendingCount}</span>
+                            <span className="rounded-full px-2.5 py-0.5 font-medium surface-soft text-secondary">完成 {completedCount}</span>
+                            {failedCount > 0 && <span className="rounded-full px-2.5 py-0.5 font-semibold status-danger">失败 {failedCount}</span>}
                           </div>
-                          <span className="min-w-[3.5ch] text-right tabular-nums text-tertiary">{total ? Math.round((completedCount / total) * 100) : 0}%</span>
+                          <span className="min-w-[3.5ch] text-right font-semibold tabular-nums text-tertiary">{total ? Math.round((completedCount / total) * 100) : 0}%</span>
                         </div>
-                        <div className="h-1 overflow-hidden rounded-full bg-[var(--app-surface-muted)]">
-                          <div className="h-full bg-[var(--app-accent)] transition-all duration-300" style={{ width: `${total ? (completedCount / total) * 100 : 0}%` }} />
+                        <div className="h-1.5 overflow-hidden rounded-full bg-[var(--app-surface-muted)]">
+                          <div className="h-full rounded-full bg-[var(--app-accent)] transition-all duration-300" style={{ width: `${total ? (completedCount / total) * 100 : 0}%` }} />
                         </div>
                       </div>
 
@@ -1323,10 +1384,10 @@ export default function CombatTasks() {
 
                       <SmoothCollapse open={Boolean(waitingForNextCopilot && curCopilot)}>
                         {waitingForNextCopilot && curCopilot && (
-                          <div className="mb-2.5 rounded-lg border border-[var(--app-accent)] bg-[var(--app-accent-soft)] p-3">
+                          <div className="mb-2.5 rounded-xl border border-[var(--app-accent)] bg-[var(--app-accent-soft)] p-3">
                             <div className="mb-1.5 flex items-center justify-between">
                               <div className="flex items-center space-x-2">
-                                <span className="rounded px-2 py-0.5 text-xs font-medium brand-chip">下一关</span>
+                                <span className="rounded-full px-2 py-0.5 text-xs font-medium brand-chip">下一关</span>
                                 <span className="text-xs tabular-nums brand-text">第 {effectiveCurrentIndex + 1} / {total} 关</span>
                               </div>
                               <span className="font-mono text-xs brand-text">prts://{curCopilot.id}</span>
@@ -1343,42 +1404,69 @@ export default function CombatTasks() {
                         )}
                       </SmoothCollapse>
 
-                      <div ref={copilotListRef} className="combat-job-list-scroll app-scroll-stable app-single-screen-scroll min-h-0 flex-1 divide-y divide-[var(--app-border)] overflow-hidden overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
+                      <div ref={copilotListRef} className="combat-job-list-scroll app-scroll-stable app-single-screen-scroll min-h-0 flex-1 divide-y divide-[var(--app-border)] overflow-hidden overflow-y-auto rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
                         {setList.map((copilot, idx) => {
                           const runEntry = runResultByItem.get(idx)
                           const isSelected = selectedCopilotIndexes.has(idx)
                           const isPastCurrent = !runEntry && isRunning && copilotSetExecutionMode !== 'manual' && isSelected && effectiveCurrentIndex > idx
-                          const vis = resolveRowVisuals(runEntry, copilotSetResults.find(r => r.index === idx), isSelected, isRunning, effectiveCurrentIndex === idx, isPastCurrent)
-                          const battle = vis.isRunCurrent ? validRunBattle : null
+                          const completedModes: CopilotExecutionMode[] = [...new Set([...(copilot.completedModes ?? []), ...(runEntry?.completedModes ?? [])])]
+                          const vis = resolveRowVisuals(
+                            runEntry,
+                            copilotSetResults.find(r => r.index === idx),
+                            isSelected,
+                            isRunning,
+                            effectiveCurrentIndex === idx,
+                            isPastCurrent,
+                            effectiveCurrentIndex === idx ? runCurrentMode : null,
+                            completedModes.length > 0,
+                          )
                           const title = copilot.name?.trim() || copilot.stage?.trim() || `作业 #${copilot.id}`
                           const stage = copilot.stage?.trim() && copilot.stage.trim() !== title ? copilot.stage.trim() : null
+                          const diffBadge = !copilot.presetFormation ? formatDifficultyBadge(copilot.difficultyMode) : null
+                          const completedSummary = completedModes.includes('normal') && completedModes.includes('raid')
+                            ? '普/突完成'
+                            : completedModes.includes('raid')
+                              ? '突袭完成'
+                              : completedModes.includes('normal')
+                                ? '普通完成'
+                                : null
                           return (
-                            <div key={`${copilot.id}-${idx}`} data-copilot-index={idx} data-copilot-item-index={idx} className={`combat-job-row flex items-center justify-between gap-2 px-1.5 text-xs transition-colors ${vis.rowBg}`}>
-                              <div className="flex min-w-0 flex-1 items-center gap-1">
+                            <div key={`${copilot.id}-${idx}`} data-copilot-index={idx} data-copilot-item-index={idx} className={`combat-job-row flex items-center justify-between gap-2.5 px-2.5 text-xs transition-colors ${vis.rowBg}`}>
+                              <div className="flex min-w-0 flex-1 items-center gap-2">
                                 <button
                                   type="button" disabled={isRunning} aria-pressed={isSelected}
                                   aria-label={`${isSelected ? '取消选择' : '选择'}第 ${idx + 1} 个作业`}
                                   onClick={() => { const s = new Set(selectedCopilotIndexes); if (s.has(idx)) s.delete(idx); else s.add(idx); applySelectedCopilotIndexes(s, copilotSetInfo!.id) }}
                                   className={`combat-job-check flex shrink-0 items-center justify-center rounded-lg transition-colors ${isRunning ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--app-accent-soft)]'}`}
                                 >
-                                  <span className={`flex h-4 w-4 items-center justify-center rounded border ${isSelected ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-white' : 'border-[var(--app-border-strong)] bg-[var(--app-surface-solid)]'}`}>
-                                    {isSelected && <Check className="w-3 h-3" aria-hidden="true" />}
+                                  <span className={`flex h-4 w-4 items-center justify-center rounded-md border transition-colors ${isSelected ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-white' : 'border-[var(--app-border-strong)] bg-[var(--app-surface-solid)]'}`}>
+                                    {isSelected && <Check className="h-3 w-3" aria-hidden="true" />}
                                   </span>
                                 </button>
-                                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                  {stage && <span className="shrink-0 rounded bg-[var(--app-surface-muted)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-secondary">{stage}</span>}
-                                  <TruncatedText as="span" className="font-medium text-primary" triggerClassName="flex-1 min-w-0" tooltip={title}>{title}</TruncatedText>
-                                  {copilot.presetFormation && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] brand-chip">预设编队</span>}
-                                  {copilot.completedModes?.map(m => <span key={m} className="shrink-0 rounded px-1.5 py-0.5 text-[10px] status-success">{m === 'raid' ? '突袭完成' : '普通完成'}</span>)}
+                                <div className="flex min-w-0 flex-1 flex-col justify-center">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    {stage && <span className="shrink-0 rounded-md bg-[var(--app-surface-muted)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">{stage}</span>}
+                                    <TruncatedText as="span" className={`text-[13px] font-semibold leading-tight tracking-tight ${vis.isDone ? 'text-secondary' : 'text-primary'}`} triggerClassName="min-w-0 flex-1" tooltip={title}>{title}</TruncatedText>
+                                    {copilot.presetFormation && <span className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold brand-chip">预设编队</span>}
+                                  </div>
+                                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 tabular-nums text-tertiary">
+                                    <span className="shrink-0 font-mono">prts://{copilot.id}</span>
+                                    {diffBadge && (
+                                      <span className="shrink-0 text-tertiary" title={diffBadge.label}>· {diffBadge.shortLabel}</span>
+                                    )}
+                                    {completedSummary && (
+                                      <span className="truncate font-medium text-[var(--app-success-text)]">· {completedSummary}</span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
-                              <div className="flex shrink-0 items-center gap-2 pr-1">
+                              <div className="flex shrink-0 items-center pr-0.5">
                                 <StatusMark
-                                  status={vis.markStatus} label={battle ? `执行中 · ${battle.kills}/${battle.total}` : vis.label}
-                                  progress={battle ? battle.kills / battle.total : undefined} size={14} fontSize={11} strokeWidth={2}
-                                  color={vis.color} doneColor={vis.doneColor} errorColor="var(--app-danger)" className="shrink-0"
+                                  status={vis.markStatus} strike={false}
+                                  label={vis.label}
+                                  size={14} fontSize={12} strokeWidth={2}
+                                  color={vis.color} doneColor={vis.doneColor} errorColor="var(--app-danger)" className="shrink-0 whitespace-nowrap"
                                 />
-                                <span className="hidden font-mono text-[11px] text-tertiary xl:inline">prts://{copilot.id}</span>
                               </div>
                             </div>
                           )
@@ -1387,7 +1475,10 @@ export default function CombatTasks() {
                     </>
                   ) : copilotSetInfo?.type === 'single' ? (
                     <div className="app-single-screen-scroll flex flex-1 flex-col justify-between gap-4 py-1">
-                      <SingleCopilotSummary info={copilotSetInfo} />
+                      <div>
+                        <CombatExecutionProgress run={runBelongsToSingle ? currentRun : null} visible={runBelongsToSingle} />
+                        <SingleCopilotSummary info={copilotSetInfo} />
+                      </div>
                       <div className="combat-format-list" aria-label="快速切换方式">
                         <div className="combat-format-row"><span className="combat-format-title">切换作业集</span><span className="combat-format-desc font-mono">prts://s编号</span></div>
                         <div className="combat-format-row"><span className="combat-format-title">按关卡搜索</span><span className="combat-format-desc">顶部输入关卡名</span></div>

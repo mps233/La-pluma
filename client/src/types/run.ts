@@ -1,10 +1,10 @@
 export type AgentRunState = 'accepted' | 'waiting' | 'running' | 'stopping' | 'succeeded' | 'failed' | 'stopped' | 'interrupted'
 export type RunTaskResultStatus = 'pending' | 'running' | 'success' | 'failed' | 'skipped' | 'stopped'
 
-export interface RunTaskResult { index?: number; itemIndex?: number; name?: string; status?: RunTaskResultStatus; state?: string; error?: string; [key: string]: unknown }
+export interface RunTaskResult { index?: number; itemIndex?: number; name?: string; mode?: string; status?: RunTaskResultStatus; state?: string; error?: string; [key: string]: unknown }
 
 interface AgentRunProgress {
-  setId?: string | null; currentStage?: string | null; currentTask?: string | null
+  setId?: string | null; currentStage?: string | null; currentMode?: string | null; currentTask?: string | null
   currentStep?: number | null; totalSteps?: number | null; message?: string
   taskResults?: RunTaskResult[]; battle?: { kills: number; total: number }; [key: string]: unknown
 }
@@ -26,13 +26,13 @@ interface RunScheduleProgress {
 }
 
 interface LegacyRunTaskProgress {
-  isRunning?: boolean; currentStage?: string | null; currentTask?: string | null
+  isRunning?: boolean; currentStage?: string | null; currentMode?: string | null; currentTask?: string | null
   currentStep?: number | null; totalSteps?: number | null; taskName?: string | null; [key: string]: unknown
 }
 
 export interface CurrentRunSnapshot {
   run: AgentRun | null; lastRun: AgentRun | null; isRunning?: boolean
-  taskName?: string | null; currentStage?: string | null; currentTask?: string | null
+  taskName?: string | null; currentStage?: string | null; currentMode?: string | null; currentTask?: string | null
   schedule?: RunScheduleProgress | null; task?: LegacyRunTaskProgress | null; [key: string]: unknown
 }
 

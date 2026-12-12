@@ -6,9 +6,9 @@ const runSig = (run: AgentRun | null): string => {
   const p = run.progress
   const results = run.taskResults ?? p?.taskResults ?? []
   return [
-    run.runId, run.state, p?.setId ?? '', p?.currentStage ?? '', p?.currentStep ?? '', p?.totalSteps ?? '', p?.currentTask ?? '', p?.message ?? '',
+    run.runId, run.state, p?.setId ?? '', p?.currentStage ?? '', p?.currentMode ?? '', p?.currentStep ?? '', p?.totalSteps ?? '', p?.currentTask ?? '', p?.message ?? '',
     p?.battle ? `${p.battle.kills}/${p.battle.total}` : '',
-    results.map(r => `${r.itemIndex ?? ''}:${r.status ?? ''}:${r.state ?? ''}:${r.name ?? ''}`).join(','),
+    results.map(r => `${r.itemIndex ?? ''}:${r.mode ?? ''}:${r.status ?? ''}:${r.state ?? ''}:${r.name ?? ''}`).join(','),
   ].join('|')
 }
 

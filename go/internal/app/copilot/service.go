@@ -69,6 +69,8 @@ type PlanItem struct {
 	APCost          *float64 `json:"apCost"`
 	PresetFormation bool     `json:"presetFormation"`
 	SupportsRaid    bool     `json:"supportsRaid"`
+	Difficulty      int      `json:"difficulty"`
+	DifficultyMode  string   `json:"difficultyMode"`
 	Operators       []any    `json:"operators"`
 	Groups          []any    `json:"groups"`
 }
@@ -281,6 +283,7 @@ func (s *Service) BuildPlanUncached(ctx context.Context, setId, raid string) (*P
 			display = "prts://" + jsval.String(c.id)
 		}
 		preset := IsPresetFormationCopilot(c.content)
+		difficulty, difficultyMode := ResolveCopilotDifficulty(c.content, preset)
 		opers, groups := ContentOpers(c.content), ContentGroups(c.content)
 		if opers == nil {
 			opers = []any{}
@@ -295,7 +298,8 @@ func (s *Service) BuildPlanUncached(ctx context.Context, setId, raid string) (*P
 		}
 		items = append(items, PlanItem{
 			ID: c.id, StageID: stageName, Stage: display, APCost: apPtr,
-			PresetFormation: preset, SupportsRaid: !preset, Operators: opers, Groups: groups,
+			PresetFormation: preset, SupportsRaid: !preset, Difficulty: difficulty, DifficultyMode: difficultyMode,
+			Operators: opers, Groups: groups,
 		})
 	}
 	modes := []string{"normal"}
@@ -1071,6 +1075,61 @@ func ParseCopilotContent(data any) Content {
 func ContentStageName(c Content) string { return jsval.StringOrEmpty(c["stage_name"]) }
 func ContentOpers(c Content) []any      { return jsval.Array(c["opers"]) }
 func ContentGroups(c Content) []any     { return jsval.Array(c["groups"]) }
+
+func ContentDifficulty(c Content) int {
+	if c == nil {
+		return 0
+	}
+	v, ok := jsval.Integer(c["difficulty"])
+	if !ok || v < 0 || v > 3 {
+		return 0
+	}
+	return v
+}
+
+var (
+	copilotBothCuePattern     = regexp.MustCompile(`普通\s*[+/&、，,·与和及]\s*突袭|突袭\s*[+/&、，,·与和及]\s*普通|普突|普通突袭|含突袭|兼容突袭|通吃`)
+	copilotNoRaidCuePattern   = regexp.MustCompile(`仅普通|不含突袭|不适用突袭|非突袭|无突袭|不支持突袭`)
+	copilotRaidOnlyCuePattern = regexp.MustCompile(`仅突袭|突袭专用|只打突袭`)
+)
+
+func ResolveCopilotDifficulty(c Content, presetFormation bool) (int, string) {
+	if presetFormation {
+		return 1, "normal"
+	}
+	diff := ContentDifficulty(c)
+	switch diff {
+	case 1:
+		return 1, "normal"
+	case 2:
+		return 2, "raid"
+	case 3:
+		return 3, "both"
+	}
+	doc := jsval.Record(c["doc"])
+	title := strings.TrimSpace(jsval.StringOrEmpty(doc["title"]))
+	details := strings.TrimSpace(jsval.StringOrEmpty(doc["details"]))
+	text := strings.TrimSpace(title + " " + details)
+	if text == "" {
+		return 0, "unknown"
+	}
+	if copilotBothCuePattern.MatchString(text) {
+		return 0, "both"
+	}
+	if copilotNoRaidCuePattern.MatchString(text) {
+		return 0, "normal"
+	}
+	if copilotRaidOnlyCuePattern.MatchString(text) {
+		return 0, "raid"
+	}
+	if strings.Contains(title, "突袭") {
+		if strings.Contains(title, "普通") {
+			return 0, "both"
+		}
+		return 0, "raid"
+	}
+	return 0, "unknown"
+}
 
 func IsPresetFormationCopilot(c Content) bool {
 	return c != nil && len(ContentOpers(c)) == 0 && len(ContentGroups(c)) == 0 && presetFormationPattern.MatchString(ContentStageName(c))

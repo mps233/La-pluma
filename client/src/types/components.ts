@@ -67,13 +67,15 @@ export interface AutoFormationConfig { [taskId: string]: boolean | FormationMode
 
 export interface CopilotSetItem {
   id: number; name?: string; stage?: string; stageId?: string; operators?: string; uri?: string
-  presetFormation?: boolean; supportsRaid?: boolean; completedModes?: Array<'normal' | 'raid'>
+  presetFormation?: boolean; supportsRaid?: boolean; difficulty?: number; difficultyMode?: 'normal' | 'raid' | 'both' | 'unknown'
+  completedModes?: Array<'normal' | 'raid'>
 }
 export interface CopilotSetInfo {
   type: 'single' | 'set'; id: string; name: string; stage?: string; operators?: string; note?: string
+  difficulty?: number; difficultyMode?: 'normal' | 'raid' | 'both' | 'unknown'
   copilots?: CopilotSetItem[]; currentIndex?: number
 }
-interface CopilotSearchEntry { id: string; uri: string; views: number; hotScore: number; stageName?: string; title?: string }
+interface CopilotSearchEntry { id: string; uri: string; views: number; hotScore: number; stageName?: string; title?: string; difficulty?: number; difficultyMode?: 'normal' | 'raid' | 'both' | 'unknown' }
 export interface CopilotSearchResult { stage: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 export interface ParadoxSearchResult { operator: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 

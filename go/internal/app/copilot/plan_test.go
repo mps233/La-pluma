@@ -329,3 +329,30 @@ func TestHasStageTileDetectsStaleResource(t *testing.T) {
 		t.Fatal("a missing tile directory must not block execution")
 	}
 }
+
+func TestResolveCopilotDifficulty(t *testing.T) {
+	cases := []struct {
+		name     string
+		content  Content
+		preset   bool
+		wantDiff int
+		wantMode string
+	}{
+		{"preset forces normal", Content{"difficulty": float64(3)}, true, 1, "normal"},
+		{"bitmask normal", Content{"difficulty": float64(1)}, false, 1, "normal"},
+		{"bitmask raid", Content{"difficulty": float64(2)}, false, 2, "raid"},
+		{"bitmask both", Content{"difficulty": float64(3)}, false, 3, "both"},
+		{"fallback title both", Content{"doc": map[string]any{"title": "DS-EX-2 普通+突袭 挂机"}}, false, 0, "both"},
+		{"fallback title raid only", Content{"doc": map[string]any{"title": "DS-EX-8 突袭摆完挂机"}}, false, 0, "raid"},
+		{"fallback title no raid", Content{"doc": map[string]any{"title": "DS-EX-1 仅普通 挂机"}}, false, 0, "normal"},
+		{"fallback unknown", Content{"doc": map[string]any{"title": "DS-EX-3 挂机"}}, false, 0, "unknown"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diff, mode := ResolveCopilotDifficulty(tc.content, tc.preset)
+			if diff != tc.wantDiff || mode != tc.wantMode {
+				t.Fatalf("ResolveCopilotDifficulty() = (%d, %q), want (%d, %q)", diff, mode, tc.wantDiff, tc.wantMode)
+			}
+		})
+	}
+}

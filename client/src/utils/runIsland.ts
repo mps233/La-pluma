@@ -1,4 +1,5 @@
 import { isActiveRunState, type AgentRun, type RunTaskResult } from '@/types/run'
+import { formatExecutionModeLabel } from './copilotDifficulty'
 import { formatDurationMs } from './format'
 
 function statusOf(r: RunTaskResult): 'success' | 'failed' | 'skipped' | 'stopped' | 'running' | 'pending' {
@@ -20,10 +21,12 @@ export function runProgressOf(run: AgentRun | null): number {
   return results.filter(r => { const st = statusOf(r); return st !== 'pending' && st !== 'running' }).length / results.length
 }
 
-export function runStepText(task: string, stage: string, step: number | null, total: number | null): string {
+export function runStepText(task: string, stage: string, step: number | null, total: number | null, mode?: string | null): string {
   const stageLabel = stage && stage !== task ? stage : ''
-  if (step !== null && total !== null && total > 0) return `第 ${step} / ${total} 项${stageLabel ? ` · ${stageLabel}` : ''}`
-  return stageLabel || '自动化任务流程'
+  const modeLabel = formatExecutionModeLabel(mode)
+  const suffix = [stageLabel, modeLabel].filter(Boolean).join(' · ')
+  if (step !== null && total !== null && total > 0) return `第 ${step} / ${total} 项${suffix ? ` · ${suffix}` : ''}`
+  return suffix || '自动化任务流程'
 }
 
 export function runTaskName(run: AgentRun | null): string {

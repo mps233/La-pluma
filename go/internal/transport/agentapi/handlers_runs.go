@@ -186,7 +186,7 @@ func taskStatusPayload(application *app.App, task app.TaskStatus, schedule sched
 			startTime = parsed.UnixMilli()
 		}
 	}
-	currentStage, currentStep, totalSteps := "", schedule.CurrentStep, schedule.TotalSteps
+	currentStage, currentMode, currentStep, totalSteps := "", "", schedule.CurrentStep, schedule.TotalSteps
 	if schedule.CurrentTask != nil {
 		currentStage = *schedule.CurrentTask
 	}
@@ -196,6 +196,7 @@ func taskStatusPayload(application *app.App, task app.TaskStatus, schedule sched
 			if currentStage == "" {
 				currentStage, _ = progress["currentStage"].(string)
 			}
+			currentMode, _ = progress["currentMode"].(string)
 			if currentStep <= 0 {
 				if _, exists := progress["currentStep"]; exists {
 					currentStep = intField(progress, "currentStep")
@@ -214,7 +215,7 @@ func taskStatusPayload(application *app.App, task app.TaskStatus, schedule sched
 	stopRequested := schedule.ShouldStop || task.StopRequested || (hasRun && run.State == agentrun.StatusStopping)
 	data := map[string]any{
 		"isRunning": task.IsRunning || schedule.IsRunning, "taskName": runStatusTaskName(task, schedule, run, hasRun),
-		"taskType": taskType, "startTime": startTime, "currentStage": currentStage,
+		"taskType": taskType, "startTime": startTime, "currentStage": currentStage, "currentMode": currentMode,
 		"currentStep": currentStep, "totalSteps": totalSteps, "stopRequested": stopRequested,
 		"pid": task.PID, "logs": application.Logs.Recent(50),
 	}
