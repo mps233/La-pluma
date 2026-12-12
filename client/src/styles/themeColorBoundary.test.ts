@@ -20,7 +20,7 @@ const sources = import.meta.glob('../**/*.{ts,tsx}', {
   eager: true,
 }) as Record<string, string>
 
-const ignoredDirectories = ['liquid-glass', 'islandcn', 'lib/island']
+const ignoredDirectories = ['liquid-glass', 'islandcn', 'dot-matrix', 'lib/island']
 const colorLiteral = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/
 const tailwindPaletteUtility = /\b(?:bg|text|from|to|via|border)-(?:violet|cyan|pink|purple|fuchsia|lime|teal|indigo|emerald|rose|orange|amber|yellow|sky|blue|green|red)-[0-9]{2,3}\b/
 

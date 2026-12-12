@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 const CLIENT_DIR = fileURLToPath(new URL('../..', import.meta.url))
 const SRC_DIR = fileURLToPath(new URL('..', import.meta.url))
-const VENDORED_DIRS = ['components/liquid-glass/', 'components/islandcn/', 'lib/island/']
+const VENDORED_DIRS = ['components/liquid-glass/', 'components/islandcn/', 'components/dot-matrix/', 'lib/island/']
 
 function walkFiles(dir: string, exts: string[]): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

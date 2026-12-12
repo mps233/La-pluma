@@ -1,11 +1,10 @@
 import { useEffect } from 'react'
 import { useActivity } from '@/components/islandcn/use-activity'
-import { Glyph } from '@/components/islandcn/glyph'
-import { CheckCircleGlyph, SparkleGlyph, WarningGlyph } from '@/components/islandcn/glyphs'
+import type { DotMatrixPatternName } from '@/components/dot-matrix/dot-matrix-patterns'
+import { IslandDotGlyph, IslandDotLead, IslandDotRing } from '@/components/islandcn/dot-glyph'
 import { ExpandedBottom, SensorRow } from '@/components/islandcn/island-layout'
 import { Caption, CompactText, ContextLabel, ExpandedSubtitle, ExpandedTitle, MinimalPair, withBubble } from '@/components/islandcn/island-text'
-import { MediaLead, MediaText, MediaTrail, SharePicture, ShareRing, mediaRow } from '@/components/islandcn/media-row'
-import { IconRing } from '@/components/islandcn/progress-ring'
+import { MediaLead, MediaText, MediaTrail, mediaRow } from '@/components/islandcn/media-row'
 import { islandAccent } from '@/components/islandcn/theme'
 import { useThemeAccent } from '@/hooks/useThemeAccent'
 import { useIslandActions } from '@/lib/island'
@@ -15,9 +14,9 @@ import { MASTERY_ACTIVITY_ID, masteryActiveItem, masteryCampaignCounts, masteryP
 
 const OUTCOME_HOLD_MS = 6_500
 
-function finishOf(status: 'completed' | 'blocked' | 'interrupted') {
-  if (status === 'completed') return { title: '专精队列已完成', compact: '完成', color: islandAccent.green, glyph: CheckCircleGlyph }
-  return { title: status === 'interrupted' ? '专精状态待复核' : '专精队列受阻', compact: status === 'interrupted' ? '复核' : '受阻', color: islandAccent.orange, glyph: WarningGlyph }
+function finishOf(status: 'completed' | 'blocked' | 'interrupted'): { title: string; compact: string; color: string; pattern: DotMatrixPatternName } {
+  if (status === 'completed') return { title: '专精队列已完成', compact: '完成', color: islandAccent.green, pattern: 'check' }
+  return { title: status === 'interrupted' ? '专精状态待复核' : '专精队列受阻', compact: status === 'interrupted' ? '复核' : '受阻', color: islandAccent.orange, pattern: 'cross' }
 }
 
 function MasteryActivity({ status, outcome }: { status: MasteryQueueStatus | null; outcome: MasteryOutcome | null }) {
@@ -34,29 +33,29 @@ function MasteryActivity({ status, outcome }: { status: MasteryQueueStatus | nul
   useActivity(() => {
     if (outcome) {
       const f = finishOf(outcome.status === 'completed' ? 'completed' : outcome.status === 'interrupted' ? 'interrupted' : 'blocked')
-      const g = <Glyph icon={f.glyph} color={f.color} />
+      const g = <IslandDotGlyph pattern={f.pattern} color={f.color} />
       return {
         id: MASTERY_ACTIVITY_ID, priority: 1, onPress: () => island.expand(MASTERY_ACTIVITY_ID), label: `${f.title}：${outcome.message || skillLine}`,
         compact: withBubble({ leading: g, trailing: <CompactText color={f.color}>{f.compact}</CompactText> }, g),
         minimal: <MinimalPair leading={g} trailing={<CompactText color={f.color}>{f.compact}</CompactText>} />,
         expanded: {
-          leading: <SensorRow glyph={<Glyph icon={f.glyph} color={f.color} size={18} />}><ContextLabel>技能专精</ContextLabel></SensorRow>,
+          leading: <SensorRow glyph={<IslandDotGlyph pattern={f.pattern} color={f.color} size={18} />}><ContextLabel>技能专精</ContextLabel></SensorRow>,
           center: null,
           trailing: <SensorRow align="end"><Caption>已结束</Caption></SensorRow>,
           bottom: <ExpandedBottom gap={4}><ExpandedTitle>{f.title}</ExpandedTitle><ExpandedSubtitle>{outcome.message || skillLine}</ExpandedSubtitle></ExpandedBottom>,
         },
       }
     }
-    const ring = <ShareRing value={progress.value} accent={color} mark="count" />
+    const compactRing = <IslandDotRing value={progress.value} color={color} size={22} />
     return {
       id: MASTERY_ACTIVITY_ID, priority: 1, onPress: () => island.expand(MASTERY_ACTIVITY_ID),
       label: `技能专精：${masteryTitle(status)}，${stateText}，已确认 ${progress.percent}%`,
-      compact: withBubble({ leading: <SharePicture icon={SparkleGlyph} accent={color} />, trailing: ring }, ring),
-      minimal: <IconRing icon={SparkleGlyph} value={progress.value} accent={color} />,
+      compact: withBubble({ leading: <IslandDotLead pattern="sparkle" color={color} size={22} />, trailing: compactRing }, compactRing),
+      minimal: compactRing,
       expanded: {
-        leading: <MediaLead><SharePicture icon={SparkleGlyph} accent={color} size={mediaRow.lead} /></MediaLead>,
+        leading: <MediaLead><IslandDotLead pattern="sparkle" color={color} size={mediaRow.lead} /></MediaLead>,
         center: <MediaText line={skillLine} title={`${stateText} · 已确认 ${progress.done}/${progress.total} 级`} />,
-        trailing: <MediaTrail><ShareRing value={progress.value} accent={color} size={mediaRow.ring} mark="count" /></MediaTrail>,
+        trailing: <MediaTrail><IslandDotRing value={progress.value} color={color} size={mediaRow.ring} mark="count" /></MediaTrail>,
         bottom: <ExpandedBottom gap={4}><ExpandedSubtitle>{timing}</ExpandedSubtitle></ExpandedBottom>,
       },
     }

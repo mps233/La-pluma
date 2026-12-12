@@ -54,13 +54,10 @@ vi.mock('@/components/islandcn/use-activity', () => ({
   },
 }))
 
-vi.mock('@/components/islandcn/glyph', () => ({ Glyph: () => null }))
-vi.mock('@/components/islandcn/glyphs', () => ({
-  CheckCircleGlyph: () => null,
-  DownloadGlyph: () => null,
-  PackageGlyph: () => null,
-  TerminalGlyph: () => null,
-  WarningGlyph: () => null,
+vi.mock('@/components/islandcn/dot-glyph', () => ({
+  IslandDotGlyph: () => null,
+  IslandDotLead: () => null,
+  IslandDotRing: () => null,
 }))
 vi.mock('@/components/islandcn/island-layout', () => ({
   ExpandedBottom: ({ children }: { children?: unknown }) => children,
