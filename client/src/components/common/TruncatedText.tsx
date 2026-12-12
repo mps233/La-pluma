@@ -1,10 +1,74 @@
 import { useCallback, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
+import { isWindowResizing, subscribeWindowResizing } from '@/lib/spring'
 import Tooltip from './Tooltip'
 
 type TagName = 'span' | 'div' | 'strong' | 'small' | 'p' | 'h3' | 'h4'
 interface TruncatedTextProps extends HTMLAttributes<HTMLElement> {
   as?: TagName; children: ReactNode; tooltip?: ReactNode; side?: 'top' | 'bottom'
   triggerClassName?: string; triggerAs?: 'span' | 'div'; tooltipClassName?: string; disabled?: boolean
+}
+
+const observedNodes = new Map<HTMLElement, () => void>()
+const dirtyNodes = new Set<HTMLElement>()
+let sharedObserver: ResizeObserver | null = null
+let sharedRaf = 0
+let sharedResizeUnsub: (() => void) | null = null
+
+function flushTruncatedMeasures() {
+  sharedRaf = 0
+  if (isWindowResizing()) return
+  const batch = [...dirtyNodes]
+  dirtyNodes.clear()
+  for (const node of batch) {
+    observedNodes.get(node)?.()
+  }
+}
+
+function scheduleTruncatedFlush() {
+  if (isWindowResizing() || sharedRaf || dirtyNodes.size === 0) return
+  if (typeof requestAnimationFrame === 'function') {
+    sharedRaf = requestAnimationFrame(flushTruncatedMeasures)
+  } else {
+    flushTruncatedMeasures()
+  }
+}
+
+function observeTruncatedNode(node: HTMLElement, onMeasure: () => void): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {}
+  if (!sharedObserver) {
+    sharedObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target instanceof HTMLElement && observedNodes.has(entry.target)) {
+          dirtyNodes.add(entry.target)
+        }
+      }
+      scheduleTruncatedFlush()
+    })
+  }
+  if (!sharedResizeUnsub) {
+    sharedResizeUnsub = subscribeWindowResizing(() => {
+      if (!isWindowResizing() && dirtyNodes.size > 0) {
+        scheduleTruncatedFlush()
+      }
+    })
+  }
+  observedNodes.set(node, onMeasure)
+  sharedObserver.observe(node)
+  return () => {
+    observedNodes.delete(node)
+    dirtyNodes.delete(node)
+    sharedObserver?.unobserve(node)
+    if (observedNodes.size === 0) {
+      sharedObserver?.disconnect()
+      sharedObserver = null
+      if (sharedRaf) {
+        cancelAnimationFrame(sharedRaf)
+        sharedRaf = 0
+      }
+      sharedResizeUnsub?.()
+      sharedResizeUnsub = null
+    }
+  }
 }
 
 export default function TruncatedText({
@@ -26,11 +90,10 @@ export default function TruncatedText({
     const node = textRef.current
     if (!node) return undefined
     queueMicrotask(measure)
-    const obs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
-    obs?.observe(node)
+    const unobserve = observeTruncatedNode(node, measure)
     let cancelled = false
     if (typeof document !== 'undefined') document.fonts?.ready.then(() => { if (!cancelled) measure() }).catch(() => undefined)
-    return () => { cancelled = true; obs?.disconnect() }
+    return () => { cancelled = true; unobserve() }
   }, [measure, children, tooltip])
 
   const setTextRef = useCallback((node: HTMLElement | null) => { textRef.current = node }, [])

@@ -1,9 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import { createSpring, springFrom, type Spring } from '@/lib/spring'
+import { createSpring, springFrom, subscribeMediaQuery, type Spring } from '@/lib/spring'
 import { useSwipePager, type SwipePagerCommit, type SwipePagerHandlers } from './useSwipePager'
 
 const TRACK_SPRING = springFrom(0.36, 0.86)
+const DESKTOP_SINGLE_SCREEN_MQ = '(min-width: 960px)'
 const reducedMotion = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const isDesktopSingleScreen = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(DESKTOP_SINGLE_SCREEN_MQ).matches
 const stepOf = (track: HTMLElement) => (track.offsetWidth || window.innerWidth) + (Number.parseFloat(window.getComputedStyle(track).columnGap || '0') || 0)
 const setTrackX = (track: HTMLElement, x: number) => { track.style.transition = 'none'; track.style.transform = `translate3d(${x}px, 0, 0)` }
 
@@ -90,8 +92,29 @@ export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>(
     if (!slide) return
     const indexChanged = prevHeightIndexRef.current !== index
     prevHeightIndexRef.current = index
+
     let timer: number | null = null
+    let heightRaf = 0
+    let lastAppliedHeight = -1
+    let obs: ResizeObserver | null = null
+
+    const clearHeightOverride = () => {
+      if (heightRaf) { window.cancelAnimationFrame(heightRaf); heightRaf = 0 }
+      if (timer !== null) { window.clearTimeout(timer); timer = null }
+      if (viewport) {
+        delete viewport.dataset.heightTransition
+        viewport.style.removeProperty('--swipe-mode-height')
+      }
+      lastAppliedHeight = -1
+      setActiveSlideHeight(cur => (cur === undefined ? cur : undefined))
+    }
+
     const applyHeight = (h: number, animate: boolean) => {
+      const rounded = Math.round(h)
+      if (!animate && lastAppliedHeight >= 0 && Math.abs(rounded - lastAppliedHeight) < 1) {
+        return
+      }
+      lastAppliedHeight = rounded
       if (viewport) {
         if (animate && !reducedMotion()) {
           viewport.dataset.heightTransition = 'true'
@@ -100,20 +123,41 @@ export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>(
         } else {
           delete viewport.dataset.heightTransition
         }
-        if (h > 0) viewport.style.setProperty('--swipe-mode-height', `${h}px`)
+        if (rounded > 0) viewport.style.setProperty('--swipe-mode-height', `${rounded}px`)
       }
-      setActiveSlideHeight(h)
+      setActiveSlideHeight(cur => (cur === rounded ? cur : rounded))
     }
-    applyHeight(slide.getBoundingClientRect().height, indexChanged)
-    if (typeof ResizeObserver === 'undefined') {
-      return () => { if (timer !== null) window.clearTimeout(timer) }
+
+    const syncObserverMode = (animateInitial: boolean) => {
+      // On desktop (>= 960px) single-screen mode, CSS controls `.swipe-mode-viewport`
+      // with `height: auto; flex: 1 1 auto;`, so height observation would only cause
+      // redundant reflows & React re-renders during window resizing.
+      if (isDesktopSingleScreen()) {
+        obs?.disconnect()
+        obs = null
+        clearHeightOverride()
+        return
+      }
+      applyHeight(slide.getBoundingClientRect().height, animateInitial)
+      if (typeof ResizeObserver === 'undefined' || obs) return
+      obs = new ResizeObserver(() => {
+        if (heightRaf) window.cancelAnimationFrame(heightRaf)
+        heightRaf = window.requestAnimationFrame(() => {
+          heightRaf = 0
+          if (!isDesktopSingleScreen()) {
+            applyHeight(slide.getBoundingClientRect().height, false)
+          }
+        })
+      })
+      obs.observe(slide)
     }
-    const obs = new ResizeObserver(() => {
-      applyHeight(slide.getBoundingClientRect().height, false)
-    })
-    obs.observe(slide)
+
+    syncObserverMode(indexChanged)
+    const unsubMq = subscribeMediaQuery(DESKTOP_SINGLE_SCREEN_MQ, () => syncObserverMode(false))
     return () => {
-      obs.disconnect()
+      unsubMq()
+      obs?.disconnect()
+      if (heightRaf) window.cancelAnimationFrame(heightRaf)
       if (timer !== null) window.clearTimeout(timer)
     }
   }, [index])
@@ -127,7 +171,9 @@ export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>(
     void animateTrack(-index * step, immediate)
 
     let observedWidth = track.offsetWidth
-    const onResize = () => {
+    let resizeRaf = 0
+    const syncTrackPosition = () => {
+      resizeRaf = 0
       const t = trackRef.current
       if (!t || t.offsetWidth === observedWidth) return
       observedWidth = t.offsetWidth
@@ -138,13 +184,27 @@ export function useSwipeModeTrack<T extends HTMLElement = HTMLDivElement>(
       trackXRef.current = -index * nextStep
       setTrackX(t, trackXRef.current)
     }
+    const onResize = () => {
+      if (typeof requestAnimationFrame === 'function') {
+        if (resizeRaf) window.cancelAnimationFrame(resizeRaf)
+        resizeRaf = window.requestAnimationFrame(syncTrackPosition)
+      } else {
+        syncTrackPosition()
+      }
+    }
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', onResize)
-      return () => window.removeEventListener('resize', onResize)
+      window.addEventListener('resize', onResize, { passive: true })
+      return () => {
+        window.removeEventListener('resize', onResize)
+        if (resizeRaf) window.cancelAnimationFrame(resizeRaf)
+      }
     }
     const obs = new ResizeObserver(onResize)
     obs.observe(track)
-    return () => obs.disconnect()
+    return () => {
+      obs.disconnect()
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf)
+    }
   }, [index, animateTrack])
 
   const isAnimating = useCallback(() => animatingRef.current, [])

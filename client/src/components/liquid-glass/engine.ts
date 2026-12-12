@@ -1819,9 +1819,12 @@ function createEngine(): GlassEngine | null {
   }
   let raf = 0
   let last = 0
+  let windowResizing = false
+  let resizeSettleTimer = 0
+  let resizeSpringSettleTimer = 0
   const frame = (now: number) => {
     raf = 0
-    if (dead) return
+    if (dead || windowResizing) return
     const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
     last = now
     const still = reduced.matches
@@ -2106,9 +2109,32 @@ function createEngine(): GlassEngine | null {
   })
   new MutationObserver(invalidateAll).observe(document.body, { attributes: true, attributeFilter: ['data-theme'], subtree: true })
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
-  window.addEventListener('resize', invalidateAll, { passive: true })
+  const onWindowResize = () => {
+    windowResizing = true
+    if (resizeSettleTimer) clearTimeout(resizeSettleTimer)
+    if (resizeSpringSettleTimer) clearTimeout(resizeSpringSettleTimer)
+    resizeSettleTimer = window.setTimeout(() => {
+      resizeSettleTimer = 0
+      windowResizing = false
+      invalidateAll()
+    }, 140)
+    resizeSpringSettleTimer = window.setTimeout(() => {
+      resizeSpringSettleTimer = 0
+      invalidateAll()
+    }, 420)
+  }
+  window.addEventListener('resize', onWindowResize, { passive: true })
   glCanvas.addEventListener('webglcontextlost', () => {
     dead = true
+    windowResizing = false
+    if (resizeSettleTimer) {
+      clearTimeout(resizeSettleTimer)
+      resizeSettleTimer = 0
+    }
+    if (resizeSpringSettleTimer) {
+      clearTimeout(resizeSpringSettleTimer)
+      resizeSpringSettleTimer = 0
+    }
     for (const v of views) {
       v.lost()
       v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)

@@ -1,4 +1,4 @@
-import type { HTMLAttributes } from 'react'
+import type { HTMLAttributes, Ref } from 'react'
 import SmoothSurface from './SmoothSurface'
 
 // Keep in sync with --app-continuous-radius (16px) in ios-theme.css.
@@ -10,6 +10,7 @@ const PANEL_RADII = {
 interface SmoothPanelProps extends HTMLAttributes<HTMLDivElement> {
   cornerSize?: keyof typeof PANEL_RADII
   surfaceClassName?: string
+  ref?: Ref<HTMLDivElement>
 }
 
 /**
@@ -20,10 +21,12 @@ export default function SmoothPanel({
   className = '',
   cornerSize = 'panel',
   surfaceClassName = '',
+  ref,
   ...props
 }: SmoothPanelProps) {
   return (
     <div
+      ref={ref}
       {...props}
       className={`smooth-panel-shell smooth-panel-${cornerSize} surface-panel ${className}`}
       data-smooth-corners="true"

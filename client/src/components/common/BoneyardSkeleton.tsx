@@ -30,13 +30,18 @@ for (const [path, data] of Object.entries(boneModules)) {
   }
 }
 
+function resolveBreakpointKey(bones: SkeletonResult | ResponsiveBones | undefined, width: number): number | null {
+  if (!bones || width <= 0 || !('breakpoints' in bones)) return null
+  const bps = Object.keys(bones.breakpoints).map(Number).sort((a, b) => a - b)
+  if (bps.length === 0) return null
+  return [...bps].reverse().find(bp => width >= bp) ?? bps[0]
+}
+
 function resolveBreakpoint(bones: SkeletonResult | ResponsiveBones | undefined, width: number): SkeletonResult | null {
   if (!bones || width <= 0) return null
   if (!('breakpoints' in bones)) return bones
-  const bps = Object.keys(bones.breakpoints).map(Number).sort((a, b) => a - b)
-  if (bps.length === 0) return null
-  const match = [...bps].reverse().find(bp => width >= bp) ?? bps[0]
-  return bones.breakpoints[match] ?? null
+  const key = resolveBreakpointKey(bones, width)
+  return key !== null ? (bones.breakpoints[key] ?? null) : null
 }
 
 function extractCardFrames(snap: SkeletonResult | null): CardFrame[] {
@@ -99,17 +104,31 @@ export function Skeleton({
   const [prevLoading, setPrevLoading] = useState(loading)
   const [fading, setFading] = useState(false)
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const onResize = () => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', onResize, { passive: true })
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
   if (prevLoading !== loading) {
     setPrevLoading(loading)
     setFading(prevLoading && !loading)
+    if (loading && typeof window !== 'undefined') {
+      setViewportWidth(window.innerWidth)
+    }
   }
+
+  const isOverlayActive = loading || fading
+  const effectiveBones = initialBones ?? (name ? bonesByName.get(name) : undefined)
+
+  useEffect(() => {
+    if (!isOverlayActive || typeof window === 'undefined') return
+    let lastKey = resolveBreakpointKey(effectiveBones, window.innerWidth)
+    const onResize = () => {
+      const nextWidth = window.innerWidth
+      const nextKey = resolveBreakpointKey(effectiveBones, nextWidth)
+      if (nextKey !== lastKey) {
+        lastKey = nextKey
+        setViewportWidth(nextWidth)
+      }
+    }
+    window.addEventListener('resize', onResize, { passive: true })
+    return () => window.removeEventListener('resize', onResize)
+  }, [isOverlayActive, effectiveBones])
 
   useEffect(() => {
     if (!fading) return
@@ -117,12 +136,14 @@ export function Skeleton({
     return () => window.clearTimeout(timer)
   }, [fading])
 
-  const effectiveBones = initialBones ?? (name ? bonesByName.get(name) : undefined)
   const activeSnap = useMemo(
-    () => resolveBreakpoint(effectiveBones, viewportWidth),
-    [effectiveBones, viewportWidth],
+    () => (isOverlayActive ? resolveBreakpoint(effectiveBones, viewportWidth) : null),
+    [isOverlayActive, effectiveBones, viewportWidth],
   )
-  const cardFrames = useMemo(() => extractCardFrames(activeSnap), [activeSnap])
+  const cardFrames = useMemo(
+    () => (isOverlayActive ? extractCardFrames(activeSnap) : []),
+    [isOverlayActive, activeSnap],
+  )
 
   if (isBoneyardBuildMode()) {
     return (

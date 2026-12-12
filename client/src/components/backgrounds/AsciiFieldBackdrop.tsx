@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react'
+import { isWindowResizing, subscribeWindowResizing } from '@/lib/spring'
 import './AsciiBackdrop.css'
 
 const CELL = 10
 const FIELD_SEED = 3
+const ALPHA_BUCKETS = 8
 const BAYER_4X4 = [
   0 / 16, 8 / 16, 2 / 16, 10 / 16,
   12 / 16, 4 / 16, 14 / 16, 6 / 16,
@@ -55,13 +57,17 @@ function paintHalftoneField(canvas: HTMLCanvasElement, host: HTMLElement, ink: r
   const halfW = width / 2, halfH = height / 2
   const aspect = width / height
   const TAU = Math.PI * 2
-  const multiInk = ink.length > 1
+  const inkCount = ink.length
+  const multiInk = inkCount > 1
   // Classic 45-degree monochrome print halftone screen angle.
   const cosA = Math.SQRT1_2
   const sinA = Math.SQRT1_2
   const maxStep = Math.ceil(((width + height) * 0.5 * Math.SQRT1_2) / CELL) + 1
 
-  if (!multiInk) ctx.fillStyle = ink[0]!
+  // Batch dots into quantized (ink, alpha) buckets so we issue ~8 ctx.fill()
+  // calls instead of ~14,000 individual draw calls on the main thread.
+  const bucketCount = inkCount * ALPHA_BUCKETS
+  const buckets: number[][] = Array.from({ length: bucketCount }, () => [])
 
   for (let gy = -maxStep; gy <= maxStep; gy++) {
     const vCoord = gy * CELL
@@ -82,12 +88,27 @@ function paintHalftoneField(canvas: HTMLCanvasElement, host: HTMLElement, ink: r
       if (v < 0.24 && v * 4.2 < threshold) continue
 
       const radius = 0.65 + Math.pow(v, 1.15) * 2.05
-      ctx.globalAlpha = 0.22 + 0.78 * v
-      if (multiInk) {
-        ctx.fillStyle = ink[Math.min(ink.length - 1, Math.round(v * (ink.length - 1)))]!
-      }
+      const alphaIdx = Math.min(ALPHA_BUCKETS - 1, Math.floor(v * ALPHA_BUCKETS))
+      const inkIdx = multiInk ? Math.min(inkCount - 1, Math.round(v * (inkCount - 1))) : 0
+      buckets[inkIdx * ALPHA_BUCKETS + alphaIdx]!.push(x, y, radius)
+    }
+  }
+
+  for (let inkIdx = 0; inkIdx < inkCount; inkIdx++) {
+    ctx.fillStyle = ink[inkIdx]!
+    for (let alphaIdx = 0; alphaIdx < ALPHA_BUCKETS; alphaIdx++) {
+      const pts = buckets[inkIdx * ALPHA_BUCKETS + alphaIdx]!
+      if (pts.length === 0) continue
+      const vMid = (alphaIdx + 0.5) / ALPHA_BUCKETS
+      ctx.globalAlpha = 0.22 + 0.78 * vMid
       ctx.beginPath()
-      ctx.arc(x, y, radius, 0, TAU)
+      for (let i = 0; i < pts.length; i += 3) {
+        const x = pts[i]!
+        const y = pts[i + 1]!
+        const r = pts[i + 2]!
+        ctx.moveTo(x + r, y)
+        ctx.arc(x, y, r, 0, TAU)
+      }
       ctx.fill()
     }
   }
@@ -109,16 +130,46 @@ export default function AsciiFieldBackdrop({ color, colors, background, classNam
     const canvas = canvasRef.current, host = canvas?.parentElement
     if (!canvas || !host) return
     let frame = 0, timer = 0
-    const paint = () => {
-      if (host.clientWidth < 2 || host.clientHeight < 2) return
+    let paintedW = -1, paintedH = -1
+    let pendingResizePaint = false
+
+    const paint = (force = false) => {
+      const w = host.clientWidth, h = host.clientHeight
+      if (w < 2 || h < 2) return
+      if (!force && paintedW > 0 && Math.abs(w - paintedW) < 4 && Math.abs(h - paintedH) < 4) return
+      paintedW = w
+      paintedH = h
+      pendingResizePaint = false
       paintHalftoneField(canvas, host, ink, FIELD_SEED)
     }
-    const paintSoon = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(paint) }
-    const paintSettled = () => { clearTimeout(timer); timer = window.setTimeout(paintSoon, 140) }
-    paintSoon()
+
+    const paintSoon = (force = false) => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => paint(force))
+    }
+
+    const paintSettled = () => {
+      pendingResizePaint = true
+      clearTimeout(timer)
+      if (isWindowResizing()) return
+      timer = window.setTimeout(() => paintSoon(false), 180)
+    }
+
+    paintSoon(true)
     const obs = typeof ResizeObserver === 'function' ? new ResizeObserver(paintSettled) : null
     obs?.observe(host)
-    return () => { cancelAnimationFrame(frame); clearTimeout(timer); obs?.disconnect() }
+    const unsubResize = subscribeWindowResizing(() => {
+      if (!isWindowResizing() && pendingResizePaint) {
+        clearTimeout(timer)
+        timer = window.setTimeout(() => paintSoon(false), 60)
+      }
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      obs?.disconnect()
+      unsubResize()
+    }
   }, [ink])
 
   const style: CSSProperties = {}

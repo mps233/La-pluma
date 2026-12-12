@@ -1,13 +1,14 @@
-import type { ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import CjkText from './CjkText'
 import SmoothSurface from './SmoothSurface'
 
-interface CardProps {
+interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   children: ReactNode
   className?: string
   smoothCorners?: boolean
   smoothRadius?: number
   padding?: 'default' | 'none'
+  ref?: Ref<HTMLDivElement>
 }
 
 interface CardHeaderProps {
@@ -35,6 +36,8 @@ export function Card({
   smoothCorners = false,
   smoothRadius,
   padding = 'default',
+  ref,
+  ...rest
 }: CardProps) {
   const flushClass = padding === 'none' ? ' app-card-flush' : ''
   const cardClassName = `app-card surface-panel${flushClass}${className ? ` ${className}` : ''}`
@@ -44,6 +47,8 @@ export function Card({
 
   return (
     <div
+      ref={ref}
+      {...rest}
       className={cardClassName}
       data-smooth-corners={smoothCorners ? 'true' : undefined}
     >
