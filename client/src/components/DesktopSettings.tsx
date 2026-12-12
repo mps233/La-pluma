@@ -3,7 +3,7 @@ import { Bell, FolderOpen, HardDrive, PlayCircle, ShieldCheck } from '@/icons'
 import { Button, Card, CardContent, CardHeader, Switch } from './common'
 import { Skeleton } from './common/BoneyardSkeleton'
 import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
-import SmoothCollapse from './common/SmoothCollapse'
+import { SpringCard, SpringPresence } from '@/components/motion'
 import { desktopBridge, isDesktopRuntime, type DesktopAppInfo } from '@/desktop/bridge'
 
 const DESKTOP_INFO_FIXTURE: DesktopAppInfo = {
@@ -17,10 +17,10 @@ function renderDesktopInfoGrid(appInfo: DesktopAppInfo) {
   return (
     <div className="grid gap-2 text-sm sm:grid-cols-3">
       {([['版本', appInfo.version, false, true], ['平台', appInfo.platform, false, false], ['数据目录', appInfo.userData, true, false]] as const).map(([label, val, trunc, tabular]) => (
-        <div key={label} className={`surface-soft min-h-[3.5rem] rounded-[var(--app-radius-md)] px-3 py-2${trunc ? ' truncate' : ''}`} title={trunc ? val : undefined}>
+        <SpringCard key={label} className={`surface-soft min-h-[3.5rem] rounded-[var(--app-radius-md)] px-3 py-2${trunc ? ' truncate' : ''}`} title={trunc ? val : undefined}>
           <div className="text-xs text-tertiary">{label}</div>
           <div className={`${trunc ? 'truncate ' : ''}${tabular ? 'tabular-nums ' : ''}text-primary`}>{val}</div>
-        </div>
+        </SpringCard>
       ))}
     </div>
   )
@@ -76,7 +76,7 @@ export default function DesktopSettings() {
           <Button variant="outline" onClick={() => choose('maa')} disabled={busy !== null} icon={<ShieldCheck size={16} aria-hidden="true" />}>选择 MAA CLI</Button>
           <Button variant="ghost" onClick={() => run('测试通知', async () => { await desktopBridge.notify('La Pluma', '桌面通知已启用'); setMessage('已发送桌面通知') })} disabled={busy !== null} icon={<Bell size={16} aria-hidden="true" />}>测试通知</Button>
         </div>
-        <SmoothCollapse open={Boolean(selected)}>
+        <SpringPresence show={Boolean(selected)} preset="collapse">
           {selected && (
             <div className="surface-soft flex flex-wrap items-center gap-2 rounded-[var(--app-radius-md)] px-3 py-2 text-xs">
               <span className="text-tertiary">{selected.kind.toUpperCase()}</span>
@@ -84,7 +84,7 @@ export default function DesktopSettings() {
               <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(selected.path).then(() => setMessage('路径已复制')).catch(() => setMessage('剪贴板不可用，请手动选择路径'))}>复制</Button>
             </div>
           )}
-        </SmoothCollapse>
+        </SpringPresence>
         <div className="flex items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3">
           <div>
             <div className="text-sm text-primary">登录时启动 La Pluma</div>

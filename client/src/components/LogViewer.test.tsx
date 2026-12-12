@@ -17,13 +17,23 @@ const mocks = vi.hoisted(() => ({
 vi.mock('framer-motion', async () => {
   const React = await import('react')
   type MotionTestProps = Record<string, unknown> & { children?: ReactNode }
-  const MotionDiv = React.forwardRef<HTMLDivElement, MotionTestProps>(
+  const motionComponent = (tag: string) => React.forwardRef<HTMLElement, MotionTestProps>(
     ({ children, initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props }, ref) =>
-      React.createElement('div', { ...props, ref }, children as ReactNode),
+      React.createElement(tag, { ...props, ref }, children as ReactNode),
   )
   return {
     AnimatePresence: ({ children }: { children: ReactNode }) => children,
-    motion: { div: MotionDiv },
+    LayoutGroup: ({ children }: { children?: ReactNode }) => children,
+    MotionConfig: ({ children }: { children?: ReactNode }) => children,
+    motion: {
+      div: motionComponent('div'),
+      span: motionComponent('span'),
+      section: motionComponent('section'),
+      aside: motionComponent('aside'),
+      nav: motionComponent('nav'),
+      header: motionComponent('header'),
+      footer: motionComponent('footer'),
+    },
     useReducedMotion: () => true,
   }
 })

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Copy, KeyRound } from '@/icons'
 import { Button, Card, CardContent, CardHeader, Input } from './common'
-import SmoothCollapse from './common/SmoothCollapse'
+import { SpringPresence } from '@/components/motion'
 import { desktopBridge, isDesktopRuntime } from '@/desktop/bridge'
 import { TOKEN_CHANGED_EVENT, clearAccessToken, readAccessToken, writeAccessToken } from '@/utils/accessToken'
 
@@ -74,9 +74,9 @@ export default function AccessTokenSettings() {
         <p className="text-sm text-secondary">
           {desktop ? '桌面端和服务端共用此令牌。修改后当前窗口会自动切换，手机 PWA 或其他浏览器需要使用新令牌。' : '手机 PWA 或远程访问要求令牌时，在这里输入一次即可。令牌只保存在当前浏览器。'}
         </p>
-        <SmoothCollapse open={desktop && desktopLocked}>
+        <SpringPresence show={desktop && desktopLocked} preset="collapse">
           <p className="text-sm text-secondary">访问令牌由环境变量 LA_PLUMA_TOKEN 设置，应用内修改不会生效。</p>
-        </SmoothCollapse>
+        </SpringPresence>
         <form className="space-y-4" autoComplete="off" onSubmit={e => { e.preventDefault(); void handleSubmit() }}>
           <Input
             label="访问令牌" name="la-pluma-access-token" type="password"

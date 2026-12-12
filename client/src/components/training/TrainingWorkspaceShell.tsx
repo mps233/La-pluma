@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode, Ref, RefObject } from 'react'
 import { GraduationCap } from '@/icons'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
+import { SpringCard, SpringLayoutGroup, SpringReflow } from '@/components/motion'
 import { Button, Card, CjkText, TruncatedText } from '../common'
 
 export interface TrainingWorkspaceLayoutProps {
@@ -39,46 +40,48 @@ export function TrainingWorkspaceLayout({
   queueBody,
 }: TrainingWorkspaceLayoutProps) {
   return (
-    <div className="training-workspace-grid grid grid-cols-1 items-start gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1fr)_minmax(17.5rem,21rem)] xl:grid-cols-[minmax(0,1fr)_minmax(21rem,25rem)]">
-      <section className="training-operator-column flex min-w-0 flex-col gap-[var(--app-space-section)]" aria-labelledby={catalogTitleId}>
-        <div className="training-operator-header flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h2 id={catalogTitleId} className="text-base font-semibold text-primary"><CjkText>{catalogTitle}</CjkText></h2>
-            <p className="text-xs text-secondary">{catalogSubtitle}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {catalogHeaderExtra}
-            <div className="min-w-[6.5rem] rounded-full px-3 py-1 text-center text-xs font-medium tabular-nums text-tertiary surface-soft">
-              {catalogCountText}
+    <SpringLayoutGroup id={catalogTitleId}>
+      <div className="training-workspace-grid grid grid-cols-1 items-start gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1fr)_minmax(17.5rem,21rem)] xl:grid-cols-[minmax(0,1fr)_minmax(21rem,25rem)]">
+        <SpringReflow as="section" className="training-operator-column flex min-w-0 flex-col gap-[var(--app-space-section)]" aria-labelledby={catalogTitleId}>
+          <div className="training-operator-header flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 id={catalogTitleId} className="text-base font-semibold text-primary"><CjkText>{catalogTitle}</CjkText></h2>
+              <p className="text-xs text-secondary">{catalogSubtitle}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {catalogHeaderExtra}
+              <div className="min-w-[6.5rem] rounded-full px-3 py-1 text-center text-xs font-medium tabular-nums text-tertiary surface-soft">
+                {catalogCountText}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div ref={filterBarRef} className={`training-filters grid gap-2 ${filterBarClassName}`}>
-          {filterBar}
-        </div>
+          <SpringReflow ref={filterBarRef} className={`training-filters grid gap-2 ${filterBarClassName}`}>
+            {filterBar}
+          </SpringReflow>
 
-        <div className="training-catalog-scroll app-single-screen-scroll app-scroll-stable">
-          {catalogContent}
-        </div>
-      </section>
-
-      <aside className="training-queue-column min-w-0">
-        <Card smoothCorners padding="none" className="training-queue-card">
-          <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-3">
-            <div className="flex items-center gap-2">
-              {queueIcon}
-              <h2 className="text-sm font-bold text-primary"><CjkText>{queueTitle}</CjkText></h2>
-            </div>
-            <span className={`min-w-[4.5rem] rounded-full px-2.5 py-1 text-center text-xs font-semibold ${queueBadgeClassName}`}>
-              {queueBadgeText}
-            </span>
+          <div className="training-catalog-scroll app-single-screen-scroll app-scroll-stable">
+            {catalogContent}
           </div>
-          {queueBanner}
-          {queueBody}
-        </Card>
-      </aside>
-    </div>
+        </SpringReflow>
+
+        <SpringCard className="training-queue-column min-w-0" role="complementary" aria-label={queueTitle}>
+          <Card smoothCorners padding="none" className="training-queue-card">
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] px-4 py-3">
+              <div className="flex items-center gap-2">
+                {queueIcon}
+                <h2 className="text-sm font-bold text-primary"><CjkText>{queueTitle}</CjkText></h2>
+              </div>
+              <span className={`min-w-[4.5rem] rounded-full px-2.5 py-1 text-center text-xs font-semibold ${queueBadgeClassName}`}>
+                {queueBadgeText}
+              </span>
+            </div>
+            {queueBanner}
+            {queueBody}
+          </Card>
+        </SpringCard>
+      </div>
+    </SpringLayoutGroup>
   )
 }
 
