@@ -4,8 +4,7 @@ import { getItemIconUrl } from '../services/api'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import type { DropRecordsProps } from '@/types/components'
 import { Button, Card, EmptyState, CjkText } from './common'
-import { Skeleton } from './common/BoneyardSkeleton'
-import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
+import { DropRecordsSkeleton, SkeletonGate } from '@/components/skeleton'
 import { SpringCard, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import StatisticsSummary from './StatisticsSummary'
@@ -24,35 +23,17 @@ function ErrorBanner({ title, description, onRetry }: { title: string; descripti
   )
 }
 
-const DROP_STATISTICS_FIXTURE: NonNullable<DropRecordsProps['dropStatistics']> = {
-  total: { sanity: 540, battles: 30, medicine: 2, stone: 0 },
-  items: {
-    '固源岩': { count: 28 },
-    '异铁': { count: 16 },
-    '酮凝集': { count: 12 },
-    '聚酸酯': { count: 10 },
-    '糖': { count: 9 },
-    '装置': { count: 6 },
-  },
-  stages: {
-    '1-7': { battles: 18, sanity: 108, items: { '固源岩': 22 } },
-    'HD-7': { battles: 12, sanity: 216, items: { '异铁': 16, '酮凝集': 12 } },
-  },
-  dateRange: { start: '2026-12-03', end: '2026-12-10', days: 7 },
-}
-
 export default function DropRecords({
   dropStatistics, dropDays, setDropDays, onRefresh, isLoading = false, error = null,
 }: DropRecordsProps & { isLoading?: boolean; error?: string | null }) {
   useItemIconCacheVersion()
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({})
-  const isBoneyardBuild = isBoneyardBuildMode()
   const isInitialLoading = isLoading && !dropStatistics && !error
 
-  if (!isBoneyardBuild && error && !dropStatistics) {
+  if (error && !dropStatistics) {
     return <Card smoothCorners padding="none" className="drop-records-panel"><div className="drop-records-panel-content"><ErrorBanner title="掉落记录读取失败" description={error} onRetry={onRefresh} /></div></Card>
   }
-  if (!isBoneyardBuild && !dropStatistics && !isInitialLoading) {
+  if (!dropStatistics && !isInitialLoading) {
     return (
       <Card smoothCorners padding="none" className="drop-records-panel">
         <div className="drop-records-panel-content">
@@ -209,14 +190,14 @@ export default function DropRecords({
   return (
     <div className="flex min-h-0 flex-1 flex-col min-w-0">
       {isInitialLoading && <span role="status" className="sr-only">正在读取掉落记录...</span>}
-      <Skeleton
-        name="drop-records"
+      <SkeletonGate
         loading={isInitialLoading}
-        className="boneyard-fill"
-        fixture={renderRecords(DROP_STATISTICS_FIXTURE)}
+        fill
+        skeleton={<DropRecordsSkeleton />}
+        label="正在读取掉落记录"
       >
         {dropStatistics ? renderRecords(dropStatistics) : null}
-      </Skeleton>
+      </SkeletonGate>
     </div>
   )
 }

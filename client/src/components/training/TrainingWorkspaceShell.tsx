@@ -99,25 +99,6 @@ export function TrainingOperatorGrid({
   )
 }
 
-export function TrainingOperatorGridSkeleton({
-  badgeSample = '精二 · 3 技能',
-}: {
-  badgeSample?: string
-}) {
-  return (
-    <div className="training-operator-grid grid grid-cols-3 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-      {Array.from({ length: 9 }, (_, idx) => (
-        <div key={idx} className="flex min-h-36 flex-col items-center rounded-2xl p-2.5 text-center surface-panel sm:min-h-44 sm:p-3">
-          <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl surface-soft sm:h-16 sm:w-16 sm:rounded-2xl" />
-          <span className="mt-2 w-full truncate text-[13px] font-semibold text-primary sm:mt-3 sm:text-sm">干员名称</span>
-          <span className="mt-0.5 text-[11px] tabular-nums text-tertiary sm:mt-1 sm:text-xs">医疗 · 6★</span>
-          <span className="mt-1.5 max-w-full truncate rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums brand-chip sm:mt-2 sm:px-2 sm:text-xs">{badgeSample}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export interface TrainingOperatorCardProps {
   operatorId?: string
   name: string

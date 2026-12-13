@@ -1,17 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Bell, FolderOpen, HardDrive, PlayCircle, ShieldCheck } from '@/icons'
 import { Button, Card, CardContent, CardHeader, Switch } from './common'
-import { Skeleton } from './common/BoneyardSkeleton'
-import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
+import { DesktopAppInfoSkeleton, SkeletonGate } from '@/components/skeleton'
 import { SpringCard, SpringPresence } from '@/components/motion'
 import { desktopBridge, isDesktopRuntime, type DesktopAppInfo } from '@/desktop/bridge'
-
-const DESKTOP_INFO_FIXTURE: DesktopAppInfo = {
-  name: 'La Pluma',
-  version: '1.0.0',
-  platform: 'darwin',
-  userData: '/Users/doctor/Library/Application Support/La Pluma',
-}
 
 function renderDesktopInfoGrid(appInfo: DesktopAppInfo) {
   return (
@@ -42,7 +34,7 @@ export default function DesktopSettings() {
     return () => { cancelled = true }
   }, [])
 
-  if (!isDesktopRuntime() && !isBoneyardBuildMode()) return null
+  if (!isDesktopRuntime()) return null
 
   const run = async (label: string, action: () => Promise<void>) => {
     if (busy) return
@@ -62,13 +54,13 @@ export default function DesktopSettings() {
       <CardHeader title="桌面" actions={<span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">native shell</span>} />
       <CardContent className="space-y-4">
         <p className="text-sm text-secondary">托盘、原生文件选择、系统通知与开机自启由桌面外壳提供，Web/PWA 构建不显示这些选项。</p>
-        <Skeleton
-          name="desktop-app-info"
+        <SkeletonGate
           loading={!info}
-          fixture={renderDesktopInfoGrid(DESKTOP_INFO_FIXTURE)}
+          skeleton={<DesktopAppInfoSkeleton />}
+          label="正在读取桌面信息"
         >
           {info ? renderDesktopInfoGrid(info) : null}
-        </Skeleton>
+        </SkeletonGate>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => run('打开数据目录', async () => { await desktopBridge.openDataDir() })} disabled={busy !== null} icon={<FolderOpen size={16} aria-hidden="true" />}>打开数据目录</Button>
           <Button variant="outline" onClick={() => run('打开日志目录', async () => { await desktopBridge.openLogs() })} disabled={busy !== null} icon={<HardDrive size={16} aria-hidden="true" />}>打开日志目录</Button>

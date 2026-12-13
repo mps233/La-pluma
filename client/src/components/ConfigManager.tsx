@@ -3,7 +3,7 @@ import { maaApi } from '../services/api'
 import { GlassSegmented } from '@/components/glass'
 import { Cable, Clock3, Compass, Download, FolderOpen, LockKeyhole, MonitorSmartphone, RefreshCw, RotateCcw, Save, Search } from '@/icons'
 import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Checkbox, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
-import { Skeleton } from './common/BoneyardSkeleton'
+import { ConfigVersionSkeleton, SkeletonGate } from '@/components/skeleton'
 import { SpringCard, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore } from '@/state'
@@ -742,16 +742,11 @@ export default function ConfigManager() {
                   <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MaaCore</h3>
-                      <Skeleton
-                        name="config-core-version"
+                      <SkeletonGate
                         loading={!versionInfo}
                         className="inline-flex min-h-6 items-center"
-                        fixture={(
-                          <span className="inline-flex items-center gap-2">
-                            <span className="text-sm tabular-nums brand-text">v5.14.0</span>
-                            <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">正式版</span>
-                          </span>
-                        )}
+                        skeleton={<ConfigVersionSkeleton variant="core" />}
+                        label="正在读取 MaaCore 版本"
                       >
                         {versionInfo ? (
                           <span className="inline-flex items-center gap-2">
@@ -761,20 +756,15 @@ export default function ConfigManager() {
                             </span>
                           </span>
                         ) : null}
-                      </Skeleton>
+                      </SkeletonGate>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-secondary">核心组件与游戏资源</p>
                     <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2 text-xs">
-                      <Skeleton
-                        name="config-resource-status"
+                      <SkeletonGate
                         loading={!versionInfo}
                         className="inline-flex min-h-6 items-center"
-                        fixture={(
-                          <span className="inline-flex flex-wrap items-center gap-2">
-                            <span className="tabular-nums text-tertiary">资源更新：2026/12/10 04:00:00</span>
-                            <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 font-medium">资源正常</span>
-                          </span>
-                        )}
+                        skeleton={<ConfigVersionSkeleton variant="resource" />}
+                        label="正在读取资源状态"
                       >
                         {versionInfo?.resource ? (
                           <span className="inline-flex flex-wrap items-center gap-2">
@@ -786,7 +776,7 @@ export default function ConfigManager() {
                             </span>
                           </span>
                         ) : null}
-                      </Skeleton>
+                      </SkeletonGate>
                     </div>
                     <SpringPresence show={Boolean(versionInfo?.resource && versionInfo.resource.status !== 'current')} preset="collapse">
                       {versionInfo?.resource && versionInfo.resource.status !== 'current' && (
@@ -803,14 +793,14 @@ export default function ConfigManager() {
                   <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MAA CLI</h3>
-                      <Skeleton
-                        name="config-cli-version"
+                      <SkeletonGate
                         loading={!versionInfo}
                         className="inline-flex min-h-5 items-center"
-                        fixture={<span className="min-w-[3.5rem] text-sm tabular-nums brand-text">v0.5.9</span>}
+                        skeleton={<ConfigVersionSkeleton variant="cli" />}
+                        label="正在读取 MAA CLI 版本"
                       >
                         {versionInfo ? <span className="min-w-[3.5rem] text-sm tabular-nums brand-text">{versionInfo.cli}</span> : null}
-                      </Skeleton>
+                      </SkeletonGate>
                       <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">正式版</span>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-secondary">命令行工具与任务运行入口</p>
