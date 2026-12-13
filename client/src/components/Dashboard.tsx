@@ -4,8 +4,7 @@ import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, PackageOpen, P
 import { getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import Icons from './Icons'
 import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText, ActivityIndicator } from './common'
-import { Skeleton } from './common/BoneyardSkeleton'
-import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
+import { DashboardPageSkeleton, DeviceTelemetryStripSkeleton, SkeletonGate } from '@/components/skeleton'
 import { GlassActionButton, GlassButton } from '@/components/glass'
 import {
   SpringCard,
@@ -25,7 +24,7 @@ import { formatExecutionSummary, getExecutionLastTask } from '../utils/execution
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useShallow } from 'zustand/react/shallow'
-import { useDashboardStore, useMasteryStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DeviceStats } from '@/state'
+import { useDashboardStore, useMasteryStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot } from '@/state'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
 import type { StatusMessageType } from '../utils/statusMessage'
@@ -33,18 +32,6 @@ import { asRecordArray, asStageSummaryArray, firstString, isRecord, isValidActiv
 
 const OnboardingDialog = lazy(() => import('./OnboardingDialog'))
 export const DASHBOARD_REFRESH_INTERVAL_MS = 5 * 60 * 1000
-const DEVICE_TELEMETRY_FIXTURE: DeviceStats = {
-  cpuPct: 32,
-  load1m: 1.4,
-  memPct: 58,
-  memUsed: '9.2 GB',
-  memTotal: '16 GB',
-  diskPct: 44,
-  diskUsed: '220 GB',
-  diskTotal: '500 GB',
-  temp: 44,
-}
-const DEVICE_TEMP_FIXTURE = [41, 42, 43, 44]
 const DASHBOARD_REFLOW_QUERIES = [
   '(min-height: 1080px) and (max-aspect-ratio: 11/10)',
   '(min-height: 1440px) and (max-aspect-ratio: 4/5)',
@@ -190,7 +177,7 @@ export default function Dashboard() {
   const [deviceStatsSettled, setDeviceStatsSettled] = useState(() => deviceStats !== null)
   const activityBtnRef = useRef<HTMLButtonElement>(null)
   const activityBtnWidthRef = useRef<number | null>(null)
-  const [onboardingOpen, setOnboardingOpen] = useState(() => !isBoneyardBuildMode() && !hasSeenOnboarding())
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding())
   const [onboardingLoaded] = useState(onboardingOpen)
   const closeOnboarding = useCallback(() => { markOnboardingSeen(); setOnboardingOpen(false) }, [])
 
@@ -538,16 +525,16 @@ export default function Dashboard() {
               <SpringCard ref={flowPreviewRef} className="dashboard-flow-preview-slot min-w-0" layoutDependency={reflowKey}><DashboardPreviewEntry /></SpringCard>
             </div>
 
-            <SpringPresence show={Boolean(deviceStats) || !deviceStatsSettled || isBoneyardBuildMode()} preset="collapse" spring="collapse" className="dashboard-device-slot" presenceKey="dashboard-device-slot">
-              <Skeleton
-                name="dashboard-device-strip"
+            <SpringPresence show={Boolean(deviceStats) || !deviceStatsSettled} preset="collapse" spring="collapse" className="dashboard-device-slot" presenceKey="dashboard-device-slot">
+              <SkeletonGate
                 loading={!deviceStats && !deviceStatsSettled}
-                fixture={<DeviceTelemetryStrip stats={DEVICE_TELEMETRY_FIXTURE} temperatureHistory={DEVICE_TEMP_FIXTURE} />}
+                skeleton={<DeviceTelemetryStripSkeleton />}
+                label="正在加载设备状态"
               >
                 {deviceStats ? (
                   <DeviceTelemetryStrip stats={deviceStats} temperatureHistory={temperatureHistory} />
                 ) : null}
-              </Skeleton>
+              </SkeletonGate>
             </SpringPresence>
           </div>
 
@@ -581,13 +568,13 @@ export default function Dashboard() {
   )
 
   return (
-    <Skeleton
-      name="page-dashboard"
+    <SkeletonGate
       loading={!hasLoaded}
+      skeleton={<DashboardPageSkeleton />}
       className="min-w-0"
-      fixture={dashboardContent}
+      label="正在加载控制台"
     >
       {hasLoaded ? dashboardContent : null}
-    </Skeleton>
+    </SkeletonGate>
   )
 }

@@ -1,6 +1,6 @@
 import React, { Activity, lazy, useEffect, useState } from 'react'
 import { MotionConfig } from 'framer-motion'
-import { BoneSuspense } from './components/common/BoneyardSkeleton'
+import { PageSkeletonSuspense } from '@/components/skeleton'
 import { SPRING_SHELL } from './components/shellMotion'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
@@ -100,9 +100,9 @@ function VisitedWorkspaces({ activeTab }: { activeTab: string }) {
         {id === 'dashboard' ? (
           <Component />
         ) : (
-          <BoneSuspense name={`page-${id}`}>
+          <PageSkeletonSuspense pageId={id}>
             <Component />
-          </BoneSuspense>
+          </PageSkeletonSuspense>
         )}
       </PageErrorBoundary>
     ))

@@ -66,7 +66,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .app-activity-indicator-fallback { animation: none !important; }
-  [data-boneyard-bone] { animation: none !important; }
   .app-card, .app-glass-button, .app-glass-icon-button, .theme-toggle-btn, .surface-panel-hover { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }
 html[data-window-resizing='true'] :is(.app-card, .surface-panel, .surface-panel-hover, .app-card-smooth-surface, .smooth-panel-surface, .swipe-mode-viewport) { transition: none !important; }
@@ -75,16 +74,6 @@ html[data-window-resizing='true'] :is(.status-border-beam.is-active::after, .flo
 html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host { -webkit-mask-image: none !important; mask-image: none !important; }
 .app-loading > .app-activity-indicator { color: var(--app-accent-strong) !important; }
 .maa-item-icon { clip-path: circle(50%); }
-.boneyard-skeleton-host { isolation: isolate; }
-.boneyard-fill, .boneyard-fill > [data-boneyard], .boneyard-fill > [data-boneyard] > [data-boneyard-content] { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
-.boneyard-shrink, .boneyard-shrink > [data-boneyard], .boneyard-shrink > [data-boneyard] > [data-boneyard-content] { display: flex; flex: 0 1 auto; min-height: 0; flex-direction: column; }
-.boneyard-cards-layer { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: 1; transition: opacity var(--app-duration-base) var(--app-ease-standard); }
-.boneyard-cards-layer.is-fading { opacity: 0; }
-.boneyard-card-frame { position: absolute; box-sizing: border-box; background: var(--app-surface); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 58%, transparent), inset 0 0 0 1px var(--app-border), var(--app-shadow-card); }
-html.dark .boneyard-card-frame { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 7%, transparent), inset 0 0 0 1px var(--app-border), var(--app-shadow-card); }
-.boneyard-card-frame.is-pill { background: color-mix(in srgb, var(--app-surface-muted) 72%, transparent); box-shadow: inset 0 0 0 1px var(--app-border); }
-[data-boneyard-overlay] { z-index: 1; }
-[data-boneyard-bone] { box-sizing: border-box; border: 1.5px solid transparent; background-clip: padding-box; }
 @media (prefers-reduced-transparency: reduce) {
   :root { --app-surface: var(--la-white); --app-surface-muted: var(--la-gray-50); }
   html.dark { --app-surface: var(--la-slate-900); --app-surface-muted: var(--la-slate-850); }
@@ -1894,10 +1883,6 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
   .la-pluma-app .la-pluma-content > .skel-page-host > .app-page,
   .la-pluma-app .la-pluma-content > .skel-host,
   .la-pluma-app .la-pluma-content > .skel-host > .app-page,
-  .la-pluma-app .la-pluma-content > .boneyard-skeleton-host,
-  .la-pluma-app .la-pluma-content > .boneyard-skeleton-host > [data-boneyard],
-  .la-pluma-app .la-pluma-content > .boneyard-skeleton-host > [data-boneyard] > [data-boneyard-content],
-  .la-pluma-app .la-pluma-content > .boneyard-skeleton-host > [data-boneyard] > [data-boneyard-content] > .app-page,
   .la-pluma-app .la-pluma-content .app-page > .app-stack-section { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; }
   .la-pluma-app .la-pluma-content .swipe-mode-viewport { display: flex; flex: 1 1 auto; height: auto; min-height: 0; flex-direction: column; transition: none; }
   .la-pluma-app .la-pluma-content .swipe-mode-track { flex: 1 1 auto; height: 100%; min-height: 0; align-items: stretch; }

@@ -2,7 +2,6 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/glisse-layer'
 import './index.css'
-import './bones/registry'
 import App from './App.tsx'
 
 // An installed PWA is a fixed-scale console. The CSS touch-action blocks

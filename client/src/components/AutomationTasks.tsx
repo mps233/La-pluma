@@ -9,7 +9,7 @@ import Icons from './Icons'
 import NotificationSettings from './NotificationSettings'
 import { EmptyState, PageHeader, Button, IconButton, Input, SmoothPanel, Switch, CjkText, TruncatedText, Select } from './common'
 import { Modal } from './common/Modal'
-import { Skeleton } from './common/BoneyardSkeleton'
+import { AutomationEditorSkeleton, AutomationSequenceSkeleton, SkeletonGate } from '@/components/skeleton'
 import { CheckboxField, GlassSelectWithFill } from '@/components/common/fields'
 import { GlassDateReel } from '@/components/glass'
 import {
@@ -1315,31 +1315,11 @@ export default function AutomationTasks() {
                   <span className="sr-only" aria-live="polite">{sortAnnouncement}</span>
                 </div>
 
-                <Skeleton
-                  name="automation-sequence"
+                <SkeletonGate
                   loading={!taskFlowLoaded && !taskFlow.length}
-                  className="boneyard-shrink"
-                  fixture={(
-                    <div className="automation-sequence-list">
-                      {AVAILABLE_TASKS.slice(0, 5).map((task, idx) => (
-                        <div key={task.id} className="automation-sequence-item">
-                          <span className="automation-sequence-drag min-h-11 min-w-11" aria-hidden="true"><GripVertical size={18} strokeWidth={1.8} /></span>
-                          <div className="automation-sequence-select">
-                            <span className="automation-sequence-node">{task.icon}</span>
-                            <span className="automation-sequence-copy">
-                              <span className="automation-sequence-title-row">
-                                <strong>{task.name}</strong>
-                                <span className="automation-sequence-step">{String(idx + 1).padStart(2, '0')}</span>
-                              </span>
-                              <small>{task.description}</small>
-                            </span>
-                          </div>
-                          <span className="automation-sequence-enabled"><Switch compact checked onChange={() => {}} label={task.name} /></span>
-                          <span className="automation-sequence-delete min-h-11 min-w-11" aria-hidden="true"><Trash2 size={14} strokeWidth={1.9} /></span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  skeleton={<AutomationSequenceSkeleton />}
+                  shrink
+                  label="正在加载任务流程"
                 >
                   {!taskFlowLoaded && !taskFlow.length ? (
                     <span className="sr-only">任务流程加载中</span>
@@ -1407,7 +1387,7 @@ export default function AutomationTasks() {
                       </div>
                     </SpringLayoutGroup>
                   )}
-                </Skeleton>
+                </SkeletonGate>
 
                 <SpringPresence show={Boolean(lastDeletedTask)} preset="collapse" spring="collapse" presenceKey="automation-deleted-task">
                   {lastDeletedTask ? (
@@ -1602,22 +1582,11 @@ export default function AutomationTasks() {
                   </div>
                   {activeTaskId && <span>{String(taskFlow.findIndex(t => t.id === activeTaskId) + 1).padStart(2, '0')}</span>}
                 </div>
-                <Skeleton
-                  name="automation-editor"
+                <SkeletonGate
                   loading={!taskFlowLoaded && !activeTaskId}
-                  className="boneyard-fill"
-                  fixture={(
-                    <div className="automation-editor-content">
-                      <div className="automation-param-fields is-grouped">
-                        {['关卡计划', '理智药数量', '源石数量', '掉落识别'].map(label => (
-                          <div key={label} className="automation-param-field">
-                            <span className="automation-param-label">{label}</span>
-                            <div className="h-11 w-full rounded-xl surface-soft" />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  skeleton={<AutomationEditorSkeleton />}
+                  fill
+                  label="正在加载任务配置"
                 >
                   {!taskFlowLoaded && !activeTaskId ? null : !activeTaskId ? (
                     <EmptyState className="automation-editor-empty" compact icon={<SlidersHorizontal size={22} strokeWidth={1.7} />} title="暂无可配置任务" description="先从任务流程中添加一个任务" />
@@ -1922,7 +1891,7 @@ export default function AutomationTasks() {
                     </SpringPanelTransition>
                   </div>
                   )}
-                </Skeleton>
+                </SkeletonGate>
               </SmoothPanel>
             </SpringReflow>
 
