@@ -16,7 +16,7 @@ export type TaskParamValue =
   | StageConfig | StageConfig[] | Array<string | StageConfig> | Record<string, number | string> | null | undefined
 
 interface TaskParams {
-  clientType?: string; adbPath?: string; address?: string; accountName?: string; startGameEnabled?: boolean; recognizeDepotBeforeClose?: boolean
+  clientType?: string; adbPath?: string; address?: string; accountName?: string; startGameEnabled?: boolean; recognizeDepotBeforeClose?: boolean; recognizeOperBoxBeforeClose?: boolean
   stage?: string; stages?: Array<string | StageConfig>; medicine?: number | string; expiringMedicine?: number | string; medicineExpireDays?: number | string
   server?: string; stone?: number | string; series?: number | string; times?: string; drops?: string | Record<string, number | string>
   DrGrandet?: boolean; report_to_penguin?: boolean; penguin_id?: string; report_to_yituliu?: boolean; yituliu_id?: string
@@ -122,7 +122,7 @@ export type SortBy = 'default' | 'level' | 'rarity' | 'favor' | 'potential'
 export type SortDirection = 'asc' | 'desc'
 export type ActiveTask = 'depot' | 'operbox' | null
 export type ActiveTab = 'operbox' | 'depot' | 'drops'
-export type OpenMenu = 'rook' | 'more' | 'profession' | null
+export type OpenMenu = 'rook' | 'profession' | null
 
 export interface MaterialNode { id: string; name: string; iconId?: string; count: number; have: number; needed: number; stillNeeded: number; children?: MaterialNode[] }
 export interface TrainingOperator {

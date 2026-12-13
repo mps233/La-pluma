@@ -377,6 +377,16 @@ func (a depotRecognizerAdapter) RecognizeDepot(ctx context.Context) error {
 	return err
 }
 
+type operBoxRecognizerAdapter struct{ service *recognition.Service }
+
+func (a operBoxRecognizerAdapter) RecognizeOperBox(ctx context.Context) error {
+	if a.service == nil {
+		return apperrors.New("RECOGNITION_UNAVAILABLE", "干员识别服务未接入")
+	}
+	_, err := a.service.RecognizeOperBox(ctx)
+	return err
+}
+
 type dropsRecorder struct{ service *drops.Service }
 
 func (r dropsRecorder) RecordDrops(payload any) error {
@@ -472,6 +482,7 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 		},
 		ResolveStage:       func(stage, ct string) string { return replaceActivityCode(activitySvc, stage, ct) },
 		DepotRecognizer:    depotRecognizerAdapter{service: recogSvc},
+		OperBoxRecognizer:  operBoxRecognizerAdapter{service: recogSvc},
 		SmartStagesUpdater: trainingSmartStagesUpdater{service: trainingSvc},
 		DeviceProbe:        adbDeviceProbe{},
 		FightCallbacks:     schedulerFightCallbacks{path: logPath},

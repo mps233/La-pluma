@@ -31,6 +31,9 @@ type SmartStagesUpdater interface{ UpdateSmartTrainingStages() error }
 type DepotRecognizer interface {
 	RecognizeDepot(ctx context.Context) error
 }
+type OperBoxRecognizer interface {
+	RecognizeOperBox(ctx context.Context) error
+}
 type StageOpenChecker interface {
 	IsStageOpen(stage, clientType string) (bool, string)
 }
@@ -80,6 +83,7 @@ type Options struct {
 	WrapDailyFlow              func(ctx context.Context, scheduleID string, run func(context.Context) DailyFlowResult) DailyFlowResult
 	ResolveStage               func(stage, clientType string) string
 	DepotRecognizer            DepotRecognizer
+	OperBoxRecognizer          OperBoxRecognizer
 	SmartStagesUpdater         SmartStagesUpdater
 	CompletionNotifier         func(ctx context.Context, scheduleID string, summary *ExecutionSummary) error
 	DeviceProbe                DeviceProbe

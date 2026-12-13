@@ -189,8 +189,14 @@ func BuildScheduledTaskFlowPlan(taskFlow any, defaults ConnectionDefaults) PlanR
 			Index: len(steps) + 1, ID: taskID(task), Name: name, Command: spec.Command,
 			Args: spec.Args, DynamicTask: spec.TaskConfig != nil, TaskConfig: spec.TaskConfig,
 		}
-		if spec.Command == "closedown" && boolField(taskParams(task), "recognizeDepotBeforeClose") {
-			step.PreActions = []PlanPreAction{{Action: "depot-recognition"}}
+		if spec.Command == "closedown" {
+			params := taskParams(task)
+			if boolField(params, "recognizeDepotBeforeClose") {
+				step.PreActions = append(step.PreActions, PlanPreAction{Action: "depot-recognition"})
+			}
+			if boolField(params, "recognizeOperBoxBeforeClose") {
+				step.PreActions = append(step.PreActions, PlanPreAction{Action: "operbox-recognition"})
+			}
 		}
 		steps = append(steps, step)
 	}

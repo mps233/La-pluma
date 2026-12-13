@@ -221,6 +221,13 @@ func (r *fakeDepotRecognizer) RecognizeDepot(context.Context) error {
 	return nil
 }
 
+type fakeOperBoxRecognizer struct{ called int }
+
+func (r *fakeOperBoxRecognizer) RecognizeOperBox(context.Context) error {
+	r.called++
+	return nil
+}
+
 func TestClosedownRunsDepotRecognitionBeforeClose(t *testing.T) {
 	executor := &fakeExecutor{}
 	recognizer := &fakeDepotRecognizer{}
@@ -253,6 +260,49 @@ func TestClosedownRunsDepotRecognitionBeforeClose(t *testing.T) {
 	}
 }
 
+func TestClosedownRunsDepotAndOperBoxRecognitionInOrderBeforeClose(t *testing.T) {
+	executor := &fakeExecutor{}
+	depotRecog := &fakeDepotRecognizer{}
+	operBoxRecog := &fakeOperBoxRecognizer{}
+	service := newTestService(executor, Options{
+		DepotRecognizer:   depotRecog,
+		OperBoxRecognizer: operBoxRecog,
+	})
+	defer service.Close()
+
+	result := service.StartDailyFlow(context.Background(), DailyFlowRequest{
+		ScheduleID: "depot-and-operbox-before-close",
+		TaskFlow: []any{map[string]any{
+			"id": "closedown-1", "commandId": "closedown", "name": "关闭游戏", "enabled": true,
+			"params": map[string]any{
+				"recognizeDepotBeforeClose":   true,
+				"recognizeOperBoxBeforeClose": true,
+			},
+		}},
+	})
+	if !result.Success {
+		t.Fatalf("flow = %+v", result)
+	}
+	if depotRecog.called != 1 || operBoxRecog.called != 1 {
+		t.Fatalf("recognizers called depot=%d operbox=%d", depotRecog.called, operBoxRecog.called)
+	}
+	executor.mu.Lock()
+	defer executor.mu.Unlock()
+	var sequence []string
+	for _, call := range executor.calls {
+		if call.TaskConfig != nil {
+			if typ, ok := call.TaskConfig["type"].(string); ok {
+				sequence = append(sequence, typ)
+			}
+		} else if call.Command != "" {
+			sequence = append(sequence, call.Command)
+		}
+	}
+	want := []string{"Depot", "OperBox", "closedown"}
+	if len(sequence) != len(want) || sequence[0] != want[0] || sequence[1] != want[1] || sequence[2] != want[2] {
+		t.Fatalf("execution sequence = %v, want %v", sequence, want)
+	}
+}
 type fakeSmartStagesUpdater struct{ called chan struct{} }
 
 func (u *fakeSmartStagesUpdater) UpdateSmartTrainingStages() error {

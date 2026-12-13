@@ -1000,13 +1000,31 @@ func (s *Service) executeStartup(ctx context.Context, e *flowExecution, task map
 
 func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults, commandID string) bool {
 	name := taskName(task)
-	if commandID == "closedown" && !e.startupFailed && boolField(taskParams(task), "recognizeDepotBeforeClose") && s.options.DepotRecognizer != nil {
-		tc := map[string]any{"name": "仓库识别", "type": "Depot", "params": map[string]any{"enable": true}}
-		if defaults.ClientType != "" {
-			tc["client_type"] = defaults.ClientType
+	if commandID == "closedown" && !e.startupFailed {
+		params := taskParams(task)
+		if boolField(params, "recognizeDepotBeforeClose") && s.options.DepotRecognizer != nil {
+			tc := map[string]any{"name": "仓库识别", "type": "Depot", "params": map[string]any{"enable": true}}
+			if defaults.ClientType != "" {
+				tc["client_type"] = defaults.ClientType
+			}
+			if _, err := s.executor.RunTask(ctx, tc, true); err == nil {
+				_ = s.options.DepotRecognizer.RecognizeDepot(ctx)
+			}
+			if s.stopRequested(ctx) {
+				return true
+			}
 		}
-		if _, err := s.executor.RunTask(ctx, tc, true); err == nil {
-			_ = s.options.DepotRecognizer.RecognizeDepot(ctx)
+		if boolField(params, "recognizeOperBoxBeforeClose") && s.options.OperBoxRecognizer != nil {
+			tc := map[string]any{"name": "干员识别", "type": "OperBox", "params": map[string]any{"enable": true}}
+			if defaults.ClientType != "" {
+				tc["client_type"] = defaults.ClientType
+			}
+			if _, err := s.executor.RunTask(ctx, tc, true); err == nil {
+				_ = s.options.OperBoxRecognizer.RecognizeOperBox(ctx)
+			}
+			if s.stopRequested(ctx) {
+				return true
+			}
 		}
 	}
 	spec, err := BuildScheduledTaskCommand(task, defaults)

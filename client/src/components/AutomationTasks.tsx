@@ -226,7 +226,10 @@ const migrateTaskParams = (task: SavedTaskFlowItem): SavedTaskFlowItem => {
   else if (cid === 'fight') {
     p.drops ??= ''; p.clientType ??= ''; p.DrGrandet ??= false; p.medicineExpireDays ??= 0; p.server ??= ''
     p.report_to_penguin ??= false; p.penguin_id ??= ''; p.report_to_yituliu ??= false; p.yituliu_id ??= ''
-  } else if (cid === 'closedown') p.recognizeDepotBeforeClose ??= true
+  } else if (cid === 'closedown') {
+    p.recognizeDepotBeforeClose ??= true
+    p.recognizeOperBoxBeforeClose ??= false
+  }
   else if (cid === 'recruit') {
     if (p.preserve_tags === undefined && p.skip_robot === true) p.preserve_tags = '支援机械'
     p.force_refresh ??= true; p.first_tags ??= ''; p.extra_tags_mode ??= 0; p.recruitment_time ??= { '3': 540, '4': 540 }
@@ -379,10 +382,11 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
   },
   {
     id: 'closedown', name: '关闭游戏', icon: <Icons.Stop />, description: '关闭游戏客户端',
-    defaultParams: { clientType: 'Official', recognizeDepotBeforeClose: false },
+    defaultParams: { clientType: 'Official', recognizeDepotBeforeClose: false, recognizeOperBoxBeforeClose: false },
     paramFields: [
-      { key: 'clientType', label: '客户端类型', type: 'select', span: 'half', options: CLIENT_TYPE_OPTIONS },
+      { key: 'clientType', label: '客户端类型', type: 'select', span: 'full', options: CLIENT_TYPE_OPTIONS },
       { key: 'recognizeDepotBeforeClose', label: '关闭前识别仓库', type: 'checkbox', span: 'half', helper: '启用后会先识别并保存仓库数据，再关闭游戏客户端' },
+      { key: 'recognizeOperBoxBeforeClose', label: '关闭前识别干员', type: 'checkbox', span: 'half', helper: '启用后会先识别并保存干员数据，再关闭游戏客户端' },
     ],
   },
 ]

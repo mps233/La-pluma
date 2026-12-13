@@ -126,6 +126,26 @@ func TestBuildScheduledTaskFlowPlan(t *testing.T) {
 	if closedown.Command != "closedown" || len(closedown.PreActions) != 1 || closedown.PreActions[0].Action != "depot-recognition" {
 		t.Fatalf("closedown step = %+v", closedown)
 	}
+
+	bothPlan := BuildScheduledTaskFlowPlan([]any{
+		map[string]any{
+			"id":        "closedown-2",
+			"commandId": "closedown",
+			"name":      "关闭游戏",
+			"enabled":   true,
+			"params": map[string]any{
+				"recognizeDepotBeforeClose":   true,
+				"recognizeOperBoxBeforeClose": true,
+			},
+		},
+	}, ConnectionDefaults{})
+	if !bothPlan.Success || len(bothPlan.Steps) != 1 {
+		t.Fatalf("both plan = %+v", bothPlan)
+	}
+	wantPre := []PlanPreAction{{Action: "depot-recognition"}, {Action: "operbox-recognition"}}
+	if !reflect.DeepEqual(bothPlan.Steps[0].PreActions, wantPre) {
+		t.Fatalf("closedown preActions = %+v, want %+v", bothPlan.Steps[0].PreActions, wantPre)
+	}
 }
 
 func TestBuildDynamicFightTaskPlan(t *testing.T) {
