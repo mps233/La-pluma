@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run type-check && vite build",
-    "bones": "boneyard-js build",
     "lint": "eslint . --max-warnings 0",
     "preview": "vite preview",
     "type-check": "node ./node_modules/typescript7/lib/tsc.js --noEmit && node ./node_modules/typescript7/lib/tsc.js -p tsconfig.node.json --noEmit",
@@ -20,7 +19,6 @@
     "@lisse/react": "^0.7.3",
     "@ui-sdk/core": "0.1.0-beta.13",
     "@ui-sdk/react": "0.1.0-beta.13",
-    "boneyard-js": "^1.10.0",
     "budoux": "^0.10.5",
     "framer-motion": "^15.0.1",
     "glisse": "1.0.2",
