@@ -222,6 +222,36 @@ export function MenuBars({ size = 18, className, strokeWidth: _sw, absoluteStrok
 }
 MenuBars.displayName = 'MenuBars'
 
+/** Classic Android 3-button navigation Back triangle (◁). */
+export function AndroidNavBack({ size = 16, className, strokeWidth = 1.85, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 18 18" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...rest}>
+      <path d="M13 3.6L4.6 9L13 14.4Z" />
+    </svg>
+  )
+}
+AndroidNavBack.displayName = 'AndroidNavBack'
+
+/** Classic Android 3-button navigation Home circle (○). */
+export function AndroidNavHome({ size = 16, className, strokeWidth = 1.85, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 18 18" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} {...rest}>
+      <circle cx="9" cy="9" r="5.35" />
+    </svg>
+  )
+}
+AndroidNavHome.displayName = 'AndroidNavHome'
+
+/** Classic Android 3-button navigation Recents square (□). */
+export function AndroidNavRecents({ size = 16, className, strokeWidth = 1.85, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 18 18" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} {...rest}>
+      <rect x="3.9" y="3.9" width="10.2" height="10.2" rx="1.9" />
+    </svg>
+  )
+}
+AndroidNavRecents.displayName = 'AndroidNavRecents'
+
 // === Generic System & macOS UI Controls (SF Symbols) ===
 export const AlertCircle = /* @__PURE__ */ createSfIcon(exclamationmark_circle, 'exclamationmark.circle', 'AlertCircle')
 export const AlertTriangle = /* @__PURE__ */ createSfIcon(exclamationmark_triangle, 'exclamationmark.triangle', 'AlertTriangle')

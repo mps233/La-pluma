@@ -26,12 +26,13 @@ const (
 )
 
 type Server struct {
-	provider    func() *scwebrtc.Publisher
-	logger      *slog.Logger
-	mu          sync.Mutex
-	tickets     map[string]time.Time
-	iceMu       sync.RWMutex
-	iceProvider func() []any
+	provider        func() *scwebrtc.Publisher
+	logger          *slog.Logger
+	mu              sync.Mutex
+	tickets         map[string]time.Time
+	iceMu           sync.RWMutex
+	iceProvider     func() []any
+	iceHostProvider func(host string) []any
 }
 
 func New(provider func() *scwebrtc.Publisher, logger *slog.Logger) *Server {
@@ -50,10 +51,23 @@ func (s *Server) SetICEServers(provider func() []any) {
 	s.iceMu.Unlock()
 }
 
+func (s *Server) SetICEServersForHost(provider func(host string) []any) {
+	s.iceMu.Lock()
+	s.iceHostProvider = provider
+	s.iceMu.Unlock()
+}
+
 func (s *Server) iceServers() []any {
+	return s.iceServersForHost("")
+}
+
+func (s *Server) iceServersForHost(host string) []any {
 	s.iceMu.RLock()
-	p := s.iceProvider
+	hp, p := s.iceHostProvider, s.iceProvider
 	s.iceMu.RUnlock()
+	if hp != nil {
+		return hp(host)
+	}
 	if p == nil {
 		return []any{}
 	}
@@ -130,7 +144,13 @@ func (s *Server) Connect(w http.ResponseWriter, r *http.Request) {
 	}
 	client := &wsClient{conn: conn, server: s, peerID: peerID}
 	defer client.close()
-	client.writeJSON(map[string]any{"type": "config", "ice_servers": s.iceServers()})
+	reqHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if reqHost == "" {
+		reqHost = strings.TrimSpace(r.Host)
+	}
+	iceServers := s.iceServersForHost(reqHost)
+	s.logger.Info("signaling connected", "peer", peerID, "host", reqHost, "remote", r.RemoteAddr, "ice_servers", len(iceServers))
+	client.writeJSON(map[string]any{"type": "config", "ice_servers": iceServers})
 
 	for {
 		_, data, err := conn.ReadMessage()
@@ -236,7 +256,9 @@ func (c *wsClient) forward(payload map[string]any) error {
 		if sdp == "" {
 			return fmt.Errorf("缺少 SDP answer")
 		}
-		return pub.SetAnswer(c.peerID, sdp)
+		err := pub.SetAnswer(c.peerID, sdp)
+		c.server.logger.Info("signaling answer", "peer", c.peerID, "error", err)
+		return err
 	case "ice-candidate":
 		raw, ok := payload["candidate"].(map[string]any)
 		if !ok {
@@ -266,7 +288,11 @@ func (c *wsClient) handleCommand(message map[string]any) {
 	if err := c.server.handleCommand(cmd); err != nil {
 		ok, output = false, err.Error()
 	}
-	c.sendPayload(map[string]any{"type": "command_result", "request_id": reqID, "success": ok, "output": output})
+	payload := map[string]any{"type": "command_result", "request_id": reqID, "success": ok, "output": output}
+	if !ok {
+		payload["error"] = output
+	}
+	c.sendPayload(payload)
 }
 
 func (s *Server) handleCommand(command string) error {

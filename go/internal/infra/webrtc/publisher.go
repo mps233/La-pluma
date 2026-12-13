@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
+	"net"
 	"regexp"
 	"strings"
 	"sync"
@@ -21,7 +23,7 @@ var profileLevelIDPattern = regexp.MustCompile(`profile-level-id=[0-9a-fA-F]{6}`
 
 type TouchMessage struct {
 	Type    string  `json:"type"`
-	ID      uint64  `json:"id"`
+	ID      int64   `json:"id"`
 	Action  int     `json:"action"`
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"`
@@ -50,10 +52,10 @@ type Publisher struct {
 	onEnded         func()
 	ended           sync.Once
 	cacheMu         sync.Mutex
-	lastKeyframe    []byte
 	profileLevel    string
 	keyframeMu      sync.Mutex
 	keyframePending bool
+	lastKeyframeAt  time.Time
 }
 
 func New(session *scrcpy.Session, logger *slog.Logger) (*Publisher, error) {
@@ -85,7 +87,10 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 	if err := me.RegisterDefaultCodecs(); err != nil {
 		return "", nil, err
 	}
-	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me)).NewPeerConnection(webrtc.Configuration{})
+	se := webrtc.SettingEngine{}
+	se.SetInterfaceFilter(isUsableICEInterface)
+	se.SetIPFilter(isUsableICEIP)
+	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return "", nil, fmt.Errorf("create peer connection: %w", err)
 	}
@@ -110,7 +115,16 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 		pc.Close()
 		return "", nil, fmt.Errorf("create input channel: %w", err)
 	}
-	input.OnMessage(func(msg webrtc.DataChannelMessage) { p.handleInput(msg.Data) })
+	var loggedInput atomic.Bool
+	input.OnOpen(func() {
+		p.logger.Info("webrtc input channel open", "peer", peerID)
+	})
+	input.OnClose(func() {
+		p.logger.Info("webrtc input channel closed", "peer", peerID)
+	})
+	input.OnMessage(func(msg webrtc.DataChannelMessage) {
+		p.handleInput(peerID, msg.Data, &loggedInput)
+	})
 
 	var candidates []webrtc.ICECandidateInit
 	var candMu sync.Mutex
@@ -121,11 +135,14 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 			candMu.Unlock()
 		}
 	})
+	pc.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
+		p.logger.Info("webrtc ice state", "peer", peerID, "state", state.String())
+	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		p.logger.Info("webrtc peer state", "peer", peerID, "state", state.String())
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
-			p.writeCachedKeyframe()
-			go p.refreshKeyframeForPeer()
+			p.requestKeyframe()
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed, webrtc.PeerConnectionStateDisconnected:
 			p.RemovePeer(peerID)
 		}
@@ -198,31 +215,69 @@ func (p *Publisher) PeerCount() int { p.mu.RLock(); defer p.mu.RUnlock(); return
 
 func (p *Publisher) SetOnEnded(fn func()) { p.mu.Lock(); p.onEnded = fn; p.mu.Unlock() }
 
-func (p *Publisher) handleInput(data []byte) {
+func (p *Publisher) handleInput(peerID string, data []byte, loggedInput *atomic.Bool) {
 	var msg TouchMessage
-	if json.Unmarshal(data, &msg) != nil {
+	if err := json.Unmarshal(data, &msg); err != nil {
+		p.logger.Warn("webrtc input decode failed", "peer", peerID, "error", err)
 		return
 	}
-	w, h := uint16(msg.Width), uint16(msg.Height)
-	if w == 0 || h == 0 {
-		sw, sh := p.session.FrameSize()
-		if w == 0 {
-			w = uint16(sw)
-		}
-		if h == 0 {
-			h = uint16(sh)
-		}
-	}
+	x, y, w, h := normalizeInputCoords(msg.X, msg.Y, msg.Width, msg.Height, p.session)
+	pointerID := normalizePointerID(msg.ID)
 	switch msg.Type {
 	case "touch":
 		pressure := float32(1)
 		if msg.Action == scrcpy.TouchActionUp || msg.Action == scrcpy.TouchActionCancel {
 			pressure = 0
 		}
-		_ = p.session.SendTouch(msg.Action, msg.ID, int32(msg.X), int32(msg.Y), w, h, pressure)
+		err := p.session.SendTouch(msg.Action, pointerID, x, y, w, h, pressure)
+		if err != nil {
+			p.logger.Warn("webrtc touch inject failed", "peer", peerID, "error", err)
+		} else if loggedInput != nil && loggedInput.CompareAndSwap(false, true) {
+			p.logger.Info("webrtc touch received", "peer", peerID, "action", msg.Action, "x", x, "y", y, "w", w, "h", h)
+		}
 	case "scroll":
-		_ = p.session.SendScroll(int32(msg.X), int32(msg.Y), w, h, float32(msg.HScroll), float32(msg.VScroll), msg.Buttons)
+		if err := p.session.SendScroll(x, y, w, h, float32(msg.HScroll), float32(msg.VScroll), msg.Buttons); err != nil {
+			p.logger.Warn("webrtc scroll inject failed", "peer", peerID, "error", err)
+		}
 	}
+}
+
+func normalizePointerID(id int64) uint64 {
+	if id < 0 {
+		// Map negative platform pointer IDs (e.g. iOS Safari) to non-negative uint32
+		// so they never collide with scrcpy's -1/-2 sentinel pointer IDs.
+		return uint64(uint32(id))
+	}
+	return uint64(id)
+}
+
+func normalizeInputCoords(rx, ry, rw, rh float64, session *scrcpy.Session) (int32, int32, uint16, uint16) {
+	sw, sh := 0, 0
+	if session != nil {
+		sw, sh = session.FrameSize()
+	}
+	x, y := rx, ry
+	w, h := rw, rh
+	if sw > 0 && sh > 0 {
+		if w > 0 && h > 0 && (int(math.Round(w)) != sw || int(math.Round(h)) != sh) {
+			x = x * float64(sw) / w
+			y = y * float64(sh) / h
+		}
+		w, h = float64(sw), float64(sh)
+	}
+	maxW, maxH := int(math.Round(w)), int(math.Round(h))
+	ix, iy := int(math.Round(x)), int(math.Round(y))
+	if maxW > 0 {
+		ix = max(0, min(maxW-1, ix))
+	} else if ix < 0 {
+		ix = 0
+	}
+	if maxH > 0 {
+		iy = max(0, min(maxH-1, iy))
+	} else if iy < 0 {
+		iy = 0
+	}
+	return int32(ix), int32(iy), uint16(max(0, maxW)), uint16(max(0, maxH))
 }
 
 func (p *Publisher) FeedVideo() {
@@ -257,32 +312,18 @@ func (p *Publisher) FeedVideo() {
 			continue
 		}
 		sample := data
-		if hdr.IsKeyFrame() {
-			if len(configData) > 0 {
-				sample = append(append(make([]byte, 0, len(configData)+len(data)), configData...), data...)
-			}
-			p.cacheMu.Lock()
-			p.lastKeyframe = append([]byte(nil), sample...)
-			p.cacheMu.Unlock()
+		if hdr.IsKeyFrame() && len(configData) > 0 {
+			sample = append(append(make([]byte, 0, len(configData)+len(data)), configData...), data...)
 		}
 		pts, dur := hdr.PTS(), 33*time.Millisecond
 		if lastPTS > 0 && pts > lastPTS {
 			dur = time.Duration(pts-lastPTS) * time.Microsecond
 		}
 		lastPTS = pts
-		dur = max(time.Millisecond, min(500*time.Millisecond, dur))
+		dur = max(time.Millisecond, min(250*time.Millisecond, dur))
 		if p.video.WriteSample(media.Sample{Data: sample, Duration: dur}) != nil {
 			return
 		}
-	}
-}
-
-func (p *Publisher) writeCachedKeyframe() {
-	p.cacheMu.Lock()
-	sample := append([]byte(nil), p.lastKeyframe...)
-	p.cacheMu.Unlock()
-	if len(sample) > 0 {
-		_ = p.video.WriteSample(media.Sample{Data: sample, Duration: 33 * time.Millisecond})
 	}
 }
 
@@ -350,6 +391,26 @@ func spsProfileLevelID(data []byte) string {
 	return ""
 }
 
+func isUsableICEInterface(name string) bool {
+	lower := strings.ToLower(name)
+	for _, prefix := range []string{"bridge", "vmenet", "awdl", "llw", "anpi", "gif", "stf", "docker", "vmnet"} {
+		if strings.HasPrefix(lower, prefix) {
+			return false
+		}
+	}
+	return true
+}
+
+func isUsableICEIP(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil && v4[0] == 198 && (v4[1] == 18 || v4[1] == 19) {
+		return false
+	}
+	return true
+}
+
 func candidateSummary(candidate string) string {
 	f := strings.Fields(strings.TrimPrefix(candidate, "candidate:"))
 	if len(f) < 8 || f[6] != "typ" {
@@ -405,19 +466,28 @@ func (p *Publisher) endKeyframeRequest() {
 	p.keyframeMu.Unlock()
 }
 
+const keyframeCooldown = 1500 * time.Millisecond
+
 func (p *Publisher) requestKeyframe() {
 	if !p.beginKeyframeRequest() {
 		return
 	}
-	go func() { defer p.endKeyframeRequest(); p.refreshKeyframeForPeer() }()
-}
-
-func (p *Publisher) refreshKeyframeForPeer() {
-	if p.session.ResetVideo() != nil {
-		return
-	}
-	time.Sleep(700 * time.Millisecond)
-	p.writeCachedKeyframe()
-	time.Sleep(500 * time.Millisecond)
-	p.writeCachedKeyframe()
+	go func() {
+		defer p.endKeyframeRequest()
+		p.keyframeMu.Lock()
+		wait := keyframeCooldown - time.Since(p.lastKeyframeAt)
+		p.keyframeMu.Unlock()
+		if wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-p.stop:
+				return
+			}
+		}
+		if p.session.ResetVideo() == nil {
+			p.keyframeMu.Lock()
+			p.lastKeyframeAt = time.Now()
+			p.keyframeMu.Unlock()
+		}
+	}()
 }

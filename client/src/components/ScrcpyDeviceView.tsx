@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Clipboard, ClipboardPaste, Gauge, Home, Maximize2, Minimize2, PanelsTopLeft, Plug, RotateCw, Server, SlidersHorizontal, Smartphone, Unplug } from '@/icons'
+import { AndroidNavBack, AndroidNavHome, AndroidNavRecents, Clipboard, ClipboardPaste, Gauge, Maximize2, Minimize2, Plug, RotateCw, Server, SlidersHorizontal, Smartphone, Unplug } from '@/icons'
 import { maaApi } from '../services/api'
 import { Button, IconButton, TruncatedText } from './common'
 import SmoothCollapse from './common/SmoothCollapse'
 import { keepNumberWithUnit } from '../utils/typography'
 import { previewQualityPresets, usePreviewStore, type PreviewQuality } from '@/state'
-import { usePreviewConnection } from '../contexts/previewSession'
+import { captureVideoFrame, usePreviewConnection, waitForVideoFirstFrame } from '../contexts/previewSession'
 import { useScrcpyInput } from '../hooks/useScrcpyInput'
 
 interface ScrcpyDeviceViewProps {
@@ -25,9 +25,9 @@ const STATUS_LABEL: Record<string, string> = {
 }
 const CONNECTING_STATES = new Set(['connecting', 'signaling', 'waiting_offer', 'connecting_webrtc'])
 const NAV_ACTIONS = [
-  { label: '返回', command: 'input keyevent 4', Icon: ArrowLeft },
-  { label: 'Home', command: 'input keyevent 3', Icon: Home },
-  { label: '后台任务', command: 'input keyevent 187', Icon: PanelsTopLeft },
+  { label: '返回', command: 'input keyevent 4', Icon: AndroidNavBack },
+  { label: 'Home', command: 'input keyevent 3', Icon: AndroidNavHome },
+  { label: '后台任务', command: 'input keyevent 187', Icon: AndroidNavRecents },
 ] as const
 
 function DeviceNavButtons({ connected, automationAvailable, unavailableMsg, immersive = false, onCommand }: {
@@ -73,6 +73,8 @@ export default function ScrcpyDeviceView({
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [commandError, setCommandError] = useState<string | null>(null)
   const [immersiveMode, setImmersiveMode] = useState(false)
+  const [immersivePoster, setImmersivePoster] = useState<string | null>(null)
+  const [mainVideoReady, setMainVideoReady] = useState(false)
   const [compactControlsOpen, setCompactControlsOpen] = useState(false)
   const compactControlsId = `scrcpy-controls-${useId()}`
 
@@ -86,7 +88,7 @@ export default function ScrcpyDeviceView({
 
   const webrtc = usePreviewConnection(videoRef, { deviceId, signalingUrl, connectionPath: 'auto', ipPreference: 'ipv4', scrcpyOptions })
   const previewInput = useScrcpyInput({ enabled: automationAvailable, inputReady: webrtc.inputReady, sendTouch: webrtc.sendTouch, sendScroll: webrtc.sendScroll })
-  const { connect: connectWebrtc } = webrtc
+  const { connect: connectWebrtc, mediaStream: webrtcMediaStream, captureLastFrame: capturePreviewLastFrame } = webrtc
   const { cancelActiveGestures } = previewInput
 
   useEffect(() => {
@@ -162,6 +164,8 @@ export default function ScrcpyDeviceView({
   }, [])
 
   const openImmersive = () => {
+    const snapshot = webrtc.captureLastFrame(videoRef.current) || captureVideoFrame(videoRef.current) || webrtc.lastFramePoster || null
+    setImmersivePoster(snapshot)
     prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!historyEntryRef.current) {
       const cur = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
@@ -172,6 +176,7 @@ export default function ScrcpyDeviceView({
   }
   const exitImmersive = useCallback(() => {
     setImmersiveMode(false)
+    setImmersivePoster(null)
     if (historyEntryRef.current) { historyEntryRef.current = false; window.history.back() }
   }, [])
 
@@ -216,12 +221,31 @@ export default function ScrcpyDeviceView({
   }, [exitImmersive, immersiveMode])
 
   useEffect(() => {
+    const main = videoRef.current
+    if (!main || !webrtcMediaStream) {
+      queueMicrotask(() => setMainVideoReady(false))
+      return undefined
+    }
+    queueMicrotask(() => setMainVideoReady(false))
+    return waitForVideoFirstFrame(main, () => setMainVideoReady(true))
+  }, [webrtcMediaStream])
+
+  useEffect(() => {
     const main = videoRef.current, overlay = immersiveVideoRef.current
     if (!immersiveMode || !main || !overlay) return
-    const stream = webrtc.mediaStream || (main.srcObject as MediaStream | null)
-    if (stream) { overlay.srcObject = stream; void overlay.play().catch(() => {}) }
-    return () => { overlay.srcObject = null }
-  }, [immersiveMode, webrtc.mediaStream])
+    const stream = webrtcMediaStream || (main.srcObject as MediaStream | null)
+    let cancelWait: (() => void) | undefined
+    if (stream) {
+      overlay.srcObject = stream
+      void Promise.resolve(overlay.play?.()).catch(() => {})
+      cancelWait = waitForVideoFirstFrame(overlay, () => setImmersivePoster(null))
+    }
+    return () => {
+      cancelWait?.()
+      if (stream) capturePreviewLastFrame(overlay)
+      overlay.srcObject = null
+    }
+  }, [capturePreviewLastFrame, immersiveMode, webrtcMediaStream])
 
   const statusText = STATUS_LABEL[webrtc.status] || webrtc.status
   const serverStatusLabel = infraKnown ? (infrastructureStatus.serverRunning ? '运行中' : '已停止') : ((infrastructureStatusState || (infrastructureStatus ? 'ready' : 'loading')) === 'loading' ? '检查中' : '未知')
@@ -275,6 +299,9 @@ export default function ScrcpyDeviceView({
 
           <div className={`scrcpy-video-frame status-border-beam relative aspect-video overflow-hidden flex items-center justify-center shadow-xs ${previewBusy ? 'is-active ' : ''}${webrtc.status === 'connected' ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-[var(--app-border)]'}`} aria-busy={previewBusy}>
             <video ref={videoRef} aria-label="模拟器实时画面" className="w-full h-full object-contain touch-none select-none" {...videoInputProps} />
+            {webrtc.status === 'connected' && !mainVideoReady && webrtc.lastFramePoster && (
+              <img src={webrtc.lastFramePoster} alt="模拟器最近一帧画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+            )}
             {webrtc.status === 'connected' && !webrtc.inputReady && (
               <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status" aria-live="polite">触控连接中，画面暂不可操作</div>
             )}
@@ -396,6 +423,9 @@ export default function ScrcpyDeviceView({
         >
           <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
             <video ref={immersiveVideoRef} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none" {...videoInputProps} />
+            {immersivePoster && (
+              <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+            )}
             {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中，画面暂不可操作</div>}
           </div>
           <div className="flex shrink-0 items-center justify-center gap-2 landscape:flex-col" role="toolbar" aria-label="沉浸预览控制">

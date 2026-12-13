@@ -66,8 +66,10 @@ const clearTimer = (ref: React.MutableRefObject<number | null>, interval = false
 }
 
 function normalizeCommandResult(payload: SignalingPayload, requestId: string): ScrcpyCommandResult {
-  const error = typeof payload.error === 'string' ? payload.error : ''
   const output = typeof payload.output === 'string' ? payload.output : typeof payload.result === 'string' ? payload.result : undefined
+  const error = typeof payload.error === 'string' && payload.error
+    ? payload.error
+    : payload.success === false && output ? output : ''
   return { requestId, success: payload.success !== false && !error, output, error: error || undefined, raw: payload }
 }
 
@@ -376,6 +378,11 @@ export function useScrcpyWebRTC({
 
     pc.ontrack = evt => {
       if (pcRef.current !== pc || evt.track.kind !== 'video') return
+      const receiver = evt.receiver as RTCRtpReceiver & { playoutDelayHint?: number; jitterBufferTarget?: number | null }
+      try {
+        if (receiver && 'playoutDelayHint' in receiver) receiver.playoutDelayHint = 0
+        if (receiver && 'jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0
+      } catch { /* ignore unsupported receiver hints */ }
       const s = streamRef.current || new MediaStream()
       streamRef.current = s
       if (!s.getTracks().some(t => t.id === evt.track.id)) s.addTrack(evt.track)

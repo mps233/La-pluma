@@ -63,3 +63,23 @@ func TestApplyProfileLevel(t *testing.T) {
 		t.Fatalf("empty profile should leave SDP unchanged: %q", got)
 	}
 }
+
+func TestNormalizePointerIDHandlesNegativeIOSPointerIDs(t *testing.T) {
+	if got := normalizePointerID(3); got != 3 {
+		t.Fatalf("positive pointer id = %d, want 3", got)
+	}
+	if got := normalizePointerID(-1); got != 4294967295 {
+		t.Fatalf("negative -1 pointer id = %d, want 4294967295", got)
+	}
+	if got := normalizePointerID(-1082130432); got != 3212836864 {
+		t.Fatalf("negative iOS pointer id = %d, want 3212836864", got)
+	}
+}
+
+func TestNormalizeInputCoordsRescalesToSessionFrameSize(t *testing.T) {
+	session := &scrcpy.Session{Width: 720, Height: 408}
+	x, y, w, h := normalizeInputCoords(640, 360, 1280, 720, session)
+	if w != 720 || h != 408 || x != 360 || y != 204 {
+		t.Fatalf("rescaled = (%d, %d, %d, %d), want (360, 204, 720, 408)", x, y, w, h)
+	}
+}

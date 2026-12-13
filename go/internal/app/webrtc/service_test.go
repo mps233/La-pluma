@@ -59,8 +59,124 @@ func TestEmbeddedTURNServesCredentials(t *testing.T) {
 	}
 	entry, _ := servers[0].(map[string]any)
 	urls, _ := entry["urls"].([]string)
-	if len(urls) != 2 || entry["username"] == "" || entry["credential"] == "" {
+	if len(urls) != 3 || entry["username"] == "" || entry["credential"] == "" {
 		t.Fatalf("ice entry = %#v", entry)
+	}
+}
+
+func TestICEServersForHostUsesRequestDomainWhenNoPublicIPOverride(t *testing.T) {
+	probe, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.LocalAddr().(*net.UDPAddr).Port
+	_ = probe.Close()
+	t.Setenv("LA_PLUMA_WEBRTC_TURN_PORT", strconv.Itoa(port))
+
+	service := &Service{
+		cfg:    config.Config{Tuning: config.LoadTuning(os.Getenv)},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	service.ensureTURN()
+	t.Cleanup(service.stopTURN)
+
+	servers := service.ICEServersForHost("mps.sgponte:32123")
+	if len(servers) != 1 {
+		t.Fatalf("ice servers = %#v", servers)
+	}
+	entry, _ := servers[0].(map[string]any)
+	urls, _ := entry["urls"].([]string)
+	want := []string{
+		"turn:mps.sgponte:" + strconv.Itoa(port) + "?transport=udp",
+		"turn:mps.sgponte:" + strconv.Itoa(port) + "?transport=tcp",
+		"stun:mps.sgponte:" + strconv.Itoa(port),
+	}
+	if len(urls) != len(want) || urls[0] != want[0] || urls[1] != want[1] || urls[2] != want[2] {
+		t.Fatalf("urls = %#v, want %#v", urls, want)
+	}
+
+	// Loopback host falls back to the local non-loopback IPv4.
+	loopbackServers := service.ICEServersForHost("127.0.0.1:32123")
+	lbEntry, _ := loopbackServers[0].(map[string]any)
+	lbURLs, _ := lbEntry["urls"].([]string)
+	if len(lbURLs) != 3 || lbURLs[0] == "turn:127.0.0.1:"+strconv.Itoa(port)+"?transport=udp" {
+		t.Fatalf("loopback urls = %#v", lbURLs)
+	}
+}
+
+func TestEmbeddedTURNAllocatesRelayOverTCP(t *testing.T) {
+	probe, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	_ = probe.Close()
+	t.Setenv("LA_PLUMA_WEBRTC_TURN_PORT", strconv.Itoa(port))
+	t.Setenv("LA_PLUMA_WEBRTC_TURN_PUBLIC_IP", "127.0.0.1")
+	t.Setenv("LA_PLUMA_WEBRTC_TURN_USERNAME", "tcp-user")
+	t.Setenv("LA_PLUMA_WEBRTC_TURN_PASSWORD", "tcp-pass")
+
+	service := &Service{
+		cfg:    config.Config{Tuning: config.LoadTuning(os.Getenv)},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	service.ensureTURN()
+	t.Cleanup(service.stopTURN)
+	credentials := service.turnCredentials
+	if credentials == nil {
+		t.Fatal("TURN did not start")
+	}
+
+	echo, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echo.Close()
+	go func() {
+		buffer := make([]byte, 64)
+		n, address, readErr := echo.ReadFrom(buffer)
+		if readErr == nil {
+			_, _ = echo.WriteTo(append([]byte("tcp-echo:"), buffer[:n]...), address)
+		}
+	}()
+
+	tcpConn, err := net.Dial("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcpConn.Close()
+	client, err := turn.NewClient(&turn.ClientConfig{
+		STUNServerAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		TURNServerAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		Username:       credentials.username,
+		Password:       credentials.password,
+		Realm:          turnRealm,
+		Conn:           turn.NewSTUNConn(tcpConn),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	relay, err := client.Allocate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+
+	if _, err := relay.WriteTo([]byte("ping"), echo.LocalAddr()); err != nil {
+		t.Fatal(err)
+	}
+	_ = relay.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buffer := make([]byte, 64)
+	n, _, err := relay.ReadFrom(buffer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(buffer[:n]) != "tcp-echo:ping" {
+		t.Fatalf("reply = %q", buffer[:n])
 	}
 }
 

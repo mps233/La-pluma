@@ -186,6 +186,8 @@ export const maaApi = {
   getWebrtcSnapshot: (deviceId = 'mumu-la-pluma') => get<WebrtcSnapshotData>(`/agent/webrtc/snapshot?deviceId=${enc(deviceId)}`),
   getClipboard: () => get<{ text?: string }>('/agent/clipboard'),
   setClipboard: (text: string, paste = true) => post('/agent/clipboard', { text, paste }),
+  sendPreviewKeyevent: (keycode: number, profileId = 'default') =>
+    post<{ keycode: number; via?: string }>('/agent/preview/keyevent', { keycode, profileId }),
   stopWebrtc: () => post('/agent/webrtc/stop'),
   startWebrtc: (
     profileId = 'default', deviceId = 'mumu-la-pluma', signal?: AbortSignal,

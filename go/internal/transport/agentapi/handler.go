@@ -127,6 +127,7 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"GET /data/operbox":                            h.operboxData,
 		"GET /data/depot":                              h.depotData,
 		"POST /preview/orientation":                    h.previewOrientation,
+		"POST /preview/keyevent":                       h.previewKeyevent,
 		"POST /actions/test-connection":                h.testConnection,
 		"GET /actions/discover-devices":                h.discoverDevices,
 		"POST /actions/open-config-directory":          h.openConfigDirectory,

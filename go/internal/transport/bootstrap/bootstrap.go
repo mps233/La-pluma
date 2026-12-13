@@ -21,6 +21,7 @@ func ServerOptions(application *app.App, logger *slog.Logger) []httpapi.Option {
 		return application.WebRTC.CurrentPublisher()
 	}, logger)
 	signalServer.SetICEServers(application.WebRTC.ICEServers)
+	signalServer.SetICEServersForHost(application.WebRTC.ICEServersForHost)
 	return []httpapi.Option{
 		httpapi.WithAgentHandler(agentapi.New(application, logger)),
 		httpapi.WithSignalingHandler(signalServer.Handler()),

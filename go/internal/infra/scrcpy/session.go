@@ -327,7 +327,9 @@ func (s *Session) setupTunnel(ctx context.Context) error {
 
 func (s *Session) startServer() error {
 	args := []string{"-s", s.opts.Serial, "shell", "CLASSPATH=" + remoteServerPath, "app_process", "/", "com.genymobile.scrcpy.Server",
-		s.opts.ServerVersion, fmt.Sprintf("scid=%08x", s.scid), "log_level=info", fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync)}
+		s.opts.ServerVersion, fmt.Sprintf("scid=%08x", s.scid), "log_level=info",
+		fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync),
+		"video_codec_options=i-frame-interval:int=2"}
 	if !s.opts.Audio {
 		args = append(args, "audio=false")
 	}

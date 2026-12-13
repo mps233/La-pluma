@@ -431,6 +431,29 @@ func (h *Handler) previewOrientation(w http.ResponseWriter, r *http.Request) {
 	httpx.Success(w, http.StatusOK, resp, "屏幕方向已设置", nil)
 }
 
+func (h *Handler) previewKeyevent(w http.ResponseWriter, r *http.Request) {
+	body := decodeBody(r)
+	kc := intField(body, "keycode")
+	if !webrtcapp.IsAllowedNavigationKeycode(kc) {
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_KEYEVENT_INVALID", "keycode 必须是 3（主页）、4（返回）或 187（多任务）", map[string]any{"keycode": kc}))
+		return
+	}
+	conn, err := h.resolveRequestConnection(body)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	adbPath, addr := firstNonEmpty(stringField(body, "adbPath"), conn.ADBPath), firstNonEmpty(stringField(body, "address"), conn.Address)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	via, err := h.app.WebRTC.SendKeyEventWithConnection(ctx, kc, adbPath, addr)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.Success(w, http.StatusOK, map[string]any{"keycode": kc, "via": via}, "按键已发送", nil)
+}
+
 func (h *Handler) webrtcStatus(w http.ResponseWriter, r *http.Request) {
 	httpx.Success(w, http.StatusOK, h.app.WebRTC.Status(), "", nil)
 }

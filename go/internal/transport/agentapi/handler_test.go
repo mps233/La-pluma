@@ -808,3 +808,37 @@ func TestTaskStatusOmitsSanityWithoutACallback(t *testing.T) {
 		t.Fatalf("expected no sanity reading, got %#v", data["sanity"])
 	}
 }
+
+func TestPreviewKeyeventValidationAndADBExecution(t *testing.T) {
+	root := t.TempDir()
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
+	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+
+	invalid := doJSONRequest(t, handler, http.MethodPost, "/preview/keyevent", `{"keycode":26}`)
+	if invalid.Code != http.StatusBadRequest || envelopeErrorCode(t, invalid) != "AGENT_VALIDATION_KEYEVENT_INVALID" {
+		t.Fatalf("invalid keyevent = %d, body = %s", invalid.Code, invalid.Body.String())
+	}
+
+	logFile := filepath.Join(root, "adb-args.txt")
+	stubADB := filepath.Join(root, "fake-adb")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\nexit 0\n"
+	if err := os.WriteFile(stubADB, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	res := doJSONRequest(t, handler, http.MethodPost, "/preview/keyevent", `{"keycode":4,"adbPath":"`+stubADB+`","address":"127.0.0.1:16384"}`)
+	if res.Code != http.StatusOK {
+		t.Fatalf("keyevent = %d, body = %s", res.Code, res.Body.String())
+	}
+	data := envelopeData(t, res)
+	if data["via"] != "adb" || data["keycode"] != float64(4) {
+		t.Fatalf("keyevent data = %#v", data)
+	}
+	logged, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(logged)); got != "-s 127.0.0.1:16384 shell input keyevent 4" {
+		t.Fatalf("adb args = %q", got)
+	}
+}

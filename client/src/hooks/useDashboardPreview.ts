@@ -13,6 +13,7 @@ export function useDashboardPreview() {
   const startingRef = useRef(false)
   const lastLiveAtRef = useRef(0)
   const fallbackUrlRef = useRef<string | null>(null)
+  const fetchSnapshotRef = useRef<(() => Promise<void>) | null>(null)
   const mode = usePreviewStore(s => s.mode)
   const quality = usePreviewStore(s => s.quality)
   const fps = usePreviewStore(s => s.fps)
@@ -99,7 +100,7 @@ export function useDashboardPreview() {
       const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
       return Boolean(host && host.dataset.activeTab !== 'dashboard')
     }
-    const timer = setInterval(() => {
+    const checkFrame = () => {
       if (document.hidden || isDashboardInactive()) return
       const video = videoRef.current
       let visible = false
@@ -114,11 +115,21 @@ export function useDashboardPreview() {
       }
       if (visible) { lastLiveAtRef.current = Date.now(); setShowLivePreview(true) }
       else if (!lastLiveAtRef.current || Date.now() - lastLiveAtRef.current > 1500) setShowLivePreview(false)
-    }, 500)
-    return () => clearInterval(timer)
-  }, [mode])
+    }
+    checkFrame()
+    const video = videoRef.current
+    video?.addEventListener('loadeddata', checkFrame)
+    video?.addEventListener('playing', checkFrame)
+    const timer = setInterval(checkFrame, 500)
+    return () => {
+      clearInterval(timer)
+      video?.removeEventListener('loadeddata', checkFrame)
+      video?.removeEventListener('playing', checkFrame)
+    }
+  }, [mode, preview.mediaStream])
 
-  const shouldShowSnapshot = mode === 'snapshot' || (mode === 'live' && !showLivePreview)
+  const holdingPoster = mode === 'live' && preview.mediaStream && !showLivePreview ? preview.lastFramePoster : null
+  const shouldShowSnapshot = mode === 'snapshot' || (mode === 'live' && !showLivePreview && !holdingPoster)
   useEffect(() => {
     if (!statusSettled || !shouldShowSnapshot) return
     let cancelled = false, inFlight = false
@@ -148,10 +159,20 @@ export function useDashboardPreview() {
         } catch { /* keep last frame */ }
       } finally { inFlight = false }
     }
+    fetchSnapshotRef.current = fetchSnapshot
     void fetchSnapshot()
     const timer = setInterval(fetchSnapshot, 10000)
-    return () => { cancelled = true; controller.abort(); clearInterval(timer) }
+    return () => {
+      cancelled = true
+      if (fetchSnapshotRef.current === fetchSnapshot) fetchSnapshotRef.current = null
+      controller.abort()
+      clearInterval(timer)
+    }
   }, [serverRunning, shouldShowSnapshot, statusSettled])
+
+  const refreshSnapshot = () => {
+    void fetchSnapshotRef.current?.()
+  }
 
   useEffect(() => () => {
     if (fallbackUrlRef.current) { URL.revokeObjectURL(fallbackUrlRef.current); fallbackUrlRef.current = null }
@@ -160,15 +181,15 @@ export function useDashboardPreview() {
   const previewError = previewStartError || preview.error
   const visibleFallback = shouldShowSnapshot ? fallbackSnapshot : null
   return {
-    mode, videoRef, fallbackSnapshot: visibleFallback, showLivePreview: mode === 'live' ? showLivePreview : false,
-    inputReady: preview.inputReady, sendTouch: preview.sendTouch, sendScroll: preview.sendScroll,
+    mode, videoRef, mediaStream: preview.mediaStream, fallbackSnapshot: visibleFallback, lastFramePoster: holdingPoster, captureLastFrame: preview.captureLastFrame, showLivePreview: mode === 'live' ? showLivePreview : false,
+    inputReady: preview.inputReady, sendTouch: preview.sendTouch, sendScroll: preview.sendScroll, sendCommand: preview.sendCommand, refreshSnapshot,
     isConnecting: mode === 'live' && CONNECTING.has(preview.status),
-    connectionStatus: preview.status, connectionError: preview.error, reconnectPreview,
+    connectionStatus: preview.status, connectionError: previewError, reconnectPreview,
     statusText: mode === 'off' ? '预览已关闭'
       : mode === 'snapshot' ? (visibleFallback ? '画面快照 · 10s' : '等待画面快照')
-      : showLivePreview ? 'Live' : previewError ? '实时连接失败' : visibleFallback ? '正在连接实时画面' : preview.status,
+      : showLivePreview || holdingPoster ? 'Live' : previewError ? '实时连接失败' : visibleFallback ? '正在连接实时画面' : preview.status,
     headerStatusText: mode === 'off' ? '已关闭'
       : mode === 'snapshot' ? (visibleFallback ? '画面快照' : '等待快照')
-      : showLivePreview ? `${preview.stats?.width || 0}×${preview.stats?.height || 0}` : visibleFallback ? '实时连接中' : '连接中',
+      : showLivePreview || holdingPoster ? `${preview.stats?.width || 0}×${preview.stats?.height || 0}` : previewError && !CONNECTING.has(preview.status) ? '连接失败' : visibleFallback ? '实时连接中' : '连接中',
   }
 }

@@ -201,6 +201,41 @@ func (s *Service) SetClipboard(ctx context.Context, text string, paste bool) err
 	return nil
 }
 
+func IsAllowedNavigationKeycode(keycode int) bool {
+	return keycode == scrcpy.KeycodeHome || keycode == scrcpy.KeycodeBack || keycode == scrcpy.KeycodeAppSwitch
+}
+
+func (s *Service) SendKeyEventWithConnection(ctx context.Context, keycode int, adbPath, address string) (string, error) {
+	if !IsAllowedNavigationKeycode(keycode) {
+		return "", apperrors.Validation("AGENT_VALIDATION_KEYEVENT_INVALID", "不支持的导航按键 keycode", map[string]any{"keycode": keycode})
+	}
+	s.mu.Lock()
+	var sess *scrcpy.Session
+	if s.current != nil {
+		sess = s.current.session
+	}
+	s.mu.Unlock()
+	if sess != nil {
+		if err := sess.SendKeyTap(keycode); err == nil {
+			return "scrcpy", nil
+		}
+	}
+	p, a := s.connectionFor(adbPath, address)
+	client := adb.New(p)
+	kcStr := strconv.Itoa(keycode)
+	if _, err := client.Input(ctx, a, "keyevent", kcStr); err != nil {
+		if strings.Contains(a, ":") {
+			if _, connErr := client.Connect(ctx, a); connErr == nil {
+				if _, retryErr := client.Input(ctx, a, "keyevent", kcStr); retryErr == nil {
+					return "adb", nil
+				}
+			}
+		}
+		return "", apperrors.WithStatus("AGENT_KEYEVENT_FAILED", "发送模拟器按键失败", 502, true, map[string]any{"keycode": keycode, "error": err.Error()})
+	}
+	return "adb", nil
+}
+
 func (s *Service) CurrentPublisher() *scwebrtc.Publisher {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -346,12 +381,20 @@ func (s *Service) ensureTURN() {
 	if pubIP == nil {
 		return
 	}
-	ln, err := net.ListenPacket("udp4", fmt.Sprintf("0.0.0.0:%d", port))
+	ln, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
 	if err != nil {
-		return
+		ln, err = net.ListenPacket("udp4", fmt.Sprintf("0.0.0.0:%d", port))
+		if err != nil {
+			return
+		}
 	}
+	tcpLn, tcpErr := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if tcpErr != nil {
+		tcpLn, tcpErr = net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
+	}
+	relayGen := &turn.RelayAddressGeneratorStatic{RelayAddress: pubIP, Address: "0.0.0.0"}
 	authKey := turn.GenerateAuthKey(user, turnRealm, pass)
-	srv, err := turn.NewServer(turn.ServerConfig{
+	srvCfg := turn.ServerConfig{
 		Realm: turnRealm,
 		AuthHandler: func(attr *turn.RequestAttributes) (string, []byte, bool) {
 			if attr.Username != user {
@@ -361,17 +404,31 @@ func (s *Service) ensureTURN() {
 		},
 		PacketConnConfigs: []turn.PacketConnConfig{{
 			PacketConn:            ln,
-			RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{RelayAddress: pubIP, Address: "0.0.0.0"},
+			RelayAddressGenerator: relayGen,
 		}},
-	})
+	}
+	if tcpErr == nil && tcpLn != nil {
+		srvCfg.ListenerConfigs = []turn.ListenerConfig{{
+			Listener:              tcpLn,
+			RelayAddressGenerator: relayGen,
+		}}
+	}
+	srv, err := turn.NewServer(srvCfg)
 	if err != nil {
 		_ = ln.Close()
+		if tcpLn != nil {
+			_ = tcpLn.Close()
+		}
 		return
 	}
 	s.turnServer, s.turnCredentials = srv, &turnCredentials{port, pubIP, user, pass}
 }
 
 func (s *Service) ICEServers() []any {
+	return s.ICEServersForHost("")
+}
+
+func (s *Service) ICEServersForHost(requestHost string) []any {
 	s.mu.Lock()
 	running := s.current != nil
 	s.mu.Unlock()
@@ -384,8 +441,35 @@ func (s *Service) ICEServers() []any {
 	if srv == nil || creds == nil {
 		return []any{}
 	}
-	host := net.JoinHostPort(creds.publicIP.String(), strconv.Itoa(creds.port))
-	return []any{map[string]any{"urls": []string{"turn:" + host + "?transport=udp", "stun:" + host}, "username": creds.username, "credential": creds.password}}
+	host := creds.publicIP.String()
+	if reqHost := usableRequestHost(requestHost); reqHost != "" && strings.TrimSpace(s.cfg.Tuning.TurnPublicIP) == "" {
+		host = reqHost
+	}
+	hp := net.JoinHostPort(host, strconv.Itoa(creds.port))
+	urls := []string{"turn:" + hp + "?transport=udp", "turn:" + hp + "?transport=tcp", "stun:" + hp}
+	return []any{map[string]any{"urls": urls, "username": creds.username, "credential": creds.password}}
+}
+
+func usableRequestHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(raw, ','); idx >= 0 {
+		raw = strings.TrimSpace(raw[:idx])
+	}
+	host := raw
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		host = h
+	}
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return ""
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return ""
+	}
+	return host
 }
 
 func (s *Service) stopTURN() {
@@ -403,10 +487,12 @@ func localIPv4() net.IP {
 	if err != nil {
 		return nil
 	}
+	var fallback net.IP
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
+		virtual := isVirtualInterface(iface.Name)
 		addrs, _ := iface.Addrs()
 		for _, a := range addrs {
 			var ip net.IP
@@ -416,12 +502,34 @@ func localIPv4() net.IP {
 			case *net.IPAddr:
 				ip = v.IP
 			}
-			if ip != nil && !ip.IsLoopback() && ip.To4() != nil {
-				return ip
+			v4 := ip.To4()
+			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() || isFakeIPv4(v4) {
+				continue
+			}
+			if !virtual {
+				return v4
+			}
+			if fallback == nil {
+				fallback = v4
 			}
 		}
 	}
-	return nil
+	return fallback
+}
+
+func isVirtualInterface(name string) bool {
+	lower := strings.ToLower(name)
+	for _, prefix := range []string{"utun", "bridge", "vmenet", "awdl", "llw", "anpi", "gif", "stf", "docker", "vmnet", "tap", "tun"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isFakeIPv4(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && v4[0] == 198 && (v4[1] == 18 || v4[1] == 19)
 }
 
 func firstNonEmpty(vals ...string) string {

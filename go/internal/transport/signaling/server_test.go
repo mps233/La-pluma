@@ -18,4 +18,11 @@ func TestSetICEServers(t *testing.T) {
 	if len(servers) != 1 {
 		t.Fatalf("ice servers = %#v", servers)
 	}
+	server.SetICEServersForHost(func(host string) []any {
+		return []any{map[string]any{"urls": []string{"turn:" + host + ":3478?transport=tcp"}}}
+	})
+	hostServers := server.iceServersForHost("mps.sgponte")
+	if len(hostServers) != 1 {
+		t.Fatalf("host ice servers = %#v", hostServers)
+	}
 }

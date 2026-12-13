@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, type PointerEvent, type WheelEvent } from 'react'
 import type { PreviewSession } from '../contexts/previewSession'
 
-interface TrackedPointer { clientX: number; clientY: number; target: HTMLVideoElement }
+interface TrackedPointer { clientX: number; clientY: number; target: HTMLVideoElement; normalizedId: number }
+
+const normalizePointerId = (pointerId: number) => (pointerId >= 0 ? pointerId : (pointerId >>> 0))
 
 export function useScrcpyInput({ enabled, inputReady, sendTouch, sendScroll }: {
   enabled: boolean; inputReady: boolean; sendTouch: PreviewSession['sendTouch']; sendScroll: PreviewSession['sendScroll']
@@ -19,20 +21,21 @@ export function useScrcpyInput({ enabled, inputReady, sendTouch, sendScroll }: {
     frameRef.current = null
     const entries = Array.from(pendingRef.current.entries())
     pendingRef.current.clear()
-    entries.forEach(([id, p]) => { if (trackedRef.current.has(id)) touchRef.current(2, p.clientX, p.clientY, id, p.target) })
+    entries.forEach(([id, p]) => { if (trackedRef.current.has(id)) touchRef.current(2, p.clientX, p.clientY, p.normalizedId, p.target) })
   }, [])
 
   const cancelActiveGestures = useCallback(() => {
     if (frameRef.current !== null) { window.cancelAnimationFrame(frameRef.current); frameRef.current = null }
     pendingRef.current.clear()
-    trackedRef.current.forEach((p, id) => touchRef.current(3, p.clientX, p.clientY, id, p.target))
+    trackedRef.current.forEach(p => touchRef.current(3, p.clientX, p.clientY, p.normalizedId, p.target))
     trackedRef.current.clear()
   }, [])
 
   const onPointerDown = (e: PointerEvent<HTMLVideoElement>) => {
     if (!interactive) return
-    const p = { clientX: e.clientX, clientY: e.clientY, target: e.currentTarget }
-    if (!touchRef.current(0, p.clientX, p.clientY, e.pointerId, p.target)) return
+    const normalizedId = normalizePointerId(e.pointerId)
+    const p = { clientX: e.clientX, clientY: e.clientY, target: e.currentTarget, normalizedId }
+    if (!touchRef.current(0, p.clientX, p.clientY, normalizedId, p.target)) return
     trackedRef.current.set(e.pointerId, p)
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ignore */ }
   }
@@ -42,8 +45,9 @@ export function useScrcpyInput({ enabled, inputReady, sendTouch, sendScroll }: {
   }
 
   const onPointerMove = (e: PointerEvent<HTMLVideoElement>) => {
-    if (!interactive || !trackedRef.current.has(e.pointerId)) return
-    const p = { clientX: e.clientX, clientY: e.clientY, target: e.currentTarget }
+    const existing = trackedRef.current.get(e.pointerId)
+    if (!interactive || !existing) return
+    const p = { clientX: e.clientX, clientY: e.clientY, target: e.currentTarget, normalizedId: existing.normalizedId }
     trackedRef.current.set(e.pointerId, p)
     pendingRef.current.set(e.pointerId, p)
     if (frameRef.current === null) frameRef.current = window.requestAnimationFrame(flushMoves)
@@ -54,7 +58,7 @@ export function useScrcpyInput({ enabled, inputReady, sendTouch, sendScroll }: {
     if (!p) return
     pendingRef.current.delete(e.pointerId)
     trackedRef.current.delete(e.pointerId)
-    touchRef.current(cancelled ? 3 : 1, cancelled ? p.clientX : e.clientX, cancelled ? p.clientY : e.clientY, e.pointerId, p.target)
+    touchRef.current(cancelled ? 3 : 1, cancelled ? p.clientX : e.clientX, cancelled ? p.clientY : e.clientY, p.normalizedId, p.target)
     if (release) {
       try { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
     }

@@ -67,9 +67,10 @@ export function useDashboardFlowLayout(enabled = true) {
 
       const gap = Number.parseFloat(window.getComputedStyle(grid).columnGap) || 20
       // The frame is centered when the flow needs more height than a 16:9 preview.
-      // Only the surrounding controls count towards the fixed preview height.
+      // Only the surrounding controls (including the bottom nav chin) count towards fixed preview height.
       const slot = previewShell.querySelector<HTMLElement>('.dashboard-preview-viewport') ?? frame
-      const chromeH = Math.max(0, cR.height - slot.getBoundingClientRect().height)
+      const navH = previewShell.querySelector<HTMLElement>('.dashboard-preview-nav-bar')?.getBoundingClientRect().height ?? 0
+      const chromeH = Math.max(0, cR.height - Math.max(0, slot.getBoundingClientRect().height - navH))
       const chromeW = Math.max(0, cR.width - frR.width)
       const feedbackH = flowSurface.querySelector<HTMLElement>('[data-dashboard-flow-feedback]')?.getBoundingClientRect().height ?? 0
       const available = gR.width - gap
