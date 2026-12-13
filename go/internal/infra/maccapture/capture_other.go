@@ -12,6 +12,12 @@ import (
 // Session is a stub on non-macOS platforms.
 type Session struct{}
 
+// HasScreenRecordingPermission always returns false on non-macOS platforms.
+func HasScreenRecordingPermission() bool { return false }
+
+// RequestScreenRecordingPermission always returns false on non-macOS platforms.
+func RequestScreenRecordingPermission() bool { return false }
+
 // Start always returns ErrUnsupported on non-macOS platforms.
 func Start(_ context.Context, _ Options) (*Session, error) {
 	return nil, ErrUnsupported

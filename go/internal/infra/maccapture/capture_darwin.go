@@ -75,6 +75,14 @@ func Start(ctx context.Context, opts Options) (*Session, error) {
 		opts.BitRate = 4_000_000
 	}
 
+	if !HasScreenRecordingPermission() {
+		if permissionPrompted.CompareAndSwap(false, true) {
+			opts.Logger.Info("requesting macOS Screen Recording permission from host app")
+			RequestScreenRecordingPermission()
+		}
+		return nil, ErrPermissionDenied
+	}
+
 	binPath, err := ensureHelperBinary(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("prepare maccapture helper: %w", err)
@@ -86,10 +94,6 @@ func Start(ctx context.Context, opts Options) (*Session, error) {
 		"--bitrate", strconv.Itoa(opts.BitRate),
 		"--dev-w", strconv.Itoa(opts.DeviceWidth),
 		"--dev-h", strconv.Itoa(opts.DeviceHeight),
-	}
-	willPrompt := !permissionPrompted.Load()
-	if willPrompt {
-		args = append(args, "--request-permission")
 	}
 	cmd := exec.Command(binPath, args...)
 	stdin, err := cmd.StdinPipe()
@@ -160,11 +164,7 @@ func Start(ctx context.Context, opts Options) (*Session, error) {
 			stderrMu.Lock()
 			msg := strings.TrimSpace(stderrBuf.String())
 			stderrMu.Unlock()
-			err := classifyHelperError(msg, res.err)
-			if willPrompt && strings.Contains(msg, "ERR:PERMISSION:") {
-				permissionPrompted.Store(true)
-			}
-			return nil, err
+			return nil, classifyHelperError(msg, res.err)
 		}
 		hdr = res.hdr
 	case <-startTimer.C:
