@@ -16,8 +16,8 @@
     <meta name="apple-mobile-web-app-title" content="La Pluma" />
     <style id="la-pluma-boot-style">
       :root {
-        --boot-bg: #f2f2f7; --boot-surface: #ffffff; --boot-fill: rgba(118, 118, 128, 0.14);
-        --boot-shimmer: rgba(255, 255, 255, 0.72); --boot-line: rgba(60, 60, 67, 0.16);
+        --boot-bg: #f2f2f7; --boot-surface: #ffffff; --boot-fill: rgba(118, 118, 128, 0.11);
+        --boot-shimmer: rgba(255, 255, 255, 0.76); --boot-line: rgba(60, 60, 67, 0.12);
         --boot-viewport-height: 100dvh; --boot-tabbar-height: 4.25rem; --boot-tabbar-side: 1.25rem;
         --boot-bottom-clearance: clamp(0.5rem, env(safe-area-inset-bottom, 0px), 1.25rem);
       }
@@ -26,22 +26,38 @@
       }
       html.la-pluma-standalone { --boot-tabbar-height: 3.875rem; --boot-tabbar-side: 1.3125rem; --boot-bottom-clearance: 1.3125rem; }
       html.dark {
-        --boot-bg: #101318; --boot-surface: #151a21; --boot-fill: rgba(154, 168, 181, 0.14);
-        --boot-shimmer: rgba(235, 245, 255, 0.18); --boot-line: rgba(235, 245, 255, 0.09);
+        --boot-bg: #101318; --boot-surface: #19202a; --boot-fill: rgba(235, 245, 255, 0.08);
+        --boot-shimmer: rgba(235, 245, 255, 0.13); --boot-line: rgba(235, 245, 255, 0.1);
       }
       @supports not (height: 100dvh) { :root { --boot-viewport-height: 100vh; } }
       html, body, #root { min-height: 100%; background-color: var(--boot-bg); margin: 0; }
       body { overflow: hidden; }
       .la-pluma-boot, .la-pluma-boot * { box-sizing: border-box; }
       .la-pluma-boot { position: fixed; inset: 0; height: var(--boot-viewport-height); overflow: hidden; background: var(--boot-bg); display: flex; flex-direction: column; }
-      .la-pluma-boot-main { flex: 1; padding: calc(env(safe-area-inset-top, 0px) + 4.5rem) 1.25rem 6rem; max-width: 72rem; width: 100%; margin: 0 auto; display: grid; gap: 1rem; align-content: start; }
-      .la-pluma-boot-panel { position: relative; overflow: hidden; border-radius: 1rem; background: var(--boot-surface); border: 1px solid var(--boot-line); min-height: 11rem; padding: 1.25rem; display: grid; gap: 0.75rem; }
-      .la-pluma-boot-line { position: relative; overflow: hidden; display: block; height: 0.875rem; border-radius: 999px; background: var(--boot-fill); }
-      .la-pluma-boot-line::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--boot-shimmer), transparent); animation: la-pluma-boot-sweep 1.4s ease-in-out infinite; }
+      .la-pluma-boot-sidebar { display: none; }
+      .la-pluma-boot-main { flex: 1; padding: calc(env(safe-area-inset-top, 0px) + 4.5rem) 1.25rem 6rem; max-width: 112rem; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 0.875rem; min-height: 0; }
+      .la-pluma-boot-row { display: grid; gap: 0.875rem; grid-template-columns: minmax(0, 1fr); }
+      .la-pluma-boot-row.is-primary { flex: 2 1 auto; }
+      .la-pluma-boot-row.is-secondary { flex: 1 1 auto; }
+      .la-pluma-boot-panel { position: relative; overflow: hidden; border-radius: 1rem; background: var(--boot-surface); border: 1px solid var(--boot-line); min-height: 10rem; padding: 1.125rem; display: flex; flex-direction: column; gap: 0.75rem; }
+      .la-pluma-boot-line { position: relative; overflow: hidden; display: block; height: 0.8125rem; border-radius: 0.375rem; background: var(--boot-fill); }
+      .la-pluma-boot-line.is-title { height: 1.125rem; }
+      .la-pluma-boot-line.is-pill { height: 2rem; border-radius: 999px; }
+      .la-pluma-boot-line::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 18%, var(--boot-shimmer) 50%, transparent 82%); transform: translate3d(-110%, 0, 0); animation: la-pluma-boot-sweep 1.8s ease-in-out infinite; }
       .la-pluma-boot-tabbar { position: fixed; left: max(var(--boot-tabbar-side), env(safe-area-inset-left, 0px)); right: max(var(--boot-tabbar-side), env(safe-area-inset-right, 0px)); bottom: var(--boot-bottom-clearance); height: var(--boot-tabbar-height); border-radius: 999px; background: var(--boot-surface); border: 1px solid var(--boot-line); }
-      @media (min-width: 1024px) { .la-pluma-boot-tabbar { display: none; } .la-pluma-boot-main { grid-template-columns: 1.25fr 1fr; } }
-      @keyframes la-pluma-boot-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-      @media (prefers-reduced-motion: reduce) { .la-pluma-boot-line::after { animation: none; } }
+      @media (min-width: 960px) {
+        .la-pluma-boot { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 0; padding: 3.75rem 0.625rem 0.625rem 0.625rem; }
+        .la-pluma-boot-sidebar { display: flex; flex-direction: column; gap: 0.875rem; margin-right: 0.625rem; border-radius: 1rem; background: var(--boot-surface); border: 1px solid var(--boot-line); padding: 1rem; }
+        .la-pluma-boot-main { padding: 0; max-width: none; gap: 0.625rem; }
+        .la-pluma-boot-row { gap: 0.625rem; }
+        .la-pluma-boot-row.is-primary { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.92fr); }
+        .la-pluma-boot-row.is-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .la-pluma-boot-tabbar { display: none; }
+      }
+      @media (min-width: 1280px) { .la-pluma-boot { grid-template-columns: 16rem minmax(0, 1fr); padding: 4rem 0.75rem 0.75rem 0.75rem; } .la-pluma-boot-sidebar { margin-right: 0.75rem; } }
+      @media (min-width: 1440px) { .la-pluma-boot { grid-template-columns: 17rem minmax(0, 1fr); padding: 4.25rem 0.875rem 0.875rem 0.875rem; } .la-pluma-boot-sidebar { margin-right: 0.875rem; } }
+      @keyframes la-pluma-boot-sweep { from { transform: translate3d(-110%, 0, 0); } to { transform: translate3d(110%, 0, 0); } }
+      @media (prefers-reduced-motion: reduce) { .la-pluma-boot-line::after { animation: none; opacity: 0; } }
     </style>
     <script>
       (() => {
@@ -81,9 +97,22 @@
   <body>
     <div id="root">
       <div class="la-pluma-boot" role="status" aria-label="正在打开 La Pluma" aria-busy="true">
+        <aside class="la-pluma-boot-sidebar" aria-hidden="true">
+          <span class="la-pluma-boot-line is-pill" style="width:100%"></span>
+          <span class="la-pluma-boot-line" style="width:72%"></span>
+          <span class="la-pluma-boot-line" style="width:84%"></span>
+          <span class="la-pluma-boot-line" style="width:66%"></span>
+          <span class="la-pluma-boot-line" style="width:78%"></span>
+        </aside>
         <main class="la-pluma-boot-main" aria-hidden="true">
-          <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line" style="width:42%"></span><span class="la-pluma-boot-line" style="width:76%"></span><span class="la-pluma-boot-line" style="width:58%"></span></section>
-          <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line" style="width:36%"></span><span class="la-pluma-boot-line" style="width:84%"></span></section>
+          <div class="la-pluma-boot-row is-primary">
+            <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line is-title" style="width:42%"></span><span class="la-pluma-boot-line" style="width:76%"></span><span class="la-pluma-boot-line is-pill" style="width:34%;margin-top:auto"></span></section>
+            <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line is-title" style="width:36%"></span><span class="la-pluma-boot-line" style="width:100%;flex:1"></span></section>
+          </div>
+          <div class="la-pluma-boot-row is-secondary">
+            <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line is-title" style="width:44%"></span><span class="la-pluma-boot-line" style="width:68%"></span></section>
+            <section class="la-pluma-boot-panel"><span class="la-pluma-boot-line is-title" style="width:40%"></span><span class="la-pluma-boot-line" style="width:72%"></span></section>
+          </div>
         </main>
         <footer class="la-pluma-boot-tabbar" aria-hidden="true"></footer>
       </div>

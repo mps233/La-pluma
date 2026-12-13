@@ -1130,8 +1130,8 @@ html.is-standalone-pwa, html.is-standalone-pwa body { touch-action: pan-x pan-y;
   --app-surface: color-mix(in srgb, var(--la-white) 72%, transparent);
   --app-surface-solid: var(--la-white);
   --app-surface-muted: color-mix(in srgb, var(--la-gray-500) 12%, transparent);
-  --app-bone-color: color-mix(in srgb, var(--la-gray-500) 14%, var(--app-surface-solid));
-  --app-bone-shimmer: color-mix(in srgb, var(--la-white) 72%, var(--app-bone-color));
+  --app-bone-color: color-mix(in srgb, var(--la-gray-500) 11%, var(--app-surface-solid));
+  --app-bone-shimmer: color-mix(in srgb, var(--la-white) 76%, transparent);
   --app-border-subtle: color-mix(in srgb, var(--app-border) 68%, transparent);
   --app-border: color-mix(in srgb, var(--la-gray-800) 12%, transparent);
   --app-border-strong: color-mix(in srgb, var(--la-gray-800) 22%, transparent);
@@ -1296,8 +1296,8 @@ html.dark, #app-root.dark {
   --app-surface: color-mix(in srgb, var(--la-slate-900) 78%, transparent);
   --app-surface-solid: var(--la-slate-900);
   --app-surface-muted: color-mix(in srgb, var(--la-slate-400) 10%, transparent);
-  --app-bone-color: color-mix(in srgb, var(--la-slate-400) 14%, var(--app-surface-solid));
-  --app-bone-shimmer: color-mix(in srgb, var(--la-white) 14%, var(--app-bone-color));
+  --app-bone-color: color-mix(in srgb, var(--la-slate-100) 7.5%, var(--app-surface-solid));
+  --app-bone-shimmer: color-mix(in srgb, var(--la-slate-100) 12%, transparent);
   --app-border-subtle: color-mix(in srgb, var(--app-border) 68%, transparent);
   --app-border: color-mix(in srgb, var(--la-slate-100) 11%, transparent);
   --app-border-strong: color-mix(in srgb, var(--la-slate-100) 18%, transparent);
@@ -1890,6 +1890,10 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     padding-left: 0;
   }
   .la-pluma-app .la-pluma-content > .app-page,
+  .la-pluma-app .la-pluma-content > .skel-page-host,
+  .la-pluma-app .la-pluma-content > .skel-page-host > .app-page,
+  .la-pluma-app .la-pluma-content > .skel-host,
+  .la-pluma-app .la-pluma-content > .skel-host > .app-page,
   .la-pluma-app .la-pluma-content > .boneyard-skeleton-host,
   .la-pluma-app .la-pluma-content > .boneyard-skeleton-host > [data-boneyard],
   .la-pluma-app .la-pluma-content > .boneyard-skeleton-host > [data-boneyard] > [data-boneyard-content],
