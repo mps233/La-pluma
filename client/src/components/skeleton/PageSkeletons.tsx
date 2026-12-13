@@ -196,7 +196,7 @@ export function CombatPageSkeleton() {
             </div>
           </Card>
 
-          <div className="combat-mode-panels">
+          <div className="combat-mode-panels grid w-full min-w-0 grid-cols-1 gap-[var(--app-space-section)] min-[960px]:grid-cols-[minmax(16rem,18.5rem)_minmax(0,1fr)] xl:grid-cols-[minmax(19rem,22rem)_minmax(0,1fr)] min-[1440px]:grid-cols-[minmax(21rem,24.5rem)_minmax(0,1fr)]">
             <SmoothPanel className="combat-queue-panel">
               <CardHeaderSkeleton titleWidth="6rem" />
               <div className="skel-card-body">
@@ -241,35 +241,40 @@ export function RoguelikePageSkeleton() {
       <div className="app-stack-section">
         <PageHeaderSkeleton />
         <div className="roguelike-workspace-grid">
-          <div className="roguelike-mode-area roguelike-mode-shell">
-            <SkelPill width="12rem" height="2.75rem" />
+          <div className="roguelike-mode-area">
+            <div className="roguelike-mode-shell">
+              <SkelPill width="12rem" height="2.75rem" />
+            </div>
           </div>
-          <div className="roguelike-mode-panels">
-            <SmoothPanel className="roguelike-panel" surfaceClassName="roguelike-panel-surface">
-              <CardHeaderSkeleton titleWidth="5.5rem" />
-              <div className="roguelike-panel-body">
-                <div className="roguelike-theme-grid">
-                  {[0, 1, 2, 3, 4, 5].map(idx => (
-                    <SkelBlock key={idx} width="100%" height="3.25rem" radius="md" />
-                  ))}
+          <div className="roguelike-mode-pager flex min-h-0 w-full flex-1 flex-col">
+            <div className="roguelike-mode-panels w-full">
+              <SmoothPanel className="roguelike-panel roguelike-theme-panel" surfaceClassName="roguelike-panel-surface">
+                <CardHeaderSkeleton titleWidth="5.5rem" />
+                <div className="roguelike-panel-body space-y-3">
+                  <div className="roguelike-theme-grid">
+                    {[0, 1, 2, 3, 4, 5].map(idx => (
+                      <SkelBlock key={idx} width="100%" height="3.25rem" radius="md" />
+                    ))}
+                  </div>
+                  <SkelBlock width="100%" height="2.75rem" radius="lg" />
                 </div>
-              </div>
-            </SmoothPanel>
+                <div className="roguelike-panel-footer">
+                  <SkelPill width="100%" height="2.75rem" />
+                </div>
+              </SmoothPanel>
 
-            <SmoothPanel className="roguelike-panel" surfaceClassName="roguelike-panel-surface">
-              <CardHeaderSkeleton titleWidth="6.5rem" />
-              <div className="roguelike-panel-body space-y-3">
-                <div className="roguelike-field-grid">
-                  {[0, 1, 2, 3].map(idx => (
-                    <SkelBlock key={idx} width="100%" height="2.75rem" radius="lg" />
-                  ))}
+              <SmoothPanel className="roguelike-panel roguelike-settings-panel" surfaceClassName="roguelike-panel-surface">
+                <CardHeaderSkeleton titleWidth="6.5rem" />
+                <div className="roguelike-panel-body space-y-3">
+                  <div className="roguelike-field-grid">
+                    {[0, 1, 2, 3, 4, 5].map(idx => (
+                      <SkelBlock key={idx} width="100%" height="2.75rem" radius="lg" />
+                    ))}
+                  </div>
+                  <SkelBlock width="100%" height="5.5rem" radius="md" />
                 </div>
-                <SkelBlock width="100%" height="5.5rem" radius="md" />
-              </div>
-              <div className="roguelike-panel-footer">
-                <SkelPill width="100%" height="2.75rem" />
-              </div>
-            </SmoothPanel>
+              </SmoothPanel>
+            </div>
           </div>
         </div>
       </div>
@@ -390,7 +395,7 @@ export function LogsPageSkeleton() {
           </Card>
         </div>
 
-        <div className="log-workspace-grid">
+        <div className="log-workspace-grid flex min-w-0 flex-col gap-[var(--app-space-section)]">
           <Card smoothCorners padding="none" className="log-card">
             <CardHeaderSkeleton titleWidth="6rem" />
             <div className="log-console-content flex flex-1 flex-col gap-2.5">
