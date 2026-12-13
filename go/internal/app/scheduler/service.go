@@ -531,7 +531,16 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 	if startIndex > 0 {
 		initStep, initMsg = startIndex, "继续执行上次任务流程"
 	}
-	s.status = executionStatus{isRunning: true, scheduleID: &scheduleID, currentStep: initStep, totalSteps: totalSteps, message: initMsg, startTime: &startMillis}
+	s.status = executionStatus{
+		isRunning:          true,
+		scheduleID:         &scheduleID,
+		currentStep:        initStep,
+		totalSteps:         totalSteps,
+		message:            initMsg,
+		startTime:          &startMillis,
+		lastResult:         s.status.lastResult,
+		lastResultRevision: s.status.lastResultRevision,
+	}
 	s.activeCancel = cancel
 	s.activeRunID++
 	runID := s.activeRunID

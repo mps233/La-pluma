@@ -303,6 +303,32 @@ func TestClosedownRunsDepotAndOperBoxRecognitionInOrderBeforeClose(t *testing.T)
 		t.Fatalf("execution sequence = %v, want %v", sequence, want)
 	}
 }
+
+func TestStartDailyFlowMonotonicallyIncrementsLastResultRevision(t *testing.T) {
+	executor := &fakeExecutor{}
+	service := newTestService(executor, Options{})
+	defer service.Close()
+
+	flow := []any{map[string]any{
+		"id": "award-1", "commandId": "award", "name": "领取奖励", "enabled": true, "params": map[string]any{},
+	}}
+	if res := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "run-1", TaskFlow: flow}); !res.Success {
+		t.Fatalf("first flow = %+v", res)
+	}
+	st1 := service.ExecutionStatusWithResult()
+	if st1.LastResultRevision != 1 || !st1.HasLastResult || st1.LastResult == nil {
+		t.Fatalf("status after run 1 = %+v", st1)
+	}
+
+	if res := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "run-2", TaskFlow: flow}); !res.Success {
+		t.Fatalf("second flow = %+v", res)
+	}
+	st2 := service.ExecutionStatusWithResult()
+	if st2.LastResultRevision != 2 || !st2.HasLastResult || st2.LastResult == nil {
+		t.Fatalf("status after run 2 = %+v, want revision 2", st2)
+	}
+}
+
 type fakeSmartStagesUpdater struct{ called chan struct{} }
 
 func (u *fakeSmartStagesUpdater) UpdateSmartTrainingStages() error {

@@ -692,6 +692,7 @@ export default function AutomationTasks() {
   const connTestMountedRef = useRef(true)
   const lastExecFpRef = useRef('')
   const appliedExecRevRef = useRef(-1)
+  const fetchingExecRevRef = useRef<number | null>(null)
   const pointerSortRef = useRef<PointerSortSession | null>(null)
   const sequenceItemRefs = useRef(new Map<string, HTMLDivElement>())
   const editorColumnRef = useRef<HTMLDivElement>(null)
@@ -769,11 +770,18 @@ export default function AutomationTasks() {
           setIsRunning(false); setRunStartedAt(null); setRunProgress(null)
           const rev = st.lastResultRevision ?? 0
           if (rev !== appliedExecRevRef.current) {
-            appliedExecRevRef.current = rev
-            if (st.hasLastResult) {
+            if (!st.hasLastResult) {
+              appliedExecRevRef.current = rev
+            } else if (fetchingExecRevRef.current !== rev) {
+              fetchingExecRevRef.current = rev
               void maaApi.getScheduleExecutionStatus(undefined, true).then(full => {
-                if (full.success && full.data?.lastResult) applyExecutionSummary(full.data.lastResult as AutomationExecutionSummary)
-              }).catch(() => undefined)
+                if (full.success && full.data?.lastResult) {
+                  appliedExecRevRef.current = full.data.lastResultRevision ?? rev
+                  applyExecutionSummary(full.data.lastResult as AutomationExecutionSummary)
+                }
+              }).catch(() => undefined).finally(() => {
+                if (fetchingExecRevRef.current === rev) fetchingExecRevRef.current = null
+              })
             }
           }
           if (justFinished) {
