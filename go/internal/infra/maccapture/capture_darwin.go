@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
@@ -35,8 +36,9 @@ const (
 )
 
 var (
-	helperBuildMu   sync.Mutex
-	helperBinCached string
+	helperBuildMu      sync.Mutex
+	helperBinCached    string
+	permissionPrompted atomic.Bool
 )
 
 // Session captures the MuMu emulator window via macOS ScreenCaptureKit and
@@ -84,6 +86,10 @@ func Start(ctx context.Context, opts Options) (*Session, error) {
 		"--bitrate", strconv.Itoa(opts.BitRate),
 		"--dev-w", strconv.Itoa(opts.DeviceWidth),
 		"--dev-h", strconv.Itoa(opts.DeviceHeight),
+	}
+	willPrompt := !permissionPrompted.Load()
+	if willPrompt {
+		args = append(args, "--request-permission")
 	}
 	cmd := exec.Command(binPath, args...)
 	stdin, err := cmd.StdinPipe()
@@ -154,7 +160,11 @@ func Start(ctx context.Context, opts Options) (*Session, error) {
 			stderrMu.Lock()
 			msg := strings.TrimSpace(stderrBuf.String())
 			stderrMu.Unlock()
-			return nil, classifyHelperError(msg, res.err)
+			err := classifyHelperError(msg, res.err)
+			if willPrompt && strings.Contains(msg, "ERR:PERMISSION:") {
+				permissionPrompted.Store(true)
+			}
+			return nil, err
 		}
 		hdr = res.hdr
 	case <-startTimer.C:

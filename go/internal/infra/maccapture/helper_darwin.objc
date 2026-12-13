@@ -388,18 +388,28 @@ int main(int argc, const char *argv[]) {
         int bitRate = 4000000;
         int devW = 0;
         int devH = 0;
+        BOOL requestPermission = NO;
 
-        for (int i = 1; i + 1 < argc; i += 2) {
-            if (strcmp(argv[i], "--max-size") == 0) maxSize = atoi(argv[i + 1]);
-            else if (strcmp(argv[i], "--max-fps") == 0) maxFPS = atoi(argv[i + 1]);
-            else if (strcmp(argv[i], "--bitrate") == 0) bitRate = atoi(argv[i + 1]);
-            else if (strcmp(argv[i], "--dev-w") == 0) devW = atoi(argv[i + 1]);
-            else if (strcmp(argv[i], "--dev-h") == 0) devH = atoi(argv[i + 1]);
+        for (int i = 1; i < argc; i++) {
+            if (strcmp(argv[i], "--request-permission") == 0) {
+                requestPermission = YES;
+            } else if (i + 1 < argc) {
+                if (strcmp(argv[i], "--max-size") == 0) { maxSize = atoi(argv[++i]); }
+                else if (strcmp(argv[i], "--max-fps") == 0) { maxFPS = atoi(argv[++i]); }
+                else if (strcmp(argv[i], "--bitrate") == 0) { bitRate = atoi(argv[++i]); }
+                else if (strcmp(argv[i], "--dev-w") == 0) { devW = atoi(argv[++i]); }
+                else if (strcmp(argv[i], "--dev-h") == 0) { devH = atoi(argv[++i]); }
+            }
         }
         if (maxFPS <= 0) maxFPS = 60;
         if (bitRate <= 0) bitRate = 4000000;
 
         if (!CGPreflightScreenCaptureAccess()) {
+            if (requestPermission) {
+                (void)CGRequestScreenCaptureAccess();
+                // Allow the XPC request to tccd/CoreServicesUIAgent to flush before exiting.
+                usleep(150000);
+            }
             fprintf(stderr, "ERR:PERMISSION:macOS Screen Recording permission not granted\n");
             fflush(stderr);
             return 10;
