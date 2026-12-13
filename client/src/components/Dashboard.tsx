@@ -494,8 +494,8 @@ export default function Dashboard() {
                         )
                         if (id === 'drops') {
                           return (
-                            <SpringPresence key={label} show={isWideViewport} preset="scaleFade" spring="presence" className="min-w-0" presenceKey="dashboard-metric-drops">
-                              <div className="dashboard-flow-metric h-full" data-flow-metric={id}>{metricBody}</div>
+                            <SpringPresence key={label} show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-metric min-w-0" presenceKey="dashboard-metric-drops">
+                              {metricBody}
                             </SpringPresence>
                           )
                         }
@@ -521,7 +521,7 @@ export default function Dashboard() {
                       </div>
                     </SpringPresence>
 
-                    <SpringPresence show={isWideViewport} preset="collapse" spring="collapse" presenceKey="dashboard-flow-shortcuts">
+                    <SpringPresence show={isWideViewport} preset="collapse" spring="collapse" className="mt-auto shrink-0" presenceKey="dashboard-flow-shortcuts">
                       <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
                         {([{ label: '自动化', tab: 'automation', Icon: Bot }, { label: '作业', tab: 'combat', Icon: Swords }, { label: '养成', tab: 'training', Icon: Target }] as const).map(({ label, tab, Icon }) => (
                           <button key={tab} type="button" onClick={() => setActiveTab(tab)} className="dashboard-flow-shortcut" aria-label={`打开${label}`}>

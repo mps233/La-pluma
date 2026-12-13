@@ -101,15 +101,17 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 {!showLivePreview && fallbackSnapshot && (
                   <img src={fallbackSnapshot} alt="模拟器画面快照" width={1280} height={720} draggable={false} className="absolute inset-0 h-full w-full select-none object-contain pointer-events-none" />
                 )}
-                <SpringPresence
-                  show={mode === 'live' && showLivePreview && !inputReady}
-                  preset="slideUp"
-                  spring="snappy"
-                  className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90"
-                  role="status"
-                >
-                  触控连接中，画面暂不可操作
-                </SpringPresence>
+                <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+                  <SpringPresence
+                    show={mode === 'live' && showLivePreview && !inputReady}
+                    preset="slideUp"
+                    spring="snappy"
+                    className="rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90"
+                    role="status"
+                  >
+                    触控连接中，画面暂不可操作
+                  </SpringPresence>
+                </div>
                 <SpringPresence
                   show={!hasFrame}
                   preset="scaleFade"
