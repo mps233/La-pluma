@@ -24,6 +24,7 @@ import {
   type SpringPresetName,
 } from '@/lib/spring'
 import {
+  refreshSpringReflowBaselines,
   registerSpringReflowNode,
   triggerSpringReflowCheck,
   updateSpringReflowNode,
@@ -87,6 +88,7 @@ const PRESENCE_PRESETS: Record<SpringPresencePreset, PresenceStates> = {
     initial: { opacity: 0, height: 0, overflow: 'hidden' },
     animate: { opacity: 1, height: 'auto', transitionEnd: { overflow: 'visible' } },
     exit: { opacity: 0, height: 0, overflow: 'hidden' },
+    baseStyle: { flexShrink: 0 },
   },
 }
 
@@ -250,6 +252,7 @@ export function SpringPanelTransition({
         animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
         exit={reduced ? { opacity: 0, transition: exitTransition } : { opacity: 0, y: -4, transition: exitTransition }}
         transition={enterTransition}
+        onAnimationComplete={() => refreshSpringReflowBaselines()}
       >
         {children}
       </motion.div>
