@@ -5,11 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,16 +22,22 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/config"
 	"github.com/mps233/la-pluma/go/internal/infra/adb"
+	"github.com/mps233/la-pluma/go/internal/infra/maccapture"
 	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
 	scwebrtc "github.com/mps233/la-pluma/go/internal/infra/webrtc"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 const (
-	defaultDeviceID = "mumu-la-pluma"
-	defaultTURNPort = 3478
-	turnRealm       = "la-pluma"
+	defaultDeviceID         = "mumu-la-pluma"
+	defaultTURNPort         = 3478
+	turnRealm               = "la-pluma"
+	mumuSoftEncoderMaxBits  = 12_000_000
+	backendScreenCaptureKit = "screencapturekit"
+	backendScrcpy           = "scrcpy"
 )
+
+var wmSizePattern = regexp.MustCompile(`(\d+)x(\d+)`)
 
 type StartRequest struct {
 	ADBPath, Address, DeviceID, ServerPath, ServerVersion string
@@ -43,10 +52,28 @@ type turnCredentials struct {
 
 type activeRuntime struct {
 	session                    *scrcpy.Session
+	videoCloser                io.Closer
+	captureBackend             string
 	publisher                  *scwebrtc.Publisher
 	adbPath, address, deviceID string
 	maxSize, maxFPS, bitRate   int
 	startedAt                  time.Time
+}
+
+func (r *activeRuntime) closeAll() error {
+	if r == nil {
+		return nil
+	}
+	if r.publisher != nil {
+		r.publisher.Close()
+	}
+	if r.videoCloser != nil {
+		_ = r.videoCloser.Close()
+	}
+	if r.session != nil {
+		return r.session.Close()
+	}
+	return nil
 }
 
 type Service struct {
@@ -116,8 +143,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (map[string]any, 
 		if !changed {
 			return s.statusLocked(), nil
 		}
-		s.current.publisher.Close()
-		_ = s.current.session.Close()
+		_ = s.current.closeAll()
 		s.current = nil
 	}
 	if srvPath == "" {
@@ -127,22 +153,75 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (map[string]any, 
 	if err := ensureDevice(ctx, client, addr); err != nil {
 		return nil, err
 	}
-	session := scrcpy.New(scrcpy.Options{
-		ADB: client, Serial: addr, ServerPath: srvPath, ServerVersion: firstNonEmpty(req.ServerVersion, s.serverVersion),
-		BitRate: bitRate, MaxSize: maxSize, MaxFPS: maxFPS, Control: true, Logger: s.logger,
-	})
-	if err := session.Start(ctx); err != nil {
-		return nil, err
-	}
-	pub, err := scwebrtc.New(session, s.logger)
+	srvVer := firstNonEmpty(req.ServerVersion, s.serverVersion)
+	session, videoCloser, pub, backend, err := s.startCapturePipeline(ctx, client, addr, srvPath, srvVer, maxSize, maxFPS, bitRate)
 	if err != nil {
-		session.Close()
 		return nil, err
 	}
 	pub.SetOnEnded(func() { s.handleVideoEnded(pub) })
 	go pub.FeedVideo()
-	s.current = &activeRuntime{session: session, publisher: pub, adbPath: adbPath, address: addr, deviceID: devID, maxSize: maxSize, maxFPS: maxFPS, bitRate: bitRate, startedAt: time.Now()}
+	s.current = &activeRuntime{
+		session: session, videoCloser: videoCloser, captureBackend: backend, publisher: pub,
+		adbPath: adbPath, address: addr, deviceID: devID, maxSize: maxSize, maxFPS: maxFPS, bitRate: bitRate, startedAt: time.Now(),
+	}
 	return s.statusLocked(), nil
+}
+
+func (s *Service) startCapturePipeline(
+	ctx context.Context, client *adb.Client, addr, srvPath, srvVer string, maxSize, maxFPS, bitRate int,
+) (*scrcpy.Session, io.Closer, *scwebrtc.Publisher, string, error) {
+	if isLocalEmulatorAddress(addr) {
+		devW, devH := queryAndroidDisplaySize(ctx, client, addr)
+		hwVideo, err := maccapture.Start(ctx, maccapture.Options{
+			MaxSize: maxSize, MaxFPS: maxFPS, BitRate: bitRate,
+			DeviceWidth: devW, DeviceHeight: devH, Logger: s.logger,
+		})
+		if err == nil {
+			winW, winH := hwVideo.WindowSize()
+			touchW, touchH := maccapture.OrientedDisplaySize(winW, winH, devW, devH)
+			if touchW <= 0 || touchH <= 0 {
+				touchW, touchH = hwVideo.FrameSize()
+			}
+			ctrl := scrcpy.New(scrcpy.Options{
+				ADB: client, Serial: addr, ServerPath: srvPath, ServerVersion: srvVer,
+				Control: true, NoVideo: true, Logger: s.logger,
+			})
+			ctrl.SetFrameSize(touchW, touchH)
+			if ctrlErr := ctrl.Start(ctx); ctrlErr == nil {
+				pub, pubErr := scwebrtc.NewWithVideoSource(hwVideo, ctrl, s.logger)
+				if pubErr == nil {
+					s.logger.Info("webrtc preview using native macOS hardware capture", "address", addr, "touchSize", fmt.Sprintf("%dx%d", touchW, touchH))
+					return ctrl, hwVideo, pub, backendScreenCaptureKit, nil
+				}
+				_ = ctrl.Close()
+				_ = hwVideo.Close()
+				s.logger.Warn("webrtc hardware publisher init failed, falling back to scrcpy", "error", pubErr)
+			} else {
+				_ = hwVideo.Close()
+				s.logger.Warn("scrcpy control-only session failed, falling back to full scrcpy", "error", ctrlErr)
+			}
+		} else if !errors.Is(err, maccapture.ErrUnsupported) {
+			s.logger.Info("native macOS hardware capture unavailable, falling back to scrcpy", "reason", err.Error())
+		}
+	}
+
+	scrcpyBitRate := bitRate
+	if isLocalEmulatorAddress(addr) && scrcpyBitRate > mumuSoftEncoderMaxBits {
+		scrcpyBitRate = mumuSoftEncoderMaxBits
+	}
+	session := scrcpy.New(scrcpy.Options{
+		ADB: client, Serial: addr, ServerPath: srvPath, ServerVersion: srvVer,
+		BitRate: scrcpyBitRate, MaxSize: maxSize, MaxFPS: maxFPS, Control: true, Logger: s.logger,
+	})
+	if err := session.Start(ctx); err != nil {
+		return nil, nil, nil, "", err
+	}
+	pub, err := scwebrtc.New(session, s.logger)
+	if err != nil {
+		_ = session.Close()
+		return nil, nil, nil, "", err
+	}
+	return session, nil, pub, backendScrcpy, nil
 }
 
 func (s *Service) handleVideoEnded(pub *scwebrtc.Publisher) {
@@ -151,8 +230,7 @@ func (s *Service) handleVideoEnded(pub *scwebrtc.Publisher) {
 	if s.current == nil || s.current.publisher != pub {
 		return
 	}
-	pub.Close()
-	_ = s.current.session.Close()
+	_ = s.current.closeAll()
 	s.current = nil
 }
 
@@ -165,8 +243,7 @@ func (s *Service) Stop(ctx context.Context) error {
 	if entry == nil {
 		return nil
 	}
-	entry.publisher.Close()
-	return entry.session.Close()
+	return entry.closeAll()
 }
 
 func (s *Service) currentSession() (*scrcpy.Session, error) {
@@ -259,8 +336,12 @@ func (s *Service) statusLocked() map[string]any {
 		"deviceId": s.deviceID, "devices": []string{}, "serverVersion": s.serverVersion,
 	}
 	if s.current != nil {
-		w, h := s.current.session.FrameSize()
+		w, h := s.current.publisher.SessionWidth(), s.current.publisher.SessionHeight()
+		if w == 0 || h == 0 {
+			w, h = s.current.session.FrameSize()
+		}
 		st["deviceId"], st["address"], st["width"], st["height"] = s.current.deviceID, s.current.address, w, h
+		st["captureBackend"] = s.current.captureBackend
 		st["viewers"], st["startedAt"], st["devices"] = s.current.publisher.PeerCount(), s.current.startedAt.UTC().Format(time.RFC3339), []string{s.current.address}
 	}
 	return st
@@ -387,6 +468,10 @@ func (s *Service) ensureTURN() {
 		if err != nil {
 			return
 		}
+	}
+	if uc, ok := ln.(*net.UDPConn); ok {
+		_ = uc.SetReadBuffer(2 << 20)
+		_ = uc.SetWriteBuffer(2 << 20)
 	}
 	tcpLn, tcpErr := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if tcpErr != nil {
@@ -530,6 +615,49 @@ func isVirtualInterface(name string) bool {
 func isFakeIPv4(ip net.IP) bool {
 	v4 := ip.To4()
 	return v4 != nil && v4[0] == 198 && (v4[1] == 18 || v4[1] == 19)
+}
+
+func isLocalEmulatorAddress(addr string) bool {
+	a := strings.ToLower(strings.TrimSpace(addr))
+	return strings.HasPrefix(a, "127.0.0.1:") || strings.HasPrefix(a, "localhost:") || strings.HasPrefix(a, "emulator-")
+}
+
+func queryAndroidDisplaySize(ctx context.Context, client *adb.Client, serial string) (int, int) {
+	if client == nil || serial == "" {
+		return 0, 0
+	}
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := client.Shell(qctx, serial, "wm", "size")
+	if err != nil {
+		return 0, 0
+	}
+	return parseWMSize(out)
+}
+
+func parseWMSize(out string) (int, int) {
+	var physW, physH, overW, overH int
+	for _, line := range strings.Split(out, "\n") {
+		m := wmSizePattern.FindStringSubmatch(line)
+		if len(m) != 3 {
+			continue
+		}
+		w, err1 := strconv.Atoi(m[1])
+		h, err2 := strconv.Atoi(m[2])
+		if err1 != nil || err2 != nil || w <= 0 || h <= 0 {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "override") {
+			overW, overH = w, h
+		} else if physW == 0 {
+			physW, physH = w, h
+		}
+	}
+	if overW > 0 && overH > 0 {
+		return overW, overH
+	}
+	return physW, physH
 }
 
 func firstNonEmpty(vals ...string) string {

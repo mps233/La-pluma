@@ -272,7 +272,7 @@ export default function ScrcpyDeviceView({
     ['延迟', webrtc.stats?.rtt ? `${webrtc.stats.rtt} ms` : '--'], ['触控', webrtc.inputReady ? 'ready' : webrtc.status === 'connected' ? '等待通道' : '--'],
   ]
   const videoInputProps = {
-    autoPlay: true, playsInline: true, muted: true, 'aria-disabled': !webrtc.inputReady,
+    autoPlay: true, playsInline: true, muted: true, disablePictureInPicture: true, 'aria-disabled': !webrtc.inputReady,
     onPointerDown: previewInput.onPointerDown, onPointerMove: previewInput.onPointerMove, onWheel: previewInput.onWheel,
     onPointerUp: previewInput.onPointerUp, onPointerCancel: previewInput.onPointerCancel, onLostPointerCapture: previewInput.onLostPointerCapture,
   }
@@ -314,7 +314,7 @@ export default function ScrcpyDeviceView({
           )}
 
           <div className={`scrcpy-video-frame status-border-beam relative aspect-video overflow-hidden flex items-center justify-center shadow-xs ${previewBusy ? 'is-active ' : ''}${webrtc.status === 'connected' ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-[var(--app-border)]'}`} aria-busy={previewBusy}>
-            <video ref={videoRef} aria-label="模拟器实时画面" className="w-full h-full object-contain touch-none select-none" {...videoInputProps} />
+            <video ref={videoRef} aria-label="模拟器实时画面" className="w-full h-full object-contain touch-none select-none transform-gpu" {...videoInputProps} />
             {webrtc.status === 'connected' && !mainVideoReady && webrtc.lastFramePoster && (
               <img src={webrtc.lastFramePoster} alt="模拟器最近一帧画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             )}
@@ -438,7 +438,7 @@ export default function ScrcpyDeviceView({
         >
           <div className="dashboard-preview-immersive-stage" data-rotation={String(effectiveRotation)}>
             <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
-              <video ref={immersiveVideoRef} data-video-rotation={effectiveRotation || undefined} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none" {...videoInputProps} />
+              <video ref={immersiveVideoRef} data-video-rotation={effectiveRotation || undefined} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none transform-gpu" {...videoInputProps} />
               {immersivePoster && (
                 <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
               )}

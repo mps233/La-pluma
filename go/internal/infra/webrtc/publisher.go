@@ -43,11 +43,18 @@ type peer struct {
 	mu      sync.Mutex
 }
 
+type VideoSource interface {
+	ReadVideoPacket() (scrcpy.PacketHeader, []byte, error)
+	FrameSize() (int, int)
+	ResetVideo() error
+}
+
 type Publisher struct {
 	mu              sync.RWMutex
 	peers           map[string]*peer
 	video           *webrtc.TrackLocalStaticRTP
 	packetizer      rtp.Packetizer
+	videoSource     VideoSource
 	session         *scrcpy.Session
 	logger          *slog.Logger
 	stop            chan struct{}
@@ -62,13 +69,23 @@ type Publisher struct {
 }
 
 const (
-	h264ClockRate = 90000
-	outboundMTU   = 1200
+	h264ClockRate    = 90000
+	outboundMTU      = 1200
+	pacingThreshold  = 12
+	pacingBurstSize  = 8
+	pacingPauseDelay = 250 * time.Microsecond
 )
 
 func New(session *scrcpy.Session, logger *slog.Logger) (*Publisher, error) {
+	return NewWithVideoSource(session, session, logger)
+}
+
+func NewWithVideoSource(videoSource VideoSource, control *scrcpy.Session, logger *slog.Logger) (*Publisher, error) {
 	if logger == nil {
 		logger = slog.Default()
+	}
+	if videoSource == nil {
+		videoSource = control
 	}
 	track, err := webrtc.NewTrackLocalStaticRTP(
 		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: h264ClockRate, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42c029"},
@@ -78,7 +95,15 @@ func New(session *scrcpy.Session, logger *slog.Logger) (*Publisher, error) {
 		return nil, fmt.Errorf("create video track: %w", err)
 	}
 	pkt := rtp.NewPacketizer(outboundMTU, 0, 0, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), h264ClockRate)
-	return &Publisher{peers: make(map[string]*peer), video: track, packetizer: pkt, session: session, logger: logger, stop: make(chan struct{})}, nil
+	return &Publisher{
+		peers:       make(map[string]*peer),
+		video:       track,
+		packetizer:  pkt,
+		videoSource: videoSource,
+		session:     control,
+		logger:      logger,
+		stop:        make(chan struct{}),
+	}, nil
 }
 
 func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateInit, error) {
@@ -321,7 +346,7 @@ func (p *Publisher) FeedVideo() {
 			return
 		default:
 		}
-		hdr, data, err := p.session.ReadVideoPacket()
+		hdr, data, err := p.videoSource.ReadVideoPacket()
 		if err != nil {
 			p.ended.Do(func() {
 				p.mu.RLock()
@@ -353,10 +378,14 @@ func (p *Publisher) FeedVideo() {
 		lastTS = ts
 		hasLastTS = true
 		packets := p.packetizer.Packetize(sample, 0)
-		for _, pkt := range packets {
+		pace := len(packets) > pacingThreshold
+		for i, pkt := range packets {
 			pkt.Timestamp = ts
 			if p.video.WriteRTP(pkt) != nil {
 				return
+			}
+			if pace && (i+1)%pacingBurstSize == 0 && i+1 < len(packets) {
+				time.Sleep(pacingPauseDelay)
 			}
 		}
 	}
@@ -373,8 +402,32 @@ func (p *Publisher) Close() {
 	}
 }
 
-func (p *Publisher) SessionWidth() int            { w, _ := p.session.FrameSize(); return w }
-func (p *Publisher) SessionHeight() int           { _, h := p.session.FrameSize(); return h }
+func (p *Publisher) SessionWidth() int {
+	if p.videoSource != nil {
+		w, _ := p.videoSource.FrameSize()
+		if w > 0 {
+			return w
+		}
+	}
+	if p.session != nil {
+		w, _ := p.session.FrameSize()
+		return w
+	}
+	return 0
+}
+func (p *Publisher) SessionHeight() int {
+	if p.videoSource != nil {
+		_, h := p.videoSource.FrameSize()
+		if h > 0 {
+			return h
+		}
+	}
+	if p.session != nil {
+		_, h := p.session.FrameSize()
+		return h
+	}
+	return 0
+}
 func (p *Publisher) SendKeyTap(keycode int) error { return p.session.SendKeyTap(keycode) }
 func (p *Publisher) SendText(text string) error   { return p.session.SendText(text) }
 
@@ -468,7 +521,7 @@ func (p *Publisher) watchVideo(lastPacket *atomic.Int64) {
 			if last == 0 || now.Sub(time.Unix(0, last)) < 10*time.Second || (!lastReset.IsZero() && now.Sub(lastReset) < 30*time.Second) {
 				continue
 			}
-			if p.session.ResetVideo() == nil {
+			if p.videoSource != nil && p.videoSource.ResetVideo() == nil {
 				lastReset = now
 			}
 		}
@@ -519,7 +572,7 @@ func (p *Publisher) requestKeyframe() {
 				return
 			}
 		}
-		if p.session.ResetVideo() == nil {
+		if p.videoSource != nil && p.videoSource.ResetVideo() == nil {
 			p.keyframeMu.Lock()
 			p.lastKeyframeAt = time.Now()
 			p.keyframeMu.Unlock()

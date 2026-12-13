@@ -247,6 +247,8 @@ export function useScrcpyWebRTC({
 
   const wsRef = useRef<WebSocket | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
+  const videoReceiverRef = useRef<(RTCRtpReceiver & { playoutDelayHint?: number; jitterBufferTarget?: number | null }) | null>(null)
+  const lastJitterTargetMsRef = useRef<number | null>(null)
   const inputChannelRef = useRef<RTCDataChannel | null>(null)
   const inputChannelCleanupRef = useRef<(() => void) | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -319,6 +321,8 @@ export function useScrcpyWebRTC({
     setInputReady(false)
     const pc = pcRef.current
     pcRef.current = null
+    videoReceiverRef.current = null
+    lastJitterTargetMsRef.current = null
     if (pc) {
       pc.oniceconnectionstatechange = null
       pc.onconnectionstatechange = null
@@ -426,9 +430,11 @@ export function useScrcpyWebRTC({
     pc.ontrack = evt => {
       if (pcRef.current !== pc || evt.track.kind !== 'video') return
       const receiver = evt.receiver as RTCRtpReceiver & { playoutDelayHint?: number; jitterBufferTarget?: number | null }
+      videoReceiverRef.current = receiver
+      lastJitterTargetMsRef.current = 15
       try {
-        if (receiver && 'playoutDelayHint' in receiver) receiver.playoutDelayHint = 0
-        if (receiver && 'jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0
+        if (receiver && 'playoutDelayHint' in receiver) receiver.playoutDelayHint = 0.015
+        if (receiver && 'jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 15
       } catch { /* ignore unsupported receiver hints */ }
       const s = streamRef.current || new MediaStream()
       streamRef.current = s
@@ -784,8 +790,26 @@ export function useScrcpyWebRTC({
       const reports = await pc.getStats().catch(() => null)
       if (!reports) return
       let rtt = 0
+      let isRelay = false
       for (const r of reports.values()) {
-        if (r.type === 'candidate-pair' && (r.state === 'succeeded' || r.selected || r.nominated)) { rtt = (r.currentRoundTripTime || 0) * 1000; break }
+        if (r.type === 'candidate-pair' && (r.state === 'succeeded' || r.selected || r.nominated)) {
+          rtt = (r.currentRoundTripTime || 0) * 1000
+          const localCand = r.localCandidateId ? reports.get(r.localCandidateId) : null
+          const remoteCand = r.remoteCandidateId ? reports.get(r.remoteCandidateId) : null
+          isRelay = localCand?.candidateType === 'relay' || remoteCand?.candidateType === 'relay'
+          break
+        }
+      }
+      const receiver = videoReceiverRef.current
+      if (receiver) {
+        const targetMs = !isRelay && rtt > 0 && rtt < 12 ? 0 : (isRelay || rtt >= 12 ? 25 : 15)
+        if (lastJitterTargetMsRef.current !== targetMs) {
+          lastJitterTargetMsRef.current = targetMs
+          try {
+            if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = targetMs / 1000
+            if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = targetMs
+          } catch { /* ignore unsupported receiver hints */ }
+        }
       }
       for (const r of reports.values()) {
         if (r.type === 'inbound-rtp' && r.kind === 'video') {

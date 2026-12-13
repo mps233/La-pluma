@@ -255,3 +255,37 @@ func TestEmbeddedTURNAllocatesRelay(t *testing.T) {
 		t.Fatalf("reply = %q", buffer[:n])
 	}
 }
+
+func TestIsLocalEmulatorAddress(t *testing.T) {
+	cases := []struct {
+		addr string
+		want bool
+	}{
+		{"127.0.0.1:16384", true},
+		{"localhost:5555", true},
+		{"emulator-5554", true},
+		{"192.168.50.40:5555", false},
+		{"R58M123456A", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := isLocalEmulatorAddress(tc.addr); got != tc.want {
+			t.Fatalf("isLocalEmulatorAddress(%q) = %v, want %v", tc.addr, got, tc.want)
+		}
+	}
+}
+
+func TestParseWMSize(t *testing.T) {
+	w, h := parseWMSize("Physical size: 720x1280\n")
+	if w != 720 || h != 1280 {
+		t.Fatalf("physical size = %dx%d, want 720x1280", w, h)
+	}
+	w, h = parseWMSize("Physical size: 1080x2400\nOverride size: 720x1280\n")
+	if w != 720 || h != 1280 {
+		t.Fatalf("override size = %dx%d, want 720x1280", w, h)
+	}
+	w, h = parseWMSize("unexpected output")
+	if w != 0 || h != 0 {
+		t.Fatalf("invalid size = %dx%d, want 0x0", w, h)
+	}
+}

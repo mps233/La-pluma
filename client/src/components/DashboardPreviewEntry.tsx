@@ -277,10 +277,10 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                   aria-busy={isConnecting}
                 >
                   <video
-                    ref={videoRef} autoPlay muted playsInline
+                    ref={videoRef} autoPlay muted playsInline disablePictureInPicture
                     aria-label={showLivePreview ? '模拟器实时画面' : undefined} aria-hidden={showLivePreview ? undefined : 'true'}
                     aria-disabled={!showLivePreview || !inputReady ? true : undefined}
-                    className={`relative h-full w-full bg-black object-contain ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
+                    className={`relative h-full w-full bg-black object-contain transform-gpu ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
                     onPointerDown={previewInput.onPointerDown} onPointerMove={previewInput.onPointerMove} onWheel={previewInput.onWheel}
                     onPointerUp={previewInput.onPointerUp} onPointerCancel={previewInput.onPointerCancel} onLostPointerCapture={previewInput.onLostPointerCapture}
                   />
@@ -392,11 +392,12 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 autoPlay
                 muted
                 playsInline
+                disablePictureInPicture
                 data-video-rotation={effectiveRotation || undefined}
                 aria-label={showLivePreview ? '模拟器沉浸画面' : undefined}
                 aria-hidden={showLivePreview ? undefined : 'true'}
                 aria-disabled={!showLivePreview || !inputReady ? true : undefined}
-                className={`h-full w-full bg-black object-contain ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
+                className={`h-full w-full bg-black object-contain transform-gpu ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
                 onPointerDown={previewInput.onPointerDown}
                 onPointerMove={previewInput.onPointerMove}
                 onWheel={previewInput.onWheel}

@@ -215,11 +215,11 @@ func clampF32(v, lo, hi float32) float32 {
 // --- Session ---
 
 type Options struct {
-	ADB                                              *adb.Client
-	Serial, ServerPath, ServerVersion, VideoCodec    string
-	BitRate, MaxSize, MaxFPS                         int
-	Control, Audio, ClipboardAutosync, TunnelForward bool
-	Logger                                           *slog.Logger
+	ADB                                                       *adb.Client
+	Serial, ServerPath, ServerVersion, VideoCodec             string
+	BitRate, MaxSize, MaxFPS                                  int
+	Control, Audio, NoVideo, ClipboardAutosync, TunnelForward bool
+	Logger                                                    *slog.Logger
 }
 
 type Session struct {
@@ -294,9 +294,11 @@ func (s *Session) Start(ctx context.Context) error {
 	if s.opts.Control {
 		s.startControlReader()
 	}
-	if err := s.readDeviceNameAndHeader(); err != nil {
-		s.Close()
-		return err
+	if !s.opts.NoVideo {
+		if err := s.readDeviceNameAndHeader(); err != nil {
+			s.Close()
+			return err
+		}
 	}
 	s.cleanupTunnel(ctx)
 	return nil
@@ -328,25 +330,29 @@ func (s *Session) setupTunnel(ctx context.Context) error {
 func (s *Session) startServer() error {
 	args := []string{"-s", s.opts.Serial, "shell", "CLASSPATH=" + remoteServerPath, "app_process", "/", "com.genymobile.scrcpy.Server",
 		s.opts.ServerVersion, fmt.Sprintf("scid=%08x", s.scid), "log_level=info",
-		fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync),
-		"video_codec_options=i-frame-interval:int=2,max-bframes:int=0,repeat-previous-frame-after:long=100000"}
+		fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync)}
+	if s.opts.NoVideo {
+		args = append(args, "video=false", "send_device_meta=false")
+	} else {
+		args = append(args, "video_codec_options=i-frame-interval:int=5,max-bframes:int=0,profile:int=65536,complexity:int=0,latency:int=0,repeat-previous-frame-after:long=100000")
+		if s.opts.BitRate != defaultBitRate {
+			args = append(args, fmt.Sprintf("video_bit_rate=%d", s.opts.BitRate))
+		}
+		if s.opts.VideoCodec != "h264" {
+			args = append(args, "video_codec="+s.opts.VideoCodec)
+		}
+		if s.opts.MaxSize > 0 {
+			args = append(args, fmt.Sprintf("max_size=%d", s.opts.MaxSize))
+		}
+		if s.opts.MaxFPS > 0 {
+			args = append(args, fmt.Sprintf("max_fps=%d", s.opts.MaxFPS))
+		}
+	}
 	if !s.opts.Audio {
 		args = append(args, "audio=false")
 	}
 	if !s.opts.Control {
 		args = append(args, "control=false")
-	}
-	if s.opts.BitRate != defaultBitRate {
-		args = append(args, fmt.Sprintf("video_bit_rate=%d", s.opts.BitRate))
-	}
-	if s.opts.VideoCodec != "h264" {
-		args = append(args, "video_codec="+s.opts.VideoCodec)
-	}
-	if s.opts.MaxSize > 0 {
-		args = append(args, fmt.Sprintf("max_size=%d", s.opts.MaxSize))
-	}
-	if s.opts.MaxFPS > 0 {
-		args = append(args, fmt.Sprintf("max_fps=%d", s.opts.MaxFPS))
 	}
 	if s.opts.TunnelForward {
 		args = append(args, "tunnel_forward=true")
@@ -383,16 +389,27 @@ func (s *Session) connectStreams() error {
 		}
 		return conn, nil
 	}
-	video, err := open("video")
-	if err != nil {
-		return err
+	if !s.opts.NoVideo {
+		video, err := open("video")
+		if err != nil {
+			return err
+		}
+		s.videoConn = video
 	}
-	s.videoConn = video
 	if s.opts.Control {
 		ctrl, err := open("control")
 		if err != nil {
-			video.Close()
+			if s.videoConn != nil {
+				s.videoConn.Close()
+			}
 			return err
+		}
+		if s.opts.NoVideo && s.opts.TunnelForward {
+			var dummy [1]byte
+			if _, err := io.ReadFull(ctrl, dummy[:]); err != nil {
+				ctrl.Close()
+				return fmt.Errorf("read control forward dummy byte: %w", err)
+			}
 		}
 		s.ctrlConn = ctrl
 	}
@@ -525,6 +542,13 @@ func (s *Session) setFrameSize(w, h uint32) {
 	s.widthMu.Lock()
 	s.Width, s.Height, s.VideoHeader.Width, s.VideoHeader.Height = int(w), int(h), w, h
 	s.widthMu.Unlock()
+}
+
+func (s *Session) SetFrameSize(w, h int) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	s.setFrameSize(uint32(w), uint32(h))
 }
 
 func (s *Session) FrameSize() (int, int) {
