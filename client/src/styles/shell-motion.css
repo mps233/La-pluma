@@ -352,6 +352,11 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 /* --------------------------------------------------------------------------
    4. Navbar Title Swap, Status Anchor Overflow Guard & Sidebar Toggle
    -------------------------------------------------------------------------- */
+.la-pluma-sidebar-toggle,
+.la-pluma-navbar .navbar-inner > .title {
+  position: relative;
+}
+
 .la-pluma-navbar-title-group {
   display: inline-flex;
   align-items: center;

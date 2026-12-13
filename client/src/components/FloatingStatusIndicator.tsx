@@ -1,6 +1,6 @@
 import { DEFAULT_RANDOM_OPERATOR_QUOTE, loadRandomOperatorQuote, type OperatorQuote } from '../services/operatorQuotes'
 import { useShallow } from 'zustand/react/shallow'
-import { motion, useReducedMotion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useStatusStore } from '@/state'
 import { detectStatusMessageType, getStatusVisualConfig } from '../utils/statusMessage'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
@@ -91,17 +91,21 @@ export default function FloatingStatusIndicator({ className = '', textClassName 
     <>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{displayText}</span>
       <div ref={anchorRef} className="floating-status-anchor inline-block min-h-[1px] min-w-0 max-w-full">{pill}</div>
-      {floating && !isReady && isDockedOutOfView && (
-        <motion.div
-          className="floating-status-overlay"
-          aria-hidden="true"
-          initial={prefersReducedMotion ? false : { opacity: 0, y: -10, scale: 0.94 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={prefersReducedMotion ? SPRING_REDUCED : SPRING_PRESENCE}
-        >
-          {pill}
-        </motion.div>
-      )}
+      <AnimatePresence>
+        {floating && !isReady && isDockedOutOfView && (
+          <motion.div
+            key="floating-status-overlay"
+            className="floating-status-overlay"
+            aria-hidden="true"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: -10, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8, scale: 0.94 }}
+            transition={prefersReducedMotion ? SPRING_REDUCED : SPRING_PRESENCE}
+          >
+            {pill}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   )
 }
