@@ -60,8 +60,8 @@ export function GlassTabs<T extends string>({
                 className={`absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0 ${highlightClassName}`}
               />
             )}
-            {o.icon && <span className="relative z-20 flex">{o.icon}</span>}
-            {o.label !== undefined && o.label !== null && o.label !== '' && <span className="relative z-20">{o.label}</span>}
+            {o.icon && <span data-glass-tab-icon="" className="relative z-20 flex">{o.icon}</span>}
+            {o.label !== undefined && o.label !== null && o.label !== '' && <span data-glass-tab-label="" className="relative z-20">{o.label}</span>}
           </SegmentedControlItem>
         )
       })}

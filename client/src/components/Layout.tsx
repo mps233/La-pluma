@@ -263,16 +263,6 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     }
   }, [activeTab, prefersReducedMotion])
 
-  useLayoutEffect(() => {
-    if (!tabBarFolded) return
-    const bar = tabBarRef.current
-    const item = bar?.querySelector<HTMLElement>('.lg-nav [role="radio"][aria-checked="true"]')
-    if (!bar || !item) return
-    const parts = [...item.querySelectorAll<HTMLElement>(':scope > span:not([data-glass-highlight])')]
-    const width = parts.reduce((sum, p) => sum + p.getBoundingClientRect().width, 0) + Math.max(0, parts.length - 1) * 6
-    if (width > 0) bar.style.setProperty('--la-pluma-tabbar-fold-width', `${Math.ceil(width + 34)}px`)
-  }, [tabBarFolded, tabBarRef])
-
   useEffect(() => {
     let active = true
     void loadDailyOperatorQuote().then(q => { if (active) setSidebarIdentity(q) }).catch(() => undefined)
@@ -610,7 +600,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
               className="la-pluma-tabbar"
               data-folded={isTabBarFolded ? 'true' : undefined}
               initial={prefersReducedMotion ? false : { opacity: 0, y: 52, scale: 0.92 }}
-              animate={{ opacity: 1, y: isTabBarFolded ? 4 : 0, scale: isTabBarFolded ? 0.97 : 1 }}
+              animate={{ opacity: 1, y: isTabBarFolded ? 2 : 0, scale: 1 }}
               exit={prefersReducedMotion ? undefined : { opacity: 0, y: 52, scale: 0.92 }}
               transition={isTabBarFolded ? snappyTransition : shellTransition}
               onPointerDownCapture={e => { if (tabBarFolded) e.stopPropagation() }}
