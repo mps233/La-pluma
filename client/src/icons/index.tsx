@@ -173,6 +173,51 @@ export const UserRoundSearch = /* @__PURE__ */ createPrtsIcon(operator_dossier, 
 export const Users = /* @__PURE__ */ createPrtsIcon(users, 'Users')
 export const Wrench = /* @__PURE__ */ createPrtsIcon(tools, 'Wrench')
 
+/** Solid Arknights chess rook glyph for the operator filter bar (no diamond frame). */
+export function ChessRook({ size = 22, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="currentColor" {...rest}>
+      <path d="M6.2 3h2.6v2.1h1.9V3h2.6v2.1h1.9V3h2.6v4.4l-1.5 1.4H7.7L6.2 7.4V3zm2.3 6.5h7l1.2 7.3H7.3l1.2-7.3zm-2.3 8h11.6l1.2 2.1H5l1.2-2.1zM4.5 20.3h15V22h-15v-1.7z" />
+    </svg>
+  )
+}
+ChessRook.displayName = 'ChessRook'
+
+/** Wide geometric Arknights V-chevron nested directly under active sort labels. */
+export function ArkSortChevron({ size = 26, className, strokeWidth = 2.2, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  const numericWidth = typeof size === 'number' ? size : Number.parseFloat(size) || 26
+  const height = Math.round((numericWidth * 11) / 28)
+  return (
+    <svg
+      viewBox="0 0 28 11"
+      width={numericWidth}
+      height={height}
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      {...rest}
+    >
+      <path d="M3 2L14 9.5L25 2" />
+    </svg>
+  )
+}
+ArkSortChevron.displayName = 'ArkSortChevron'
+
+/** Crisp 3-bar horizontal list glyph paired with the Arknights profession selector. */
+export function MenuBars({ size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 18 14" width={size} height={size} className={className} fill="currentColor" {...rest}>
+      <rect x="2" y="1.5" width="14" height="1.8" />
+      <rect x="2" y="6.1" width="14" height="1.8" />
+      <rect x="2" y="10.7" width="14" height="1.8" />
+    </svg>
+  )
+}
+MenuBars.displayName = 'MenuBars'
+
 // === Generic System & macOS UI Controls (SF Symbols) ===
 export const AlertCircle = /* @__PURE__ */ createSfIcon(exclamationmark_circle, 'exclamationmark.circle', 'AlertCircle')
 export const AlertTriangle = /* @__PURE__ */ createSfIcon(exclamationmark_triangle, 'exclamationmark.triangle', 'AlertTriangle')

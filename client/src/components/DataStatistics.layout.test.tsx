@@ -420,7 +420,48 @@ describe('DataStatistics layout surfaces', () => {
     expect(container.textContent).toContain('测试干员')
   })
 
-  it('gives filter menus predictable focus, keyboard navigation, Escape, selection, and outside dismissal', async () => {
+  it('renders the Arknights sort bar with default level sort, asc/desc toggle, and primary sort terms', async () => {
+    mocks.getAllOperators.mockResolvedValue({
+      success: true,
+      data: [
+        { id: 'char_001', name: '高练干员', rarity: 6, profession: 'SNIPER' },
+        { id: 'char_002', name: '低练干员', rarity: 5, profession: 'WARRIOR' },
+      ],
+    })
+    mocks.getOperBoxData.mockResolvedValue({
+      success: true,
+      data: {
+        operCount: 2,
+        data: [
+          { id: 'char_001', name: '高练干员', rarity: 6, level: 90, elite: 2, potential: 1, favor: 200 },
+          { id: 'char_002', name: '低练干员', rarity: 5, level: 50, elite: 1, potential: 6, favor: 100 },
+        ],
+      },
+    })
+
+    renderPage()
+    await flush()
+
+    const row = container.querySelector('.ark-sortbar-row')
+    expect(row?.querySelector('.ark-sortbar-main')).not.toBeNull()
+    expect(row?.querySelector('.ark-sortbar-rook')).not.toBeNull()
+    expect(row?.querySelector('.ark-sortbar-profession')).not.toBeNull()
+
+    const terms = Array.from(container.querySelectorAll<HTMLButtonElement>('.ark-sortbar-term'))
+    expect(terms.map(t => t.textContent?.trim())).toEqual(['等级', '稀有度', '信赖值'])
+    expect(terms[0]?.classList.contains('is-active')).toBe(true)
+    expect(terms[0]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
+
+    await click(terms[0]!)
+    expect(terms[0]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('asc')
+
+    await click(terms[2]!)
+    expect(terms[2]?.classList.contains('is-active')).toBe(true)
+    expect(terms[2]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
+    expect(terms[0]?.classList.contains('is-active')).toBe(false)
+  })
+
+  it('opens the Rook filter popover with ownership/rarity/elite/potential groups, Escape focus restore, and reset', async () => {
     mocks.getAllOperators.mockResolvedValue({
       success: true,
       data: [{ id: 'char_001', name: '测试干员', rarity: 6, profession: 'SNIPER' }],
@@ -436,133 +477,94 @@ describe('DataStatistics layout surfaces', () => {
     renderPage()
     await flush()
 
-    const trigger = findButton('拥有状态')!
-    trigger.focus()
-    await click(trigger)
+    const rookTrigger = container.querySelector<HTMLButtonElement>('.ark-sortbar-rook')!
+    expect(rookTrigger.classList.contains('is-active')).toBe(false)
+    rookTrigger.focus()
+    await click(rookTrigger)
 
-    let menu = screen.getByRole('menu')
+    const dialog = screen.getByRole('dialog', { name: '干员筛选' })
+    expect(rookTrigger.getAttribute('aria-expanded')).toBe('true')
+    expect(within(dialog).getByRole('group', { name: '拥有状态' })).not.toBeNull()
+    expect(within(dialog).getByRole('group', { name: '星级' })).not.toBeNull()
+    expect(within(dialog).getByRole('group', { name: '精英化' })).not.toBeNull()
+    expect(within(dialog).getByRole('group', { name: '潜能' })).not.toBeNull()
+
+    await click(within(dialog).getByRole('button', { name: '已拥有' }))
+    await click(within(dialog).getByRole('button', { name: '6星' }))
+    expect(rookTrigger.classList.contains('is-active')).toBe(true)
+    expect(rookTrigger.querySelector('.ark-sortbar-rook-badge')?.textContent).toBe('2')
+
+    await click(within(dialog).getByRole('button', { name: '重置筛选' }))
+    expect(rookTrigger.classList.contains('is-active')).toBe(false)
+    expect(rookTrigger.querySelector('.ark-sortbar-rook-badge')).toBeNull()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '干员筛选' })).toBeNull()
+    expect(document.activeElement).toBe(rookTrigger)
+  })
+
+  it('supports overflow secondary sort menu and separated profession menu with keyboard navigation and outside dismissal', async () => {
+    mocks.getAllOperators.mockResolvedValue({
+      success: true,
+      data: [{ id: 'char_001', name: '测试干员', rarity: 6, profession: 'SNIPER' }],
+    })
+    mocks.getOperBoxData.mockResolvedValue({
+      success: true,
+      data: {
+        operCount: 1,
+        data: [{ id: 'char_001', name: '测试干员', rarity: 6, level: 80, elite: 2, potential: 1 }],
+      },
+    })
+
+    renderPage()
+    await flush()
+
+    const moreTrigger = container.querySelector<HTMLButtonElement>('.ark-sortbar-more')!
+    moreTrigger.focus()
+    await click(moreTrigger)
+
+    let menu = screen.getByRole('menu', { name: '更多排序' })
     let options = within(menu).getAllByRole<HTMLButtonElement>('menuitemradio')
-    expect(trigger.classList.contains('min-h-11')).toBe(true)
-    expect(menu.classList.contains('fixed')).toBe(true)
-    expect(menu.style.width).toBe('88px')
-    expect(menu.style.left).toBe('16px')
-    expect(options.every(option => option.classList.contains('min-h-11'))).toBe(true)
-    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(options.map(o => o.textContent?.trim())).toEqual(['潜能', '默认排序'])
     expect(document.activeElement).toBe(options[0])
 
     await user.keyboard('{ArrowDown}')
     expect(document.activeElement).toBe(options[1])
 
-    await user.keyboard('{Escape}')
+    await click(options[0]!)
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
+    expect(moreTrigger.classList.contains('is-active')).toBe(true)
+    expect(moreTrigger.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
+    expect(document.activeElement).toBe(moreTrigger)
 
-    await click(trigger)
-    menu = screen.getByRole('menu')
+    const profTrigger = container.querySelector<HTMLButtonElement>('.ark-sortbar-profession')!
+    vi.spyOn(profTrigger, 'getBoundingClientRect').mockReturnValue({
+      x: 220, y: 100, top: 100, right: 300, bottom: 144, left: 220, width: 80, height: 44, toJSON: () => ({}),
+    })
+    vi.stubGlobal('innerWidth', 320)
+    vi.stubGlobal('innerHeight', 568)
+    profTrigger.focus()
+    await click(profTrigger)
+
+    menu = screen.getByRole('menu', { name: '职业筛选' })
+    expect(menu.classList.contains('fixed')).toBe(true)
+    expect(menu.style.width).toBe('140px')
+    expect(menu.style.left).toBe('160px')
     options = within(menu).getAllByRole<HTMLButtonElement>('menuitemradio')
-    await click(options[1]!)
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
-    expect(trigger.textContent).toContain('已拥有')
-    const resetButton = findButton('重置')
-    expect(resetButton?.type).toBe('button')
-    expect(resetButton?.classList.contains('min-h-11')).toBe(true)
-    expect(resetButton?.classList.contains('app-glass-button')).toBe(true)
+    expect(options).toHaveLength(9)
+    expect(options.every(option => option.classList.contains('min-h-11'))).toBe(true)
 
-    await click(trigger)
+    const sniperOption = options.find(o => o.textContent?.includes('狙击'))!
+    await click(sniperOption)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(profTrigger.classList.contains('is-active')).toBe(true)
+    expect(profTrigger.textContent).toContain('狙击')
+    expect(document.activeElement).toBe(profTrigger)
+
+    await click(profTrigger)
     expect(screen.queryByRole('menu')).not.toBeNull()
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('menu')).toBeNull()
-  })
-
-  it('renders one trigger and one menu per filter at every width', async () => {
-    mocks.getAllOperators.mockResolvedValue({
-      success: true,
-      data: [{ id: 'char_001', name: '测试干员', rarity: 6, profession: 'SNIPER' }],
-    })
-    mocks.getOperBoxData.mockResolvedValue({
-      success: true,
-      data: {
-        operCount: 1,
-        data: [{ id: 'char_001', name: '测试干员', rarity: 6, level: 80, elite: 2, potential: 1 }],
-      },
-    })
-
-    renderPage()
-    await flush()
-
-    // The wide strip and the narrow row are the same controls, not two copies:
-    // each filter owns exactly one button and opens exactly one menu. Two live
-    // copies sharing one `openMenu` was what made Escape and arrow-key focus
-    // land on the hidden twin.
-    for (const key of ['ownership', 'rarity', 'profession', 'elite', 'potential', 'sort']) {
-      expect(container.querySelectorAll(`.filter-menu-container[data-menu-key="${key}"]`)).toHaveLength(1)
-    }
-
-    const triggers = container.querySelectorAll('.data-statistics-filter-trigger')
-    expect(triggers).toHaveLength(6)
-
-    const ownership = findButton('拥有状态')!
-    await click(ownership)
-    expect(screen.getAllByRole('menu')).toHaveLength(1)
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('menu')).toBeNull()
-
-    // The same trigger carries the icon face used by the wide strip, so the
-    // accessible name is available there without a second button.
-    expect(ownership.querySelector('.data-filter-icon-face')).not.toBeNull()
-    expect(ownership.getAttribute('title')).toBe('拥有状态：拥有状态')
-  })
-
-  it('right-aligns end-of-row menus on phones without changing desktop alignment', async () => {
-    mocks.getAllOperators.mockResolvedValue({
-      success: true,
-      data: [{ id: 'char_001', name: '测试干员', rarity: 6, profession: 'SNIPER' }],
-    })
-    mocks.getOperBoxData.mockResolvedValue({
-      success: true,
-      data: {
-        operCount: 1,
-        data: [{ id: 'char_001', name: '测试干员', rarity: 6, level: 80, elite: 2, potential: 1 }],
-      },
-    })
-
-    renderPage()
-    await flush()
-
-    for (const label of ['职业', '排序']) {
-      // 104 leaves room for the profession glyph beside the option label.
-      const expectedWidth = label === '职业' ? 104 : 100
-      const trigger = findButton(label)!
-      vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
-        x: 220,
-        y: 100,
-        top: 100,
-        right: 300,
-        bottom: 144,
-        left: 220,
-        width: 80,
-        height: 44,
-        toJSON: () => ({}),
-      })
-      vi.stubGlobal('innerWidth', 320)
-      vi.stubGlobal('innerHeight', 568)
-      trigger.focus()
-      await click(trigger)
-
-      const menu = screen.getByRole('menu')
-      const options = within(menu).getAllByRole<HTMLButtonElement>('menuitemradio')
-      expect(menu.classList.contains('fixed')).toBe(true)
-      expect(menu.style.left).toBe(`${300 - expectedWidth}px`)
-      expect(menu.style.width).toBe(`${expectedWidth}px`)
-      expect(Number.parseFloat(menu.style.maxHeight)).toBeLessThanOrEqual(360)
-      expect(options.every(option => option.classList.contains('min-h-11'))).toBe(true)
-      expect(document.activeElement).toBe(options[0])
-
-      await user.keyboard('{Escape}')
-      expect(screen.queryByRole('menu')).toBeNull()
-      expect(document.activeElement).toBe(trigger)
-    }
   })
 
   it('shows a drop data error and retries the failed API request', async () => {

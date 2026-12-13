@@ -10,7 +10,7 @@ import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { motion, useReducedMotion } from 'framer-motion'
 import { GlassCard, GlassSegmented } from '@/components/glass'
 import { formatDateTime } from '../utils/format'
-import { ChevronDown, Crown, Download, Package as PackageIcon, Play, RotateCcw, Search, Sparkles, Star, TrendingUp, UserRoundSearch, Users, LayoutGrid } from '@/icons'
+import { ArkSortChevron, ChessRook, Download, Ellipsis, MenuBars, Package as PackageIcon, Play, RotateCcw, Search, TrendingUp, Users } from '@/icons'
 import Icons from './Icons'
 import ProfessionIcon from './ProfessionIcon'
 import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
@@ -61,21 +61,22 @@ const chipClass = 'rounded-full bg-[var(--app-surface-muted)] px-2 py-0.5 text-x
 const ownershipOptions: readonly FilterMenuOption[] = [{ value: 'all', label: '全部' }, { value: 'owned', label: '已拥有' }, { value: 'unowned', label: '未拥有' }]
 const rarityOptions: readonly FilterMenuOption[] = [{ value: 'all', label: '全部' }, ...[6, 5, 4, 3, 2, 1].map(n => ({ value: String(n), label: `${n}星` }))]
 const professionOptions: readonly FilterMenuOption[] = [
-  { value: 'all', label: '全部' }, { value: 'PIONEER', label: '先锋' }, { value: 'WARRIOR', label: '近卫' },
+  { value: 'all', label: '全部职业' }, { value: 'PIONEER', label: '先锋' }, { value: 'WARRIOR', label: '近卫' },
   { value: 'TANK', label: '重装' }, { value: 'SNIPER', label: '狙击' }, { value: 'CASTER', label: '术师' },
   { value: 'MEDIC', label: '医疗' }, { value: 'SUPPORT', label: '辅助' }, { value: 'SPECIAL', label: '特种' },
 ]
 const eliteOptions: readonly FilterMenuOption[] = [{ value: 'all', label: '全部' }, { value: '2', label: '精英2' }, { value: '1', label: '精英1' }, { value: '0', label: '精英0' }]
 const potentialOptions: readonly FilterMenuOption[] = [{ value: 'all', label: '全部' }, ...[6, 5, 4, 3, 2, 1].map(n => ({ value: String(n), label: `潜能${n}` }))]
-const sortOptions: readonly FilterMenuOption[] = [
-  { value: 'default', label: '默认顺序' }, { value: 'rarity', label: '星级降序' }, { value: 'level', label: '等级降序' }, { value: 'potential', label: '潜能降序' },
+const primarySortTerms: readonly { value: SortBy; label: string }[] = [
+  { value: 'level', label: '等级' },
+  { value: 'rarity', label: '稀有度' },
+  { value: 'favor', label: '信赖值' },
 ]
-const sortLabels: Record<SortBy, string> = { default: '排序', rarity: '星级降序', level: '等级降序', potential: '潜能降序' }
-const sortTerms: readonly { value: SortBy; label: string }[] = [
-  { value: 'default', label: '默认' }, { value: 'level', label: '等级' }, { value: 'rarity', label: '星级' }, { value: 'potential', label: '潜能' },
+const secondarySortOptions: readonly { value: SortBy; label: string }[] = [
+  { value: 'potential', label: '潜能' },
+  { value: 'default', label: '默认排序' },
 ]
-const naturalSortDirection: Record<SortBy, SortDirection> = { default: 'asc', level: 'desc', rarity: 'desc', potential: 'desc' }
-const ownershipLabels: Record<FilterOwnership, string> = { all: '拥有状态', owned: '已拥有', unowned: '未拥有' }
+const naturalSortDirection: Record<SortBy, SortDirection> = { default: 'asc', level: 'desc', rarity: 'desc', favor: 'desc', potential: 'desc' }
 const professionLabels: Record<FilterProfession, string> = {
   all: '职业', PIONEER: '先锋', WARRIOR: '近卫', TANK: '重装', SNIPER: '狙击', CASTER: '术师', MEDIC: '医疗', SUPPORT: '辅助', SPECIAL: '特种',
 }
@@ -101,72 +102,96 @@ const writeStatisticsTabToUrl = (tab: ActiveTab) => {
   window.history.replaceState(window.history.state, '', url)
 }
 
-function FilterMenu({
-  menuKey, label, value, options, isActive, isOpen, selectedProfession, icon, iconLabel,
-  mobileAlign = 'start', menuWidth = 128, onOpenChange, onSelect,
-}: {
-  menuKey: FilterMenuKey; label: string; value: string; options: readonly FilterMenuOption[]; isActive: boolean; isOpen: boolean
-  selectedProfession?: ProfessionGlyphKey; icon?: ReactNode; iconLabel?: string; mobileAlign?: 'start' | 'end'
-  menuWidth?: number; onOpenChange: (menu: OpenMenu) => void; onSelect: (value: string) => void
-}) {
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [menuPos, setMenuPos] = useState<FilterMenuPosition | null>(null)
-  const menuId = `data-filter-${menuKey}-${useId()}`
+function computePopoverPosition(trigger: HTMLElement, menuWidth: number, naturalHeight: number, align: 'start' | 'end' = 'start'): FilterMenuPosition {
+  const rect = trigger.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const margin = Math.min(16, vw / 2)
+  const gap = 6
+  const width = Math.min(menuWidth, Math.max(0, vw - margin * 2))
+  const preferredLeft = align === 'end' ? rect.right - width : rect.left
+  const left = Math.min(Math.max(preferredLeft, margin), Math.max(margin, vw - margin - width))
+  const below = Math.max(0, vh - rect.bottom - gap - margin)
+  const above = Math.max(0, rect.top - gap - margin)
+  const placement = below < Math.min(naturalHeight, 180) && above > below ? 'top' : 'bottom'
+  return {
+    top: placement === 'top' ? rect.top - gap : rect.bottom + gap,
+    left,
+    width,
+    maxHeight: Math.min(naturalHeight, placement === 'top' ? above : below),
+    placement,
+  }
+}
 
-  const updateMenuPosition = useCallback(() => {
+function ArkPopoverHost({
+  isOpen, triggerRef, menuKey, role, ariaLabel, width, naturalHeight, align = 'start', onClose, children,
+}: {
+  isOpen: boolean
+  triggerRef: React.RefObject<HTMLButtonElement | null>
+  menuKey: FilterMenuKey
+  role: 'menu' | 'dialog'
+  ariaLabel: string
+  width: number
+  naturalHeight: number
+  align?: 'start' | 'end'
+  onClose: (restoreFocus?: boolean) => void
+  children: ReactNode
+}) {
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [menuPos, setMenuPos] = useState<FilterMenuPosition | null>(null)
+  const menuId = `ark-popover-${menuKey}-${useId()}`
+
+  const updatePos = useCallback(() => {
     const trigger = triggerRef.current
     if (!trigger) return
-    const rect = trigger.getBoundingClientRect()
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    const margin = Math.min(16, vw / 2)
-    const gap = 6
-    const width = Math.min(menuWidth, Math.max(0, vw - margin * 2))
-    const preferredLeft = mobileAlign === 'end' && vw < 640 ? rect.right - width : rect.left
-    const left = Math.min(Math.max(preferredLeft, margin), Math.max(margin, vw - margin - width))
-    const naturalH = Math.min(options.length * 44 + Math.max(0, options.length - 1) * 4 + 8, 360)
-    const below = Math.max(0, vh - rect.bottom - gap - margin)
-    const above = Math.max(0, rect.top - gap - margin)
-    const placement = below < Math.min(naturalH, 176) && above > below ? 'top' : 'bottom'
-    setMenuPos({ top: placement === 'top' ? rect.top - gap : rect.bottom + gap, left, width, maxHeight: Math.min(naturalH, placement === 'top' ? above : below), placement })
-  }, [menuWidth, mobileAlign, options.length])
+    setMenuPos(computePopoverPosition(trigger, width, naturalHeight, align))
+  }, [align, naturalHeight, triggerRef, width])
 
-  const closeMenu = useCallback((restoreFocus = false) => {
-    onOpenChange(null)
-    if (restoreFocus) window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }))
-  }, [onOpenChange])
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    updatePos()
+  }, [isOpen, updatePos])
+
+  const hasPos = Boolean(menuPos)
+  useEffect(() => {
+    if (!isOpen || !hasPos) return
+    if (role === 'menu') {
+      const sel = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
+      ;(sel ?? menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]'))?.focus({ preventScroll: true })
+    } else {
+      menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+    }
+  }, [isOpen, hasPos, role])
 
   useEffect(() => {
     if (!isOpen) return
-    const frame = window.requestAnimationFrame(() => {
-      const sel = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
-      ;(sel ?? menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus({ preventScroll: true })
-    })
     const onOutside = (e: Event) => {
       const t = e.target as Node
-      if (!containerRef.current?.contains(t) && !menuRef.current?.contains(t)) closeMenu()
+      if (!triggerRef.current?.contains(t) && !menuRef.current?.contains(t)) onClose(false)
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); closeMenu(true) } }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose(true)
+      }
+    }
     document.addEventListener('pointerdown', onOutside)
     document.addEventListener('focusin', onOutside)
     document.addEventListener('keydown', onKey)
-    window.addEventListener('resize', updateMenuPosition)
-    window.addEventListener('scroll', updateMenuPosition, true)
+    window.addEventListener('resize', updatePos)
+    window.addEventListener('scroll', updatePos, true)
     return () => {
-      window.cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', onOutside)
       document.removeEventListener('focusin', onOutside)
       document.removeEventListener('keydown', onKey)
-      window.removeEventListener('resize', updateMenuPosition)
-      window.removeEventListener('scroll', updateMenuPosition, true)
+      window.removeEventListener('resize', updatePos)
+      window.removeEventListener('scroll', updatePos, true)
     }
-  }, [closeMenu, isOpen, updateMenuPosition])
+  }, [isOpen, onClose, triggerRef, updatePos])
 
-  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (role !== 'menu' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]:not(:disabled)') ?? [])
     if (!items.length) return
     e.preventDefault()
     const i = items.indexOf(document.activeElement as HTMLButtonElement)
@@ -174,52 +199,31 @@ function FilterMenu({
     items[next]?.focus({ preventScroll: true })
   }
 
-  return (
-    <div ref={containerRef} className="filter-menu-container relative min-w-0" data-menu-key={menuKey}>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => { if (isOpen) closeMenu(); else { updateMenuPosition(); onOpenChange(menuKey) } }}
-        onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); updateMenuPosition(); onOpenChange(menuKey) } }}
-        className={`data-statistics-filter-trigger flex min-h-11 w-full items-center justify-center gap-1 rounded-[var(--app-radius-md)] px-2 text-xs font-medium sm:w-auto sm:gap-1.5 sm:px-3${isActive ? ' is-active' : ''}${isOpen ? ' is-open' : ''}`}
-        aria-haspopup="menu" aria-expanded={isOpen} aria-controls={menuId}
-        aria-label={icon ? iconLabel : undefined} title={icon ? iconLabel : undefined} data-variant={icon ? 'icon' : 'text'}
-      >
-        {icon && <span className="data-filter-icon-face" aria-hidden="true">{icon}</span>}
-        <span className={`data-filter-text-face flex min-w-0 items-center gap-1.5${icon ? ' data-filter-text-face--with-icon' : ''}`}>
-          {selectedProfession && <ProfessionIcon profession={selectedProfession} size={16} className="flex-none" />}
-          <span className="truncate">{label}</span>
-          <ChevronDown className={`h-3.5 w-3.5 flex-none transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </span>
-      </button>
-      {isOpen && menuPos && createPortal(
-        <div
-          ref={menuRef} id={menuId} role="menu" aria-label={`${label}筛选`} data-placement={menuPos.placement}
-          className="data-statistics-menu-surface fixed z-[2000]"
-          style={{
-            top: menuPos.top, left: menuPos.left, width: menuPos.width, maxHeight: menuPos.maxHeight,
-            transform: menuPos.placement === 'top' ? 'translateY(-100%)' : undefined,
-            transformOrigin: menuPos.placement === 'top' ? 'bottom' : 'top',
-          }}
-          onKeyDown={onMenuKeyDown}
-        >
-          <GlassCard material="tinted" className="lg-host lg-card app-glass-panel data-statistics-menu-card flex max-h-full min-h-0 flex-col overflow-hidden rounded-[var(--app-radius-lg)] bg-[var(--app-surface-muted)] p-1">
-            <div className="data-statistics-menu-scroll">
-              {options.map(opt => (
-                <button
-                  key={opt.value} type="button" role="menuitemradio" aria-checked={value === opt.value}
-                  onClick={() => { onSelect(opt.value); closeMenu(true) }}
-                  className={`flex min-h-11 w-full items-center justify-center rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${value === opt.value ? 'bg-[var(--app-accent-soft)] text-primary' : 'text-secondary hover:bg-[var(--app-surface-muted)] hover:text-primary'}`}
-                >
-                  <span className="min-w-0 truncate">{opt.label}</span>
-                </button>
-              ))}
-            </div>
-          </GlassCard>
-        </div>,
-        document.body,
-      )}
-    </div>
+  if (!isOpen || !menuPos) return null
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      id={menuId}
+      role={role}
+      aria-label={ariaLabel}
+      data-placement={menuPos.placement}
+      className="data-statistics-menu-surface fixed z-[2000]"
+      style={{
+        top: menuPos.top,
+        left: menuPos.left,
+        width: menuPos.width,
+        maxHeight: menuPos.maxHeight,
+        transform: menuPos.placement === 'top' ? 'translateY(-100%)' : undefined,
+        transformOrigin: menuPos.placement === 'top' ? 'bottom' : 'top',
+      }}
+      onKeyDown={onKeyDown}
+    >
+      <GlassCard material="tinted" className="lg-host lg-card app-glass-panel data-statistics-menu-card flex max-h-full min-h-0 flex-col overflow-hidden rounded-[var(--app-radius-lg)] bg-[var(--app-surface-muted)] p-1">
+        {children}
+      </GlassCard>
+    </div>,
+    document.body,
   )
 }
 
@@ -310,11 +314,14 @@ export default function DataStatistics() {
   const [filterPotential, setFilterPotential] = useState<FilterPotential>('all')
   const [filterOwnership, setFilterOwnership] = useState<FilterOwnership>('all')
   const [filterProfession, setFilterProfession] = useState<FilterProfession>('all')
-  const [sortBy, setSortBy] = useState<SortBy>('default')
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
+  const [sortBy, setSortBy] = useState<SortBy>('level')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
   const [depotFilter, setDepotFilter] = useState('all')
   const [depotQuery, setDepotQuery] = useState('')
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null)
+  const rookBtnRef = useRef<HTMLButtonElement>(null)
+  const moreBtnRef = useRef<HTMLButtonElement>(null)
+  const professionBtnRef = useRef<HTMLButtonElement>(null)
   const [activeTab, setActiveTab] = useState<ActiveTab>(readStatisticsTabFromUrl)
   const requestedStatisticsTab = useUIStore(s => s.statisticsTab)
   const setRequestedStatisticsTab = useUIStore(s => s.setStatisticsTab)
@@ -570,15 +577,50 @@ export default function DataStatistics() {
     if (filterElite !== 'all' && filterOwnership !== 'unowned') filtered = filtered.filter(o => (o.elite || 0) === parseInt(filterElite))
     if (filterPotential !== 'all' && filterOwnership !== 'unowned') filtered = filtered.filter(o => (o.potential || 1) === parseInt(filterPotential))
 
-    if (filterOwnership === 'owned') {
-      if (sortBy === 'level') filtered.sort((a, b) => (b.level || 0) - (a.level || 0))
-      else if (sortBy === 'rarity') filtered.sort((a, b) => Math.min(b.rarity || 0, 6) - Math.min(a.rarity || 0, 6))
-      else if (sortBy === 'potential') filtered.sort((a, b) => (b.potential || 1) - (a.potential || 1))
-    } else {
-      filtered.sort((a, b) => (Math.min(b.rarity || 0, 6) - Math.min(a.rarity || 0, 6)) || a.name.localeCompare(b.name, 'zh-CN'))
-    }
+    const dir = sortDirection === 'asc' ? 1 : -1
+    filtered.sort((a, b) => {
+      const aRar = Math.min(a.rarity || 0, 6)
+      const bRar = Math.min(b.rarity || 0, 6)
+      const aElite = a.elite || 0
+      const bElite = b.elite || 0
+      const aLvl = a.level || 0
+      const bLvl = b.level || 0
+      const aPot = a.potential || 0
+      const bPot = b.potential || 0
+      const aFav = a.favor ?? -1
+      const bFav = b.favor ?? -1
+
+      if (sortBy === 'level') {
+        return ((aElite - bElite) * dir)
+          || ((aLvl - bLvl) * dir)
+          || ((aRar - bRar) * dir)
+          || ((aPot - bPot) * dir)
+          || a.name.localeCompare(b.name, 'zh-CN')
+      }
+      if (sortBy === 'rarity') {
+        return ((aRar - bRar) * dir)
+          || ((aElite - bElite) * dir)
+          || ((aLvl - bLvl) * dir)
+          || a.name.localeCompare(b.name, 'zh-CN')
+      }
+      if (sortBy === 'favor') {
+        return ((aFav - bFav) * dir)
+          || ((aElite - bElite) * dir)
+          || ((aLvl - bLvl) * dir)
+          || ((aRar - bRar) * dir)
+          || a.name.localeCompare(b.name, 'zh-CN')
+      }
+      if (sortBy === 'potential') {
+        return ((aPot - bPot) * dir)
+          || ((aRar - bRar) * dir)
+          || ((aElite - bElite) * dir)
+          || ((aLvl - bLvl) * dir)
+          || a.name.localeCompare(b.name, 'zh-CN')
+      }
+      return ((bRar - aRar) * (sortDirection === 'desc' ? -1 : 1)) || a.name.localeCompare(b.name, 'zh-CN')
+    })
     return filtered
-  }, [filterOwnership, filterRarity, filterProfession, filterElite, filterPotential, sortBy, allOperators, operBoxData, ownedOperatorIds])
+  }, [filterOwnership, filterRarity, filterProfession, filterElite, filterPotential, sortBy, sortDirection, allOperators, operBoxData, ownedOperatorIds])
 
   const ownedOperatorCount = ownedOperatorIds.size
   const operatorCatalogCount = Math.max(allOperators.length, operBoxData?.totalOperCount || 0, operBoxData?.allOpers?.length || 0, ownedOperatorCount)
@@ -638,13 +680,31 @@ export default function DataStatistics() {
     finally { setIsRunning(false); setActiveTask(null) }
   }
 
-  const hasActiveOperatorFilters = filterRarity !== 'all' || filterElite !== 'all' || filterPotential !== 'all'
-    || filterOwnership !== 'all' || filterProfession !== 'all' || sortBy !== 'default' || sortDirection !== naturalSortDirection[sortBy]
+  const rookFilterCount = Number(filterOwnership !== 'all') + Number(filterRarity !== 'all') + Number(filterElite !== 'all') + Number(filterPotential !== 'all')
+  const isSecondarySortActive = sortBy === 'potential' || sortBy === 'default'
+  const hasActiveOperatorFilters = rookFilterCount > 0 || filterProfession !== 'all' || sortBy !== 'level' || sortDirection !== 'desc'
+
+  const resetRookFilters = () => {
+    setFilterOwnership('all')
+    setFilterRarity('all')
+    setFilterElite('all')
+    setFilterPotential('all')
+  }
 
   const resetOperatorFilters = () => {
-    setFilterRarity('all'); setFilterElite('all'); setFilterPotential('all'); setFilterOwnership('all'); setFilterProfession('all')
-    setSortBy('default'); setSortDirection(naturalSortDirection.default)
+    resetRookFilters()
+    setFilterProfession('all')
+    setSortBy('level')
+    setSortDirection('desc')
   }
+
+  const closeOpenMenu = useCallback((restoreFocus = false) => {
+    const active = openMenu
+    setOpenMenu(null)
+    if (!restoreFocus) return
+    const ref = active === 'rook' ? rookBtnRef : active === 'more' ? moreBtnRef : active === 'profession' ? professionBtnRef : null
+    if (ref) window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }))
+  }, [openMenu])
 
   const selectSortTerm = (term: SortBy) => {
     setSortBy(cur => {
@@ -739,56 +799,250 @@ export default function DataStatistics() {
                         ]}
                       />
 
-                      <SpringReflow as="section" className="data-statistics-filter-section" aria-labelledby="operator-filter-title">
-                        <div className="data-statistics-filter-head">
-                          <h3 id="operator-filter-title" className="min-w-0 text-sm font-semibold text-primary"><CjkText>筛选与排序</CjkText></h3>
-                          <p className="shrink-0 text-xs tabular-nums text-secondary" aria-live="polite">
-                            显示 <span className="font-semibold text-primary">{getFilteredAndSortedOperators.length}</span>{'\u00A0'}项
-                          </p>
-                        </div>
+                      <SpringReflow as="section" className="data-statistics-filter-section" aria-label="干员筛选与排序">
+                        <span className="sr-only" aria-live="polite">显示 {getFilteredAndSortedOperators.length} 位干员</span>
 
-                        <div className="data-statistics-filter-row">
-                          <div className="data-statistics-sortbar">
-                            <FilterMenu menuKey="ownership" label={ownershipLabels[filterOwnership]} value={filterOwnership} options={ownershipOptions} isActive={filterOwnership !== 'all'} isOpen={openMenu === 'ownership'} icon={<UserRoundSearch className="h-5 w-5" aria-hidden="true" />} iconLabel={`拥有状态：${ownershipLabels[filterOwnership]}`} menuWidth={88} onOpenChange={setOpenMenu} onSelect={v => setFilterOwnership(v as FilterOwnership)} />
-                            <FilterMenu menuKey="rarity" label={filterRarity === 'all' ? '星级' : `${filterRarity}星`} value={filterRarity} options={rarityOptions} isActive={filterRarity !== 'all'} isOpen={openMenu === 'rarity'} icon={<Star className="h-5 w-5" aria-hidden="true" />} iconLabel={`星级：${filterRarity === 'all' ? '全部' : `${filterRarity}星`}`} menuWidth={72} onOpenChange={setOpenMenu} onSelect={v => setFilterRarity(v as FilterRarity)} />
-                            <FilterMenu menuKey="profession" label={professionLabels[filterProfession]} value={filterProfession} options={professionOptions} isActive={filterProfession !== 'all'} isOpen={openMenu === 'profession'} selectedProfession={filterProfession === 'all' ? undefined : filterProfession} icon={filterProfession === 'all' ? <LayoutGrid className="h-5 w-5" aria-hidden="true" /> : <ProfessionIcon profession={filterProfession} size={20} />} iconLabel={`职业：${professionLabels[filterProfession]}`} menuWidth={104} mobileAlign="end" onOpenChange={setOpenMenu} onSelect={v => setFilterProfession(v as FilterProfession)} />
-                            <FilterMenu menuKey="elite" label={filterElite === 'all' ? '精英化' : `精英${filterElite}`} value={filterElite} options={eliteOptions} isActive={filterElite !== 'all'} isOpen={openMenu === 'elite'} icon={<Crown className="h-5 w-5" aria-hidden="true" />} iconLabel={`精英化：${filterElite === 'all' ? '全部' : `精英${filterElite}`}`} menuWidth={88} onOpenChange={setOpenMenu} onSelect={v => setFilterElite(v as FilterElite)} />
-                            <FilterMenu menuKey="potential" label={filterPotential === 'all' ? '潜能' : `潜能${filterPotential}`} value={filterPotential} options={potentialOptions} isActive={filterPotential !== 'all'} isOpen={openMenu === 'potential'} icon={<Sparkles className="h-5 w-5" aria-hidden="true" />} iconLabel={`潜能：${filterPotential === 'all' ? '全部' : `潜能${filterPotential}`}`} menuWidth={88} onOpenChange={setOpenMenu} onSelect={v => setFilterPotential(v as FilterPotential)} />
-                            <FilterMenu menuKey="sort" label={sortLabels[sortBy]} value={sortBy} options={sortOptions} isActive={sortBy !== 'default' || sortDirection !== naturalSortDirection[sortBy]} isOpen={openMenu === 'sort'} menuWidth={100} mobileAlign="end" onOpenChange={setOpenMenu} onSelect={v => { setSortBy(v as SortBy); setSortDirection(naturalSortDirection[v as SortBy]) }} />
-                            {hasActiveOperatorFilters && (
-                              <Button onClick={resetOperatorFilters} variant="ghost" size="sm" icon={<RotateCcw size={14} aria-hidden="true" />} className="data-statistics-sortbar-narrow-reset min-h-11 flex-none">重置</Button>
-                            )}
-                            <span className="data-statistics-sortbar-rule" aria-hidden="true" />
-                            <div className="data-statistics-sortbar-terms" role="group" aria-label="排序">
-                              {sortTerms.map((term, i) => {
+                        <div className="ark-sortbar-row">
+                          <div className="ark-sortbar-main">
+                            <button
+                              ref={rookBtnRef}
+                              type="button"
+                              className={`ark-sortbar-rook${rookFilterCount > 0 ? ' is-active' : ''}${openMenu === 'rook' ? ' is-open' : ''}`}
+                              aria-haspopup="dialog"
+                              aria-expanded={openMenu === 'rook'}
+                              aria-label={rookFilterCount > 0 ? `干员筛选，已启用 ${rookFilterCount} 项` : '干员筛选'}
+                              title={rookFilterCount > 0 ? `干员筛选（已启用 ${rookFilterCount} 项）` : '干员筛选'}
+                              onClick={() => setOpenMenu(cur => (cur === 'rook' ? null : 'rook'))}
+                            >
+                              <ChessRook size={22} className="ark-sortbar-rook-icon" aria-hidden="true" />
+                              {rookFilterCount > 0 && <span className="ark-sortbar-rook-badge" aria-hidden="true">{rookFilterCount}</span>}
+                            </button>
+
+                            <div className="ark-sortbar-strip" role="group" aria-label="干员排序">
+                              {primarySortTerms.map((term, i) => {
                                 const active = sortBy === term.value
-                                const dir = active ? sortDirection : null
                                 return (
-                                  <span key={term.value} className="data-statistics-sortbar-term-wrap">
-                                    {i > 0 && <span className="data-statistics-sortbar-term-rule" aria-hidden="true" />}
+                                  <span key={term.value} className="inline-flex items-stretch">
+                                    {i > 0 && <span className="ark-sortbar-divider" aria-hidden="true" />}
                                     <button
-                                      type="button" onClick={() => selectSortTerm(term.value)}
-                                      className={`data-statistics-sortbar-term${active ? ' is-active' : ''}`}
+                                      type="button"
+                                      onClick={() => selectSortTerm(term.value)}
+                                      className={`ark-sortbar-term${active ? ' is-active' : ''}`}
                                       aria-pressed={active}
-                                      aria-label={active ? `${term.label}，当前${dir === 'asc' ? '升序' : '降序'}，点击切换方向` : `按${term.label}排序`}
+                                      aria-label={active ? `${term.label}，当前${sortDirection === 'asc' ? '升序' : '降序'}，点击切换方向` : `按${term.label}排序`}
                                     >
-                                      <span>{term.label}</span>
-                                      <ChevronDown className={`data-statistics-sortbar-caret${dir ? '' : ' is-hidden'}`} size={12} aria-hidden="true" data-direction={dir ?? 'desc'} />
+                                      <span className="ark-sortbar-term-label">{term.label}</span>
+                                      {active && (
+                                        <ArkSortChevron
+                                          size={26}
+                                          className="ark-sortbar-chevron"
+                                          data-direction={sortDirection}
+                                          aria-hidden="true"
+                                        />
+                                      )}
                                     </button>
                                   </span>
                                 )
                               })}
+
+                              <button
+                                ref={moreBtnRef}
+                                type="button"
+                                className={`ark-sortbar-more${isSecondarySortActive ? ' is-active' : ''}${openMenu === 'more' ? ' is-open' : ''}`}
+                                aria-haspopup="menu"
+                                aria-expanded={openMenu === 'more'}
+                                aria-label="更多排序"
+                                title="更多排序"
+                                onClick={() => setOpenMenu(cur => (cur === 'more' ? null : 'more'))}
+                                onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpenMenu('more') } }}
+                              >
+                                <Ellipsis size={20} className="ark-sortbar-more-icon" aria-hidden="true" />
+                                {isSecondarySortActive && (
+                                  <ArkSortChevron
+                                    size={24}
+                                    className="ark-sortbar-chevron"
+                                    data-direction={sortDirection}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
                             </div>
-                            <button type="button" onClick={resetOperatorFilters} disabled={!hasActiveOperatorFilters} className="data-statistics-sortbar-reset" aria-label="重置筛选与排序" title="重置筛选与排序">
-                              <RotateCcw size={15} aria-hidden="true" />
+                          </div>
+
+                          <button
+                            ref={professionBtnRef}
+                            type="button"
+                            className={`ark-sortbar-profession${filterProfession !== 'all' ? ' is-active' : ''}${openMenu === 'profession' ? ' is-open' : ''}`}
+                            aria-haspopup="menu"
+                            aria-expanded={openMenu === 'profession'}
+                            aria-label={filterProfession === 'all' ? '职业筛选' : `职业筛选：${professionLabels[filterProfession]}`}
+                            title={filterProfession === 'all' ? '职业筛选' : `职业：${professionLabels[filterProfession]}`}
+                            onClick={() => setOpenMenu(cur => (cur === 'profession' ? null : 'profession'))}
+                            onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpenMenu('profession') } }}
+                          >
+                            {filterProfession !== 'all' && <ProfessionIcon profession={filterProfession} size={16} className="flex-none" />}
+                            <span>{professionLabels[filterProfession]}</span>
+                            <MenuBars size={15} className="flex-none" aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        <ArkPopoverHost
+                          isOpen={openMenu === 'rook'}
+                          triggerRef={rookBtnRef}
+                          menuKey="rook"
+                          role="dialog"
+                          ariaLabel="干员筛选"
+                          width={320}
+                          naturalHeight={380}
+                          align="start"
+                          onClose={closeOpenMenu}
+                        >
+                          <div className="ark-filter-popover-body">
+                            <div className="ark-filter-group">
+                              <p className="ark-filter-group-label">拥有状态</p>
+                              <div className="ark-filter-chips" role="group" aria-label="拥有状态">
+                                {ownershipOptions.map(opt => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    aria-pressed={filterOwnership === opt.value}
+                                    onClick={() => setFilterOwnership(opt.value as FilterOwnership)}
+                                    className={`ark-filter-chip${filterOwnership === opt.value ? ' is-active' : ''}`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="ark-filter-group">
+                              <p className="ark-filter-group-label">星级</p>
+                              <div className="ark-filter-chips" role="group" aria-label="星级">
+                                {rarityOptions.map(opt => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    aria-pressed={filterRarity === opt.value}
+                                    onClick={() => setFilterRarity(opt.value as FilterRarity)}
+                                    className={`ark-filter-chip${filterRarity === opt.value ? ' is-active' : ''}`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="ark-filter-group">
+                              <p className="ark-filter-group-label">精英化</p>
+                              <div className="ark-filter-chips" role="group" aria-label="精英化">
+                                {eliteOptions.map(opt => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    aria-pressed={filterElite === opt.value}
+                                    onClick={() => setFilterElite(opt.value as FilterElite)}
+                                    className={`ark-filter-chip${filterElite === opt.value ? ' is-active' : ''}`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="ark-filter-group">
+                              <p className="ark-filter-group-label">潜能</p>
+                              <div className="ark-filter-chips" role="group" aria-label="潜能">
+                                {potentialOptions.map(opt => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    aria-pressed={filterPotential === opt.value}
+                                    onClick={() => setFilterPotential(opt.value as FilterPotential)}
+                                    className={`ark-filter-chip${filterPotential === opt.value ? ' is-active' : ''}`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="ark-filter-popover-footer">
+                            <span className="text-xs font-medium tabular-nums text-secondary">{keepNumberWithUnit(`${getFilteredAndSortedOperators.length} 位干员`)}</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={rookFilterCount === 0}
+                              onClick={resetRookFilters}
+                              icon={<RotateCcw size={14} aria-hidden="true" />}
+                            >
+                              重置筛选
+                            </Button>
+                          </div>
+                        </ArkPopoverHost>
+
+                        <ArkPopoverHost
+                          isOpen={openMenu === 'more'}
+                          triggerRef={moreBtnRef}
+                          menuKey="more"
+                          role="menu"
+                          ariaLabel="更多排序"
+                          width={160}
+                          naturalHeight={180}
+                          align="end"
+                          onClose={closeOpenMenu}
+                        >
+                          <div className="data-statistics-menu-scroll">
+                            {secondarySortOptions.map(opt => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={sortBy === opt.value}
+                                onClick={() => { selectSortTerm(opt.value); closeOpenMenu(true) }}
+                                className={`flex min-h-11 w-full items-center justify-center rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${sortBy === opt.value ? 'bg-[var(--app-accent-soft)] text-primary' : 'text-secondary hover:bg-[var(--app-surface-muted)] hover:text-primary'}`}
+                              >
+                                <span className="min-w-0 truncate">{opt.label}</span>
+                              </button>
+                            ))}
+                            <div className="my-1 border-t border-[var(--app-border)]" aria-hidden="true" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={!hasActiveOperatorFilters}
+                              onClick={() => { resetOperatorFilters(); closeOpenMenu(true) }}
+                              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium text-secondary transition-colors hover:bg-[var(--app-surface-muted)] hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-default disabled:opacity-40"
+                            >
+                              <RotateCcw size={14} aria-hidden="true" />
+                              <span>重置筛选与排序</span>
                             </button>
                           </div>
-                          <div className="data-statistics-sortbar-total" aria-live="polite">
-                            <span className="data-statistics-sortbar-total-value">{getFilteredAndSortedOperators.length}</span>
-                            <span className="data-statistics-sortbar-total-label">干员</span>
-                            <ChevronDown className="data-statistics-sortbar-caret" size={12} aria-hidden="true" />
+                        </ArkPopoverHost>
+
+                        <ArkPopoverHost
+                          isOpen={openMenu === 'profession'}
+                          triggerRef={professionBtnRef}
+                          menuKey="profession"
+                          role="menu"
+                          ariaLabel="职业筛选"
+                          width={140}
+                          naturalHeight={360}
+                          align="end"
+                          onClose={closeOpenMenu}
+                        >
+                          <div className="data-statistics-menu-scroll">
+                            {professionOptions.map(opt => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={filterProfession === opt.value}
+                                onClick={() => { setFilterProfession(opt.value as FilterProfession); closeOpenMenu(true) }}
+                                className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${filterProfession === opt.value ? 'bg-[var(--app-accent-soft)] text-primary' : 'text-secondary hover:bg-[var(--app-surface-muted)] hover:text-primary'}`}
+                              >
+                                {opt.value !== 'all' && <ProfessionIcon profession={opt.value as ProfessionGlyphKey} size={16} className="flex-none" />}
+                                <span className="min-w-0 truncate">{opt.label}</span>
+                              </button>
+                            ))}
                           </div>
-                        </div>
+                        </ArkPopoverHost>
                       </SpringReflow>
 
                       <div ref={setOperboxScrollEl} className="data-statistics-grid-scroll app-single-screen-scroll app-scroll-stable">
