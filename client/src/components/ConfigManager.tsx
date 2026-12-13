@@ -540,7 +540,7 @@ export default function ConfigManager() {
 
       <SwipeModePager track={configTrack} index={configSectionIndex} className="config-editor-pager">
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1.12fr)_minmax(18rem,0.88fr)] xl:grid-cols-[minmax(0,1.2fr)_minmax(21rem,0.8fr)] lg:items-stretch">
-          <SpringReflow className="config-workspace-primary app-stack-section min-w-0" layoutDependency={configType}>
+          <SpringReflow className="config-workspace-primary app-stack-section min-w-0">
             <Card smoothCorners padding="none" className="config-editor-card">
               <CardHeader
                 title="连接配置"
@@ -595,7 +595,7 @@ export default function ConfigManager() {
             </Card>
           </SpringReflow>
 
-          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0" layoutDependency={configType}>
+          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0">
             <Card smoothCorners padding="none" className="config-discovery-card">
               <CardHeader
                 title="模拟器连接"
@@ -697,7 +697,7 @@ export default function ConfigManager() {
         </div>
 
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(16.5rem,0.85fr)_minmax(0,1.15fr)] xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.15fr)] lg:items-stretch">
-          <SpringReflow className="config-workspace-primary app-stack-section min-w-0" layoutDependency={configType}>
+          <SpringReflow className="config-workspace-primary app-stack-section min-w-0">
             <Card smoothCorners padding="none" className="config-auto-update-card">
               <CardHeader
                 title="自动更新"
@@ -734,7 +734,7 @@ export default function ConfigManager() {
             </Card>
           </SpringReflow>
 
-          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0" layoutDependency={configType}>
+          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0">
             <Card smoothCorners padding="none" className="config-update-card">
               <CardHeader title="组件更新" />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
@@ -838,12 +838,12 @@ export default function ConfigManager() {
         </div>
 
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1.1fr)_minmax(16.5rem,0.9fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(21rem,0.9fr)] lg:items-stretch">
-          <SpringReflow className="config-workspace-primary app-stack-section min-w-0" layoutDependency={configType}>
+          <SpringReflow className="config-workspace-primary app-stack-section min-w-0">
             <div className="config-access-token"><AccessTokenSettings /></div>
             <DesktopSettings />
           </SpringReflow>
 
-          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0" layoutDependency={configType}>
+          <SpringReflow className="config-workspace-secondary app-stack-section min-w-0">
             <Card smoothCorners padding="none" className="config-managed-card">
               <CardHeader
                 title="MAA 托管配置"

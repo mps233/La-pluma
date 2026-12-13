@@ -17,7 +17,7 @@ import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
 import DropRecords from './DropRecords'
 import StatisticsSummary from './StatisticsSummary'
 import { PageHeader, Button, Card, EmptyState, Input, Loading, CjkText, SwipeModePager } from './common'
-import { SPRING_PRESENCE, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
+import { SPRING_PRESENCE, SpringLayoutGroup, SpringPresence, SpringReflow, refreshSpringReflowBaselines } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
@@ -666,6 +666,7 @@ export default function DataStatistics() {
     initial: shouldReduceMotion ? false as const : { opacity: 0, y: 8 },
     animate: { opacity: 1, y: 0 },
     transition: shouldReduceMotion ? { duration: 0 } : SPRING_PRESENCE,
+    onAnimationComplete: () => refreshSpringReflowBaselines(),
     className: 'data-statistics-tabpanel min-w-0',
   }
 

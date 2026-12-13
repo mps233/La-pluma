@@ -19,7 +19,7 @@ vi.mock('framer-motion', async () => {
   const React = await import('react')
   type MotionTestProps = Record<string, unknown> & { children?: ReactNode }
   const motionComponent = (tag: string) => React.forwardRef<HTMLElement, MotionTestProps>(
-    ({ children, initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props }, ref) =>
+    ({ children, initial: _initial, animate: _animate, exit: _exit, transition: _transition, onAnimationComplete: _onAnimationComplete, ...props }, ref) =>
       React.createElement(tag, { ...props, ref }, children as ReactNode),
   )
 
