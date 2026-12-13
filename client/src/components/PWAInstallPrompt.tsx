@@ -14,10 +14,15 @@ import { brandMarkUrl } from '@/utils/brandAssets'
 const IosPwaInstallDrawer = lazy(() => import('./IosPwaInstallDrawer'))
 
 interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+type WebInstallNavigator = Navigator & {
+  standalone?: boolean
+  install?: (installUrl?: string, manifestId?: string) => Promise<unknown>
+}
 const DISMISS_KEY = 'pwa-install-dismissed-at'
 const hasDocumentBuildChanged = createDocumentBuildCheck(document, new URL(import.meta.env.BASE_URL, window.location.href))
-const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || (window.navigator as WebInstallNavigator).standalone === true
 const isIosDevice = () => /iPad|iPhone|iPod/i.test(window.navigator.userAgent) || (/Macintosh/i.test(window.navigator.userAgent) && window.navigator.maxTouchPoints > 1)
+const supportsWebInstall = () => typeof (window.navigator as WebInstallNavigator).install === 'function'
 const canInstall = () => window.isSecureContext || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 const isDesktopViewport = () => window.matchMedia('(min-width: 1024px)').matches
 const shouldRemind = () => {
@@ -34,7 +39,8 @@ export default function PWAInstallPrompt() {
 function PWAInstallPromptWeb() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [isIos] = useState(isIosDevice)
-  const [showInstallPrompt, setShowInstallPrompt] = useState(() => !isStandalone() && canInstall() && isIosDevice() && shouldRemind())
+  const [hasWebInstall] = useState(supportsWebInstall)
+  const [showInstallPrompt, setShowInstallPrompt] = useState(() => !isStandalone() && canInstall() && (isIosDevice() || supportsWebInstall()) && shouldRemind())
   const [isInstallExpanded, setIsInstallExpanded] = useState(() => !isDesktopViewport())
   const [isUpdateCollapsed, setIsUpdateCollapsed] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
@@ -83,13 +89,32 @@ function PWAInstallPromptWeb() {
 
   useEffect(() => {
     const onRequest = () => {
-      if (!isStandalone() && canInstall() && (deferredPrompt || isIos)) { setShowInstallPrompt(true); setIsInstallExpanded(true) }
+      if (!isStandalone() && canInstall() && (deferredPrompt || hasWebInstall || isIos)) { setShowInstallPrompt(true); setIsInstallExpanded(true) }
     }
     window.addEventListener(PWA_INSTALL_REQUEST_EVENT, onRequest)
     return () => window.removeEventListener(PWA_INSTALL_REQUEST_EVENT, onRequest)
-  }, [deferredPrompt, isIos])
+  }, [deferredPrompt, hasWebInstall, isIos])
 
   const handleInstall = async () => {
+    const navInstall = (window.navigator as WebInstallNavigator).install
+    if (typeof navInstall === 'function') {
+      try {
+        await navInstall.call(window.navigator)
+        setDismissed(false)
+        setDeferredPrompt(null); setShowInstallPrompt(false); setIsInstallExpanded(false)
+        return
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setDismissed(true)
+          setShowInstallPrompt(false); setIsInstallExpanded(false)
+          return
+        }
+        if (!deferredPrompt) {
+          setStatusMessage('未能打开安装窗口，请稍后重试', 'error')
+          return
+        }
+      }
+    }
     if (!deferredPrompt) return
     try {
       await deferredPrompt.prompt()

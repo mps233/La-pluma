@@ -82,9 +82,11 @@ describe('PWAInstallPrompt', () => {
       dispatchEvent: vi.fn(),
     }))
     setNavigator('Mozilla/5.0 Chrome/126.0 Safari/537.36')
+    delete (window.navigator as Navigator & { install?: unknown }).install
   })
 
   afterEach(() => {
+    delete (window.navigator as Navigator & { install?: unknown }).install
     cleanup()
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -99,6 +101,33 @@ describe('PWAInstallPrompt', () => {
 
     await clickButton('安装')
     await waitFor(() => expect(installEvent.prompt).toHaveBeenCalledOnce())
+  })
+
+  it('uses the Web Install API navigator.install() without waiting for beforeinstallprompt', async () => {
+    const install = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window.navigator, 'install', { configurable: true, value: install })
+
+    await renderPrompt()
+    expect(container.textContent).toContain('安装 La Pluma')
+
+    await clickButton('安装')
+    await waitFor(() => expect(install).toHaveBeenCalledOnce())
+    await waitFor(() => expect(container.querySelector('.pwa-install-prompt')).toBeNull())
+  })
+
+  it('records dismissal quietly when the user cancels navigator.install()', async () => {
+    const install = vi.fn().mockRejectedValue(new DOMException('User cancelled', 'AbortError'))
+    Object.defineProperty(window.navigator, 'install', { configurable: true, value: install })
+
+    await renderPrompt()
+    await clickButton('安装')
+
+    await waitFor(() => expect(install).toHaveBeenCalledOnce())
+    expect(window.localStorage.getItem('pwa-install-dismissed-at')).not.toBeNull()
+    expect(container.querySelector('.pwa-install-prompt')).toBeNull()
+
+    fireEvent(window, new Event(PWA_INSTALL_REQUEST_EVENT))
+    expect(container.querySelector('.pwa-install-prompt')).not.toBeNull()
   })
 
   it('reopens the install card when another surface requests installation', async () => {
