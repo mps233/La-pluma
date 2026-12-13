@@ -1301,7 +1301,7 @@ export default function CombatTasks() {
               </div>
               {renderActionButton(task)}
             </div>
-            <SpringPresence show={activityFallback} preset="collapse" spring="collapse" presenceKey="combat-activity-fallback">
+            <SpringPresence show={activityFallback} preset="collapse" spring="collapse" presenceKey="combat-activity-fallback" className="shrink-0">
               <div role="status" className="status-warning mx-4 mb-3 flex min-h-11 items-center rounded-lg px-3 py-2 text-sm leading-5">
                 当前活动没有匹配的作业集，点击“立即执行”将按活动关卡逐关运行。
               </div>
@@ -1396,7 +1396,7 @@ export default function CombatTasks() {
 
                           <CombatExecutionProgress run={runBelongsToSet ? currentRun : null} visible={runBelongsToSet} />
 
-                          <SpringPresence show={Boolean(waitingForNextCopilot && curCopilot)} preset="collapse" spring="collapse" presenceKey="combat-waiting-next">
+                          <SpringPresence show={Boolean(waitingForNextCopilot && curCopilot)} preset="collapse" spring="collapse" presenceKey="combat-waiting-next" className="shrink-0">
                             {curCopilot && (
                               <div className="mb-2.5 rounded-xl border border-[var(--app-accent)] bg-[var(--app-accent-soft)] p-3">
                                 <div className="mb-1.5 flex items-center justify-between">
@@ -1675,7 +1675,7 @@ export default function CombatTasks() {
                         rows={isSss ? 6 : 4}
                         className={`app-native-control app-scroll-stable w-full resize-none rounded-lg px-4 py-3 font-mono text-sm font-medium text-primary control-surface focus-visible:outline-none ${isSss ? 'min-h-36 flex-1' : ''}`}
                       />
-                      <SpringPresence show={isSss && uris.length > 1} preset="collapse" spring="collapse" presenceKey="combat-sss-limit">
+                      <SpringPresence show={isSss && uris.length > 1} preset="collapse" spring="collapse" presenceKey="combat-sss-limit" className="shrink-0">
                         <div className="mt-2.5 rounded-lg border border-transparent px-3 py-2 text-xs status-danger">保全派驻当前只会执行一个 SSS 作业 URI。</div>
                       </SpringPresence>
                     </div>
@@ -1736,7 +1736,7 @@ export default function CombatTasks() {
         <div className="app-stack-section">
           <PageHeader title="自动战斗" subtitle="支持单作业、作业集、保全派驻、悖论模拟与链接识别" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
-          <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="combat-config-sync-error">
+          <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="combat-config-sync-error" className="shrink-0">
             <div role="alert" className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5">
               <span className="min-w-0 flex-1">{configSyncError}</span>
               <Button type="button" variant="ghost" size="sm" loading={isRetryingConfigSave} loadingText="同步中" onClick={() => void handleRetryConfigSave()} className="min-h-11 shrink-0">重新同步</Button>

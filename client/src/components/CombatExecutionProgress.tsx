@@ -54,7 +54,7 @@ export default function CombatExecutionProgress({ run, visible }: CombatExecutio
   )
 
   return (
-    <SpringPresence show={showProgress} preset="collapse" spring="collapse" presenceKey="combat-execution-progress">
+    <SpringPresence show={showProgress} preset="collapse" spring="collapse" presenceKey="combat-execution-progress" className="shrink-0">
       <section
         className="combat-live-banner mb-3 rounded-xl border border-[var(--app-border)] px-3 py-2.5"
         aria-label="本次执行进度"

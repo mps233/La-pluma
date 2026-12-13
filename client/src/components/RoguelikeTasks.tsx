@@ -521,7 +521,7 @@ export default function RoguelikeTasks() {
       <div className="app-stack-section">
         <PageHeader title="肉鸽模式" subtitle="集成战略与生息演算配置" mobileLayout="inline" actions={<FloatingStatusIndicator className="w-full overflow-hidden sm:w-auto" textClassName="truncate whitespace-nowrap" />} />
 
-        <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="roguelike-config-sync-error">
+        <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="roguelike-config-sync-error" className="shrink-0">
           <div role="alert" className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5">
             <span className="min-w-0 flex-1">{configSyncError}</span>
             <Button type="button" variant="ghost" size="sm" loading={isRetryingConfigSave} loadingText="同步中" onClick={() => void retryConfigSave()} className="min-h-11 shrink-0">重新同步</Button>

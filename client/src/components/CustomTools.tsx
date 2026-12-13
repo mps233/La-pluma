@@ -233,7 +233,7 @@ export default function CustomTools() {
                         )}
                       </SpringPanelTransition>
 
-                      <SpringPresence show={Boolean(lastResult)} preset="collapse" spring="collapse" presenceKey="custom-tools-result">
+                      <SpringPresence show={Boolean(lastResult)} preset="collapse" spring="collapse" presenceKey="custom-tools-result" className="shrink-0">
                         <pre className="app-scroll-stable max-h-40 overflow-auto rounded-[var(--app-radius-md)] bg-[var(--app-surface-muted)] p-3 text-xs leading-5 tabular-nums text-secondary">{lastResult}</pre>
                       </SpringPresence>
                     </CardContent>
