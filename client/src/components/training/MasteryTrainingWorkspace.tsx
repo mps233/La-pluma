@@ -3,13 +3,12 @@ import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-p
 import { AlertTriangle, ChevronDown, ChevronUp, GripVertical, GraduationCap, Package, Pause, Play, Plus, RotateCcw, RefreshCw, Search, Sparkles, Square, Trash2 } from '@/icons'
 import { Button, IconButton, Input, Select, Checkbox, Switch, EmptyState, Loading, CjkText } from '../common'
 import { ConfirmDialog, Modal } from '../common/Modal'
-import { Skeleton } from '../common/BoneyardSkeleton'
+import { SkeletonGate, TrainingCatalogSkeleton } from '@/components/skeleton'
 import { SpringPresence } from '@/components/motion'
 import {
   TrainingCatalogPagination,
   TrainingOperatorCard,
   TrainingOperatorGrid,
-  TrainingOperatorGridSkeleton,
   TrainingQueueItemRow,
   TrainingWorkspaceLayout,
 } from './TrainingWorkspaceShell'
@@ -485,10 +484,10 @@ export default function MasteryTrainingWorkspace() {
         catalogContent={(
           <>
             {catalogLoading && !catalog.length && <span className="sr-only">正在读取可专精干员...</span>}
-            <Skeleton
-              name="mastery-catalog"
+            <SkeletonGate
               loading={catalogLoading && !catalog.length}
-              fixture={<TrainingOperatorGridSkeleton badgeSample="精二 · 3 技能" />}
+              skeleton={<TrainingCatalogSkeleton />}
+              label="正在读取可专精干员"
             >
               {catalogLoading && !catalog.length ? null : catalogError && !catalog.length ? (
                 <div className="rounded-xl px-4 py-4 text-sm status-danger">
@@ -542,7 +541,7 @@ export default function MasteryTrainingWorkspace() {
                   })}
                 </TrainingOperatorGrid>
               )}
-            </Skeleton>
+            </SkeletonGate>
             <TrainingCatalogPagination visibleCount={visibleCount} totalCount={catalog.length} batchSize={48} onLoadMore={() => setVisibleCount(n => n + 48)} />
           </>
         )}

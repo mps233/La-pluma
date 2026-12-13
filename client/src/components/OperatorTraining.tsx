@@ -7,8 +7,7 @@ import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, Fold
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
 import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
 import { Modal } from './common/Modal'
-import { Skeleton } from './common/BoneyardSkeleton'
-import { isBoneyardBuildMode } from '@/bones/snapshotConfig'
+import { SkeletonGate, TrainingCatalogSkeleton } from '@/components/skeleton'
 import { SPRING_SNAPPY, SpringItem, SpringPanelTransition, SpringPresence } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
@@ -17,7 +16,6 @@ import {
   TrainingCatalogPagination,
   TrainingOperatorCard,
   TrainingOperatorGrid,
-  TrainingOperatorGridSkeleton,
   TrainingQueueItemRow,
   TrainingWorkspaceLayout,
 } from './training/TrainingWorkspaceShell'
@@ -498,7 +496,6 @@ export default function OperatorTraining() {
   const previewStages = todayStages.slice(0, 4)
   const hiddenStageCount = Math.max(todayStages.length - previewStages.length, 0)
   const queueMutationPending = pendingOperatorIds.size > 0
-  const isBoneyardBuild = isBoneyardBuildMode()
   const isInitialOperatorsLoading = operatorsLoading && !operators.length
 
   return (
@@ -537,10 +534,10 @@ export default function OperatorTraining() {
             catalogContent={(
               <>
                 {isInitialOperatorsLoading && <span role="status" className="sr-only">正在读取干员...</span>}
-                <Skeleton name="mastery-catalog" loading={isInitialOperatorsLoading} fixture={<TrainingOperatorGridSkeleton badgeSample="精1 · 80 级" />}>
-                  {isInitialOperatorsLoading ? null : !isBoneyardBuild && operatorsError && !operators.length ? (
+                <SkeletonGate loading={isInitialOperatorsLoading} skeleton={<TrainingCatalogSkeleton />} label="正在读取干员">
+                  {isInitialOperatorsLoading ? null : operatorsError && !operators.length ? (
                     <TrainingLoadError title="干员列表加载失败" description={operatorsError} onRetry={() => void loadOperators()} />
-                  ) : !isBoneyardBuild && !activeOperators.length ? (
+                  ) : !activeOperators.length ? (
                     <EmptyState
                       compact
                       className="min-h-[260px] py-8"
@@ -584,7 +581,7 @@ export default function OperatorTraining() {
                       })}
                     </TrainingOperatorGrid>
                   )}
-                </Skeleton>
+                </SkeletonGate>
                 <TrainingCatalogPagination
                   visibleCount={Math.min(visibleOperatorLimit, activeOperators.length)}
                   totalCount={activeOperators.length}
