@@ -173,46 +173,50 @@ export const UserRoundSearch = /* @__PURE__ */ createPrtsIcon(operator_dossier, 
 export const Users = /* @__PURE__ */ createPrtsIcon(users, 'Users')
 export const Wrench = /* @__PURE__ */ createPrtsIcon(tools, 'Wrench')
 
-/** Solid Arknights chess rook glyph for the operator filter bar (no diamond frame). */
-export function ChessRook({ size = 22, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+/** Solid Arknights chess rook glyph for the operator filter bar (tall 22:28 monolith). */
+export function ChessRook({ size = 28, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  const numericHeight = typeof size === 'number' ? size : Number.parseFloat(size) || 28
+  const width = Math.round((numericHeight * 22) / 28)
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="currentColor" {...rest}>
-      <path d="M6.2 3h2.6v2.1h1.9V3h2.6v2.1h1.9V3h2.6v4.4l-1.5 1.4H7.7L6.2 7.4V3zm2.3 6.5h7l1.2 7.3H7.3l1.2-7.3zm-2.3 8h11.6l1.2 2.1H5l1.2-2.1zM4.5 20.3h15V22h-15v-1.7z" />
+    <svg viewBox="0 0 22 28" width={width} height={numericHeight} className={className} fill="currentColor" {...rest}>
+      <path d="M3.4 1.5h2.7v3.6h2.2V1.5h5.4v3.6h2.2V1.5h2.7v5.3l-2.1 2.2-1.1 1.4 0.9 10.1 2.1 2.1 2.1 2.6V26.8H1.5v-1.6l2.1-2.6 2.1-2.1 0.9-10.1-1.1-1.4-2.1-2.2V1.5z" />
     </svg>
   )
 }
 ChessRook.displayName = 'ChessRook'
 
-/** Wide geometric Arknights V-chevron nested directly under active sort labels. */
-export function ArkSortChevron({ size = 26, className, strokeWidth = 2.2, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
-  const numericWidth = typeof size === 'number' ? size : Number.parseFloat(size) || 26
-  const height = Math.round((numericWidth * 11) / 28)
+/** Deep 90-degree Arknights V-chevron nested directly under active sort labels. */
+export function ArkSortChevron({ size = 34, className, strokeWidth = 3, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  const numericWidth = typeof size === 'number' ? size : Number.parseFloat(size) || 34
+  const height = Math.round((numericWidth * 18) / 36)
   return (
     <svg
-      viewBox="0 0 28 11"
+      viewBox="0 0 36 18"
       width={numericWidth}
       height={height}
       className={className}
       fill="none"
       stroke="currentColor"
       strokeWidth={strokeWidth}
-      strokeLinecap="square"
+      strokeLinecap="butt"
       strokeLinejoin="miter"
       {...rest}
     >
-      <path d="M3 2L14 9.5L25 2" />
+      <path d="M2.5 2L18 15.8L33.5 2" />
     </svg>
   )
 }
 ArkSortChevron.displayName = 'ArkSortChevron'
 
 /** Crisp 3-bar horizontal list glyph paired with the Arknights profession selector. */
-export function MenuBars({ size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+export function MenuBars({ size = 18, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  const numericWidth = typeof size === 'number' ? size : Number.parseFloat(size) || 18
+  const height = Math.round((numericWidth * 14) / 18)
   return (
-    <svg viewBox="0 0 18 14" width={size} height={size} className={className} fill="currentColor" {...rest}>
-      <rect x="2" y="1.5" width="14" height="1.8" />
-      <rect x="2" y="6.1" width="14" height="1.8" />
-      <rect x="2" y="10.7" width="14" height="1.8" />
+    <svg viewBox="0 0 18 14" width={numericWidth} height={height} className={className} fill="currentColor" {...rest}>
+      <rect x="0.5" y="1" width="17" height="2.1" />
+      <rect x="0.5" y="5.95" width="17" height="2.1" />
+      <rect x="0.5" y="10.9" width="17" height="2.1" />
     </svg>
   )
 }

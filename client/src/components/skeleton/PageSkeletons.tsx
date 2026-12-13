@@ -467,7 +467,7 @@ export function StatisticsPageSkeleton() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 lg:grid-cols-7">
+            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 sm:gap-3 lg:grid-cols-7">
               {Array.from({ length: 10 }, (_, idx) => (
                 <div key={idx} className="skel-operator-tile">
                   <SkelBlock width="100%" height="4rem" radius="sm" />

@@ -448,7 +448,8 @@ describe('DataStatistics layout surfaces', () => {
     expect(row?.querySelector('.ark-sortbar-profession')).not.toBeNull()
 
     const terms = Array.from(container.querySelectorAll<HTMLButtonElement>('.ark-sortbar-term'))
-    expect(terms.map(t => t.textContent?.trim())).toEqual(['等级', '稀有度', '信赖值'])
+    expect(terms.map(t => t.textContent?.trim())).toEqual(['等级', '稀有度', '信赖值', '潜能', '默认'])
+    expect(row?.querySelector('.ark-sortbar-more')).toBeNull()
     expect(terms[0]?.classList.contains('is-active')).toBe(true)
     expect(terms[0]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
 
@@ -459,6 +460,17 @@ describe('DataStatistics layout surfaces', () => {
     expect(terms[2]?.classList.contains('is-active')).toBe(true)
     expect(terms[2]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
     expect(terms[0]?.classList.contains('is-active')).toBe(false)
+
+    await click(terms[3]!)
+    expect(terms[3]?.classList.contains('is-active')).toBe(true)
+    expect(terms[3]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
+
+    const resetBtn = row?.querySelector<HTMLButtonElement>('.ark-sortbar-reset')
+    expect(resetBtn?.disabled).toBe(false)
+    await click(resetBtn!)
+    expect(terms[0]?.classList.contains('is-active')).toBe(true)
+    expect(terms[0]?.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
+    expect(resetBtn?.disabled).toBe(true)
   })
 
   it('opens the Rook filter popover with ownership/rarity/elite/potential groups, Escape focus restore, and reset', async () => {
@@ -503,7 +515,7 @@ describe('DataStatistics layout surfaces', () => {
     expect(document.activeElement).toBe(rookTrigger)
   })
 
-  it('supports overflow secondary sort menu and separated profession menu with keyboard navigation and outside dismissal', async () => {
+  it('supports separated profession menu with keyboard navigation and outside dismissal', async () => {
     mocks.getAllOperators.mockResolvedValue({
       success: true,
       data: [{ id: 'char_001', name: '测试干员', rarity: 6, profession: 'SNIPER' }],
@@ -519,24 +531,6 @@ describe('DataStatistics layout surfaces', () => {
     renderPage()
     await flush()
 
-    const moreTrigger = container.querySelector<HTMLButtonElement>('.ark-sortbar-more')!
-    moreTrigger.focus()
-    await click(moreTrigger)
-
-    let menu = screen.getByRole('menu', { name: '更多排序' })
-    let options = within(menu).getAllByRole<HTMLButtonElement>('menuitemradio')
-    expect(options.map(o => o.textContent?.trim())).toEqual(['潜能', '默认排序'])
-    expect(document.activeElement).toBe(options[0])
-
-    await user.keyboard('{ArrowDown}')
-    expect(document.activeElement).toBe(options[1])
-
-    await click(options[0]!)
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(moreTrigger.classList.contains('is-active')).toBe(true)
-    expect(moreTrigger.querySelector('.ark-sortbar-chevron')?.getAttribute('data-direction')).toBe('desc')
-    expect(document.activeElement).toBe(moreTrigger)
-
     const profTrigger = container.querySelector<HTMLButtonElement>('.ark-sortbar-profession')!
     vi.spyOn(profTrigger, 'getBoundingClientRect').mockReturnValue({
       x: 220, y: 100, top: 100, right: 300, bottom: 144, left: 220, width: 80, height: 44, toJSON: () => ({}),
@@ -546,13 +540,16 @@ describe('DataStatistics layout surfaces', () => {
     profTrigger.focus()
     await click(profTrigger)
 
-    menu = screen.getByRole('menu', { name: '职业筛选' })
+    const menu = screen.getByRole('menu', { name: '职业筛选' })
     expect(menu.classList.contains('fixed')).toBe(true)
-    expect(menu.style.width).toBe('140px')
-    expect(menu.style.left).toBe('160px')
-    options = within(menu).getAllByRole<HTMLButtonElement>('menuitemradio')
+    expect(menu.style.width).toBe('136px')
+    expect(menu.style.left).toBe('164px')
+    const options = within(menu).getAllByRole<HTMLButtonElement>('menuitemradio')
     expect(options).toHaveLength(9)
-    expect(options.every(option => option.classList.contains('min-h-11'))).toBe(true)
+    expect(options.every(option => option.classList.contains('ark-profession-option'))).toBe(true)
+
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(options[1])
 
     const sniperOption = options.find(o => o.textContent?.includes('狙击'))!
     await click(sniperOption)

@@ -8,9 +8,9 @@ import type { GridComponents, GridItemProps, GridListProps } from 'react-virtuos
 import { maaApi, getAllOperators, getDropStatistics, getItemIconUrl, getOperBoxData, fetchOperatorMaterials, getTrainingQueue } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { motion, useReducedMotion } from 'framer-motion'
-import { GlassCard, GlassSegmented } from '@/components/glass'
+import { GlassSegmented } from '@/components/glass'
 import { formatDateTime } from '../utils/format'
-import { ArkSortChevron, ChessRook, Download, Ellipsis, MenuBars, Package as PackageIcon, Play, RotateCcw, Search, TrendingUp, Users } from '@/icons'
+import { ArkSortChevron, Check, ChessRook, Download, MenuBars, Package as PackageIcon, Play, RotateCcw, Search, TrendingUp, Users } from '@/icons'
 import Icons from './Icons'
 import ProfessionIcon from './ProfessionIcon'
 import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
@@ -67,14 +67,12 @@ const professionOptions: readonly FilterMenuOption[] = [
 ]
 const eliteOptions: readonly FilterMenuOption[] = [{ value: 'all', label: '全部' }, { value: '2', label: '精英2' }, { value: '1', label: '精英1' }, { value: '0', label: '精英0' }]
 const potentialOptions: readonly FilterMenuOption[] = [{ value: 'all', label: '全部' }, ...[6, 5, 4, 3, 2, 1].map(n => ({ value: String(n), label: `潜能${n}` }))]
-const primarySortTerms: readonly { value: SortBy; label: string }[] = [
+const sortTerms: readonly { value: SortBy; label: string }[] = [
   { value: 'level', label: '等级' },
   { value: 'rarity', label: '稀有度' },
   { value: 'favor', label: '信赖值' },
-]
-const secondarySortOptions: readonly { value: SortBy; label: string }[] = [
   { value: 'potential', label: '潜能' },
-  { value: 'default', label: '默认排序' },
+  { value: 'default', label: '默认' },
 ]
 const naturalSortDirection: Record<SortBy, SortDirection> = { default: 'asc', level: 'desc', rarity: 'desc', favor: 'desc', potential: 'desc' }
 const professionLabels: Record<FilterProfession, string> = {
@@ -219,9 +217,9 @@ function ArkPopoverHost({
       }}
       onKeyDown={onKeyDown}
     >
-      <GlassCard material="tinted" className="lg-host lg-card app-glass-panel data-statistics-menu-card flex max-h-full min-h-0 flex-col overflow-hidden rounded-[var(--app-radius-lg)] bg-[var(--app-surface-muted)] p-1">
+      <div className="ark-popover-card flex max-h-full min-h-0 flex-col overflow-hidden">
         {children}
-      </GlassCard>
+      </div>
     </div>,
     document.body,
   )
@@ -268,15 +266,15 @@ const OperatorCard = memo(function OperatorCard({ oper, owned }: { oper: Operato
           <div className="absolute right-1.5 top-1.5 rounded-full bg-[color-mix(in_srgb,var(--app-surface-solid)_88%,transparent)] px-2 py-0.5 text-xs font-semibold tabular-nums text-primary shadow-[inset_0_0_0_1px_var(--app-border)]">{Math.min(oper.rarity, 6)}★</div>
         )}
       </div>
-      <div className="text-center space-y-2">
-        <div className="text-sm font-bold text-primary truncate" title={oper.name}>{oper.name || '未知干员'}</div>
-        <div className="flex min-h-[1.375rem] flex-wrap items-center justify-center gap-1 text-xs tabular-nums">
+      <div className="text-center space-y-1.5 sm:space-y-2">
+        <div className="h-5 text-sm font-bold leading-5 text-primary truncate" title={oper.name}>{oper.name || '未知干员'}</div>
+        <div className="data-statistics-operator-chips flex flex-wrap content-start items-start justify-center gap-1 overflow-hidden text-xs tabular-nums">
           {owned && oper.elite !== undefined && <span className={chipClass}>精{oper.elite}</span>}
           {owned && oper.level !== undefined && <span className={chipClass}>Lv.{oper.level}</span>}
           {maxMastery > 0 && <span className="rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap brand-chip">专{maxMastery}</span>}
           {maxEquipLevel > 0 && <span className={chipClass}>模{maxEquipLevel}</span>}
         </div>
-        <div className="min-h-4 text-xs tabular-nums text-secondary">
+        <div className="h-4 text-xs leading-4 tabular-nums text-secondary">
           {owned && oper.potential !== undefined ? `潜能 ${oper.potential}` : <span aria-hidden="true">{'\u00A0'}</span>}
         </div>
       </div>
@@ -320,7 +318,6 @@ export default function DataStatistics() {
   const [depotQuery, setDepotQuery] = useState('')
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null)
   const rookBtnRef = useRef<HTMLButtonElement>(null)
-  const moreBtnRef = useRef<HTMLButtonElement>(null)
   const professionBtnRef = useRef<HTMLButtonElement>(null)
   const [activeTab, setActiveTab] = useState<ActiveTab>(readStatisticsTabFromUrl)
   const requestedStatisticsTab = useUIStore(s => s.statisticsTab)
@@ -681,7 +678,6 @@ export default function DataStatistics() {
   }
 
   const rookFilterCount = Number(filterOwnership !== 'all') + Number(filterRarity !== 'all') + Number(filterElite !== 'all') + Number(filterPotential !== 'all')
-  const isSecondarySortActive = sortBy === 'potential' || sortBy === 'default'
   const hasActiveOperatorFilters = rookFilterCount > 0 || filterProfession !== 'all' || sortBy !== 'level' || sortDirection !== 'desc'
 
   const resetRookFilters = () => {
@@ -702,7 +698,7 @@ export default function DataStatistics() {
     const active = openMenu
     setOpenMenu(null)
     if (!restoreFocus) return
-    const ref = active === 'rook' ? rookBtnRef : active === 'more' ? moreBtnRef : active === 'profession' ? professionBtnRef : null
+    const ref = active === 'rook' ? rookBtnRef : active === 'profession' ? professionBtnRef : null
     if (ref) window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }))
   }, [openMenu])
 
@@ -814,15 +810,16 @@ export default function DataStatistics() {
                               title={rookFilterCount > 0 ? `干员筛选（已启用 ${rookFilterCount} 项）` : '干员筛选'}
                               onClick={() => setOpenMenu(cur => (cur === 'rook' ? null : 'rook'))}
                             >
-                              <ChessRook size={22} className="ark-sortbar-rook-icon" aria-hidden="true" />
+                              <ChessRook size={28} className="ark-sortbar-rook-icon" aria-hidden="true" />
+                              <span className="ark-sortbar-rook-label" aria-hidden="true">筛选</span>
                               {rookFilterCount > 0 && <span className="ark-sortbar-rook-badge" aria-hidden="true">{rookFilterCount}</span>}
                             </button>
 
                             <div className="ark-sortbar-strip" role="group" aria-label="干员排序">
-                              {primarySortTerms.map((term, i) => {
+                              {sortTerms.map((term, i) => {
                                 const active = sortBy === term.value
                                 return (
-                                  <span key={term.value} className="inline-flex items-stretch">
+                                  <span key={term.value} className="ark-sortbar-term-wrap inline-flex items-stretch">
                                     {i > 0 && <span className="ark-sortbar-divider" aria-hidden="true" />}
                                     <button
                                       type="button"
@@ -834,7 +831,7 @@ export default function DataStatistics() {
                                       <span className="ark-sortbar-term-label">{term.label}</span>
                                       {active && (
                                         <ArkSortChevron
-                                          size={26}
+                                          size={34}
                                           className="ark-sortbar-chevron"
                                           data-direction={sortDirection}
                                           aria-hidden="true"
@@ -845,26 +842,16 @@ export default function DataStatistics() {
                                 )
                               })}
 
+                              <span className="ark-sortbar-divider" aria-hidden="true" />
                               <button
-                                ref={moreBtnRef}
                                 type="button"
-                                className={`ark-sortbar-more${isSecondarySortActive ? ' is-active' : ''}${openMenu === 'more' ? ' is-open' : ''}`}
-                                aria-haspopup="menu"
-                                aria-expanded={openMenu === 'more'}
-                                aria-label="更多排序"
-                                title="更多排序"
-                                onClick={() => setOpenMenu(cur => (cur === 'more' ? null : 'more'))}
-                                onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpenMenu('more') } }}
+                                className="ark-sortbar-reset"
+                                disabled={!hasActiveOperatorFilters}
+                                aria-label="重置筛选与排序"
+                                title="重置筛选与排序"
+                                onClick={resetOperatorFilters}
                               >
-                                <Ellipsis size={20} className="ark-sortbar-more-icon" aria-hidden="true" />
-                                {isSecondarySortActive && (
-                                  <ArkSortChevron
-                                    size={24}
-                                    className="ark-sortbar-chevron"
-                                    data-direction={sortDirection}
-                                    aria-hidden="true"
-                                  />
-                                )}
+                                <RotateCcw size={14} aria-hidden="true" />
                               </button>
                             </div>
                           </div>
@@ -880,9 +867,9 @@ export default function DataStatistics() {
                             onClick={() => setOpenMenu(cur => (cur === 'profession' ? null : 'profession'))}
                             onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpenMenu('profession') } }}
                           >
-                            {filterProfession !== 'all' && <ProfessionIcon profession={filterProfession} size={16} className="flex-none" />}
+                            {filterProfession !== 'all' && <ProfessionIcon profession={filterProfession} size={18} className="flex-none" />}
                             <span>{professionLabels[filterProfession]}</span>
-                            <MenuBars size={15} className="flex-none" aria-hidden="true" />
+                            <MenuBars size={18} className="ark-sortbar-profession-bars" aria-hidden="true" />
                           </button>
                         </div>
 
@@ -979,68 +966,36 @@ export default function DataStatistics() {
                         </ArkPopoverHost>
 
                         <ArkPopoverHost
-                          isOpen={openMenu === 'more'}
-                          triggerRef={moreBtnRef}
-                          menuKey="more"
-                          role="menu"
-                          ariaLabel="更多排序"
-                          width={160}
-                          naturalHeight={180}
-                          align="end"
-                          onClose={closeOpenMenu}
-                        >
-                          <div className="data-statistics-menu-scroll">
-                            {secondarySortOptions.map(opt => (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={sortBy === opt.value}
-                                onClick={() => { selectSortTerm(opt.value); closeOpenMenu(true) }}
-                                className={`flex min-h-11 w-full items-center justify-center rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${sortBy === opt.value ? 'bg-[var(--app-accent-soft)] text-primary' : 'text-secondary hover:bg-[var(--app-surface-muted)] hover:text-primary'}`}
-                              >
-                                <span className="min-w-0 truncate">{opt.label}</span>
-                              </button>
-                            ))}
-                            <div className="my-1 border-t border-[var(--app-border)]" aria-hidden="true" />
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={!hasActiveOperatorFilters}
-                              onClick={() => { resetOperatorFilters(); closeOpenMenu(true) }}
-                              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium text-secondary transition-colors hover:bg-[var(--app-surface-muted)] hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] disabled:cursor-default disabled:opacity-40"
-                            >
-                              <RotateCcw size={14} aria-hidden="true" />
-                              <span>重置筛选与排序</span>
-                            </button>
-                          </div>
-                        </ArkPopoverHost>
-
-                        <ArkPopoverHost
                           isOpen={openMenu === 'profession'}
                           triggerRef={professionBtnRef}
                           menuKey="profession"
                           role="menu"
                           ariaLabel="职业筛选"
-                          width={140}
-                          naturalHeight={360}
+                          width={136}
+                          naturalHeight={320}
                           align="end"
                           onClose={closeOpenMenu}
                         >
-                          <div className="data-statistics-menu-scroll">
-                            {professionOptions.map(opt => (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={filterProfession === opt.value}
-                                onClick={() => { setFilterProfession(opt.value as FilterProfession); closeOpenMenu(true) }}
-                                className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--app-radius-md)] px-3 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--app-focus-ring)] ${filterProfession === opt.value ? 'bg-[var(--app-accent-soft)] text-primary' : 'text-secondary hover:bg-[var(--app-surface-muted)] hover:text-primary'}`}
-                              >
-                                {opt.value !== 'all' && <ProfessionIcon profession={opt.value as ProfessionGlyphKey} size={16} className="flex-none" />}
-                                <span className="min-w-0 truncate">{opt.label}</span>
-                              </button>
-                            ))}
+                          <div className="ark-profession-menu-list">
+                            {professionOptions.map(opt => {
+                              const active = filterProfession === opt.value
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="menuitemradio"
+                                  aria-checked={active}
+                                  onClick={() => { setFilterProfession(opt.value as FilterProfession); closeOpenMenu(true) }}
+                                  className={`ark-profession-option${active ? ' is-active' : ''}`}
+                                >
+                                  <span className="ark-profession-option-icon" aria-hidden="true">
+                                    {opt.value === 'all' ? <MenuBars size={13} /> : <ProfessionIcon profession={opt.value as ProfessionGlyphKey} size={14} />}
+                                  </span>
+                                  <span className="min-w-0 truncate">{opt.label}</span>
+                                  {active && <Check size={12} className="ark-profession-option-check" aria-hidden="true" />}
+                                </button>
+                              )
+                            })}
                           </div>
                         </ArkPopoverHost>
                       </SpringReflow>
@@ -1063,7 +1018,7 @@ export default function DataStatistics() {
                             increaseViewportBy={400}
                           />
                         ) : (
-                          <div className="data-statistics-item-grid data-statistics-operator-grid grid gap-4">
+                          <div className="data-statistics-item-grid data-statistics-operator-grid data-statistics-static-grid grid gap-4">
                             {getFilteredAndSortedOperators.map(oper => <OperatorCard key={oper.id} oper={oper} owned={oper.level > 0 || ownedOperatorIds.has(oper.id)} />)}
                           </div>
                         )}
