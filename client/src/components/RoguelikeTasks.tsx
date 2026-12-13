@@ -9,8 +9,8 @@ import {
   SpringPresence,
   SpringReflow,
 } from '@/components/motion'
-import { Check, Dices, Globe, Play, Square } from '@/icons'
-import { maaApi } from '../services/api'
+import { Check, Dices, Globe, Play, Square, X } from '@/icons'
+import { maaApi, type RoguelikeProgressData, type TaskStatusData } from '../services/api'
 import { PageHeader, Input, Select, Button, SmoothPanel, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { CheckboxField } from '@/components/common/fields'
 import { keepNumberWithUnit } from '../utils/typography'
@@ -42,6 +42,20 @@ const THEME_PRESETS: Record<RoguelikeMode, Array<{ value: string; label: string 
     { value: 'Sarkaz', label: '萨卡兹' }, { value: 'JieGarden', label: '界园' }, { value: 'BlackFlow', label: '黑流树海' },
   ],
   reclamation: [{ value: 'Tales', label: '沙洲遗闻' }, { value: 'RelaunchAnchor', label: '重启锚点' }],
+}
+
+const THEME_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  [...THEME_PRESETS.roguelike, ...THEME_PRESETS.reclamation].map(t => [t.value, t.label]),
+)
+
+const BLACKFLOW_STRATEGY_LABELS: Record<string, string> = {
+  baby_animal: '培育襁褓动物',
+  investment: '投资路线',
+  burn_with_investment: '投资后速通三层',
+  burn: '速通三层',
+  ending1: '第一结局',
+  ending2: '第二结局',
+  ending3: '第三结局',
 }
 
 const COLLECTIBLE_REWARDS = [
@@ -146,6 +160,9 @@ const normalizeCoreChars = (v: unknown) => (Array.isArray(v) ? v : [])
 export default function RoguelikeTasks() {
   const currentRun = useRunStore(s => s.run)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [localExecActive, setLocalExecActive] = useState(false)
+  const [roguelikeProgress, setRoguelikeProgress] = useState<RoguelikeProgressData | null>(null)
+  const [progressDismissed, setProgressDismissed] = useState(false)
   const ownedRunActive = useOwnedRunActive({ taskTypes: ['roguelike'] })
   const isRunning = isSubmitting || ownedRunActive
   const [isStopping, setIsStopping] = useState(false)
@@ -198,10 +215,32 @@ export default function RoguelikeTasks() {
     }
   }), [setStatusMessage])
 
+  const handleStatusUpdate = useCallback((status: TaskStatusData) => {
+    if (!status.roguelikeProgress) return
+    setRoguelikeProgress(status.roguelikeProgress)
+    if (status.isRunning && status.taskType === 'roguelike') setProgressDismissed(false)
+  }, [])
+
   useTaskRestoreMonitor({
     taskType: 'roguelike', setRunning: setIsSubmitting, setActiveStatus: setIsActiveStatus, setStatusMessage,
     unreachableWarning: '暂时无法确认肉鸽任务状态，将继续重试；需要时可手动终止',
+    onStatus: handleStatusUpdate,
   })
+
+  useEffect(() => {
+    if (!localExecActive) return undefined
+    let cancelled = false, inFlight = false
+    const controller = new AbortController()
+    const timer = window.setInterval(async () => {
+      if (cancelled || inFlight || document.hidden) return
+      inFlight = true
+      try {
+        const res = await maaApi.getTaskStatus(controller.signal)
+        if (!cancelled && res.success && res.data) handleStatusUpdate(res.data)
+      } catch { /* silent */ } finally { inFlight = false }
+    }, 2_500)
+    return () => { cancelled = true; controller.abort(); window.clearInterval(timer) }
+  }, [handleStatusUpdate, localExecActive])
 
   useEffect(() => {
     let cancelled = false
@@ -337,17 +376,21 @@ export default function RoguelikeTasks() {
     if (!(taskInputs[task.id] || '').trim()) { setStatusMessage('请输入主题名称'); return }
     stopWaitCtrlRef.current?.abort(); stopWaitCtrlRef.current = null
     stopRequestedRef.current = false; stopInFlightRef.current = false
-    setIsStopping(false); setIsSubmitting(true); setIsActiveStatus(true)
+    setIsStopping(false); setIsSubmitting(true); setLocalExecActive(true); setProgressDismissed(false); setIsActiveStatus(true)
     const gen = ++execGenRef.current
     setStatusMessage('正在执行命令...')
     try {
       const res = await maaApi.executeCommand('run', [task.command], buildTaskConfig(task), null, task.name, 'roguelike', true)
       if (!isCurrentExec(gen)) return
       setStatusMessage(res.success ? `${task.name} 执行成功` : `执行失败: ${maaApi.getErrorMessage(res)}`, res.success ? 'success' : 'error')
+      try {
+        const st = await maaApi.getTaskStatus()
+        if (st.success && st.data) handleStatusUpdate(st.data)
+      } catch { /* silent */ }
     } catch (e) {
       if (isCurrentExec(gen)) setStatusMessage(`网络错误: ${(e as Error).message}`, 'error')
     } finally {
-      if (isCurrentExec(gen)) { stopRequestedRef.current = false; setIsSubmitting(false); setIsActiveStatus(false); stopInFlightRef.current = false; setIsStopping(false) }
+      if (isCurrentExec(gen)) { stopRequestedRef.current = false; setIsSubmitting(false); setLocalExecActive(false); setIsActiveStatus(false); stopInFlightRef.current = false; setIsStopping(false) }
     }
   }
 
@@ -367,7 +410,7 @@ export default function RoguelikeTasks() {
       const idle = await waitForTaskIdle(maaApi.getTaskStatus.bind(maaApi), { signal: waitCtrl.signal })
       if (waitCtrl.signal.aborted || execGenRef.current !== opGen) return
       if (!idle) throw new Error('终止请求已发送，但尚未确认任务停止')
-      stopRequestedRef.current = false; setIsSubmitting(false); setIsActiveStatus(false)
+      stopRequestedRef.current = false; setIsSubmitting(false); setLocalExecActive(false); setIsActiveStatus(false)
       setStatusMessage('肉鸽任务已终止', 'warning')
     } catch (e) {
       if (waitCtrl?.signal.aborted || execGenRef.current !== opGen) return
@@ -516,6 +559,50 @@ export default function RoguelikeTasks() {
     extraIgnoreSelector: '.roguelike-mode-shell',
   })
 
+  const visibleProgress = !progressDismissed && roguelikeProgress ? roguelikeProgress : null
+  const progressRunning = Boolean(visibleProgress && (isRunning || visibleProgress.status === 'running'))
+  const progressFailed = visibleProgress?.status === 'failed'
+  const progressThemeLabel = visibleProgress?.theme ? (THEME_LABEL_MAP[visibleProgress.theme] || visibleProgress.theme) : ''
+  const progressStrategyLabel = visibleProgress?.strategy ? (BLACKFLOW_STRATEGY_LABELS[visibleProgress.strategy] || visibleProgress.strategy) : ''
+  const progressMetrics: Array<{ label: string; value: string }> = []
+  if (visibleProgress) {
+    if (visibleProgress.floor && visibleProgress.floor > 0) {
+      progressMetrics.push({ label: '层数', value: `第 ${visibleProgress.floor} 层` })
+    }
+    const activeNode = visibleProgress.currentNode || visibleProgress.currentTask
+    if (activeNode) {
+      progressMetrics.push({ label: visibleProgress.currentNode ? '当前节点' : '当前步骤', value: activeNode })
+    }
+    if (typeof visibleProgress.actionPoints === 'number') {
+      progressMetrics.push({ label: '行动点', value: String(visibleProgress.actionPoints) })
+    }
+    if (visibleProgress.investmentCount && visibleProgress.investmentCount > 0) {
+      const suffix = visibleProgress.investmentFull
+        ? ' · 已满'
+        : visibleProgress.investmentTotal ? ` · 余 ${visibleProgress.investmentTotal}` : ''
+      progressMetrics.push({ label: '投资', value: `${keepNumberWithUnit(`${visibleProgress.investmentCount} 次`)}${suffix}` })
+    }
+    if (visibleProgress.runsCompleted && visibleProgress.runsCompleted > 0) {
+      progressMetrics.push({ label: '已完成', value: keepNumberWithUnit(`${visibleProgress.runsCompleted} 局`) })
+    }
+    if (visibleProgress.settlement) {
+      const s = visibleProgress.settlement
+      if (typeof s.gamePass === 'boolean') {
+        progressMetrics.push({ label: '结算', value: s.gamePass ? '通关' : '未通关' })
+      }
+      if (s.score && s.score > 0) {
+        progressMetrics.push({ label: '得分', value: String(s.score) })
+      }
+      const statsParts: string[] = []
+      if (s.combat && s.combat > 0) statsParts.push(`战斗 ${s.combat}`)
+      if (s.collection && s.collection > 0) statsParts.push(`藏品 ${s.collection}`)
+      if (s.recruit && s.recruit > 0) statsParts.push(`招募 ${s.recruit}`)
+      if (statsParts.length) {
+        progressMetrics.push({ label: '局内统计', value: statsParts.join(' · ') })
+      }
+    }
+  }
+
   return (
     <div className="app-page ios-workspace-page roguelike-page app-swipe-surface" data-workbench-tasks {...modeTrack.handlers}>
       <div className="app-stack-section">
@@ -526,6 +613,66 @@ export default function RoguelikeTasks() {
             <span className="min-w-0 flex-1">{configSyncError}</span>
             <Button type="button" variant="ghost" size="sm" loading={isRetryingConfigSave} loadingText="同步中" onClick={() => void retryConfigSave()} className="min-h-11 shrink-0">重新同步</Button>
           </div>
+        </SpringPresence>
+
+        <SpringPresence show={Boolean(visibleProgress)} preset="collapse" spring="collapse" presenceKey="roguelike-live-progress" className="shrink-0">
+          {visibleProgress && (
+            <SmoothPanel className="roguelike-progress-panel" surfaceClassName="roguelike-progress-surface" role="status" aria-live="polite" aria-label="肉鸽实时进度">
+              <div className="roguelike-progress-header">
+                <div className="roguelike-progress-title-row">
+                  <span className="roguelike-progress-title"><CjkText>{progressRunning ? '肉鸽实时进度' : '最近一次肉鸽记录'}</CjkText></span>
+                  {progressThemeLabel && <span className="roguelike-progress-tag">{progressThemeLabel}</span>}
+                  {progressStrategyLabel && <span className="roguelike-progress-tag">{progressStrategyLabel}</span>}
+                </div>
+                <div className="roguelike-progress-actions">
+                  <span className={`roguelike-progress-status ${progressRunning ? 'is-running' : progressFailed ? 'is-failed' : ''}`}>
+                    {progressRunning ? '运行中' : progressFailed ? '已中断' : '已完成'}
+                  </span>
+                  {!progressRunning && (
+                    <button
+                      type="button"
+                      className="roguelike-progress-dismiss"
+                      onClick={() => setProgressDismissed(true)}
+                      aria-label="收起肉鸽进度"
+                      title="收起"
+                    >
+                      <X size={14} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {progressMetrics.length > 0 && (
+                <div className="roguelike-progress-metrics">
+                  {progressMetrics.map(metric => (
+                    <div key={metric.label} className="roguelike-progress-metric">
+                      <span>{metric.label}</span>
+                      <strong>{metric.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(visibleProgress.lastEvent || visibleProgress.strategyOutcome || (visibleProgress.milestones && visibleProgress.milestones.length > 0)) && (
+                <div className="roguelike-progress-footer">
+                  {visibleProgress.lastEvent && (
+                    <span>
+                      事件：{visibleProgress.lastEvent}
+                      {visibleProgress.lastOption ? ` · ${visibleProgress.lastOption}` : ''}
+                    </span>
+                  )}
+                  {visibleProgress.strategyOutcome && (
+                    <span>策略结果：{visibleProgress.strategyOutcome}</span>
+                  )}
+                  {visibleProgress.milestones && visibleProgress.milestones.length > 0 && (
+                    <div className="roguelike-progress-milestones">
+                      {visibleProgress.milestones.map(m => (
+                        <span key={m} className="roguelike-progress-milestone">{m}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </SmoothPanel>
+          )}
         </SpringPresence>
 
         <div className="roguelike-workspace-grid">

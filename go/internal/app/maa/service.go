@@ -27,28 +27,37 @@ import (
 )
 
 const (
-	dynamicTaskDir    = "_lapluma"
-	sanitySearchLimit = 16 * 1024 * 1024
+	dynamicTaskDir           = "_lapluma"
+	sanitySearchLimit        = 16 * 1024 * 1024
+	roguelikeProgressMaxRead = 1024 * 1024
 )
 
 var sanityMarker = []byte("SanityBeforeStage")
 
 type Service struct {
-	cfg              config.Config
-	logger           *slog.Logger
-	runner           *infraMaa.Runner
-	execution        *execution.Manager
-	runs             *runapp.Service
-	mu               sync.Mutex
-	onLine           func(stream, line string)
-	sanityMu         sync.Mutex
-	sanitySize       int64
-	sanityModTime    time.Time
-	sanityBakSize    int64
-	sanityBakModTime time.Time
-	sanityReading    results.SanityReading
-	sanityOK         bool
-	sanityValid      bool
+	cfg                 config.Config
+	logger              *slog.Logger
+	runner              *infraMaa.Runner
+	execution           *execution.Manager
+	runs                *runapp.Service
+	mu                  sync.Mutex
+	onLine              func(stream, line string)
+	sanityMu            sync.Mutex
+	sanitySize          int64
+	sanityModTime       time.Time
+	sanityBakSize       int64
+	sanityBakModTime    time.Time
+	sanityReading       results.SanityReading
+	sanityOK            bool
+	sanityValid         bool
+	roguelikeMu         sync.Mutex
+	roguelikeSize       int64
+	roguelikeModTime    time.Time
+	roguelikeBakSize    int64
+	roguelikeBakModTime time.Time
+	roguelikeProgress   results.RoguelikeProgress
+	roguelikeOK         bool
+	roguelikeValid      bool
 }
 
 type RunRequest struct {
@@ -500,6 +509,85 @@ func scanLatestSanity(file *os.File, size int64) (results.SanityReading, bool, e
 		end = idx
 	}
 	return results.SanityReading{}, false, nil
+}
+
+func (s *Service) LatestRoguelikeProgress(_ context.Context) (results.RoguelikeProgress, bool, error) {
+	debugDir := filepath.Join(s.cfg.Paths.MaaStateDir, "debug")
+	primaryPath := filepath.Join(debugDir, "asst.log")
+	backupPath := filepath.Join(debugDir, "asst.bak.log")
+
+	f, err := os.Open(primaryPath)
+	if err != nil {
+		return results.RoguelikeProgress{}, false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return results.RoguelikeProgress{}, false, err
+	}
+	size, mtime := info.Size(), info.ModTime()
+	bakSize, bakMtime := int64(-1), time.Time{}
+	if bakInfo, bakErr := os.Stat(backupPath); bakErr == nil {
+		bakSize, bakMtime = bakInfo.Size(), bakInfo.ModTime()
+	}
+
+	s.roguelikeMu.Lock()
+	if s.roguelikeValid && s.roguelikeSize == size && s.roguelikeModTime.Equal(mtime) && s.roguelikeBakSize == bakSize && s.roguelikeBakModTime.Equal(bakMtime) {
+		p, ok := s.roguelikeProgress, s.roguelikeOK
+		s.roguelikeMu.Unlock()
+		return p, ok, nil
+	}
+	s.roguelikeMu.Unlock()
+
+	progress, ok, err := scanLatestRoguelikeProgress(f, size)
+	if err != nil {
+		return results.RoguelikeProgress{}, false, err
+	}
+	if !ok && bakSize > 0 {
+		if bf, bErr := os.Open(backupPath); bErr == nil {
+			bProgress, bOK, bScanErr := scanLatestRoguelikeProgress(bf, bakSize)
+			_ = bf.Close()
+			if bScanErr == nil && bOK {
+				progress, ok = bProgress, true
+			}
+		}
+	}
+
+	s.roguelikeMu.Lock()
+	s.roguelikeSize, s.roguelikeModTime = size, mtime
+	s.roguelikeBakSize, s.roguelikeBakModTime = bakSize, bakMtime
+	s.roguelikeProgress, s.roguelikeOK, s.roguelikeValid = progress, ok, true
+	s.roguelikeMu.Unlock()
+	return progress, ok, nil
+}
+
+func scanLatestRoguelikeProgress(file *os.File, size int64) (results.RoguelikeProgress, bool, error) {
+	if size <= 0 {
+		return results.RoguelikeProgress{}, false, nil
+	}
+	window := size
+	if window > roguelikeProgressMaxRead {
+		window = roguelikeProgressMaxRead
+	}
+	buf, offset, read := make([]byte, window), size-window, int64(0)
+	for read < window {
+		n, err := file.ReadAt(buf[read:], offset+read)
+		read += int64(n)
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return results.RoguelikeProgress{}, false, err
+		}
+	}
+	buf = buf[:read]
+	if offset > 0 {
+		if nl := bytes.IndexByte(buf, '\n'); nl >= 0 && nl+1 < len(buf) {
+			buf = buf[nl+1:]
+		}
+	}
+	progress, ok := results.LatestRoguelikeProgress(string(buf))
+	return progress, ok, nil
 }
 
 func buildTaskFile(input map[string]any) (map[string]any, error) {

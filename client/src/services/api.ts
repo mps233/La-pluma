@@ -38,10 +38,48 @@ export interface MaaVersionData {
   resource?: { lastUpdated: string | null; modifiedAt: string | null; ageDays: number | null; status: 'current' | 'stale' | 'unknown'; message: string; activity?: unknown; gacha?: unknown }
 }
 export interface MaaSanityReadingData { current: number; max: number; reportAt: string }
+export interface RoguelikeSettlementData {
+  gamePass?: boolean
+  floor?: number
+  step?: number
+  combat?: number
+  recruit?: number
+  collection?: number
+  boss?: number
+  emergency?: number
+  difficulty?: number
+  score?: number
+  exp?: number
+  skill?: number
+}
+export interface RoguelikeProgressData {
+  taskchain?: string
+  status: 'running' | 'completed' | 'failed' | string
+  theme?: string
+  floor?: number
+  step?: number
+  currentTask?: string
+  currentNode?: string
+  nodeType?: string
+  lastEvent?: string
+  lastOption?: string
+  strategy?: string
+  strategyOutcome?: string
+  terminationReason?: string
+  actionPoints?: number
+  investmentCount?: number
+  investmentTotal?: number
+  investmentFull?: boolean
+  completedNodes?: number
+  milestones?: string[]
+  recentEvents?: string[]
+  settlement?: RoguelikeSettlementData
+  runsCompleted?: number
+}
 export interface TaskStatusData {
   isRunning: boolean; taskName: string | null; startTime: number | null; taskType: string | null
   currentStage?: string | null; currentMode?: string | null; currentStep?: number | null; totalSteps?: number | null
-  stopRequested: boolean; logs: unknown[]; sanity?: MaaSanityReadingData
+  stopRequested: boolean; logs: unknown[]; sanity?: MaaSanityReadingData; roguelikeProgress?: RoguelikeProgressData
 }
 export interface ScheduleExecutionStatusData {
   isRunning: boolean; scheduleId: string | null; currentStep: number; totalSteps: number

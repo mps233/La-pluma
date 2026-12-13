@@ -712,4 +712,72 @@ describe('RoguelikeTasks execution recovery', () => {
     fireEvent.click(buttonByText('终止执行')!)
     expect(mocks.stopTask).toHaveBeenCalledTimes(2)
   })
+
+  it('renders live BlackFlow progress while running and allows dismissing completed settlement', async () => {
+    mocks.getTaskStatus.mockResolvedValueOnce({
+      success: true,
+      data: {
+        isRunning: true,
+        taskType: 'roguelike',
+        taskName: '集成战略',
+        startTime: Date.now(),
+        roguelikeProgress: {
+          status: 'running',
+          theme: 'BlackFlow',
+          floor: 2,
+          currentNode: '不期而遇',
+          strategy: 'baby_animal',
+          actionPoints: 4,
+          investmentCount: 5,
+          investmentTotal: 200,
+          lastEvent: '襁褓培育室',
+          lastOption: '抱走襁褓猫',
+          milestones: ['swaddled_cat:reached'],
+        },
+      },
+    })
+
+    const view = renderView()
+    await flush()
+
+    const panel = container.querySelector('.roguelike-progress-panel')
+    expect(panel).not.toBeNull()
+    expect(panel?.textContent).toContain('肉鸽实时进度')
+    expect(panel?.textContent).toContain('黑流树海')
+    expect(panel?.textContent).toContain('培育襁褓动物')
+    expect(panel?.textContent).toContain('第 2 层')
+    expect(panel?.textContent).toContain('不期而遇')
+    expect(panel?.textContent).toContain('襁褓培育室')
+    expect(panel?.textContent).toContain('swaddled_cat:reached')
+    expect(panel?.querySelector('button[aria-label="收起肉鸽进度"]')).toBeNull()
+
+    view.unmount()
+    mocks.getTaskStatus.mockResolvedValueOnce({
+      success: true,
+      data: {
+        isRunning: false,
+        roguelikeProgress: {
+          status: 'completed',
+          theme: 'Sarkaz',
+          floor: 5,
+          runsCompleted: 1,
+          settlement: { gamePass: true, score: 1850, combat: 11, collection: 18 },
+        },
+      },
+    })
+
+    renderView()
+    await flush()
+
+    const settledPanel = container.querySelector('.roguelike-progress-panel')
+    expect(settledPanel?.textContent).toContain('最近一次肉鸽记录')
+    expect(settledPanel?.textContent).toContain('萨卡兹')
+    expect(settledPanel?.textContent).toContain('通关')
+    expect(settledPanel?.textContent).toContain('1850')
+
+    const dismissButton = settledPanel?.querySelector<HTMLButtonElement>('button[aria-label="收起肉鸽进度"]')
+    expect(dismissButton).not.toBeNull()
+    fireEvent.click(dismissButton!)
+    expect(container.querySelector('.roguelike-progress-panel')).toBeNull()
+  })
 })

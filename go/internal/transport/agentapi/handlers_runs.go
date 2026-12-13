@@ -157,6 +157,14 @@ func (h *Handler) taskStatus(w http.ResponseWriter, r *http.Request) {
 	if reading, ok, err := h.app.MAAService.LatestSanity(r.Context()); err == nil && ok {
 		payload["sanity"] = map[string]any{"current": reading.Current, "max": reading.Max, "reportAt": reading.ReportAt}
 	}
+	if progress, ok, err := h.app.MAAService.LatestRoguelikeProgress(r.Context()); err == nil && ok {
+		taskType, _ := payload["taskType"].(string)
+		isRoguelikeRunning := (task.IsRunning || schedule.IsRunning) && strings.EqualFold(taskType, "roguelike")
+		if !isRoguelikeRunning && progress.Status == "running" {
+			progress.Status = "completed"
+		}
+		payload["roguelikeProgress"] = progress
+	}
 	httpx.Success(w, http.StatusOK, payload, "", nil)
 }
 
