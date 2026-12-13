@@ -247,12 +247,16 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     if (prefersReducedMotion) return
     const el = contentRef.current
     if (!el || typeof animate !== 'function') return
+    let cancelled = false
     const controls = animate(el, { opacity: [0.72, 1], y: [8, 0] }, SPRING_PRESENCE)
     void controls.then(() => {
+      if (cancelled) return
       el.style.transform = ''
       el.style.opacity = ''
+      refreshSpringReflowBaselines()
     })
     return () => {
+      cancelled = true
       controls.stop?.()
       el.style.transform = ''
       el.style.opacity = ''

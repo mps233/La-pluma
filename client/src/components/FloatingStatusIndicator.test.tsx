@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { Activity, forwardRef, type HTMLAttributes } from 'react'
+import { Activity, forwardRef, type HTMLAttributes, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('framer-motion', () => ({
+  AnimatePresence: ({ children }: { children: ReactNode }) => children,
   useReducedMotion: () => true,
   motion: {
     div: forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & {
