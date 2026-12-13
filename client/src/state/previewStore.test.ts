@@ -8,8 +8,8 @@ import {
 const defaults = {
   mode: 'off' as const,
   autoStart: false,
-  quality: 'power' as const,
-  ...previewQualityPresets.power,
+  quality: 'smooth' as const,
+  ...previewQualityPresets.smooth,
 }
 
 afterEach(() => {
@@ -17,13 +17,13 @@ afterEach(() => {
 })
 
 describe('previewStore', () => {
-  it('defaults to off with the power preset', () => {
+  it('defaults to off with the 60fps smooth preset', () => {
     const state = usePreviewStore.getState()
     expect(state.mode).toBe('off')
     expect(state.autoStart).toBe(false)
-    expect(state.quality).toBe('power')
-    expect(state.fps).toBe(15)
-    expect(state.maxSize).toBe(640)
+    expect(state.quality).toBe('smooth')
+    expect(state.fps).toBe(60)
+    expect(state.maxSize).toBe(960)
   })
 
   it('applies quality presets and custom values', () => {
@@ -44,16 +44,16 @@ describe('previewStore', () => {
 
   it('builds scrcpy options with the selected bitrate bounds', () => {
     const options = buildPreviewScrcpyOptions({
-      quality: 'power',
-      fps: 15,
-      maxSize: 640,
-      bitrateMbps: 1.5,
+      quality: 'smooth',
+      fps: 60,
+      maxSize: 960,
+      bitrateMbps: 4,
     })
     expect(options).toMatchObject({
-      max_fps: 15,
-      max_size: 640,
-      bitrate: 1_500_000,
-      max_bitrate: 3_000_000,
+      max_fps: 60,
+      max_size: 960,
+      bitrate: 4_000_000,
+      max_bitrate: 8_000_000,
       snapshot_interval: 10,
       audio: false,
     })

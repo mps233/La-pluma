@@ -4,7 +4,7 @@ import { AndroidNavBack, AndroidNavHome, AndroidNavRecents, Maximize2, Minimize2
 import { SmoothPanel } from './common'
 import { GlassButton } from '@/components/glass'
 import { SpringPresence, useMediaQuery } from '@/components/motion'
-import PreviewModeControls, { PreviewAutoStartToggle } from './PreviewModeControls'
+import PreviewModeControls, { PreviewAutoStartToggle, PreviewQualityControls } from './PreviewModeControls'
 import { captureVideoFrame, waitForVideoFirstFrame } from '../contexts/previewSession'
 import { useDashboardPreview } from '../hooks/useDashboardPreview'
 import { useScrcpyInput } from '../hooks/useScrcpyInput'
@@ -361,6 +361,14 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 </SpringPresence>
                 <PreviewModeControls />
               </div>
+              <SpringPresence show={mode === 'live'} preset="collapse" spring="collapse" presenceKey="dashboard-preview-quality-row">
+                <div className="dashboard-preview-setting-row">
+                  <SpringPresence show={showSettingLabel} preset="inlineLabel" spring="snappy" as="span" className="dashboard-preview-setting-label">
+                    画面帧率
+                  </SpringPresence>
+                  <PreviewQualityControls />
+                </div>
+              </SpringPresence>
             </div>
           </div>
         </div>

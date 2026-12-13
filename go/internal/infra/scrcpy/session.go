@@ -329,7 +329,7 @@ func (s *Session) startServer() error {
 	args := []string{"-s", s.opts.Serial, "shell", "CLASSPATH=" + remoteServerPath, "app_process", "/", "com.genymobile.scrcpy.Server",
 		s.opts.ServerVersion, fmt.Sprintf("scid=%08x", s.scid), "log_level=info",
 		fmt.Sprintf("clipboard_autosync=%t", s.opts.ClipboardAutosync),
-		"video_codec_options=i-frame-interval:int=2"}
+		"video_codec_options=i-frame-interval:int=2,max-bframes:int=0,repeat-previous-frame-after:long=100000"}
 	if !s.opts.Audio {
 		args = append(args, "audio=false")
 	}
@@ -379,6 +379,7 @@ func (s *Session) connectStreams() error {
 		}
 		if tcp, ok := conn.(*net.TCPConn); ok {
 			_ = tcp.SetNoDelay(true)
+			_ = tcp.SetReadBuffer(1 << 20)
 		}
 		return conn, nil
 	}

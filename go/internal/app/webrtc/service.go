@@ -79,7 +79,7 @@ func New(cfg config.Config, logger *slog.Logger) *Service {
 		deviceID:      firstNonEmpty(cfg.Tuning.WebRTCDeviceID, defaultDeviceID),
 		serverPath:    resolveServerPath(cfg.Tuning.ScrcpyServerPath),
 		serverVersion: firstNonEmpty(cfg.Tuning.ScrcpyServerVersion, "5.0.1"),
-		maxSize:       1280, maxFPS: 30, bitRate: 4_000_000,
+		maxSize:       960, maxFPS: 60, bitRate: 4_000_000,
 	}
 }
 

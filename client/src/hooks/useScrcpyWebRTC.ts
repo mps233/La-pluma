@@ -780,7 +780,7 @@ export function useScrcpyWebRTC({
   useEffect(() => {
     const timer = window.setInterval(async () => {
       const pc = pcRef.current
-      if (!pc) return
+      if (!pc || document.hidden) return
       const reports = await pc.getStats().catch(() => null)
       if (!reports) return
       let rtt = 0
@@ -793,7 +793,7 @@ export function useScrcpyWebRTC({
           const dt = prev.timestamp ? (r.timestamp - prev.timestamp) / 1000 : 0
           prevStatsRef.current = { timestamp: r.timestamp, bytesReceived: r.bytesReceived, framesDecoded: r.framesDecoded }
           const track = streamRef.current?.getVideoTracks()[0]
-          setStats({
+          const next = {
             fps: dt > 0 ? ((r.framesDecoded - prev.framesDecoded) / dt).toFixed(0) : 0,
             bitrate: dt > 0 ? (((r.bytesReceived - prev.bytesReceived) * 8) / dt / 1000).toFixed(0) : 0,
             rtt: rtt.toFixed(0),
@@ -801,7 +801,14 @@ export function useScrcpyWebRTC({
             height: videoRef.current?.videoHeight || 0,
             videoLive: track?.readyState === 'live' && !track.muted,
             iceState: pc.iceConnectionState || 'unknown',
-          })
+          }
+          setStats(cur => (
+            cur && cur.fps === next.fps && cur.bitrate === next.bitrate && cur.rtt === next.rtt
+            && cur.width === next.width && cur.height === next.height
+            && cur.videoLive === next.videoLive && cur.iceState === next.iceState
+              ? cur
+              : next
+          ))
           break
         }
       }

@@ -88,43 +88,63 @@ export function useDashboardPreview() {
   }, [mode, serverRunning, scrcpyOptions, statusSettled])
 
   useEffect(() => {
-    if (mode !== 'live') {
+    if (mode !== 'live' || !preview.mediaStream) {
+      lastLiveAtRef.current = 0
       queueMicrotask(() => setShowLivePreview(false))
       return undefined
     }
+    const video = videoRef.current
+    const track = preview.mediaStream.getVideoTracks?.()[0]
+    let timer: ReturnType<typeof setInterval> | null = null
+    let settledLive = false
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = SAMPLE
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return undefined
     const isDashboardInactive = () => {
       const host = document.querySelector<HTMLElement>('.la-pluma-content[data-active-tab]')
       return Boolean(host && host.dataset.activeTab !== 'dashboard')
     }
+    const stopProbe = () => {
+      if (timer !== null) { clearInterval(timer); timer = null }
+    }
+    const markLive = () => {
+      settledLive = true
+      lastLiveAtRef.current = Date.now()
+      stopProbe()
+      setShowLivePreview(true)
+    }
     const checkFrame = () => {
-      if (document.hidden || isDashboardInactive()) return
-      const video = videoRef.current
-      let visible = false
-      if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth && video.videoHeight) {
-        try {
-          ctx.drawImage(video, 0, 0, SAMPLE, SAMPLE)
-          const d = ctx.getImageData(0, 0, SAMPLE, SAMPLE).data
-          let sum = 0
-          for (let i = 0; i < d.length; i += 4) sum += (d[i] ?? 0) + (d[i + 1] ?? 0) + (d[i + 2] ?? 0)
-          visible = sum / (SAMPLE * SAMPLE * 3) > 18
-        } catch { /* ignore */ }
+      if (settledLive || document.hidden || isDashboardInactive()) return
+      const el = videoRef.current
+      if (!el || el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !el.videoWidth || !el.videoHeight) return
+      if (!ctx) { markLive(); return }
+      try {
+        ctx.drawImage(el, 0, 0, SAMPLE, SAMPLE)
+        const d = ctx.getImageData(0, 0, SAMPLE, SAMPLE).data
+        let sum = 0
+        for (let i = 0; i < d.length; i += 4) sum += (d[i] ?? 0) + (d[i + 1] ?? 0) + (d[i + 2] ?? 0)
+        if (sum / (SAMPLE * SAMPLE * 3) > 18) markLive()
+      } catch {
+        markLive()
       }
-      if (visible) { lastLiveAtRef.current = Date.now(); setShowLivePreview(true) }
-      else if (!lastLiveAtRef.current || Date.now() - lastLiveAtRef.current > 1500) setShowLivePreview(false)
+    }
+    const onLost = () => {
+      settledLive = false
+      lastLiveAtRef.current = 0
+      setShowLivePreview(false)
     }
     checkFrame()
-    const video = videoRef.current
     video?.addEventListener('loadeddata', checkFrame)
     video?.addEventListener('playing', checkFrame)
-    const timer = setInterval(checkFrame, 500)
+    video?.addEventListener('emptied', onLost)
+    track?.addEventListener?.('ended', onLost)
+    if (!settledLive) timer = setInterval(checkFrame, 250)
     return () => {
-      clearInterval(timer)
+      stopProbe()
       video?.removeEventListener('loadeddata', checkFrame)
       video?.removeEventListener('playing', checkFrame)
+      video?.removeEventListener('emptied', onLost)
+      track?.removeEventListener?.('ended', onLost)
     }
   }, [mode, preview.mediaStream])
 

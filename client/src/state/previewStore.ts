@@ -4,8 +4,8 @@ import { persist } from 'zustand/middleware'
 export type PreviewMode = 'off' | 'snapshot' | 'live'
 
 export const previewQualityPresets = {
-  power: { label: '省电', fps: 15, maxSize: 640, bitrateMbps: 1.5, maxBitrateMbps: 3 },
-  smooth: { label: '流畅', fps: 30, maxSize: 960, bitrateMbps: 3, maxBitrateMbps: 6 },
+  power: { label: '省电', fps: 30, maxSize: 720, bitrateMbps: 2, maxBitrateMbps: 4 },
+  smooth: { label: '流畅', fps: 60, maxSize: 960, bitrateMbps: 4, maxBitrateMbps: 8 },
   balanced: { label: '均衡', fps: 45, maxSize: 1280, bitrateMbps: 8, maxBitrateMbps: 16 },
   crisp: { label: '清晰', fps: 60, maxSize: 1600, bitrateMbps: 14, maxBitrateMbps: 24 },
   ultra: { label: '超清', fps: 60, maxSize: 1920, bitrateMbps: 20, maxBitrateMbps: 32 },
@@ -19,7 +19,7 @@ interface PreviewState extends PreviewPreferences {
   setCustomFps: (fps: number) => void; setCustomMaxSize: (maxSize: number) => void; setCustomBitrateMbps: (bitrateMbps: number) => void
 }
 
-const DEFAULT_PREFS: PreviewPreferences = { mode: 'off', autoStart: false, quality: 'power', ...previewQualityPresets.power }
+const DEFAULT_PREFS: PreviewPreferences = { mode: 'off', autoStart: false, quality: 'smooth', ...previewQualityPresets.smooth }
 const isMode = (v: unknown): v is PreviewMode => v === 'off' || v === 'snapshot' || v === 'live'
 const isPreset = (v: unknown): v is PreviewQualityPreset => typeof v === 'string' && Object.prototype.hasOwnProperty.call(previewQualityPresets, v)
 const isIntIn = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max
@@ -64,7 +64,15 @@ export const usePreviewStore = create<PreviewState>()(
       setCustomBitrateMbps: (bitrateMbps) => { if (isBitrate(bitrateMbps)) set({ quality: 'custom', bitrateMbps }) },
     }),
     {
-      name: 'preview-storage', version: 1,
+      name: 'preview-storage', version: 2,
+      migrate: (persisted, version) => {
+        if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) return persisted
+        const state = persisted as Record<string, unknown>
+        if (version < 2 && state.quality === 'power') {
+          return { ...state, quality: 'smooth', ...previewQualityPresets.smooth }
+        }
+        return persisted
+      },
       partialize: ({ mode, autoStart, quality, fps, maxSize, bitrateMbps }) => ({ mode, autoStart, quality, fps, maxSize, bitrateMbps }),
       merge: (persisted, current) => ({ ...current, ...restorePreferences(persisted) }),
     },

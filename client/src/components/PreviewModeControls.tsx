@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { Camera, EyeOff, Radio } from '@/icons'
-import { usePreviewStore, type PreviewMode } from '@/state'
+import { previewQualityPresets, usePreviewStore, type PreviewMode, type PreviewQuality } from '@/state'
 import { Switch } from './common'
 import { GlassTabs } from '@/components/glass'
 
@@ -13,6 +13,31 @@ const PREVIEW_MODES: ReadonlyArray<{
   { value: 'snapshot', label: '快照', Icon: Camera },
   { value: 'live', label: '实时', Icon: Radio },
 ]
+
+const QUICK_QUALITY_KEYS: ReadonlyArray<Exclude<PreviewQuality, 'custom'>> = ['power', 'smooth', 'balanced', 'crisp']
+
+export function PreviewQualityControls() {
+  const quality = usePreviewStore(state => state.quality)
+  const setQuality = usePreviewStore(state => state.setQuality)
+  const activeValue = quality === 'ultra' ? 'crisp' : quality === 'custom' ? null : quality
+  const options = QUICK_QUALITY_KEYS.map(key => ({
+    value: key,
+    label: previewQualityPresets[key].label,
+  }))
+
+  return (
+    <div className="preview-mode-shell">
+      <GlassTabs
+        aria-label="预览画质"
+        size="sm"
+        value={activeValue}
+        onValueChange={setQuality}
+        options={options}
+        className="preview-mode-glass-tabs w-full"
+      />
+    </div>
+  )
+}
 
 /**
  * 预览模式开关，使用 Liquid Glass 分段控件；模式只在当前会话内保留。

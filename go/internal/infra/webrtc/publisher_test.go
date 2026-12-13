@@ -83,3 +83,40 @@ func TestNormalizeInputCoordsRescalesToSessionFrameSize(t *testing.T) {
 		t.Fatalf("rescaled = (%d, %d, %d, %d), want (360, 204, 720, 408)", x, y, w, h)
 	}
 }
+
+func TestMonotonicRTP90kAdvancesSmoothlyWithoutFutureJumps(t *testing.T) {
+	ts0 := monotonicRTP90k(0, 0, false)
+	if ts0 != 0 {
+		t.Fatalf("ts0 = %d, want 0", ts0)
+	}
+	// Duplicate / zero-delta frame still advances strictly monotonically by 1 tick.
+	tsDup := monotonicRTP90k(0, ts0, true)
+	if tsDup != 1 {
+		t.Fatalf("tsDup = %d, want 1", tsDup)
+	}
+	// After 1s idle gap, frame is stamped at 90000; 16.67ms later frame is at ~91500 (no +250ms jump!).
+	tsAfterIdle := monotonicRTP90k(time.Second, tsDup, true)
+	if tsAfterIdle != 90000 {
+		t.Fatalf("tsAfterIdle = %d, want 90000", tsAfterIdle)
+	}
+	tsNext := monotonicRTP90k(time.Second+16667*time.Microsecond, tsAfterIdle, true)
+	delta := tsNext - tsAfterIdle
+	if delta < 1490 || delta > 1510 {
+		t.Fatalf("delta after 16.67ms = %d ticks, want ~1500", delta)
+	}
+}
+
+func TestCreateOfferNegotiatesNACKFeedback(t *testing.T) {
+	publisher, err := New(&scrcpy.Session{Width: 1280, Height: 720}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publisher.Close()
+	sdp, _, err := publisher.CreateOffer("nack-peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sdp, "rtcp-fb:") || !strings.Contains(sdp, "nack") {
+		t.Fatalf("expected NACK rtcp-fb in SDP offer: %s", sdp)
+	}
+}

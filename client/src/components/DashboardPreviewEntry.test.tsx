@@ -55,6 +55,7 @@ vi.mock('../hooks/useDashboardPreview', () => ({
 vi.mock('./PreviewModeControls', () => ({
   default: () => <div>预览模式</div>,
   PreviewAutoStartToggle: () => <div>自动恢复</div>,
+  PreviewQualityControls: () => <div>画面帧率</div>,
 }))
 
 vi.mock('./common', () => ({

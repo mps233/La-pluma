@@ -12,9 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 
 	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
 )
@@ -44,7 +46,8 @@ type peer struct {
 type Publisher struct {
 	mu              sync.RWMutex
 	peers           map[string]*peer
-	video           *webrtc.TrackLocalStaticSample
+	video           *webrtc.TrackLocalStaticRTP
+	packetizer      rtp.Packetizer
 	session         *scrcpy.Session
 	logger          *slog.Logger
 	stop            chan struct{}
@@ -58,18 +61,24 @@ type Publisher struct {
 	lastKeyframeAt  time.Time
 }
 
+const (
+	h264ClockRate = 90000
+	outboundMTU   = 1200
+)
+
 func New(session *scrcpy.Session, logger *slog.Logger) (*Publisher, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	track, err := webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42c029"},
+	track, err := webrtc.NewTrackLocalStaticRTP(
+		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: h264ClockRate, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42c029"},
 		"video", "scrcpy-video",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create video track: %w", err)
 	}
-	return &Publisher{peers: make(map[string]*peer), video: track, session: session, logger: logger, stop: make(chan struct{})}, nil
+	pkt := rtp.NewPacketizer(outboundMTU, 0, 0, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), h264ClockRate)
+	return &Publisher{peers: make(map[string]*peer), video: track, packetizer: pkt, session: session, logger: logger, stop: make(chan struct{})}, nil
 }
 
 func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateInit, error) {
@@ -87,10 +96,18 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 	if err := me.RegisterDefaultCodecs(); err != nil {
 		return "", nil, err
 	}
+	ir := &interceptor.Registry{}
+	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
+		return "", nil, err
+	}
 	se := webrtc.SettingEngine{}
 	se.SetInterfaceFilter(isUsableICEInterface)
 	se.SetIPFilter(isUsableICEIP)
-	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{})
+	pc, err := webrtc.NewAPI(
+		webrtc.WithMediaEngine(me),
+		webrtc.WithInterceptorRegistry(ir),
+		webrtc.WithSettingEngine(se),
+	).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return "", nil, fmt.Errorf("create peer connection: %w", err)
 	}
@@ -280,9 +297,22 @@ func normalizeInputCoords(rx, ry, rw, rh float64, session *scrcpy.Session) (int3
 	return int32(ix), int32(iy), uint16(max(0, maxW)), uint16(max(0, maxH))
 }
 
+func monotonicRTP90k(elapsed time.Duration, lastTS uint32, hasLast bool) uint32 {
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	ts := uint32((elapsed.Nanoseconds() * h264ClockRate) / int64(time.Second))
+	if hasLast && int32(ts-lastTS) <= 0 {
+		ts = lastTS + 1
+	}
+	return ts
+}
+
 func (p *Publisher) FeedVideo() {
 	var configData []byte
-	var lastPTS uint64
+	var startTime time.Time
+	var lastTS uint32
+	var hasLastTS bool
 	var lastPacket atomic.Int64
 	go p.watchVideo(&lastPacket)
 	for {
@@ -303,7 +333,8 @@ func (p *Publisher) FeedVideo() {
 			})
 			return
 		}
-		lastPacket.Store(time.Now().UnixNano())
+		now := time.Now()
+		lastPacket.Store(now.UnixNano())
 		if hdr.IsConfig() {
 			configData = append([]byte(nil), data...)
 			p.cacheMu.Lock()
@@ -315,14 +346,18 @@ func (p *Publisher) FeedVideo() {
 		if hdr.IsKeyFrame() && len(configData) > 0 {
 			sample = append(append(make([]byte, 0, len(configData)+len(data)), configData...), data...)
 		}
-		pts, dur := hdr.PTS(), 33*time.Millisecond
-		if lastPTS > 0 && pts > lastPTS {
-			dur = time.Duration(pts-lastPTS) * time.Microsecond
+		if startTime.IsZero() {
+			startTime = now
 		}
-		lastPTS = pts
-		dur = max(time.Millisecond, min(250*time.Millisecond, dur))
-		if p.video.WriteSample(media.Sample{Data: sample, Duration: dur}) != nil {
-			return
+		ts := monotonicRTP90k(now.Sub(startTime), lastTS, hasLastTS)
+		lastTS = ts
+		hasLastTS = true
+		packets := p.packetizer.Packetize(sample, 0)
+		for _, pkt := range packets {
+			pkt.Timestamp = ts
+			if p.video.WriteRTP(pkt) != nil {
+				return
+			}
 		}
 	}
 }
@@ -466,7 +501,7 @@ func (p *Publisher) endKeyframeRequest() {
 	p.keyframeMu.Unlock()
 }
 
-const keyframeCooldown = 1500 * time.Millisecond
+const keyframeCooldown = 2500 * time.Millisecond
 
 func (p *Publisher) requestKeyframe() {
 	if !p.beginKeyframeRequest() {
