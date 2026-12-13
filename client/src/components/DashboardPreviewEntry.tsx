@@ -36,10 +36,13 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   } = useDashboardPreview()
   const setMode = usePreviewStore(s => s.setMode)
   const showSettingLabel = !useMediaQuery('(max-width: 1279px)', false)
+  const isPortraitViewport = useMediaQuery('(orientation: portrait)', false)
+  const isPortraitMobile = useMediaQuery('(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 767px)', false)
   const [commandError, setCommandError] = useState<string | null>(null)
-  const [pendingKeycode, setPendingKeycode] = useState<number | null>(null)
   const [immersiveMode, setImmersiveMode] = useState(false)
+  const [immersiveRotation, setImmersiveRotation] = useState<'auto' | 0 | 90 | 270>('auto')
   const [immersivePoster, setImmersivePoster] = useState<string | null>(null)
+  const pendingKeycodeRef = useRef<number | null>(null)
   const cmdErrTimerRef = useRef<number | null>(null)
   const snapRefreshTimerRef = useRef<number | null>(null)
   const immersiveVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -50,8 +53,20 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   const previewInput = useScrcpyInput({ enabled: mode === 'live' && showLivePreview, inputReady, sendTouch, sendScroll })
   const posterImage = !showLivePreview ? (lastFramePoster || fallbackSnapshot) : null
   const hasFrame = showLivePreview || Boolean(posterImage)
+  const effectiveRotation: 0 | 90 | 270 = !isPortraitViewport
+    ? 0
+    : immersiveRotation === 'auto'
+      ? (isPortraitMobile ? 90 : 0)
+      : immersiveRotation
   const useLiveSignalingNav = mode === 'live' && connectionStatus === 'connected' && Boolean(sendCommand)
   const statusDotClass = showLivePreview || Boolean(lastFramePoster) ? 'bg-[var(--app-success)]' : hasFrame ? 'bg-[var(--app-accent)]' : 'bg-[var(--app-text-soft)]'
+
+  const cycleImmersiveRotation = () => {
+    setImmersiveRotation(cur => {
+      const active = cur === 'auto' ? (isPortraitMobile ? 90 : 0) : cur
+      return active === 90 ? 270 : active === 270 ? 0 : 90
+    })
+  }
 
   useEffect(() => () => {
     if (cmdErrTimerRef.current !== null) window.clearTimeout(cmdErrTimerRef.current)
@@ -62,6 +77,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
     if (!hasFrame) return
     const transitionPoster = captureLastFrame?.(videoRef.current) || captureVideoFrame(videoRef.current) || lastFramePoster || null
     setImmersivePoster(transitionPoster)
+    setImmersiveRotation('auto')
     prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!historyEntryRef.current) {
       const cur = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
@@ -174,8 +190,8 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   }
 
   const triggerNavCommand = (keycode: number, command: string) => {
-    if (pendingKeycode === keycode) return
-    setPendingKeycode(keycode)
+    if (pendingKeycodeRef.current === keycode) return
+    pendingKeycodeRef.current = keycode
     void (async () => {
       try {
         if (useLiveSignalingNav && sendCommand) {
@@ -195,7 +211,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
       } catch (err: unknown) {
         showNavError(err instanceof Error && err.message ? err.message : '按键发送失败')
       } finally {
-        setPendingKeycode(cur => (cur === keycode ? null : cur))
+        if (pendingKeycodeRef.current === keycode) pendingKeycodeRef.current = null
       }
     })()
   }
@@ -305,25 +321,20 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                   </SpringPresence>
                 </div>
 
-                <div className={`dashboard-preview-nav-bar${hasFrame ? ' is-dark-chin' : ''}`} role="toolbar" aria-label="模拟器导航">
+                <div className="dashboard-preview-nav-bar" role="toolbar" aria-label="模拟器导航">
                   <div className="dashboard-preview-nav-keys">
-                    {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => {
-                      const isPending = pendingKeycode === keycode
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          className={`dashboard-preview-nav-btn${isPending ? ' is-pending' : ''}`}
-                          disabled={isPending}
-                          aria-busy={isPending || undefined}
-                          aria-label={label}
-                          title={label}
-                          onClick={() => triggerNavCommand(keycode, command)}
-                        >
-                          <Icon size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                        </button>
-                      )
-                    })}
+                    {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="dashboard-preview-nav-btn"
+                        aria-label={label}
+                        title={label}
+                        onClick={() => triggerNavCommand(keycode, command)}
+                      >
+                        <Icon size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                      </button>
+                    ))}
                   </div>
                   {hasFrame && (
                     <button
@@ -364,69 +375,78 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
           aria-modal="true"
           aria-label="模拟器沉浸预览"
           tabIndex={-1}
-          className="dashboard-preview-immersive-layer fixed inset-0 z-[9999] flex flex-col landscape:flex-row items-center justify-center gap-2 bg-black outline-none"
+          className="dashboard-preview-immersive-layer fixed inset-0 z-[9999] bg-black outline-none"
         >
-          <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
-            <video
-              ref={immersiveVideoRef}
-              autoPlay
-              muted
-              playsInline
-              aria-label={showLivePreview ? '模拟器沉浸画面' : undefined}
-              aria-hidden={showLivePreview ? undefined : 'true'}
-              aria-disabled={!showLivePreview || !inputReady ? true : undefined}
-              className={`h-full w-full bg-black object-contain ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
-              onPointerDown={previewInput.onPointerDown}
-              onPointerMove={previewInput.onPointerMove}
-              onWheel={previewInput.onWheel}
-              onPointerUp={previewInput.onPointerUp}
-              onPointerCancel={previewInput.onPointerCancel}
-              onLostPointerCapture={previewInput.onLostPointerCapture}
-            />
-            {showLivePreview && immersivePoster && (
-              <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
-            )}
-            {!showLivePreview && posterImage && (
-              <img src={posterImage} alt="模拟器沉浸快照" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
-            )}
-            {mode === 'live' && showLivePreview && !inputReady && (
-              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
-                触控连接中，画面暂不可操作
-              </div>
-            )}
-            {commandError && (
-              <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-[var(--app-danger-text)]" role="alert" aria-live="polite">
-                {commandError}
-              </div>
-            )}
-          </div>
-          <div className="dashboard-preview-immersive-bar" role="toolbar" aria-label="沉浸预览控制">
-            {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => {
-              const isPending = pendingKeycode === keycode
-              return (
+          <div className="dashboard-preview-immersive-stage" data-rotation={String(effectiveRotation)}>
+            <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
+              <video
+                ref={immersiveVideoRef}
+                autoPlay
+                muted
+                playsInline
+                data-video-rotation={effectiveRotation || undefined}
+                aria-label={showLivePreview ? '模拟器沉浸画面' : undefined}
+                aria-hidden={showLivePreview ? undefined : 'true'}
+                aria-disabled={!showLivePreview || !inputReady ? true : undefined}
+                className={`h-full w-full bg-black object-contain ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
+                onPointerDown={previewInput.onPointerDown}
+                onPointerMove={previewInput.onPointerMove}
+                onWheel={previewInput.onWheel}
+                onPointerUp={previewInput.onPointerUp}
+                onPointerCancel={previewInput.onPointerCancel}
+                onLostPointerCapture={previewInput.onLostPointerCapture}
+              />
+              {showLivePreview && immersivePoster && (
+                <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+              )}
+              {!showLivePreview && posterImage && (
+                <img src={posterImage} alt="模拟器沉浸快照" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+              )}
+              {mode === 'live' && showLivePreview && !inputReady && (
+                <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
+                  触控连接中，画面暂不可操作
+                </div>
+              )}
+              {commandError && (
+                <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-[var(--app-danger-text)]" role="alert" aria-live="polite">
+                  {commandError}
+                </div>
+              )}
+            </div>
+            <div className="dashboard-preview-immersive-bar" role="toolbar" aria-label="沉浸预览控制">
+              {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
                 <button
                   key={label}
                   type="button"
-                  className={`dashboard-preview-immersive-btn${isPending ? ' is-pending' : ''}`}
-                  disabled={isPending}
-                  aria-busy={isPending || undefined}
+                  className="dashboard-preview-immersive-btn"
                   aria-label={label}
                   title={label}
                   onClick={() => triggerNavCommand(keycode, command)}
                 >
                   <Icon size={17} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
                 </button>
-              )
-            })}
-            <button
-              type="button"
-              className="dashboard-preview-immersive-btn"
-              onClick={exitImmersive}
-              title="退出全屏"
-              aria-label="退出全屏"
-            >
-              <Minimize2 size={16} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
-            </button>
+              ))}
+              {isPortraitViewport && (
+                <button
+                  type="button"
+                  className="dashboard-preview-immersive-btn"
+                  onClick={cycleImmersiveRotation}
+                  title="旋转画面"
+                  aria-label="旋转画面"
+                >
+                  <RotateCw size={16} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                className="dashboard-preview-immersive-btn"
+                onClick={exitImmersive}
+                title="退出全屏"
+                aria-label="退出全屏"
+              >
+                <Minimize2 size={16} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>,
         document.body,

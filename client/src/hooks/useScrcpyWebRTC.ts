@@ -90,6 +90,53 @@ export function isPointInsideRenderedVideo(clientX: number, clientY: number, rec
   return x >= 0 && x <= g.actualW && y >= 0 && y <= g.actualH
 }
 
+export type VideoRotation = 0 | 90 | 270
+
+export function parseVideoRotation(raw?: string | number | null): VideoRotation {
+  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (n === 90 || n === 270) return n
+  if (n === -90) return 270
+  return 0
+}
+
+export function mapClientPointToVideo(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
+  videoWidth: number,
+  videoHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  requireInside: boolean,
+  rotation: VideoRotation = 0,
+) {
+  if (!rect.width || !rect.height || !videoWidth || !videoHeight || !targetWidth || !targetHeight) return null
+  const localW = rotation === 0 ? rect.width : rect.height
+  const localH = rotation === 0 ? rect.height : rect.width
+  const localX = rotation === 90
+    ? clientY - rect.top
+    : rotation === 270
+      ? rect.bottom - clientY
+      : clientX - rect.left
+  const localY = rotation === 90
+    ? rect.right - clientX
+    : rotation === 270
+      ? clientX - rect.left
+      : clientY - rect.top
+
+  const g = getRenderedVideoGeometry(localW, localH, videoWidth, videoHeight)
+  if (!g) return null
+  const relX = localX - g.offsetX
+  const relY = localY - g.offsetY
+  if (requireInside && (relX < 0 || relX > g.actualW || relY < 0 || relY > g.actualH)) return null
+  return {
+    x: Math.max(0, Math.min(targetWidth - 1, Math.round((relX / g.actualW) * targetWidth))),
+    y: Math.max(0, Math.min(targetHeight - 1, Math.round((relY / g.actualH) * targetHeight))),
+    w: targetWidth,
+    h: targetHeight,
+  }
+}
+
 export function resolveTouchTargetSize(dw: number, dh: number, vw: number, vh: number) {
   if (!dw || !dh || !vw || !vh) return { width: dw, height: dh }
   return (vw > vh) !== (dw > dh) ? { width: dh, height: dw } : { width: dw, height: dh }
@@ -678,16 +725,9 @@ export function useScrcpyWebRTC({
     const video = targetVideo || videoRef.current
     if (!video || !video.videoWidth || !video.videoHeight) return null
     const rect = video.getBoundingClientRect()
-    if (!rect.width || !rect.height) return null
-    const g = getRenderedVideoGeometry(rect.width, rect.height, video.videoWidth, video.videoHeight)
-    if (!g || (requireInside && !isPointInsideRenderedVideo(clientX, clientY, rect, g))) return null
+    const rotation = parseVideoRotation(video.dataset?.videoRotation)
     const { width: w, height: h } = resolveTouchTargetSize(deviceSize.width, deviceSize.height, video.videoWidth, video.videoHeight)
-    return {
-      x: Math.max(0, Math.min(w - 1, Math.round((clientX - rect.left - g.offsetX) / g.actualW * w))),
-      y: Math.max(0, Math.min(h - 1, Math.round((clientY - rect.top - g.offsetY) / g.actualH * h))),
-      w,
-      h,
-    }
+    return mapClientPointToVideo(clientX, clientY, rect, video.videoWidth, video.videoHeight, w, h, requireInside, rotation)
   }, [deviceSize.height, deviceSize.width, videoRef])
 
   const sendTouch = useCallback((action: number, clientX: number, clientY: number, id = 0, targetVideo?: HTMLVideoElement | null) => {
@@ -705,13 +745,17 @@ export function useScrcpyWebRTC({
   const sendScroll = useCallback((deltaX: number, deltaY: number, clientX: number, clientY: number, targetVideo?: HTMLVideoElement | null) => {
     const ch = inputChannelRef.current
     if (!ch || ch.readyState !== 'open') return false
-    const pt = mapVideoPoint(clientX, clientY, true, targetVideo)
+    const video = targetVideo || videoRef.current
+    const rotation = parseVideoRotation(video?.dataset?.videoRotation)
+    const pt = mapVideoPoint(clientX, clientY, true, video)
     if (!pt) return false
+    const hscroll = rotation === 90 ? deltaY : rotation === 270 ? -deltaY : deltaX
+    const vscroll = rotation === 90 ? -deltaX : rotation === 270 ? deltaX : deltaY
     try {
-      ch.send(JSON.stringify({ type: 'scroll', ...pt, hscroll: deltaX, vscroll: deltaY, buttons: 0, client_ts_ms: Date.now() }))
+      ch.send(JSON.stringify({ type: 'scroll', ...pt, hscroll, vscroll, buttons: 0, client_ts_ms: Date.now() }))
       return true
     } catch { return false }
-  }, [mapVideoPoint])
+  }, [mapVideoPoint, videoRef])
 
   const sendCommand = useCallback((command: string): Promise<ScrcpyCommandResult> => {
     const ws = wsRef.current

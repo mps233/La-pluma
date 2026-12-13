@@ -270,4 +270,45 @@ describe('DashboardPreviewEntry', () => {
     fireEvent(immersiveVideo, new Event('loadeddata'))
     await waitFor(() => expect(within(dialog).queryByAltText('模拟器过渡画面')).toBeNull())
   })
+
+  it('auto-rotates immersive fullscreen to 90deg on portrait mobile and cycles rotation via button', () => {
+    const origMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('orientation: portrait'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    try {
+      const fakeStream = { id: 'live-portrait-stream' } as unknown as MediaStream
+      preview.mode = 'live'
+      preview.showLivePreview = true
+      preview.connectionStatus = 'connected'
+      preview.fallbackSnapshot = null
+      preview.mediaStream = fakeStream
+
+      render(<DashboardPreviewEntry />)
+      fireEvent.click(screen.getByRole('button', { name: '全屏' }))
+
+      const dialog = screen.getByRole('dialog', { name: '模拟器沉浸预览' })
+      const video = within(dialog).getByLabelText('模拟器沉浸画面') as HTMLVideoElement
+      expect(video.dataset.videoRotation).toBe('90')
+
+      const rotateBtn = within(dialog).getByRole('button', { name: '旋转画面' })
+      fireEvent.click(rotateBtn)
+      expect(video.dataset.videoRotation).toBe('270')
+
+      fireEvent.click(rotateBtn)
+      expect(video.dataset.videoRotation).toBeUndefined()
+
+      fireEvent.click(rotateBtn)
+      expect(video.dataset.videoRotation).toBe('90')
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
+  })
 })

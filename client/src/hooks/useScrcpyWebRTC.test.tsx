@@ -7,6 +7,7 @@ import {
   bindInputChannelReadiness,
   getRenderedVideoGeometry,
   isPointInsideRenderedVideo,
+  mapClientPointToVideo,
   isTouchMoveBackpressured,
   resolveSignalingEndpoints,
   resolveTouchTargetSize,
@@ -513,6 +514,25 @@ describe('WebRTC touch transport safeguards', () => {
     expect(geometry).toEqual({ actualW: 506.25, actualH: 900, offsetX: 546.875, offsetY: 0 })
     expect(isPointInsideRenderedVideo(100, 450, { left: 0, top: 0 }, geometry!)).toBe(false)
     expect(isPointInsideRenderedVideo(800, 450, { left: 0, top: 0 }, geometry!)).toBe(true)
+  })
+
+  it('inverse-maps touch coordinates accurately for 90deg and 270deg software landscape rotation', () => {
+    // Portrait phone rotated container: screen rect is 360w x 640h (16:9 rotated 90deg)
+    const rect = { left: 20, top: 80, right: 380, bottom: 720, width: 360, height: 640 }
+
+    // 90deg clockwise: top-right of screen -> game (0, 0); bottom-left of screen -> game (1279, 719)
+    expect(mapClientPointToVideo(380, 80, rect, 1280, 720, 1280, 720, true, 90)).toEqual({ x: 0, y: 0, w: 1280, h: 720 })
+    expect(mapClientPointToVideo(20, 720, rect, 1280, 720, 1280, 720, true, 90)).toEqual({ x: 1279, y: 719, w: 1280, h: 720 })
+    expect(mapClientPointToVideo(200, 400, rect, 1280, 720, 1280, 720, true, 90)).toEqual({ x: 640, y: 360, w: 1280, h: 720 })
+
+    // 270deg (-90deg): bottom-left of screen -> game (0, 0); top-right of screen -> game (1279, 719)
+    expect(mapClientPointToVideo(20, 720, rect, 1280, 720, 1280, 720, true, 270)).toEqual({ x: 0, y: 0, w: 1280, h: 720 })
+    expect(mapClientPointToVideo(380, 80, rect, 1280, 720, 1280, 720, true, 270)).toEqual({ x: 1279, y: 719, w: 1280, h: 720 })
+
+    // Letterboxed portrait rect (360w x 800h -> 80px black bars top/bottom along long axis)
+    const letterboxRect = { left: 0, top: 0, right: 360, bottom: 800, width: 360, height: 800 }
+    expect(mapClientPointToVideo(180, 20, letterboxRect, 1280, 720, 1280, 720, true, 90)).toBeNull()
+    expect(mapClientPointToVideo(180, 80, letterboxRect, 1280, 720, 1280, 720, true, 90)).toEqual({ x: 0, y: 360, w: 1280, h: 720 })
   })
 
   it('drops only move packets under backpressure so release packets still get sent', () => {

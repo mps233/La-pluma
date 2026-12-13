@@ -6,6 +6,7 @@ import { Button, IconButton, TruncatedText } from './common'
 import SmoothCollapse from './common/SmoothCollapse'
 import { keepNumberWithUnit } from '../utils/typography'
 import { previewQualityPresets, usePreviewStore, type PreviewQuality } from '@/state'
+import { useMediaQuery } from '@/components/motion'
 import { captureVideoFrame, usePreviewConnection, waitForVideoFirstFrame } from '../contexts/previewSession'
 import { useScrcpyInput } from '../hooks/useScrcpyInput'
 
@@ -73,10 +74,24 @@ export default function ScrcpyDeviceView({
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [commandError, setCommandError] = useState<string | null>(null)
   const [immersiveMode, setImmersiveMode] = useState(false)
+  const [immersiveRotation, setImmersiveRotation] = useState<'auto' | 0 | 90 | 270>('auto')
   const [immersivePoster, setImmersivePoster] = useState<string | null>(null)
   const [mainVideoReady, setMainVideoReady] = useState(false)
   const [compactControlsOpen, setCompactControlsOpen] = useState(false)
   const compactControlsId = `scrcpy-controls-${useId()}`
+  const isPortraitViewport = useMediaQuery('(orientation: portrait)', false)
+  const isPortraitMobile = useMediaQuery('(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 767px)', false)
+  const effectiveRotation: 0 | 90 | 270 = !isPortraitViewport
+    ? 0
+    : immersiveRotation === 'auto'
+      ? (isPortraitMobile ? 90 : 0)
+      : immersiveRotation
+  const cycleImmersiveRotation = () => {
+    setImmersiveRotation(cur => {
+      const active = cur === 'auto' ? (isPortraitMobile ? 90 : 0) : cur
+      return active === 90 ? 270 : active === 270 ? 0 : 90
+    })
+  }
 
   const selectedPreset = quality === 'custom' ? null : previewQualityPresets[quality]
   const scrcpyOptions = useMemo(() => ({
@@ -166,6 +181,7 @@ export default function ScrcpyDeviceView({
   const openImmersive = () => {
     const snapshot = webrtc.captureLastFrame(videoRef.current) || captureVideoFrame(videoRef.current) || webrtc.lastFramePoster || null
     setImmersivePoster(snapshot)
+    setImmersiveRotation('auto')
     prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!historyEntryRef.current) {
       const cur = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
@@ -418,19 +434,23 @@ export default function ScrcpyDeviceView({
       {immersiveMode && createPortal(
         <div
           ref={immersiveDialogRef} data-scrcpy-immersive-layer="true" role="dialog" aria-modal="true" aria-label="模拟器沉浸预览" tabIndex={-1}
-          className="fixed inset-0 z-[9999] bg-black flex flex-col landscape:flex-row items-center justify-center gap-2 outline-none"
-          style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingRight: 'max(0.5rem, env(safe-area-inset-right))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))', paddingLeft: 'max(0.5rem, env(safe-area-inset-left))' }}
+          className="dashboard-preview-immersive-layer fixed inset-0 z-[9999] bg-black outline-none"
         >
-          <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
-            <video ref={immersiveVideoRef} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none" {...videoInputProps} />
-            {immersivePoster && (
-              <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
-            )}
-            {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中，画面暂不可操作</div>}
-          </div>
-          <div className="flex shrink-0 items-center justify-center gap-2 landscape:flex-col" role="toolbar" aria-label="沉浸预览控制">
-            <DeviceNavButtons connected={webrtc.status === 'connected'} automationAvailable={automationAvailable} unavailableMsg={automationUnavailableMessage} immersive onCommand={sendDeviceCommand} />
-            <IconButton icon={<Minimize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={exitImmersive} title="退出全屏" aria-label="退出全屏" className="scrcpy-immersive-control" />
+          <div className="dashboard-preview-immersive-stage" data-rotation={String(effectiveRotation)}>
+            <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
+              <video ref={immersiveVideoRef} data-video-rotation={effectiveRotation || undefined} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none" {...videoInputProps} />
+              {immersivePoster && (
+                <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+              )}
+              {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中，画面暂不可操作</div>}
+            </div>
+            <div className="dashboard-preview-immersive-bar flex shrink-0 items-center justify-center gap-2" role="toolbar" aria-label="沉浸预览控制">
+              <DeviceNavButtons connected={webrtc.status === 'connected'} automationAvailable={automationAvailable} unavailableMsg={automationUnavailableMessage} immersive onCommand={sendDeviceCommand} />
+              {isPortraitViewport && (
+                <IconButton icon={<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={cycleImmersiveRotation} title="旋转画面" aria-label="旋转画面" className="scrcpy-immersive-control" />
+              )}
+              <IconButton icon={<Minimize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={exitImmersive} title="退出全屏" aria-label="退出全屏" className="scrcpy-immersive-control" />
+            </div>
           </div>
         </div>,
         document.body,
