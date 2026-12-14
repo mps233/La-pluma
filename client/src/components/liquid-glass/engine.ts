@@ -1610,7 +1610,7 @@ function createEngine(): GlassEngine | null {
       const ah = Math.max(2, Math.ceil((m.height + 2 * reach) * AROUND_SCALE))
       const now = performance.now()
       if (refresh || (f.live && repaint) || a.w !== aw || a.h !== ah || a.reach !== reach) a.due = true
-      if (a.due && a.w && busy && !f.live && now - a.at < AROUND_WAIT) {
+      if (a.due && busy && !f.live && (!a.w || now - a.at < AROUND_WAIT)) {
         a.busy = true
       } else if (a.due && a.w && now - a.at < AROUND_EVERY) {
         if (!a.timer)
@@ -1644,9 +1644,15 @@ function createEngine(): GlassEngine | null {
         pictured.push(a)
         fresh = false
       }
-      set('uAroundBox', (a.left - m.left - a.reach) / unit, (a.top - m.top - a.reach) / unit, a.w / AROUND_SCALE / unit, a.h / AROUND_SCALE / unit)
-      set('uAroundScale', AROUND_SCALE * unit)
-      set('uReach', reach / unit)
+      if (a.w > 0) {
+        set('uAroundBox', (a.left - m.left - a.reach) / unit, (a.top - m.top - a.reach) / unit, a.w / AROUND_SCALE / unit, a.h / AROUND_SCALE / unit)
+        set('uAroundScale', AROUND_SCALE * unit)
+        set('uReach', reach / unit)
+      } else {
+        set('uAroundBox', 0, 0, 1, 1)
+        set('uAroundScale', 1)
+        set('uReach', 0)
+      }
     } else {
       set('uAroundBox', 0, 0, 1, 1)
       set('uAroundScale', 1)

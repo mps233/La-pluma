@@ -163,16 +163,37 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       mr.x = b.r ?? Math.min(b.w, b.h) / 2
       mx.v = my.v = mw.v = mh.v = mr.v = 0
     }
-    const options = () =>
-      [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')].map((el) => {
-        const a = root.getBoundingClientRect()
+    let optionsClean = false
+    let cachedOptions: { el: HTMLElement; x: number; y: number; w: number; h: number }[] | null = null
+    let cachedRoot: { left: number; top: number; w: number; h: number } | null = null
+    let resizeTimer = 0
+    let resizeDirty = false
+    const invalidateLensCache = () => {
+      cachedOptions = null
+      cachedRoot = null
+      optionsClean = false
+    }
+    const readRoot = () => {
+      if (active && cachedRoot) return cachedRoot
+      const r = root.getBoundingClientRect()
+      const m = { left: r.left, top: r.top, w: root.offsetWidth, h: root.offsetHeight }
+      if (active) cachedRoot = m
+      return m
+    }
+    const options = () => {
+      if (active && cachedOptions) return cachedOptions
+      const a = root.getBoundingClientRect()
+      const list = [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')].map((el) => {
         const b = el.getBoundingClientRect()
         return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
       })
-    const nearest = (x: number, y: number) => {
+      if (active) cachedOptions = list
+      return list
+    }
+    const nearest = (x: number, y: number, list = options()) => {
       let best: ReturnType<typeof options>[number] | null = null
       let d = Infinity
-      for (const o of options()) {
+      for (const o of list) {
         const dd = Math.abs(o.x - x) + Math.abs(o.y - y) * 4
         if (dd < d) {
           d = dd
@@ -183,6 +204,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     }
     const stop = () => {
       active = false
+      invalidateLensCache()
       press.x = press.v = 0
       apart = leaving = false
       bud.x = 1
@@ -201,6 +223,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     let wasTraveling = false
     const start = () => {
       if (active || !target) return
+      invalidateLensCache()
       place(target)
       active = true
     }
@@ -218,7 +241,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         let goal: Box = target
         if (dragX !== null) {
           const all = options()
-          const near = nearest(dragX, dragY ?? my.x)
+          const near = nearest(dragX, dragY ?? my.x, all)
           if (near && all.length) {
             const xs = all.map((o) => o.x)
             goal = { x: clamp(dragX, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r }
@@ -254,10 +277,10 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         const pc = clamp(press.x)
         const frost = 1 - pc
         const padX = 16
-        const tall = Math.max(target.h, mh.x)
+        const rootMeta = readRoot()
+        const tall = Math.max(target.h, rootMeta.h)
         const padTop = Math.round(tall * 0.3 + 6)
         const padBottom = Math.round(tall * 1.1 + 8)
-        const box = root.getBoundingClientRect()
         const unit = (mh.x / OPTION_UNITS) * s
         const swell = 1 + TRAVEL_H * p
         const hx = (mw.x / 2) * (1 + TRAVEL_W * p) * s
@@ -268,8 +291,8 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         return {
           left: -padX,
           top: -padTop,
-          width: root.offsetWidth + 2 * padX,
-          height: root.offsetHeight + padTop + padBottom,
+          width: rootMeta.w + 2 * padX,
+          height: rootMeta.h + padTop + padBottom,
           unit,
           cx: padX + mx.x,
           cy: padTop + my.x,
@@ -287,13 +310,16 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
           surface,
           edgeClear: 0,
           refraction: {
+            unchanged: () => optionsClean,
             paint: (back, front) => {
               back.translate(padX, padTop)
               front.translate(padX, padTop)
               paintOptions(back, front, root, selectedColor, through, () => {
+                optionsClean = false
                 view.dirty = true
                 engine.wake()
               })
+              optionsClean = true
             },
             refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
             magnify: 0.12 * pc,
@@ -307,7 +333,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
           reflection: {
             height: tall,
             paint: (around, reach) => {
-              drawAround(around, document.body, { left: box.left - padX, top: box.top - padTop, width: root.offsetWidth + 2 * padX, height: root.offsetHeight + padTop + padBottom }, reach, {
+              drawAround(around, document.body, { left: rootMeta.left - padX, top: rootMeta.top - padTop, width: rootMeta.w + 2 * padX, height: rootMeta.h + padTop + padBottom }, reach, {
                 skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
                 onStale: () => {
                   view.dirty = true
@@ -316,8 +342,8 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
               })
             },
           },
-          screenX: box.left + mx.x,
-          screenY: box.top + my.x,
+          screenX: rootMeta.left + mx.x,
+          screenY: rootMeta.top + my.x,
         }
       },
       drawn: () => {
@@ -356,6 +382,10 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       return { x: b.left - a.left + w / 2, y: b.top - a.top + h / 2, w, h, r: r >= Math.min(w, h) / 2 - 0.5 ? null : r }
     }
     const sync = (slide: boolean) => {
+      clearTimeout(resizeTimer)
+      resizeTimer = 0
+      resizeDirty = false
+      invalidateLensCache()
       const keepColor = selectedColor
       const old = target
       const next = measure()
@@ -453,6 +483,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     }
     const onDown = (e: PointerEvent) => {
       byKey = false
+      if (resizeDirty) sync(false)
       if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
       const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
       if (!option) return
@@ -484,7 +515,17 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     })
     io.observe(root)
     const ro = new ResizeObserver(() => {
-      if (!active) sync(false)
+      invalidateLensCache()
+      if (active) return
+      resizeDirty = true
+      clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = 0
+        if (!active && resizeDirty) {
+          resizeDirty = false
+          sync(false)
+        }
+      }, 120)
     })
     ro.observe(root)
     engine.add(view)
@@ -500,6 +541,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       removeEventListener('pointercancel', onUp)
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
+      clearTimeout(resizeTimer)
       fade?.cancel()
       root.style.touchAction = touchAction
       syncRef.current = null

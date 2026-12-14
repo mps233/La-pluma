@@ -600,9 +600,9 @@ export default function Layout({ children }: { children: (props: { activeTab: st
               className="la-pluma-tabbar"
               data-folded={isTabBarFolded ? 'true' : undefined}
               initial={prefersReducedMotion ? false : { opacity: 0, y: 52, scale: 0.92 }}
-              animate={{ opacity: 1, y: isTabBarFolded ? 2 : 0, scale: 1 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={prefersReducedMotion ? undefined : { opacity: 0, y: 52, scale: 0.92 }}
-              transition={isTabBarFolded ? snappyTransition : shellTransition}
+              transition={shellTransition}
               onPointerDownCapture={e => { if (tabBarFolded) e.stopPropagation() }}
               onClickCapture={e => {
                 if (!tabBarFolded) return
