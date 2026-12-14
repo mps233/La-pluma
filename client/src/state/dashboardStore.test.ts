@@ -73,7 +73,7 @@ describe('dashboardStore persistence', () => {
 
     const persisted = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
     expect(persisted).toMatchObject({
-      version: 2,
+      version: 3,
       savedAt,
       snapshot: snapshotFixture,
     })

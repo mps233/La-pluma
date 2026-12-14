@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 const KEY = 'la-pluma-dashboard-cache'
-const VERSION = 2
+const VERSION = 3
 export const DASHBOARD_CACHE_MAX_FUTURE_SKEW_MS = 60_000
 
 export interface ActivitySummary {
