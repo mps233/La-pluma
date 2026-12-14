@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +31,13 @@ func (c *webhookChannel) endpoint() string {
 		return ""
 	}
 	return strings.TrimSpace(jsval.StringJSON(c.config["url"]))
+}
+
+func (c *webhookChannel) header() string {
+	if c.config == nil || !jsval.Truthy(c.config["header"]) {
+		return ""
+	}
+	return strings.TrimSpace(jsval.StringJSON(c.config["header"]))
 }
 
 func (c *webhookChannel) secret() string {
@@ -62,6 +70,37 @@ func signStandardWebhook(secret, webhookID, timestamp string, body []byte) strin
 	mac.Write([]byte("."))
 	mac.Write(body)
 	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func signHexHMACSHA256(secret string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+func applyWebhookHeaders(dst http.Header, rawHeader string) (hasAuth bool) {
+	for _, line := range strings.Split(strings.ReplaceAll(rawHeader, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if name, val, ok := strings.Cut(trimmed, ":"); ok {
+			name, val = strings.TrimSpace(name), strings.TrimSpace(val)
+			if name == "" || val == "" {
+				continue
+			}
+			dst.Set(name, val)
+			if strings.EqualFold(name, "Authorization") {
+				hasAuth = true
+			}
+			continue
+		}
+		if token := stripBearerPrefix(trimmed); token != "" {
+			dst.Set("Authorization", "Bearer "+token)
+			hasAuth = true
+		}
+	}
+	return hasAuth
 }
 
 func stripBearerPrefix(secret string) string {
@@ -114,6 +153,11 @@ func (c *webhookChannel) Send(ctx context.Context, msg Message) (map[string]any,
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "La-Pluma-Webhook/1.0")
 
+	hasAuth := false
+	if rawHeader := c.header(); rawHeader != "" {
+		hasAuth = applyWebhookHeaders(req.Header, rawHeader)
+	}
+
 	if secret := c.secret(); secret != "" {
 		if strings.HasPrefix(secret, "whsec_") {
 			webhookID := fmt.Sprintf("msg_%d", now.UnixNano())
@@ -121,6 +165,10 @@ func (c *webhookChannel) Send(ctx context.Context, msg Message) (map[string]any,
 			req.Header.Set("webhook-id", webhookID)
 			req.Header.Set("webhook-timestamp", timestamp)
 			req.Header.Set("webhook-signature", signStandardWebhook(secret, webhookID, timestamp, bodyBytes))
+		} else if hasAuth {
+			sig := signHexHMACSHA256(secret, bodyBytes)
+			req.Header.Set("X-Webhook-Signature", sig)
+			req.Header.Set("X-Hub-Signature-256", sig)
 		} else if token := stripBearerPrefix(secret); token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}

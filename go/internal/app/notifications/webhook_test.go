@@ -133,3 +133,35 @@ func TestWebhookValidationAndErrorStatus(t *testing.T) {
 		t.Fatalf("expected 401 failure result, got %+v", res)
 	}
 }
+
+func TestWebhookChannelHeaderAndHMACSecretTogether(t *testing.T) {
+	var gotAuth, gotCustom, gotSig, gotHubSig string
+	var gotRaw []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotCustom = r.Header.Get("X-Custom-Source")
+		gotSig = r.Header.Get("X-Webhook-Signature")
+		gotHubSig = r.Header.Get("X-Hub-Signature-256")
+		gotRaw, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	svc := New(Options{Paths: config.Paths{DataDir: t.TempDir()}, HTTPClient: srv.Client()})
+	res, err := svc.TestChannel(context.Background(), "webhook", ChannelConfig{
+		"enabled": true,
+		"url":     srv.URL,
+		"header":  "Authorization: Bearer crsr_header_token\nX-Custom-Source: la-pluma",
+		"secret":  "my_signing_secret",
+	})
+	if err != nil || !res.Success {
+		t.Fatalf("TestChannel = (%+v, %v)", res, err)
+	}
+	if gotAuth != "Bearer crsr_header_token" || gotCustom != "la-pluma" {
+		t.Fatalf("headers auth=%q custom=%q", gotAuth, gotCustom)
+	}
+	wantSig := signHexHMACSHA256("my_signing_secret", gotRaw)
+	if gotSig != wantSig || gotHubSig != wantSig {
+		t.Fatalf("signatures got=(%q, %q), want %q", gotSig, gotHubSig, wantSig)
+	}
+}

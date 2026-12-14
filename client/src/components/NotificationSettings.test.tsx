@@ -280,9 +280,11 @@ describe('NotificationSettings Activity lifecycle', () => {
     await user.click(webhookSwitch)
 
     const urlInput = screen.getByPlaceholderText('https://...') as HTMLInputElement
-    const secretInput = screen.getByPlaceholderText('Bearer Token 或 whsec_ 签名密钥（可选）') as HTMLInputElement
+    const headerInput = screen.getByPlaceholderText('Authorization: Bearer ...（可选）') as HTMLInputElement
+    const secretInput = screen.getByPlaceholderText('HMAC 签名密钥 / Token（可选）') as HTMLInputElement
     await user.type(urlInput, 'https://hooks.example.test/automation')
-    await user.type(secretInput, 'crsr_demo_secret')
+    await user.type(headerInput, 'Authorization: Bearer crsr_demo_token')
+    await user.type(secretInput, 'demo_hmac_secret')
 
     await user.click(screen.getByRole('button', { name: '测试 Webhook' }))
     await waitFor(() => {
@@ -291,7 +293,12 @@ describe('NotificationSettings Activity lifecycle', () => {
       const payload = JSON.parse(String((call?.[1] as RequestInit | undefined)?.body || '{}'))
       expect(payload).toEqual({
         channel: 'webhook',
-        config: { enabled: true, url: 'https://hooks.example.test/automation', secret: 'crsr_demo_secret' },
+        config: {
+          enabled: true,
+          url: 'https://hooks.example.test/automation',
+          header: 'Authorization: Bearer crsr_demo_token',
+          secret: 'demo_hmac_secret',
+        },
       })
     })
   })

@@ -112,7 +112,7 @@ export interface ManualCopilotSetResult {
 export interface LogFileContentData { content: string; totalLines?: number; returnedLines?: number }
 export interface CopilotSetInfo { id: string; name: string; stages: string[] }
 export interface TelegramConfig { enabled: boolean; botToken: string; chatId: string }
-export interface WebhookConfig { enabled: boolean; url: string; secret: string }
+export interface WebhookConfig { enabled: boolean; url: string; header: string; secret: string }
 export interface NotificationConfig { enabled: boolean; channels: { telegram: TelegramConfig; webhook: WebhookConfig } }
 export interface TrainingQueueResponse { queue: TrainingQueueItem[]; settings: TrainingSettings; lastUpdated?: string }
 export interface OperatorListData { operators: TrainingOperator[]; count?: number }
@@ -331,7 +331,7 @@ const emptyNotificationConfig: NotificationConfig = {
   enabled: false,
   channels: {
     telegram: { enabled: false, botToken: '', chatId: '' },
-    webhook: { enabled: false, url: '', secret: '' },
+    webhook: { enabled: false, url: '', header: '', secret: '' },
   },
 }
 export const cloneNotificationConfig = (config: Partial<NotificationConfig> = emptyNotificationConfig): NotificationConfig => ({
@@ -345,6 +345,7 @@ export const cloneNotificationConfig = (config: Partial<NotificationConfig> = em
     webhook: {
       enabled: Boolean(config?.channels?.webhook?.enabled),
       url: config?.channels?.webhook?.url || '',
+      header: config?.channels?.webhook?.header || '',
       secret: config?.channels?.webhook?.secret || '',
     },
   },

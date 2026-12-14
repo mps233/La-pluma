@@ -41,7 +41,7 @@ func DefaultConfig() Config {
 		Enabled: false,
 		Channels: map[string]ChannelConfig{
 			"telegram": {"enabled": false, "botToken": "", "chatId": ""},
-			"webhook":  {"enabled": false, "url": "", "secret": ""},
+			"webhook":  {"enabled": false, "url": "", "header": "", "secret": ""},
 		},
 	}
 }
@@ -218,6 +218,11 @@ func (s *Service) Validate(cfg Config) error {
 					if _, err := validateWebhookURL(rawURL); err != nil {
 						return invalidConfig("channels.webhook.url", "url 必须是有效的 http 或 https 地址")
 					}
+				}
+			}
+			if v, ok := ch["header"]; ok {
+				if _, isStr := v.(string); !isStr {
+					return invalidConfig("channels.webhook.header", "header 必须是字符串")
 				}
 			}
 			if v, ok := ch["secret"]; ok {

@@ -143,7 +143,8 @@ export default function NotificationSettings() {
               <div className="automation-notification-details pt-1">
                 {([
                   ['Webhook URL', 'url', 'https://...', '清空 Webhook URL'],
-                  ['密钥 / Token', 'secret', 'Bearer Token 或 whsec_ 签名密钥（可选）', '清空密钥'],
+                  ['标头', 'header', 'Authorization: Bearer ...（可选）', '清空标头'],
+                  ['密钥', 'secret', 'HMAC 签名密钥 / Token（可选）', '清空密钥'],
                 ] as const).map(([label, key, placeholder, clearLabel]) => (
                   <Input
                     key={key} label={label} type="text" value={webhook[key]} onChange={next => updateWebhook({ [key]: next })}
