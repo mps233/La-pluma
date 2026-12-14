@@ -161,6 +161,9 @@ func TestRecordDropsAndStatistics(t *testing.T) {
 	if today.Date != "2026-07-12" || len(today.Records) != 1 {
 		t.Fatalf("today = %+v", today)
 	}
+	if got := today.Records[0].Items[0]["iconId"]; got != "30012" {
+		t.Fatalf("today item iconId = %v, want 30012", got)
+	}
 
 	recent, err := service.GetRecentDrops(3)
 	if err != nil {

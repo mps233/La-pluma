@@ -10,8 +10,10 @@ export interface ActivitySummary {
   completion?: { known?: boolean; complete?: boolean; completedStages?: string[]; totalStages?: number }
 }
 interface ScheduleSummary { isRunning: boolean; currentTask?: string; message?: string; lastTask?: string; lastResult?: string }
-interface TrainingSummary { count: number; topNames: string[] }
-interface DropSummary { count: number; recent: Array<{ stage: string; items: string }> }
+export interface TrainingSummaryOperator { id?: string; name: string }
+interface TrainingSummary { count: number; topNames: string[]; topOperators?: TrainingSummaryOperator[] }
+export interface DropSummaryItem { name: string; count: number; iconId?: string }
+interface DropSummary { count: number; recent: Array<{ stage: string; items: string; itemDetails?: DropSummaryItem[] }> }
 interface OpenStageSummary { open: Array<{ stage: string; name: string }>; closed: Array<{ stage: string; name: string }> }
 export interface DeviceStats {
   cpuPct?: number | null; load1m?: number | null; memPct?: number | null; memUsed?: string | null
@@ -56,8 +58,15 @@ function isActivitySummary(v: unknown): v is ActivitySummary {
 const isScheduleSummary = (v: unknown): v is ScheduleSummary =>
   isRec(v) && typeof v.isRunning === 'boolean' && isOptStr(v.currentTask) && isOptStr(v.message) && isOptStr(v.lastTask) && isOptStr(v.lastResult)
 
-const isTrainingSummary = (v: unknown): v is TrainingSummary => isRec(v) && isNonNegInt(v.count) && isStrArr(v.topNames, 10)
-const isDropSummary = (v: unknown): v is DropSummary => isRec(v) && isNonNegInt(v.count) && isPairArr(v.recent, 50, 'stage', 'items')
+const isTrainingOperators = (v: unknown): v is TrainingSummaryOperator[] =>
+  Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isOptStr(i.id))
+const isDropItemDetails = (v: unknown): v is DropSummaryItem[] =>
+  Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isFin(i.count) && isOptStr(i.iconId))
+const isTrainingSummary = (v: unknown): v is TrainingSummary =>
+  isRec(v) && isNonNegInt(v.count) && isStrArr(v.topNames, 10) && (v.topOperators === undefined || isTrainingOperators(v.topOperators))
+const isDropSummary = (v: unknown): v is DropSummary =>
+  isRec(v) && isNonNegInt(v.count) && Array.isArray(v.recent) && v.recent.length <= 50
+    && v.recent.every(i => isRec(i) && typeof i.stage === 'string' && typeof i.items === 'string' && (i.itemDetails === undefined || isDropItemDetails(i.itemDetails)))
 const isOpenStageSummary = (v: unknown): v is OpenStageSummary => isRec(v) && isPairArr(v.open, 100, 'stage', 'name') && isPairArr(v.closed, 100, 'stage', 'name')
 
 const isDeviceStats = (v: unknown): v is DeviceStats | null =>

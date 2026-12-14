@@ -1,7 +1,9 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, PackageOpen, Play, ServerOff, Sparkles, Swords, Target, WifiOff } from '@/icons'
-import { getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
+import { getItemIconUrl, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
+import { getOperatorAvatarUrl } from '../services/operatorQuotes'
+import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import Icons from './Icons'
 import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText, ActivityIndicator } from './common'
 import { DashboardPageSkeleton, DeviceTelemetryStripSkeleton, SkeletonGate } from '@/components/skeleton'
@@ -24,7 +26,7 @@ import { formatExecutionSummary, getExecutionLastTask } from '../utils/execution
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useShallow } from 'zustand/react/shallow'
-import { useDashboardStore, useMasteryStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot } from '@/state'
+import { useDashboardStore, useMasteryStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
 import type { StatusMessageType } from '../utils/statusMessage'
@@ -37,10 +39,20 @@ const DASHBOARD_REFLOW_QUERIES = [
   '(min-height: 1440px) and (max-aspect-ratio: 4/5)',
 ] as const
 
-const formatDropItems = (list: unknown): string | null =>
-  Array.isArray(list) && list.length > 0
-    ? list.slice(0, 3).map(item => { const e = isRecord(item) ? item : {}; return `${e.name || e.itemName || '材料'}×${e.count || 1}` }).join('、')
-    : null
+const extractDropItems = (list: unknown): DropSummaryItem[] | null => {
+  if (!Array.isArray(list) || list.length === 0) return null
+  return list.slice(0, 3).map(item => {
+    const e = isRecord(item) ? item : {}
+    const name = firstString(e.name, e.itemName) || '材料'
+    const rawCount = Number(e.count)
+    const count = Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 1
+    const iconId = e.iconId != null && String(e.iconId).trim() !== '' ? String(e.iconId).trim() : undefined
+    return iconId ? { name, count, iconId } : { name, count }
+  })
+}
+
+const formatDropItems = (items: DropSummaryItem[] | null): string | null =>
+  items && items.length > 0 ? items.map(i => `${i.name}×${i.count}`).join('、') : null
 
 function SummaryCard({ kind, icon, title, actionLabel, onAction, count, countLabel, stateTitle, hasFooterList, footer, layoutDependency }: {
   kind: string; icon: ReactNode; title: string; actionLabel: string; onAction: () => void
@@ -120,16 +132,32 @@ function refreshDashboardData(force = false): Promise<void> {
             lastTask: firstString(execution.lastTaskName, execution.lastTask, execution.completedTask) || getExecutionLastTask(rawLastResult),
             lastResult: formatExecutionSummary(rawLastResult),
           },
-          trainingSummary: {
-            count: queue.length,
-            topNames: queue.map(i => firstString(i.operatorName, isRecord(i.operator) ? i.operator.name : undefined, i.name, i.nickname)).filter((n): n is string => Boolean(n)).slice(0, 3),
-          },
+          trainingSummary: (() => {
+            const topOperators = queue
+              .map(i => {
+                const operatorName = firstString(i.operatorName, isRecord(i.operator) ? i.operator.name : undefined, i.name, i.nickname)
+                if (!operatorName) return null
+                const operatorId = firstString(i.operatorId, isRecord(i.operator) ? i.operator.id : undefined, i.id)
+                return operatorId ? { id: operatorId, name: operatorName } : { name: operatorName }
+              })
+              .filter((op): op is TrainingSummaryOperator => op !== null)
+              .slice(0, 4)
+            return {
+              count: queue.length,
+              topNames: topOperators.slice(0, 3).map(op => op.name),
+              topOperators,
+            }
+          })(),
           dropSummary: {
             count: drops.length,
-            recent: [...drops].reverse().slice(0, 3).map(r => ({
-              stage: firstString(r.stageName, r.stageCode, r.stage) || '未知关卡',
-              items: formatDropItems(r.drops) ?? formatDropItems(r.items) ?? firstString(r.itemName) ?? '暂无材料明细',
-            })),
+            recent: [...drops].reverse().slice(0, 3).map(r => {
+              const itemDetails = extractDropItems(r.drops) ?? extractDropItems(r.items)
+              return {
+                stage: firstString(r.stageName, r.stageCode, r.stage) || '未知关卡',
+                items: formatDropItems(itemDetails) ?? firstString(r.itemName) ?? '暂无材料明细',
+                ...(itemDetails ? { itemDetails } : {}),
+              }
+            }),
           },
           openStageSummary: { open, closed },
         }
@@ -145,6 +173,7 @@ function refreshDashboardData(force = false): Promise<void> {
 }
 
 export default function Dashboard() {
+  useItemIconCacheVersion()
   const setActiveTab = useUIStore(s => s.setActiveTab)
   const setStatisticsTab = useUIStore(s => s.setStatisticsTab)
   const setCombatCopilotPrefill = useUIStore(s => s.setCombatCopilotPrefill)
@@ -540,16 +569,43 @@ export default function Dashboard() {
           </div>
 
           <div className="dashboard-summary-grid">
-            <SummaryCard
-              kind="is-training" icon={<Target className="h-6 w-6" strokeWidth={1.8} />} title="养成摘要"
-              actionLabel="打开养成" onAction={() => setActiveTab('training')} count={trainingSummary.count} countLabel="培养目标"
-              stateTitle={trainingSummary.count > 0 ? undefined : '暂无目标'}
-              hasFooterList={trainingSummary.topNames.length > 0}
-              layoutDependency={reflowKey}
-              footer={trainingSummary.topNames.length > 0
-                ? <div className="dashboard-stage-list">{trainingSummary.topNames.map(n => <span key={n} className="dashboard-stage-chip is-accent">{n}</span>)}</div>
-                : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
-            />
+            {(() => {
+              const trainingOperators: TrainingSummaryOperator[] = trainingSummary.topOperators?.length
+                ? trainingSummary.topOperators
+                : trainingSummary.topNames.map(name => ({ name }))
+              return (
+                <SummaryCard
+                  kind="is-training" icon={<Target className="h-6 w-6" strokeWidth={1.8} />} title="养成摘要"
+                  actionLabel="打开养成" onAction={() => setActiveTab('training')} count={trainingSummary.count} countLabel="培养目标"
+                  stateTitle={trainingSummary.count > 0 ? undefined : '暂无目标'}
+                  hasFooterList={trainingOperators.length > 0}
+                  layoutDependency={reflowKey}
+                  footer={trainingOperators.length > 0
+                    ? (
+                      <div className="dashboard-stage-list">
+                        {trainingOperators.map((op, idx) => (
+                          <span key={op.id ?? `${op.name}-${idx}`} className={`dashboard-stage-chip is-accent${op.id ? ' has-media' : ''}`}>
+                            {op.id && (
+                              <img
+                                src={getOperatorAvatarUrl(op.id)}
+                                alt=""
+                                width={22}
+                                height={22}
+                                loading="lazy"
+                                decoding="async"
+                                className="dashboard-summary-avatar"
+                                onError={e => { e.currentTarget.style.display = 'none' }}
+                              />
+                            )}
+                            <span>{op.name}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )
+                    : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+                />
+              )
+            })()}
             <SummaryCard
               kind="is-drops" icon={<PackageOpen className="h-6 w-6" strokeWidth={1.8} />} title="今日掉落摘要"
               actionLabel="打开掉落记录" onAction={openDropStatistics} count={dropSummary.count} countLabel="掉落记录"
@@ -557,7 +613,39 @@ export default function Dashboard() {
               hasFooterList={dropSummary.count > 0}
               layoutDependency={reflowKey}
               footer={dropSummary.count > 0
-                ? <div className="dashboard-drop-list">{dropSummary.recent.map((r, i) => <div key={`${r.stage}-${i}`} className="dashboard-drop-row"><span className="dashboard-drop-stage">{r.stage}</span><TruncatedText as="span" className="dashboard-drop-items" tooltip={r.items}>{r.items}</TruncatedText></div>)}</div>
+                ? (
+                  <div className="dashboard-drop-list">
+                    {dropSummary.recent.map((r, i) => (
+                      <div key={`${r.stage}-${i}`} className="dashboard-drop-row">
+                        <span className="dashboard-drop-stage">{r.stage}</span>
+                        {r.itemDetails && r.itemDetails.length > 0 ? (
+                          <div className="dashboard-drop-item-list">
+                            {r.itemDetails.map((item, j) => (
+                              <span key={`${item.name}-${j}`} className={`dashboard-drop-item-chip${item.iconId ? ' has-media' : ''}`} title={`${item.name}×${item.count}`}>
+                                {item.iconId && (
+                                  <img
+                                    src={getItemIconUrl(item.iconId)}
+                                    alt=""
+                                    width={20}
+                                    height={20}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="maa-item-icon dashboard-drop-item-icon"
+                                    onError={e => { e.currentTarget.style.display = 'none' }}
+                                  />
+                                )}
+                                <span className="dashboard-drop-item-name">{item.name}</span>
+                                <span className="dashboard-drop-item-count">×{item.count}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <TruncatedText as="span" className="dashboard-drop-items" tooltip={r.items}>{r.items}</TruncatedText>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )
                 : <button type="button" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">查看掉落数据<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
             />
           </div>

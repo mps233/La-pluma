@@ -30,6 +30,8 @@ const renderSpies = vi.hoisted(() => ({
 }))
 
 vi.mock('../services/api', () => ({
+  API_BASE_URL: '/api',
+  getItemIconCacheVersion: () => 0,
   maaApi: {
     getTaskStatus: apiMocks.getTaskStatus,
     getDeviceStats: apiMocks.getDeviceStats,
@@ -43,6 +45,7 @@ vi.mock('../services/api', () => ({
   getTrainingQueue: apiMocks.getTrainingQueue,
   getTodayDrops: apiMocks.getTodayDrops,
   getOpenTodayStages: apiMocks.getOpenTodayStages,
+  getItemIconUrl: (iconId: string) => `/api/maa-assets/items/${iconId}.png`,
 }))
 
 vi.mock('@/state', async (importOriginal) => ({
@@ -786,5 +789,34 @@ describe('Dashboard onboarding', () => {
     await waitForDashboardReady()
 
     expect(getOnboardingDialog()).toBeNull()
+  })
+
+  it('renders operator avatars and drop item icons in dashboard summary cards', async () => {
+    window.localStorage.setItem('onboarding-seen-at', '1')
+    apiMocks.getTrainingQueue.mockResolvedValue({
+      success: true,
+      data: {
+        queue: [
+          { operatorId: 'char_002_amiya', operator: { id: 'char_002_amiya', name: '阿米娅' } },
+        ],
+      },
+    })
+    apiMocks.getTodayDrops.mockResolvedValue({
+      success: true,
+      data: {
+        records: [
+          { stage: 'DS-7', items: [{ name: '凝胶', count: 3, iconId: 'MTL_SL_RMA7012' }] },
+        ],
+      },
+    })
+
+    await renderDashboard()
+
+    const trainingImg = view.container.querySelector<HTMLImageElement>('img.dashboard-summary-avatar')
+    expect(trainingImg?.getAttribute('src')).toContain('char_002_amiya')
+    const dropImg = view.container.querySelector<HTMLImageElement>('img.dashboard-drop-item-icon')
+    expect(dropImg?.getAttribute('src')).toBe('/api/maa-assets/items/MTL_SL_RMA7012.png')
+    expect(view.container.textContent).toContain('凝胶')
+    expect(view.container.textContent).toContain('×3')
   })
 })

@@ -238,7 +238,33 @@ func (s *Service) GetTodayDrops() (DropRecordFile, error) {
 		return createEmptyRecord(date), nil
 	}
 	normalizeRecord(rec)
+	s.enrichRecordItems(rec)
 	return *rec, nil
+}
+
+func (s *Service) enrichRecordItems(rec *DropRecordFile) {
+	if s.materials == nil || rec == nil || len(rec.Records) == 0 {
+		return
+	}
+	mats, err := s.materials()
+	if err != nil || len(mats) == 0 {
+		return
+	}
+	for i := range rec.Records {
+		for j := range rec.Records[i].Items {
+			item := rec.Records[i].Items[j]
+			m, ok := mats[item.Name()]
+			if !ok {
+				continue
+			}
+			if !jsval.Truthy(item["iconId"]) && jsval.Truthy(m.IconID) {
+				item["iconId"] = m.IconID
+			}
+			if !jsval.Truthy(item["rarity"]) && jsval.Truthy(m.Rarity) {
+				item["rarity"] = m.Rarity
+			}
+		}
+	}
 }
 
 func (s *Service) GetRecentDrops(days int) ([]DropRecordFile, error) {
