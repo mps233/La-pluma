@@ -369,14 +369,25 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-preview-device-shell { display: flex; flex-direction: column; width: calc(100% - 1.5rem); margin: 0 0.75rem 0.75rem; overflow: hidden; border-radius: var(--app-radius-lg); box-shadow: inset 0 0 0 1px var(--app-border); }
   .dashboard-preview-device-shell.has-frame { box-shadow: 0 0 0 1px var(--app-border-subtle); }
   .dashboard-preview-surface .task-monitor-panel.is-compact .dashboard-preview-device-shell .scrcpy-video-frame { width: 100%; margin: 0; border-radius: 0; box-shadow: none; }
-  .dashboard-preview-nav-bar { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem; align-items: center; width: 100%; height: 2.125rem; flex: none; padding-inline: 0.25rem; border-top: 1px solid var(--app-border-subtle); background: color-mix(in srgb, var(--app-surface-muted) 80%, var(--app-surface-solid)); }
-  .dashboard-preview-nav-keys { grid-column: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; width: min(100%, 14rem); height: 100%; margin-inline: auto; }
-  .dashboard-preview-nav-fullscreen { grid-column: 3; justify-self: end; width: 2.5rem; height: 100%; }
-  .dashboard-preview-nav-btn { display: inline-flex; width: 100%; height: 100%; align-items: center; justify-content: center; border: 0; border-radius: var(--app-radius-pill); background: transparent; color: var(--app-text-muted); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-preview-nav-bar { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem; align-items: center; width: 100%; height: 2.625rem; flex: none; padding: 0.3125rem 0.5rem; border-top: 1px solid color-mix(in srgb, var(--app-border) 78%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--app-surface-muted) 68%, var(--app-surface-solid)) 0%, color-mix(in srgb, var(--app-surface-muted) 92%, var(--app-surface-solid)) 100%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 48%, transparent); }
+  .dark .dashboard-preview-nav-bar { background: linear-gradient(180deg, color-mix(in srgb, var(--app-surface-muted) 74%, var(--app-surface-solid)) 0%, color-mix(in srgb, var(--app-surface-solid) 94%, var(--la-black)) 100%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 7%, transparent); }
+  .dashboard-preview-nav-keys { grid-column: 2; display: inline-grid; grid-template-columns: repeat(3, minmax(2.5rem, 3.35rem)); align-items: center; justify-self: center; height: 1.9375rem; padding: 0.125rem; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-surface-solid) 86%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 76%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-border) 88%, transparent), 0 1px 2px color-mix(in srgb, var(--la-navy-950) 6%, transparent); }
+  .dark .dashboard-preview-nav-keys { background: color-mix(in srgb, var(--la-white) 6%, var(--app-surface-solid)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 10%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--la-white) 9%, transparent), 0 1px 3px color-mix(in srgb, var(--la-black) 26%, transparent); }
+  .dashboard-preview-nav-keys > .dashboard-preview-nav-btn { position: relative; }
+  .dashboard-preview-nav-keys > .dashboard-preview-nav-btn + .dashboard-preview-nav-btn::before { content: ''; position: absolute; top: 24%; bottom: 24%; left: 0; width: 1px; background: color-mix(in srgb, var(--app-border) 78%, transparent); pointer-events: none; transition: opacity var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-preview-nav-keys > .dashboard-preview-nav-btn:hover::before,
+  .dashboard-preview-nav-keys > .dashboard-preview-nav-btn:hover + .dashboard-preview-nav-btn::before,
+  .dashboard-preview-nav-keys > .dashboard-preview-nav-btn:active::before,
+  .dashboard-preview-nav-keys > .dashboard-preview-nav-btn:active + .dashboard-preview-nav-btn::before { opacity: 0; }
+  .dashboard-preview-nav-btn { display: inline-flex; width: 100%; height: 100%; align-items: center; justify-content: center; border: 0; border-radius: var(--app-radius-pill); background: transparent; color: var(--app-text-muted); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard), box-shadow var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-preview-nav-btn.dashboard-preview-nav-fullscreen { grid-column: 3; justify-self: end; width: 2rem; height: 1.9375rem; background: color-mix(in srgb, var(--app-surface-solid) 86%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 76%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-border) 88%, transparent), 0 1px 2px color-mix(in srgb, var(--la-navy-950) 6%, transparent); }
+  .dark .dashboard-preview-nav-btn.dashboard-preview-nav-fullscreen { background: color-mix(in srgb, var(--la-white) 6%, var(--app-surface-solid)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 10%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--la-white) 9%, transparent), 0 1px 3px color-mix(in srgb, var(--la-black) 26%, transparent); }
   @media (hover: hover) {
-    .dashboard-preview-nav-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--app-text) 8%, transparent); color: var(--app-text); }
+    .dashboard-preview-nav-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--app-text) 7%, transparent); color: var(--app-text); }
+    .dashboard-preview-nav-btn.dashboard-preview-nav-fullscreen:hover:not(:disabled) { background: color-mix(in srgb, var(--app-surface-solid) 94%, var(--app-text)); color: var(--app-text); }
+    .dark .dashboard-preview-nav-btn.dashboard-preview-nav-fullscreen:hover:not(:disabled) { background: color-mix(in srgb, var(--la-white) 12%, var(--app-surface-solid)); color: var(--app-text); }
   }
-  .dashboard-preview-nav-btn:active:not(:disabled) { background: color-mix(in srgb, var(--app-text) 12%, transparent); color: var(--app-text); transform: scale(0.94); }
+  .dashboard-preview-nav-btn:active:not(:disabled) { background: color-mix(in srgb, var(--app-text) 12%, transparent); color: var(--app-text); transform: scale(0.92); }
   .dashboard-preview-nav-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--app-focus-ring); }
   .dashboard-preview-nav-error { margin: 0 0.75rem 0.5rem; text-align: center; color: var(--app-danger-text); font-size: var(--app-font-caption); line-height: 1.35; }
   .dashboard-preview-immersive-layer { overflow: hidden; }
@@ -384,6 +395,7 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   @media (orientation: landscape) {
     .dashboard-preview-immersive-stage[data-rotation='0'] { flex-direction: row; }
     .dashboard-preview-immersive-stage[data-rotation='0'] .dashboard-preview-immersive-bar { flex-direction: column; }
+    .dashboard-preview-immersive-stage[data-rotation='0'] .dashboard-preview-immersive-divider { width: 1.25rem; height: 1px; margin: 0.125rem 0; }
   }
   .dashboard-preview-immersive-stage[data-rotation='90'],
   .dashboard-preview-immersive-stage[data-rotation='270'] { position: fixed; top: 50%; left: 50%; width: 100dvh; height: 100vw; flex-direction: row; transform-origin: center; }
@@ -391,16 +403,19 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-preview-immersive-stage[data-rotation='270'] { transform: translate(-50%, -50%) rotate(-90deg); padding: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)); }
   .dashboard-preview-immersive-stage[data-rotation='90'] .dashboard-preview-immersive-bar,
   .dashboard-preview-immersive-stage[data-rotation='270'] .dashboard-preview-immersive-bar { flex-direction: column; }
-  .dashboard-preview-immersive-bar { display: flex; flex: none; align-items: center; justify-content: center; gap: 0.75rem; padding: 0.25rem 0.5rem; }
-  .dashboard-preview-immersive-btn { display: inline-flex; min-width: 2.75rem; min-height: 2.75rem; align-items: center; justify-content: center; border: 1px solid color-mix(in srgb, var(--la-white) 14%, transparent); border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--la-white) 10%, var(--la-black)); color: color-mix(in srgb, var(--la-white) 88%, transparent); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-preview-immersive-stage[data-rotation='90'] .dashboard-preview-immersive-divider,
+  .dashboard-preview-immersive-stage[data-rotation='270'] .dashboard-preview-immersive-divider { width: 1.25rem; height: 1px; margin: 0.125rem 0; }
+  .dashboard-preview-immersive-bar { display: flex; flex: none; align-items: center; justify-content: center; gap: 0.25rem; padding: 0.25rem; border: 1px solid color-mix(in srgb, var(--la-white) 14%, transparent); border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--la-slate-900, #0f172a) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 16%, transparent), 0 10px 28px color-mix(in srgb, var(--la-black) 48%, transparent); }
+  .dashboard-preview-immersive-divider { width: 1px; height: 1.25rem; flex: none; margin: 0 0.125rem; background: color-mix(in srgb, var(--la-white) 16%, transparent); }
+  .dashboard-preview-immersive-btn { display: inline-flex; min-width: 2.5rem; min-height: 2.5rem; align-items: center; justify-content: center; border: 0; border-radius: var(--app-radius-pill); background: transparent; color: color-mix(in srgb, var(--la-white) 86%, transparent); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard); }
   @media (hover: hover) {
-    .dashboard-preview-immersive-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--la-white) 18%, var(--la-black)); color: var(--la-white); }
+    .dashboard-preview-immersive-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--la-white) 14%, transparent); color: var(--la-white); }
   }
-  .dashboard-preview-immersive-btn:active:not(:disabled) { background: color-mix(in srgb, var(--la-white) 24%, var(--la-black)); color: var(--la-white); transform: scale(0.94); }
+  .dashboard-preview-immersive-btn:active:not(:disabled) { background: color-mix(in srgb, var(--la-white) 22%, transparent); color: var(--la-white); transform: scale(0.92); }
   .dashboard-preview-immersive-btn:disabled { cursor: default; opacity: 0.6; }
   .dashboard-preview-immersive-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--app-focus-ring); }
   @media (orientation: landscape) {
-    .dashboard-preview-immersive-bar { flex-direction: column; padding: 0.5rem 0.25rem; }
+    .dashboard-preview-immersive-bar { flex-direction: column; }
   }
   .dashboard-preview-surface .scrcpy-video-frame.is-empty { background: radial-gradient( circle at 50% 42%, color-mix(in srgb, var(--app-accent) 7%, transparent) 0%, transparent 58% ), radial-gradient( color-mix(in srgb, var(--app-text) 8%, transparent) 1px, transparent 1px ), color-mix(in srgb, var(--app-surface-muted) 68%, transparent); background-size: 100% 100%, 20px 20px, 100% 100%; background-position: center, center, center; }
   .dashboard-preview-surface .device-preview-empty-icon { width: 2.625rem; height: 2.625rem; margin-bottom: 0.5rem; border-radius: 50%; background: linear-gradient( 145deg, color-mix(in srgb, var(--la-white) 24%, var(--app-surface-solid)) 0%, color-mix(in srgb, var(--app-surface-muted) 88%, transparent) 100% ); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 42%, transparent), inset 0 0 0 1px var(--app-border), 0 8px 20px color-mix(in srgb, var(--la-navy-950) 10%, transparent); }

@@ -326,7 +326,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                         title={label}
                         onClick={() => triggerNavCommand(keycode, command)}
                       >
-                        <Icon size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                        <Icon size={14} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
                       </button>
                     ))}
                   </div>
@@ -338,7 +338,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       title="全屏"
                       aria-label="全屏"
                     >
-                      <Maximize2 size={14} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                      <Maximize2 size={13.5} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -426,9 +426,10 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                   title={label}
                   onClick={() => triggerNavCommand(keycode, command)}
                 >
-                  <Icon size={17} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                  <Icon size={16} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
                 </button>
               ))}
+              <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
               {isPortraitViewport && (
                 <button
                   type="button"
@@ -437,7 +438,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                   title="旋转画面"
                   aria-label="旋转画面"
                 >
-                  <RotateCw size={16} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                  <RotateCw size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
                 </button>
               )}
               <button
@@ -447,7 +448,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 title="退出全屏"
                 aria-label="退出全屏"
               >
-                <Minimize2 size={16} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                <Minimize2 size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
               </button>
             </div>
           </div>
