@@ -63,13 +63,11 @@ function SummaryCard({ kind, icon, title, actionLabel, onAction, count, countLab
               <div className={`dashboard-summary-number ${count > 0 ? 'is-nonzero' : ''}`}>{count}</div>
               <div className="dashboard-summary-number-label">{countLabel}</div>
             </div>
-            {stateTitle && (
-              <div className="dashboard-summary-copy">
-                <div className="text-sm font-semibold text-primary">{stateTitle}</div>
-              </div>
-            )}
+            <div className="dashboard-summary-copy">
+              {hasFooterList ? footer : stateTitle ? <div className="text-sm font-semibold text-primary">{stateTitle}</div> : null}
+            </div>
           </div>
-          <div className={`dashboard-summary-footer${hasFooterList ? '' : ' is-action'}`}>{footer}</div>
+          {!hasFooterList && <div className="dashboard-summary-footer is-action">{footer}</div>}
         </div>
       </Card>
     </SpringCard>
