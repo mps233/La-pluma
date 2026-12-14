@@ -493,6 +493,9 @@ int main(int argc, const char *argv[]) {
         VTSessionSetProperty(ctx->_vtSession, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
         VTSessionSetProperty(ctx->_vtSession, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel);
         VTSessionSetProperty(ctx->_vtSession, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+        VTSessionSetProperty(ctx->_vtSession, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2);
+        VTSessionSetProperty(ctx->_vtSession, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2);
+        VTSessionSetProperty(ctx->_vtSession, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2);
 
         int maxKeyInterval = maxFPS * 4;
         CFNumberRef numKeyInt = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &maxKeyInterval);
@@ -531,6 +534,8 @@ int main(int argc, const char *argv[]) {
         cfg.scalesToFit = YES;
         cfg.minimumFrameInterval = CMTimeMake(1, maxFPS);
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+        cfg.colorSpaceName = kCGColorSpaceSRGB;
+        cfg.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
         cfg.queueDepth = 3;
         cfg.showsCursor = NO;
         cfg.capturesAudio = NO;
