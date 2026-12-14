@@ -42,7 +42,7 @@ ${TEMPO_CSS}
 [data-glass-popup][data-glass-off]:is([data-starting-style],[data-ending-style]) :is([role=listbox],[role=menu],[data-glass-list]){opacity:0}
 [data-glass-anchor]>:not(canvas){translate:0 var(--glass-sway-y,0px);scale:var(--glass-sway-sx,1) var(--glass-sway-sy,1)}
 [data-glass-hold]{position:absolute;width:0;height:0;opacity:1;pointer-events:none}
-[data-glass-card-shadow]{position:absolute;inset:0;z-index:-2;border-radius:inherit;pointer-events:none;opacity:0;box-shadow:0 20px 48px oklch(0 0 0 / .105),0 3px 10px oklch(0 0 0 / .045)}
+[data-glass-card-shadow]{position:absolute;inset:0;z-index:-2;border-radius:inherit;pointer-events:none;opacity:0;will-change:transform,opacity;box-shadow:0 20px 48px oklch(0 0 0 / .105),0 3px 10px oklch(0 0 0 / .045)}
 [data-glass-popup][data-glass-tone=dark]>[data-glass-card-shadow]{box-shadow:0 22px 55px oklch(0 0 0 / .34)}
 [data-glass-popup][data-glass-off]>[data-glass-card-shadow]{opacity:1!important}
 @keyframes glass-hold{to{opacity:0}}
@@ -129,14 +129,16 @@ function createMorph(matchWidth: boolean) {
     }
     const st = content.style
     const put = (name: string, value: string) => { if (st.getPropertyValue(name) !== value) st.setProperty(name, value) }
-    const items = content.querySelectorAll<HTMLElement>(ITEMS)
-    const count = items.length
-    if (reveal === 0) lastPlace = -1
-    else if (lastPlace < 0 || count !== placed) {
+    if (reveal === 0) {
+      lastPlace = -1
+      placed = -1
+    } else if (lastPlace < 0 || placed < 0) {
+      const items = content.querySelectorAll<HTMLElement>(ITEMS)
+      placed = items.length
       lastPlace = 0
-      placed = count
       for (const el of items) lastPlace = Math.max(lastPlace, parseFloat(el.style.getPropertyValue('--glass-i') || getComputedStyle(el).getPropertyValue('--glass-i')) || 0)
     }
+    const count = Math.max(placed, 0)
     const fade = Math.max(TUNE.itemsFade, 0.01)
     put('--glass-items', (lastPlace < 0 ? reveal : Math.min(reveal, Math.max(lastPlace, count) * TUNE.itemsGap + fade)).toFixed(3))
     put('--glass-out', out.toFixed(3))
@@ -160,8 +162,19 @@ function createMorph(matchWidth: boolean) {
   }
   let listEl: HTMLElement | null = null
   const listOf = () => (listEl?.isConnected && content?.contains(listEl) ? listEl : (listEl = content?.querySelector<HTMLElement>(LIST) ?? null))
-  const panelRect = () => { const c = content?.getBoundingClientRect(); return c && c.width > 2 && c.height > 2 ? c : null }
-  const dirty = () => { if (triggerView) triggerView.dirty = true; if (panelView) panelView.dirty = true; engine?.wake() }
+  let cachedHostRect: DOMRect | null = null
+  let cachedPanelRect: DOMRect | null = null
+  let cachedHostMeta: { w: number; h: number; cl: number; ct: number } | null = null
+  let cachedPanelEdge: { cl: number; ct: number } | null = null
+  const invalidateRects = () => { cachedHostRect = cachedPanelRect = cachedHostMeta = cachedPanelEdge = null }
+  const panelRect = () => {
+    if (moving && cachedPanelRect) return cachedPanelRect
+    const c = content?.getBoundingClientRect()
+    const valid = c && c.width > 2 && c.height > 2 ? c : null
+    if (moving && valid) cachedPanelRect = valid
+    return valid
+  }
+  const dirty = () => { invalidateRects(); if (triggerView) triggerView.dirty = true; if (panelView) panelView.dirty = true; engine?.wake() }
 
   const light = (x?: number, y?: number, gain = 1, inList = false, wide = !inList && !isOpen()) => {
     if (!host) return
@@ -229,10 +242,12 @@ function createMorph(matchWidth: boolean) {
 
   const measure = () => {
     if (!host) return null
-    const r = host.getBoundingClientRect()
+    const r = (moving && cachedHostRect) || host.getBoundingClientRect()
+    const meta = (moving && cachedHostMeta) || { w: host.offsetWidth, h: host.offsetHeight, cl: host.clientLeft, ct: host.clientTop }
+    if (moving) { cachedHostRect = r; cachedHostMeta = meta }
     const sc = Math.max(0.5, Number(swScale.x.toFixed(4)))
     const stretch = { x: triggerView?.pulled?.sx ?? 1, y: triggerView?.pulled?.sy ?? 1 }
-    const a = sc === 1 && stretch.x === 1 && stretch.y === 1 ? r : new DOMRect(r.left + (r.width - host.offsetWidth) / 2, r.top + (r.height - host.offsetHeight) / 2, host.offsetWidth, host.offsetHeight)
+    const a = sc === 1 && stretch.x === 1 && stretch.y === 1 ? r : new DOMRect(r.left + (r.width - meta.w) / 2, r.top + (r.height - meta.h) / 2, meta.w, meta.h)
     if (a.width < 2 || a.height < 2) return null
     glowSmall = smallness(a.width, a.height)
     const sk = lerp(1, Math.min(PRESS_SCALE, maxScale()), clamp(swPress.x, -0.12, 1.15))
@@ -297,7 +312,9 @@ function createMorph(matchWidth: boolean) {
             spill: tune.halo,
           }
         : undefined
-    const edge = { hostLeft: host.clientLeft, hostTop: host.clientTop, left: content?.clientLeft ?? 0, top: content?.clientTop ?? 0 }
+    const pEdge = (moving && cachedPanelEdge) || { cl: content?.clientLeft ?? 0, ct: content?.clientTop ?? 0 }
+    if (moving) cachedPanelEdge = pEdge
+    const edge = { hostLeft: meta.cl, hostTop: meta.ct, left: pEdge.cl, top: pEdge.ct }
     const dpr = window.devicePixelRatio || 1
     const snap = (v: number) => Math.round(v * dpr) / dpr
     const seam = { left: snap(a.left), top: snap(a.top), right: snap(a.right), bottom: snap(a.bottom) }
@@ -323,7 +340,7 @@ function createMorph(matchWidth: boolean) {
     set(listOf(), '--glass-ride-y', `${s.ride.toFixed(2)}px`, '0.00px')
   }
 
-  const lensFor = (box: Box, s: NonNullable<ReturnType<typeof shape>>, page: Page, repaint: () => void, card = 0): Omit<GlassLens, 'left' | 'top'> => ({
+  const lensFor = (box: Box, s: NonNullable<ReturnType<typeof shape>>, page: Page, repaint: () => void, card = 0, maxSkip?: number): Omit<GlassLens, 'left' | 'top'> => ({
     width: box.W,
     height: box.H,
     unit: (s.a.height * s.sc) / DESIGN_HEIGHT,
@@ -349,6 +366,14 @@ function createMorph(matchWidth: boolean) {
     cursorLight: card < 0.5,
     glow: s.lit && (s.blob && !s.parted && s.lit.blob ? { ...s.lit, halo: { around: 'blob' as const, amount: s.out * s.lit.spill } } : s.lit),
     refraction: {
+      maxSkip,
+      unchanged: () => {
+        if (page.stale || page.key === '' || rgbCss(surface) !== page.fill) return false
+        if (!moving && performance.now() - page.at > 120) return false
+        if (Math.abs(box.L - page.left) >= 0.05 || Math.abs(box.T - page.top) >= 0.05) return false
+        if (Math.abs(scrollX - page.sx) >= 0.5 || Math.abs(scrollY - page.sy) >= 0.5) return false
+        return true
+      },
       paint: (back) => {
         const fill = rgbCss(surface)
         const recoloured = fill !== page.fill
@@ -540,13 +565,15 @@ function createMorph(matchWidth: boolean) {
       canvas, ctx, dirty: true, visible: false, choices: false, pull: true, grow: 1,
       step: (dt, still) => {
         const now = isOpen()
+        if (now !== wasOpen) { invalidateRects(); placed = -1 }
         const snap = still || (now !== wasOpen && byKey)
         wasOpen = now
         const morphing = advance(dt, snap)
+        if (!morphing) invalidateRects()
         return stepSwell(dt, snap) || morphing
       },
       lens: (refresh) => {
-        if (refresh) readColours()
+        if (refresh) { invalidateRects(); readColours() }
         const s = shape()
         if (!s) return null
         carry(s)
@@ -559,7 +586,7 @@ function createMorph(matchWidth: boolean) {
         write(canvas, 'scale', kx === 1 && ky === 1 ? '' : kx === ky ? (1 / kx).toFixed(6) : `${(1 / kx).toFixed(6)} ${(1 / ky).toFixed(6)}`)
         const o = SEAM_OVERLAP
         write(canvas, 'clip-path', s.c && panelDrawn && !s.parted ? `inset(${s.seam.top - box.T - o}px ${box.L + box.W - s.seam.right - o}px ${box.T + box.H - s.seam.bottom - o}px ${s.seam.left - box.L - o}px)` : '')
-        return { ...lensFor(box, s, page, dirty, 0), reflection: mirrorOf(box, a.height), blob: s.parted ? undefined : s.blob, left: box.L - a.left - s.edge.hostLeft, top: box.T - a.top - s.edge.hostTop }
+        return { ...lensFor(box, s, page, dirty, 0, 0), reflection: mirrorOf(box, a.height), blob: s.parted ? undefined : s.blob, left: box.L - a.left - s.edge.hostLeft, top: box.T - a.top - s.edge.hostTop }
       },
       drawn: () => { if (!ready) { ready = true; el.dataset.glassReady = '' } },
       lost: () => { ready = false; delete el.dataset.glassReady; view.grow = 1; if (content) content.dataset.glassOff = ''; release() },
@@ -610,6 +637,7 @@ function createMorph(matchWidth: boolean) {
     const ro = new ResizeObserver(dirty)
     ro.observe(el)
     const onScroll = (ev: Event) => {
+      invalidateRects()
       if (!(ev.target instanceof Element)) for (const p of [...pages, panelPage]) if (p) p.scrolled = true
       if (triggerView) triggerView.repaint = true
       if (panelView) panelView.repaint = true
@@ -648,11 +676,12 @@ function createMorph(matchWidth: boolean) {
     const e = getGlassEngine()
     if (!e) { el.dataset.glassOff = ''; return () => {} }
     engine = e; content = el; holdEl = hold
+    invalidateRects(); placed = -1
     const page = (panelPage = newPage())
     const view: GlassView = {
       canvas, ctx, dirty: true, visible: el.hasAttribute('data-open'), choices: false, step: () => moving,
       lens: (refresh) => {
-        if (refresh) readColours()
+        if (refresh) { invalidateRects(); readColours() }
         const s = shape()
         if (!s?.c || (s.t < 0.004 && !isOpen())) { panelDrawn = false; return null }
         const { a, c } = s
@@ -663,8 +692,11 @@ function createMorph(matchWidth: boolean) {
         write(canvas, 'clip-path', s.parted ? '' : `path(evenodd,"M0 0H${box.W}V${box.H}H0Z M${x0} ${y0}H${s.seam.right - L}V${s.seam.bottom - T}H${x0}Z")`)
         if (cardShadow && s.blob) {
           const bx = s.body.cx + s.blob.x, by = s.body.cy + s.blob.y
-          write(cardShadow, 'inset', `${(by - s.blob.hy - c.top - s.edge.top).toFixed(1)}px ${(c.right - bx - s.blob.hx - s.edge.left).toFixed(1)}px ${(c.bottom - by - s.blob.hy - s.edge.top).toFixed(1)}px ${(bx - s.blob.hx - c.left - s.edge.left).toFixed(1)}px`)
-          write(cardShadow, 'border-radius', `${s.blob.r.toFixed(1)}px`)
+          const dx = bx - (c.left + c.width / 2)
+          const dy = by - (c.top + c.height / 2)
+          const sx = Math.max(0.05, (2 * s.blob.hx) / Math.max(c.width, 1))
+          const sy = Math.max(0.05, (2 * s.blob.hy) / Math.max(c.height, 1))
+          write(cardShadow, 'transform', `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${sx.toFixed(4)},${sy.toFixed(4)})`)
           write(cardShadow, 'opacity', s.out.toFixed(3))
         }
         const alone = s.parted && s.blob ? {
@@ -673,7 +705,7 @@ function createMorph(matchWidth: boolean) {
           screenX: s.body.cx + s.blob.x, screenY: s.body.cy + s.blob.y,
         } : {}
         const lightOf = !s.parted && triggerView ? triggerView : undefined
-        return { ...lensFor(box, s, page, dirty, s.parted ? 1 : 0), ...alone, lightOf, left: L - c.left - s.edge.left, top: T - c.top - s.edge.top }
+        return { ...lensFor(box, s, page, dirty, s.parted ? 1 : 0, 1), ...alone, lightOf, left: L - c.left - s.edge.left, top: T - c.top - s.edge.top }
       },
       drawn: () => { if (!panelDrawn) { panelDrawn = true; if (triggerView) triggerView.dirty = true } },
       lost: () => { el.dataset.glassOff = '' },

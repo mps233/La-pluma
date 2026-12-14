@@ -42,6 +42,8 @@ export type GlassLens = {
   outline?: { color: Rgb; alpha: number; width: number }
   refraction?: {
     paint: (back: CanvasRenderingContext2D, front: CanvasRenderingContext2D) => void | boolean
+    unchanged?: () => boolean
+    maxSkip?: number
     refract: number
     magnify: number
     dispersion: number
@@ -372,12 +374,12 @@ vec3 around(vec2 d, float spread) {
   return c.rgb + (1.0 - c.a) * uSurface;
 }
 vec3 frosted(vec2 p, float sigma) {
-  float lod = max(log2(sigma * 0.8 * uUnit) - 0.5, 0.0);
+  float lod = max(log2(sigma * 0.95 * uUnit) - 0.35, 0.0);
   vec3 sum = vec3(0.0);
   float total = 0.0;
-  for (int i = 0; i < 32; i++) {
+  for (int i = 0; i < 16; i++) {
     float f = float(i) + 0.5;
-    float r = sqrt(f / 32.0) * 2.5 * sigma;
+    float r = sqrt(f / 16.0) * 2.5 * sigma;
     float a = f * 2.39996323;
     float w = exp(-0.5 * r * r / (sigma * sigma));
     sum += backdrop(toUv(p + r * vec2(cos(a), sin(a))), lod) * w;
@@ -638,7 +640,11 @@ void main() {
     return;
   }
   float lit = 1.0;
-  if (uBlobShape.y > 0.0) lit = 1.0 - smoothstep(-2.0, 8.0, bodyRect(local - vec2(uBodyX, 0.0), uCorners));
+  float bodyDist = -1e6;
+  if (uBlobShape.y > 0.0) {
+    bodyDist = bodyRect(local - vec2(uBodyX, 0.0), uCorners);
+    lit = 1.0 - smoothstep(-2.0, 8.0, bodyDist);
+  }
   float own = (1.0 - lit) * uBlobLine.z;
   float frostCover = mix(uFrost, uBlobMat.x, own);
   float frostBlur = mix(uFrostBlur, uBlobMat.y, own);
@@ -723,6 +729,10 @@ void main() {
     vec2 at = uCenter + magnified;
     if (frostBlur > 0.0 && dist < frostReach) {
       float deep = frostDeep(dist);
+      if (uBlobLine.z > 0.5 && uFrostBlur <= 0.0 && deep > 0.0) {
+        float ownBand = 4.0 * uFrostPass.y * uDevicePx;
+        deep *= smoothstep(8.0 + 0.5 * ownBand, 8.0 + ownBand, bodyDist);
+      }
       vec3 frost = deep > 0.0 ? frostPicture() : vec3(0.0);
       if (deep < 1.0) frost = mix(frosted(at + bend, frostBlur * mix(1.0, uFrostEdge, pow(bendEdge, 1.3))), frost, deep);
       if (pre) {
@@ -800,15 +810,19 @@ void main() {
   vec2 across = vec2(-dir.y, dir.x) * mirrorShape.z * 0.7;
   bool mirrors = uMirror.x + uMirror.y > 0.0 && into < 1.0;
   float inside = min(uHalf.x, uHalf.y);
-  vec3 seen = vec3(0.0);
-  vec3 under = mirrors ? vec3(0.0) : uSurface;
-  for (int i = 0; i < 3; i++) {
-    float ahead = look * (0.4 + 0.3 * float(i));
-    vec2 at = rimAt + dir * ahead;
-    seen += (around(at, mirrorShape.z) * 0.4 + around(at + across, mirrorShape.z) * 0.3 + around(at - across, mirrorShape.z) * 0.3) * uSeen[i];
-    if (mirrors) {
-      vec2 below = rimAt - dir * min(ahead, inside);
-      under += (around(below, mirrorShape.z) * 0.4 + around(below + across, mirrorShape.z) * 0.3 + around(below - across, mirrorShape.z) * 0.3) * uSeen[i];
+  vec3 seen = uSurface;
+  vec3 under = uSurface;
+  if (uReach > 0.0 && (mirrors || uBounce.y > 0.0 || uBounce.x > 0.0)) {
+    seen = vec3(0.0);
+    if (mirrors) under = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+      float ahead = look * (0.4 + 0.3 * float(i));
+      vec2 at = rimAt + dir * ahead;
+      seen += (around(at, mirrorShape.z) * 0.4 + around(at + across, mirrorShape.z) * 0.3 + around(at - across, mirrorShape.z) * 0.3) * uSeen[i];
+      if (mirrors) {
+        vec2 below = rimAt - dir * min(ahead, inside);
+        under += (around(below, mirrorShape.z) * 0.4 + around(below + across, mirrorShape.z) * 0.3 + around(below - across, mirrorShape.z) * 0.3) * uSeen[i];
+      }
     }
   }
   vec3 lies = abs(under - uSurface);
@@ -964,9 +978,13 @@ function createEngine(): GlassEngine | null {
   const BACK_SKIP = { most: 2 }
   const backSkipOf = (m: GlassLens, dpr: number) => {
     const r = m.refraction
-    if (!r || m.blob?.material || clamp(r.blurMix ?? 1) < 1) return 0
-    const soft = Math.max(0, r.blur ?? 0) * Math.min(1, Math.max(0.05, m.tune?.frostEdge ?? 1)) * dpr
-    return soft > 0 ? clamp(Math.floor(Math.log2(soft * 0.8) - 0.5), 0, BACK_SKIP.most) : 0
+    if (!r || clamp(r.blurMix ?? 1) < 1) return 0
+    if (r.maxSkip === 0) return 0
+    if (m.blob?.material && r.maxSkip === undefined) return 0
+    const blur = m.blob?.material ? Math.max(r.blur ?? 0, m.blob.material.blur) : (r.blur ?? 0)
+    const soft = Math.max(0, blur) * Math.min(1, Math.max(0.05, m.tune?.frostEdge ?? 1)) * dpr
+    const cap = r.maxSkip !== undefined ? Math.min(r.maxSkip, BACK_SKIP.most) : BACK_SKIP.most
+    return soft > 0 ? clamp(Math.floor(Math.log2(soft * 0.8) - 0.5), 0, cap) : 0
   }
   type Painted = { back: Picture; front: Picture; w: number; h: number; skip: number; at: number; held: Part | null }
   const painted = new Map<GlassView, Painted>()
@@ -990,7 +1008,7 @@ function createEngine(): GlassEngine | null {
   gl.uniform1i(gl.getUniformLocation(program, 'uBack'), 0)
   gl.uniform1i(gl.getUniformLocation(program, 'uFront'), 1)
   gl.uniform1i(gl.getUniformLocation(program, 'uAround'), 2)
-  const FROST_PASS = { area: 150_000, sigma: 5, texel: 2.5, most: 3 }
+  const FROST_PASS = { area: 36_000, sigma: 4, texel: 2.0, most: 4 }
   gl.uniform1i(gl.getUniformLocation(program, 'uFrostPic'), 3)
   const frostPassAt = gl.getUniformLocation(program, 'uFrostPass')
   let frostPassHeld = 0
@@ -1461,7 +1479,7 @@ function createEngine(): GlassEngine | null {
   const SHOWN = { pad: 3, most: 0.85 }
   type Shown = { x: number; y: number; w: number; h: number }
   const shownOf = (m: GlassLens, dpr: number, devW: number, devH: number, melted: number, halo: boolean): Shown | null => {
-    if (melted || halo || m.blob || (m.droplet && m.droplet.r > 0) || m.droplets?.length) return null
+    if (melted || (m.droplet && m.droplet.r > 0) || m.droplets?.length) return null
     const unit = m.unit
     const hx = Math.max(m.hx / unit, 0.5)
     const hy = Math.max(m.hy / unit, 0.5)
@@ -1476,13 +1494,37 @@ function createEngine(): GlassEngine | null {
       up = hy + Math.max(0, soft - off, 1.5 * soft - 1.6 * off)
       down = hy + Math.max(0, soft + off, 1.5 * soft + 1.6 * off)
     }
-    const k = unit * dpr
     const cx = (m.cx + m.bodyX) / unit
     const cy = m.cy / unit
-    const x0 = Math.max(0, Math.floor((cx - side) * k) - SHOWN.pad)
-    const x1 = Math.min(devW, Math.ceil((cx + side) * k) + SHOWN.pad)
-    const y0 = Math.max(0, Math.floor((cy - up) * k) - SHOWN.pad)
-    const y1 = Math.min(devH, Math.ceil((cy + down) * k) + SHOWN.pad)
+    let minX = cx - side
+    let maxX = cx + side
+    let minY = cy - up
+    let maxY = cy + down
+    if (m.blob) {
+      const bx = (m.cx + m.blob.x) / unit
+      const by = (m.cy + m.blob.y) / unit
+      const bhx = m.blob.hx / unit
+      const bhy = m.blob.hy / unit
+      const neckPad = Math.max(0, m.blob.k / unit) * 0.5 + 2
+      const shPad = !m.blob.material && m.shadow * m.strength > 0 ? 1.5 * m.shadowSoftness : 0
+      const shDown = !m.blob.material && m.shadow * m.strength > 0 ? Math.max(0, m.shadowSoftness + m.shadowOffset, 1.5 * m.shadowSoftness + 1.6 * m.shadowOffset) : 0
+      minX = Math.min(minX, bx - bhx - Math.max(neckPad, shPad))
+      maxX = Math.max(maxX, bx + bhx + Math.max(neckPad, shPad))
+      minY = Math.min(minY, by - bhy - Math.max(neckPad, shPad))
+      maxY = Math.max(maxY, by + bhy + Math.max(neckPad, shDown))
+    }
+    if (halo) {
+      const haloPad = 84
+      minX -= haloPad
+      maxX += haloPad
+      minY -= haloPad
+      maxY += haloPad
+    }
+    const k = unit * dpr
+    const x0 = Math.max(0, Math.floor(minX * k) - SHOWN.pad)
+    const x1 = Math.min(devW, Math.ceil(maxX * k) + SHOWN.pad)
+    const y0 = Math.max(0, Math.floor(minY * k) - SHOWN.pad)
+    const y1 = Math.min(devH, Math.ceil(maxY * k) + SHOWN.pad)
     if (!(x1 > x0 && y1 > y0)) return null
     return (x1 - x0) * (y1 - y0) < SHOWN.most * devW * devH ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
   }
@@ -1526,7 +1568,7 @@ function createEngine(): GlassEngine | null {
       const now = performance.now()
       const sized = p.w === devW && p.h === devH && p.skip === skip
       const held = holds(p.held, part)
-      fresh = !repaint && sized && held && now - p.at < REPAINT_EVERY
+      fresh = sized && held && ((!repaint && now - p.at < REPAINT_EVERY) || r.unchanged?.() === true)
       if (!fresh) {
         const bw = skip ? Math.max(2, Math.ceil(devW / 2 ** skip)) : devW
         const bh = skip ? Math.max(2, Math.ceil(devH / 2 ** skip)) : devH
@@ -1760,8 +1802,11 @@ function createEngine(): GlassEngine | null {
     if (picture) upload(picture.pic, around.canvas, true)
     else gl.bindTexture(gl.TEXTURE_2D, (f && mirrored.get(v)?.pic.tex) || blank.back)
     send()
-    const sigma = r && !blob?.material ? Math.max(0, r.blur ?? 0) * Math.min(1, Math.max(0.05, k.frostEdge ?? 1)) * dpr : 0
-    const texel = sigma >= FROST_PASS.sigma && 4 * m.hx * m.hy * dpr * dpr >= FROST_PASS.area ? Math.min(FROST_PASS.most, Math.floor(sigma / FROST_PASS.texel)) : 0
+    const rSigma = r ? Math.max(0, r.blur ?? 0) * Math.min(1, Math.max(0.05, k.frostEdge ?? 1)) * dpr : 0
+    const bSigma = r && blob?.material ? Math.max(0, blob.material.blur) * dpr : 0
+    const sigma = Math.max(rSigma, bSigma)
+    const glassArea = (4 * m.hx * m.hy + (blob ? 4 * blob.hx * blob.hy : 0)) * dpr * dpr
+    const texel = sigma >= FROST_PASS.sigma && glassArea >= FROST_PASS.area ? Math.min(FROST_PASS.most, Math.floor(sigma / FROST_PASS.texel)) : 0
     const fw = texel >= 2 ? Math.ceil(devW / texel) + 1 : 0
     const fh = texel >= 2 ? Math.ceil(devH / texel) + 1 : 0
     if (texel >= 2 && frostRoom(fw, fh)) {
