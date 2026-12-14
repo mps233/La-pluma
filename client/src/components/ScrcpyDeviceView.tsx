@@ -439,12 +439,17 @@ export default function ScrcpyDeviceView({
           className="dashboard-preview-immersive-layer fixed inset-0 z-[9999] bg-black outline-none"
         >
           <div className="dashboard-preview-immersive-stage" data-rotation={String(effectiveRotation)}>
-            <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
-              <video ref={immersiveVideoRef} data-video-rotation={effectiveRotation || undefined} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none transform-gpu" {...videoInputProps} />
-              {immersivePoster && (
-                <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
-              )}
-              {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中</div>}
+            <div className="dashboard-preview-immersive-viewport">
+              <div
+                className="dashboard-preview-immersive-frame"
+                style={{ '--immersive-aspect': String((webrtc.stats?.width && webrtc.stats?.height) ? webrtc.stats.width / webrtc.stats.height : 16 / 9) } as CSSProperties}
+              >
+                <video ref={immersiveVideoRef} data-video-rotation={effectiveRotation || undefined} aria-label="模拟器沉浸画面" className="h-full w-full object-contain touch-none select-none transform-gpu" {...videoInputProps} />
+                {immersivePoster && (
+                  <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                )}
+                {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中</div>}
+              </div>
             </div>
             <div className="dashboard-preview-immersive-bar flex shrink-0 items-center justify-center gap-2" role="toolbar" aria-label="沉浸预览控制">
               <DeviceNavButtons connected={webrtc.status === 'connected'} automationAvailable={automationAvailable} unavailableMsg={automationUnavailableMessage} immersive onCommand={sendDeviceCommand} />

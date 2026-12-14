@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AndroidNavBack, AndroidNavHome, AndroidNavRecents, Maximize2, Minimize2, Play, Radio, RotateCw, Smartphone } from '@/icons'
 import { SmoothPanel } from './common'
@@ -42,6 +42,10 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   const [immersiveMode, setImmersiveMode] = useState(false)
   const [immersiveRotation, setImmersiveRotation] = useState<'auto' | 0 | 90 | 270>('auto')
   const [immersivePoster, setImmersivePoster] = useState<string | null>(null)
+  const [immersiveAspect, setImmersiveAspect] = useState(16 / 9)
+  const syncImmersiveAspect = useCallback((el: HTMLVideoElement | null) => {
+    if (el && el.videoWidth > 0 && el.videoHeight > 0) setImmersiveAspect(el.videoWidth / el.videoHeight)
+  }, [])
   const pendingKeycodeRef = useRef<number | null>(null)
   const cmdErrTimerRef = useRef<number | null>(null)
   const snapRefreshTimerRef = useRef<number | null>(null)
@@ -75,6 +79,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
 
   const openImmersive = () => {
     if (!hasFrame) return
+    syncImmersiveAspect(videoRef.current)
     const transitionPoster = captureLastFrame?.(videoRef.current) || captureVideoFrame(videoRef.current) || lastFramePoster || null
     setImmersivePoster(transitionPoster)
     setImmersiveRotation('auto')
@@ -380,41 +385,45 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
           className="dashboard-preview-immersive-layer fixed inset-0 z-[9999] bg-black outline-none"
         >
           <div className="dashboard-preview-immersive-stage" data-rotation={String(effectiveRotation)}>
-            <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
-              <video
-                ref={immersiveVideoRef}
-                autoPlay
-                muted
-                playsInline
-                disablePictureInPicture
-                data-video-rotation={effectiveRotation || undefined}
-                aria-label={showLivePreview ? '模拟器沉浸画面' : undefined}
-                aria-hidden={showLivePreview ? undefined : 'true'}
-                aria-disabled={!showLivePreview || !inputReady ? true : undefined}
-                className={`h-full w-full bg-black object-contain transform-gpu ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
-                onPointerDown={previewInput.onPointerDown}
-                onPointerMove={previewInput.onPointerMove}
-                onWheel={previewInput.onWheel}
-                onPointerUp={previewInput.onPointerUp}
-                onPointerCancel={previewInput.onPointerCancel}
-                onLostPointerCapture={previewInput.onLostPointerCapture}
-              />
-              {showLivePreview && immersivePoster && (
-                <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
-              )}
-              {!showLivePreview && posterImage && (
-                <img src={posterImage} alt="模拟器沉浸快照" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
-              )}
-              {mode === 'live' && showLivePreview && !inputReady && (
-                <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
-                  触控连接中
-                </div>
-              )}
-              {commandError && (
-                <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-[var(--app-danger-text)]" role="alert" aria-live="polite">
-                  {commandError}
-                </div>
-              )}
+            <div className="dashboard-preview-immersive-viewport">
+              <div className="dashboard-preview-immersive-frame" style={{ '--immersive-aspect': String(immersiveAspect) } as CSSProperties}>
+                <video
+                  ref={immersiveVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  disablePictureInPicture
+                  data-video-rotation={effectiveRotation || undefined}
+                  aria-label={showLivePreview ? '模拟器沉浸画面' : undefined}
+                  aria-hidden={showLivePreview ? undefined : 'true'}
+                  aria-disabled={!showLivePreview || !inputReady ? true : undefined}
+                  className={`h-full w-full bg-black object-contain transform-gpu ${showLivePreview ? 'opacity-100 touch-none select-none' : 'pointer-events-none opacity-0'}`}
+                  onLoadedMetadata={e => syncImmersiveAspect(e.currentTarget)}
+                  onResize={e => syncImmersiveAspect(e.currentTarget)}
+                  onPointerDown={previewInput.onPointerDown}
+                  onPointerMove={previewInput.onPointerMove}
+                  onWheel={previewInput.onWheel}
+                  onPointerUp={previewInput.onPointerUp}
+                  onPointerCancel={previewInput.onPointerCancel}
+                  onLostPointerCapture={previewInput.onLostPointerCapture}
+                />
+                {showLivePreview && immersivePoster && (
+                  <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                )}
+                {!showLivePreview && posterImage && (
+                  <img src={posterImage} alt="模拟器沉浸快照" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                )}
+                {mode === 'live' && showLivePreview && !inputReady && (
+                  <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
+                    触控连接中
+                  </div>
+                )}
+                {commandError && (
+                  <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-[var(--app-danger-text)]" role="alert" aria-live="polite">
+                    {commandError}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="dashboard-preview-immersive-bar" role="toolbar" aria-label="沉浸预览控制">
               {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
