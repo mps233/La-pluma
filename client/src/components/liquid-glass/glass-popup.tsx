@@ -143,7 +143,7 @@ function createMorph(matchWidth: boolean) {
     put('--glass-gap', String(TUNE.itemsGap))
     put('--glass-fade', String(fade))
     const arriving = (!!goal || fixed !== undefined) && reveal < count * TUNE.itemsGap + TUNE.itemsFade
-    if (arriving !== 'glassArriving' in content.dataset) {
+    if (arriving !== ('glassArriving' in content.dataset)) {
       if (arriving) content.dataset.glassArriving = ''
       else delete content.dataset.glassArriving
     }

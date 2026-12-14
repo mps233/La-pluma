@@ -1827,7 +1827,7 @@ function createEngine(): GlassEngine | null {
     && Math.abs(pointer.y - b.cy) <= b.hy + POINTER_PROXIMITY_PAD
   const isHiddenActivity = (v: GlassView) => {
     const h = hostOf(v)
-    return Boolean(h && h.offsetParent === null && h.closest('.la-pluma-content') !== null)
+    return Boolean(h && h.offsetParent === null && h.getClientRects().length === 0 && h.closest('.la-pluma-content') !== null)
   }
   let raf = 0
   let last = 0
