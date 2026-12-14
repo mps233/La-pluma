@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessageOr } from '../utils/errorMessage'
 import { Bell, Save, Send } from '@/icons'
-import { cloneNotificationConfig, maaApi, notificationsApi, type NotificationConfig, type TelegramConfig } from '@/services/api'
+import { cloneNotificationConfig, maaApi, notificationsApi, type NotificationConfig, type TelegramConfig, type WebhookConfig } from '@/services/api'
 import { CjkText, Button, Input, Switch } from './common'
 import SmoothCollapse from './common/SmoothCollapse'
 import { SpringReflow } from '@/components/motion'
@@ -9,7 +9,7 @@ import { SpringReflow } from '@/components/motion'
 export default function NotificationSettings() {
   const [config, setConfig] = useState<NotificationConfig>(() => cloneNotificationConfig())
   const [loading, setLoading] = useState(true)
-  const [testing, setTesting] = useState(false)
+  const [testingChannel, setTestingChannel] = useState<'telegram' | 'webhook' | null>(null)
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -21,7 +21,7 @@ export default function NotificationSettings() {
   useEffect(() => {
     const rev = ++actRevRef.current
     mountedRef.current = true
-    setSaving(false); setTesting(false)
+    setSaving(false); setTestingChannel(null)
     return () => {
       if (actRevRef.current === rev) actRevRef.current += 1
       mountedRef.current = false
@@ -37,7 +37,7 @@ export default function NotificationSettings() {
       const res = await notificationsApi.getConfig(force)
       if (!res.success) throw new Error(maaApi.getErrorMessage(res, '加载通知配置失败'))
       if (mountedRef.current && rev === actRevRef.current && draftRevRef.current === commitRevRef.current) {
-        setConfig(res.data ?? cloneNotificationConfig())
+        setConfig(cloneNotificationConfig(res.data))
       }
     } catch (e) {
       if (mountedRef.current && rev === actRevRef.current) setLoadError(getErrorMessageOr(e, '加载通知配置失败'))
@@ -50,6 +50,7 @@ export default function NotificationSettings() {
 
   const updateConfig = (updater: (cur: NotificationConfig) => NotificationConfig) => { draftRevRef.current += 1; setNotice(null); setConfig(updater) }
   const updateTelegram = (patch: Partial<TelegramConfig>) => updateConfig(c => ({ ...c, channels: { ...c.channels, telegram: { ...c.channels.telegram, ...patch } } }))
+  const updateWebhook = (patch: Partial<WebhookConfig>) => updateConfig(c => ({ ...c, channels: { ...c.channels, webhook: { ...c.channels.webhook, ...patch } } }))
 
   const saveConfig = async () => {
     const ctrl = new AbortController(), snap = cloneNotificationConfig(config), rev = draftRevRef.current
@@ -67,24 +68,30 @@ export default function NotificationSettings() {
     }
   }
 
-  const testNotification = async () => {
-    const ctrl = new AbortController(), snap = { ...config.channels.telegram }
+  const testChannel = async (channel: 'telegram' | 'webhook') => {
+    const ctrl = new AbortController()
+    const snap = channel === 'telegram' ? { ...config.channels.telegram } : { ...config.channels.webhook }
     testAbortRef.current?.abort(); testAbortRef.current = ctrl
-    setTesting(true); setNotice(null)
+    setTestingChannel(channel); setNotice(null)
     try {
-      const data = await notificationsApi.testChannel('telegram', snap, ctrl.signal)
+      const data = await notificationsApi.testChannel(channel, snap, ctrl.signal)
       if (ctrl.signal.aborted || !mountedRef.current || testAbortRef.current !== ctrl) return
       setNotice(data.success ? { type: 'success', text: data.message || '测试通知已发送' } : { type: 'error', text: maaApi.getErrorMessage(data, '测试通知失败') })
     } catch (e) {
       if (!ctrl.signal.aborted && mountedRef.current && testAbortRef.current === ctrl) setNotice({ type: 'error', text: getErrorMessageOr(e, '测试通知失败') })
     } finally {
-      if (testAbortRef.current === ctrl) { testAbortRef.current = null; if (mountedRef.current) setTesting(false) }
+      if (testAbortRef.current === ctrl) { testAbortRef.current = null; if (mountedRef.current) setTestingChannel(null) }
     }
   }
 
   const telegram = config.channels.telegram
+  const webhook = config.channels.webhook
+  const testing = testingChannel !== null
   const locked = loading || saving || Boolean(loadError)
-  const canTest = telegram.enabled && Boolean(telegram.botToken && telegram.chatId)
+  const canTestTelegram = telegram.enabled && Boolean(telegram.botToken.trim() && telegram.chatId.trim())
+  const canTestWebhook = webhook.enabled && Boolean(webhook.url.trim())
+  const primaryTestChannel: 'telegram' | 'webhook' = canTestTelegram ? 'telegram' : 'webhook'
+  const canPrimaryTest = canTestTelegram || canTestWebhook
 
   return (
     <section className="automation-notification-panel">
@@ -126,8 +133,33 @@ export default function NotificationSettings() {
             )}
           </SmoothCollapse>
 
+          <div className="automation-notification-channel-heading mt-3 border-t border-[var(--app-border)] pt-3">
+            <strong>Webhook</strong>
+            <Switch checked={webhook.enabled} onChange={enabled => updateWebhook({ enabled })} disabled={locked} label="Webhook 通知" className="automation-section-switch" />
+          </div>
+
+          <SmoothCollapse open={webhook.enabled}>
+            {webhook.enabled && (
+              <div className="automation-notification-details pt-1">
+                {([
+                  ['Webhook URL', 'url', 'https://...', '清空 Webhook URL'],
+                  ['密钥 / Token', 'secret', 'Bearer Token 或 whsec_ 签名密钥（可选）', '清空密钥'],
+                ] as const).map(([label, key, placeholder, clearLabel]) => (
+                  <Input
+                    key={key} label={label} type="text" value={webhook[key]} onChange={next => updateWebhook({ [key]: next })}
+                    placeholder={placeholder} clearLabel={clearLabel} disabled={locked}
+                    autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} className="automation-notification-field"
+                  />
+                ))}
+                {canTestTelegram && canTestWebhook && (
+                  <Button variant="secondary" icon={<Send size={14} aria-hidden="true" />} onClick={() => void testChannel('webhook')} disabled={locked || testing} loading={testingChannel === 'webhook'} loadingText="发送中">测试 Webhook</Button>
+                )}
+              </div>
+            )}
+          </SmoothCollapse>
+
           <div className="automation-notification-buttons">
-            <Button variant="secondary" icon={<Send size={14} aria-hidden="true" />} onClick={testNotification} disabled={locked || testing || !canTest} loading={loading || testing} loadingText={loading ? '加载中' : '发送中'}>测试</Button>
+            <Button variant="secondary" icon={<Send size={14} aria-hidden="true" />} onClick={() => void testChannel(primaryTestChannel)} disabled={locked || testing || !canPrimaryTest} loading={loading || testingChannel === primaryTestChannel} loadingText={loading ? '加载中' : '发送中'}>测试</Button>
             <Button variant="primary" icon={<Save size={14} aria-hidden="true" />} onClick={saveConfig} disabled={locked || testing} loading={loading || saving} loadingText={loading ? '加载中' : '保存中'}>保存</Button>
           </div>
         </SpringReflow>

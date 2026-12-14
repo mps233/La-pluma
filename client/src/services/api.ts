@@ -112,7 +112,8 @@ export interface ManualCopilotSetResult {
 export interface LogFileContentData { content: string; totalLines?: number; returnedLines?: number }
 export interface CopilotSetInfo { id: string; name: string; stages: string[] }
 export interface TelegramConfig { enabled: boolean; botToken: string; chatId: string }
-export interface NotificationConfig { enabled: boolean; channels: { telegram: TelegramConfig } }
+export interface WebhookConfig { enabled: boolean; url: string; secret: string }
+export interface NotificationConfig { enabled: boolean; channels: { telegram: TelegramConfig; webhook: WebhookConfig } }
 export interface TrainingQueueResponse { queue: TrainingQueueItem[]; settings: TrainingSettings; lastUpdated?: string }
 export interface OperatorListData { operators: TrainingOperator[]; count?: number }
 export interface ApplyTrainingPlanResult { success?: boolean; stageCount: number; totalStages?: number; hasFallback?: boolean }
@@ -326,14 +327,25 @@ export const getTodayDrops = () => get('/agent/drops/today')
 export const getDropStatistics = (days = 7) => get<DropStatistics>(`/agent/drops/statistics?days=${days}`)
 export const getOpenTodayStages = () => get('/agent/stages/open-today')
 
-const emptyNotificationConfig: NotificationConfig = { enabled: false, channels: { telegram: { enabled: false, botToken: '', chatId: '' } } }
-export const cloneNotificationConfig = (config: NotificationConfig = emptyNotificationConfig): NotificationConfig => ({
+const emptyNotificationConfig: NotificationConfig = {
+  enabled: false,
+  channels: {
+    telegram: { enabled: false, botToken: '', chatId: '' },
+    webhook: { enabled: false, url: '', secret: '' },
+  },
+}
+export const cloneNotificationConfig = (config: Partial<NotificationConfig> = emptyNotificationConfig): NotificationConfig => ({
   enabled: Boolean(config?.enabled),
   channels: {
     telegram: {
       enabled: Boolean(config?.channels?.telegram?.enabled),
       botToken: config?.channels?.telegram?.botToken || '',
       chatId: config?.channels?.telegram?.chatId || '',
+    },
+    webhook: {
+      enabled: Boolean(config?.channels?.webhook?.enabled),
+      url: config?.channels?.webhook?.url || '',
+      secret: config?.channels?.webhook?.secret || '',
     },
   },
 })
@@ -358,7 +370,7 @@ export const notificationsApi = {
     if (result.success) cachedNotificationConfig = cloneNotificationConfig(config)
     return result
   },
-  testChannel: (channel: string, config: TelegramConfig, signal?: AbortSignal) =>
+  testChannel: (channel: string, config: TelegramConfig | WebhookConfig, signal?: AbortSignal) =>
     post('/agent/actions/test-notification-channel', { channel, config }, signal),
 }
 

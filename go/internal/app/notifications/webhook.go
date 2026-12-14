@@ -1,0 +1,160 @@
+package notifications
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
+)
+
+type webhookChannel struct {
+	config ChannelConfig
+	http   *http.Client
+	now    func() time.Time
+}
+
+func (c *webhookChannel) endpoint() string {
+	if c.config == nil || !jsval.Truthy(c.config["url"]) {
+		return ""
+	}
+	return strings.TrimSpace(jsval.StringJSON(c.config["url"]))
+}
+
+func (c *webhookChannel) secret() string {
+	if c.config == nil || !jsval.Truthy(c.config["secret"]) {
+		return ""
+	}
+	return strings.TrimSpace(jsval.StringJSON(c.config["secret"]))
+}
+
+func (c *webhookChannel) CanSendImage() bool { return false }
+
+func validateWebhookURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, apperrors.Validation("AGENT_NOTIFICATION_WEBHOOK_URL_INVALID", "Webhook URL 必须是有效的 http 或 https 地址", map[string]any{"channel": "webhook"})
+	}
+	return u, nil
+}
+
+func signStandardWebhook(secret, webhookID, timestamp string, body []byte) string {
+	rawSecret := strings.TrimPrefix(secret, "whsec_")
+	key, err := base64.StdEncoding.DecodeString(rawSecret)
+	if err != nil || len(key) == 0 {
+		key = []byte(rawSecret)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(webhookID))
+	mac.Write([]byte("."))
+	mac.Write([]byte(timestamp))
+	mac.Write([]byte("."))
+	mac.Write(body)
+	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func stripBearerPrefix(secret string) string {
+	trimmed := strings.TrimSpace(secret)
+	if len(trimmed) >= 14 && strings.EqualFold(trimmed[:14], "Authorization:") {
+		trimmed = strings.TrimSpace(trimmed[14:])
+	}
+	if len(trimmed) >= 7 && strings.EqualFold(trimmed[:7], "Bearer ") {
+		return strings.TrimSpace(trimmed[7:])
+	}
+	return trimmed
+}
+
+func (c *webhookChannel) Send(ctx context.Context, msg Message) (map[string]any, error) {
+	rawURL := c.endpoint()
+	if rawURL == "" {
+		return nil, apperrors.Validation("AGENT_NOTIFICATION_WEBHOOK_INCOMPLETE", "Webhook URL 未配置", map[string]any{"channel": "webhook"})
+	}
+	if _, err := validateWebhookURL(rawURL); err != nil {
+		return nil, err
+	}
+
+	now := c.now()
+	level := strings.TrimSpace(msg.Level)
+	if level == "" {
+		level = "info"
+	}
+	payload := map[string]any{
+		"source":    "la-pluma",
+		"event":     "notification",
+		"title":     msg.Title,
+		"content":   msg.Content,
+		"level":     level,
+		"context":   FormatTelegramMessage(msg.Title, msg.Content, level, msg.Data, now),
+		"timestamp": now.UTC().Format(time.RFC3339),
+	}
+	if len(msg.Data) > 0 {
+		payload["data"] = msg.Data
+	}
+
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, apperrors.WithStatus("AGENT_NOTIFICATION_SEND_FAILED", "Webhook 请求序列化失败", http.StatusInternalServerError, false, map[string]any{"channel": "webhook"})
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, apperrors.WithStatus("AGENT_NOTIFICATION_SEND_FAILED", "Webhook 请求创建失败: "+safeTransportError(err), http.StatusBadGateway, true, map[string]any{"channel": "webhook"})
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "La-Pluma-Webhook/1.0")
+
+	if secret := c.secret(); secret != "" {
+		if strings.HasPrefix(secret, "whsec_") {
+			webhookID := fmt.Sprintf("msg_%d", now.UnixNano())
+			timestamp := strconv.FormatInt(now.Unix(), 10)
+			req.Header.Set("webhook-id", webhookID)
+			req.Header.Set("webhook-timestamp", timestamp)
+			req.Header.Set("webhook-signature", signStandardWebhook(secret, webhookID, timestamp, bodyBytes))
+		} else if token := stripBearerPrefix(secret); token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, apperrors.WithStatus("AGENT_NOTIFICATION_SEND_FAILED", "Webhook 发送失败: "+safeTransportError(err), http.StatusBadGateway, true, map[string]any{"channel": "webhook"})
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		detail := strings.TrimSpace(string(respBody))
+		if len(detail) > 200 {
+			detail = detail[:200]
+		}
+		errText := fmt.Sprintf("Webhook 返回状态码 %d", resp.StatusCode)
+		if detail != "" {
+			errText += ": " + detail
+		}
+		return nil, apperrors.WithStatus("AGENT_NOTIFICATION_SEND_FAILED", errText, http.StatusBadGateway, true, map[string]any{"channel": "webhook", "statusCode": resp.StatusCode})
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal(respBody, &parsed); err != nil || parsed == nil {
+		parsed = map[string]any{"ok": true, "statusCode": resp.StatusCode}
+	}
+	return parsed, nil
+}
+
+func (c *webhookChannel) Test(ctx context.Context) TestResult {
+	if _, err := c.Send(ctx, Message{Title: "测试通知", Content: "La Pluma Webhook 通知测试成功！", Level: "info"}); err != nil {
+		return TestResult{Success: false, Message: errMessage(err)}
+	}
+	return TestResult{Success: true, Message: "Webhook 测试消息已发送"}
+}

@@ -1,0 +1,135 @@
+package notifications
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mps233/la-pluma/go/internal/config"
+)
+
+func TestWebhookChannelBearerAuthAndPayload(t *testing.T) {
+	var gotAuth, gotContentType string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotContentType = r.Header.Get("Content-Type")
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer srv.Close()
+
+	fixedNow := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	svc := New(Options{
+		Paths:      config.Paths{DataDir: t.TempDir()},
+		HTTPClient: srv.Client(),
+		Now:        func() time.Time { return fixedNow },
+	})
+	svc.SetConfig(Config{
+		Enabled: true,
+		Channels: map[string]ChannelConfig{
+			"webhook": {"enabled": true, "url": " " + srv.URL + "\n", "secret": "Bearer crsr_test_token\n"},
+		},
+	})
+
+	res := svc.Send(context.Background(), Message{
+		Title:   "日常任务完成",
+		Content: "理智作战完成",
+		Level:   "success",
+		Data:    map[string]any{"总任务": 3},
+	})
+	if !res.Success {
+		t.Fatalf("Send failed: %+v", res)
+	}
+	if gotAuth != "Bearer crsr_test_token" {
+		t.Fatalf("Authorization = %q, want Bearer crsr_test_token", gotAuth)
+	}
+	if gotContentType != "application/json" {
+		t.Fatalf("Content-Type = %q", gotContentType)
+	}
+	if gotBody["source"] != "la-pluma" || gotBody["title"] != "日常任务完成" || gotBody["level"] != "success" {
+		t.Fatalf("unexpected payload: %#v", gotBody)
+	}
+	ctxText, _ := gotBody["context"].(string)
+	if !strings.Contains(ctxText, "日常任务完成") || !strings.Contains(ctxText, "理智作战完成") {
+		t.Fatalf("unexpected context text: %q", ctxText)
+	}
+}
+
+func TestWebhookChannelStandardWebhookSignature(t *testing.T) {
+	rawKey := []byte("super-secret-signing-key-32bytes")
+	secret := "whsec_" + base64.StdEncoding.EncodeToString(rawKey)
+
+	var gotID, gotTS, gotSig, gotAuth string
+	var gotRaw []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotID = r.Header.Get("webhook-id")
+		gotTS = r.Header.Get("webhook-timestamp")
+		gotSig = r.Header.Get("webhook-signature")
+		gotAuth = r.Header.Get("Authorization")
+		gotRaw, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	fixedNow := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	svc := New(Options{
+		Paths:      config.Paths{DataDir: t.TempDir()},
+		HTTPClient: srv.Client(),
+		Now:        func() time.Time { return fixedNow },
+	})
+
+	result, err := svc.TestChannel(context.Background(), "webhook", ChannelConfig{
+		"enabled": true,
+		"url":     srv.URL,
+		"secret":  secret,
+	})
+	if err != nil || !result.Success {
+		t.Fatalf("TestChannel = (%+v, %v)", result, err)
+	}
+	if gotAuth != "" {
+		t.Fatalf("expected no Authorization header for whsec_, got %q", gotAuth)
+	}
+	if !strings.HasPrefix(gotID, "msg_") || gotTS != "1797242400" {
+		t.Fatalf("unexpected webhook headers id=%q ts=%q", gotID, gotTS)
+	}
+	wantSig := signStandardWebhook(secret, gotID, gotTS, gotRaw)
+	if gotSig != wantSig || !strings.HasPrefix(gotSig, "v1,") {
+		t.Fatalf("signature = %q, want %q", gotSig, wantSig)
+	}
+}
+
+func TestWebhookValidationAndErrorStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	svc := New(Options{Paths: config.Paths{DataDir: t.TempDir()}, HTTPClient: srv.Client()})
+	if err := svc.Validate(Config{
+		Enabled:  true,
+		Channels: map[string]ChannelConfig{"webhook": {"enabled": true, "url": "ftp://example.com/hook", "secret": ""}},
+	}); err == nil {
+		t.Fatalf("expected validation error for non-http webhook url")
+	}
+
+	res, err := svc.TestChannel(context.Background(), "webhook", ChannelConfig{
+		"enabled": true,
+		"url":     srv.URL,
+		"secret":  "",
+	})
+	if err != nil {
+		t.Fatalf("unexpected transport error: %v", err)
+	}
+	if res.Success || !strings.Contains(res.Message, "401") {
+		t.Fatalf("expected 401 failure result, got %+v", res)
+	}
+}

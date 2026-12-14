@@ -262,4 +262,37 @@ describe('NotificationSettings Activity lifecycle', () => {
 
     await act(async () => testRequest.resolve({ success: true, message: '已发送' }))
   })
+
+  it('configures and tests the webhook channel alongside telegram', async () => {
+    const user = userEvent.setup()
+    mocks.fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('test-notification-channel') && init?.method === 'POST') {
+        return Promise.resolve({ success: true, message: 'Webhook 测试消息已发送' })
+      }
+      if (init?.method === 'POST') {
+        return Promise.resolve({ success: true, message: '通知配置已保存' })
+      }
+      return Promise.resolve({ success: true, data: loadedConfig })
+    })
+
+    await renderVisible()
+    const webhookSwitch = await screen.findByRole('switch', { name: 'Webhook 通知' })
+    await user.click(webhookSwitch)
+
+    const urlInput = screen.getByPlaceholderText('https://...') as HTMLInputElement
+    const secretInput = screen.getByPlaceholderText('Bearer Token 或 whsec_ 签名密钥（可选）') as HTMLInputElement
+    await user.type(urlInput, 'https://hooks.example.test/automation')
+    await user.type(secretInput, 'crsr_demo_secret')
+
+    await user.click(screen.getByRole('button', { name: '测试 Webhook' }))
+    await waitFor(() => {
+      const call = mocks.fetchWithAuth.mock.calls.find(([url]) => String(url).includes('test-notification-channel'))
+      expect(call).toBeDefined()
+      const payload = JSON.parse(String((call?.[1] as RequestInit | undefined)?.body || '{}'))
+      expect(payload).toEqual({
+        channel: 'webhook',
+        config: { enabled: true, url: 'https://hooks.example.test/automation', secret: 'crsr_demo_secret' },
+      })
+    })
+  })
 })

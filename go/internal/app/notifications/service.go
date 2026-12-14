@@ -38,8 +38,11 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		Enabled:  false,
-		Channels: map[string]ChannelConfig{"telegram": {"enabled": false, "botToken": "", "chatId": ""}},
+		Enabled: false,
+		Channels: map[string]ChannelConfig{
+			"telegram": {"enabled": false, "botToken": "", "chatId": ""},
+			"webhook":  {"enabled": false, "url": "", "secret": ""},
+		},
 	}
 }
 
@@ -61,15 +64,16 @@ type Options struct {
 }
 
 type Service struct {
-	mu       sync.RWMutex
-	paths    config.Paths
-	config   Config
-	logger   *slog.Logger
-	client   *telegramClient
-	now      func() time.Time
-	sleep    func(ctx context.Context, duration time.Duration) error
-	channels map[string]ChannelFactory
-	order    []string
+	mu         sync.RWMutex
+	paths      config.Paths
+	config     Config
+	logger     *slog.Logger
+	httpClient *http.Client
+	client     *telegramClient
+	now        func() time.Time
+	sleep      func(ctx context.Context, duration time.Duration) error
+	channels   map[string]ChannelFactory
+	order      []string
 }
 
 func New(options Options) *Service {
@@ -91,11 +95,15 @@ func New(options Options) *Service {
 	}
 	s := &Service{
 		paths: options.Paths, config: DefaultConfig(), logger: logger,
-		client: newTelegramClient(httpClient, baseURL), now: now, sleep: sleep,
+		httpClient: httpClient,
+		client:     newTelegramClient(httpClient, baseURL), now: now, sleep: sleep,
 		channels: make(map[string]ChannelFactory),
 	}
 	s.RegisterChannel("telegram", func(cfg ChannelConfig) Channel {
 		return &telegramChannel{config: cfg, client: s.client, now: s.now, sleep: s.sleep, logger: s.logger}
+	})
+	s.RegisterChannel("webhook", func(cfg ChannelConfig) Channel {
+		return &webhookChannel{config: cfg, http: s.httpClient, now: s.now}
 	})
 	return s
 }
@@ -198,6 +206,24 @@ func (s *Service) Validate(cfg Config) error {
 			}
 			if v, ok := ch["allowedUserIds"]; ok && !isIDList(v) {
 				return invalidConfig("channels.telegram.allowedUserIds", "allowedUserIds 必须是字符串或数字数组")
+			}
+		}
+		if name == "webhook" {
+			if v, ok := ch["url"]; ok {
+				rawURL, isStr := v.(string)
+				if !isStr {
+					return invalidConfig("channels.webhook.url", "url 必须是字符串")
+				}
+				if strings.TrimSpace(rawURL) != "" {
+					if _, err := validateWebhookURL(rawURL); err != nil {
+						return invalidConfig("channels.webhook.url", "url 必须是有效的 http 或 https 地址")
+					}
+				}
+			}
+			if v, ok := ch["secret"]; ok {
+				if _, isStr := v.(string); !isStr {
+					return invalidConfig("channels.webhook.secret", "secret 必须是字符串")
+				}
 			}
 		}
 	}
