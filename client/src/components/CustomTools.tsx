@@ -106,14 +106,14 @@ export default function CustomTools() {
   return (
     <div className="app-page ios-workspace-page ios-borderless-cards tools-page" data-page="tools">
       <div className="app-stack-section">
-        <PageHeader title="小工具" subtitle="按需运行不进入每日流程的 MAA 小工具" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
+        <PageHeader title="小工具" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
         {loading ? (
           <div className="flex min-h-40 flex-1 items-center justify-center"><Loading text="正在读取工具列表" /></div>
         ) : error ? (
           <EmptyState icon={<Wrench size={26} aria-hidden="true" />} title="工具列表暂不可用" description={error} action={<Button variant="secondary" onClick={() => void loadTools()}>重试</Button>} />
         ) : !tools.length ? (
-          <EmptyState icon={<Wrench size={26} aria-hidden="true" />} title="暂无可用工具" description="当前 MAA 版本没有返回可用的小工具。" />
+          <EmptyState icon={<Wrench size={26} aria-hidden="true" />} title="暂无可用工具" />
         ) : (
           <SpringLayoutGroup id="custom-tools-workspace">
             <div className="tools-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(14rem,16.5rem)_minmax(0,1fr)] xl:grid-cols-[minmax(16.5rem,19.5rem)_minmax(0,1fr)] lg:items-start">
@@ -197,14 +197,10 @@ export default function CustomTools() {
                                   </div>
                                 </div>
                                 <div className="flex items-center justify-between gap-4 rounded-[var(--app-radius-md)] surface-soft px-3 py-2.5">
-                                  <div className="min-w-0">
-                                    <label htmlFor="pixel-paint-swipe" className="text-sm font-medium text-primary">同色同行拖动填色</label>
-                                    <p className="text-xs text-tertiary">按连续色块滑动提高绘制速度</p>
-                                  </div>
+                                  <label htmlFor="pixel-paint-swipe" className="text-sm font-medium text-primary">同色同行拖动填色</label>
                                   <Switch id="pixel-paint-swipe" label="同色同行拖动填色" checked={swipe} onChange={setSwipe} compact />
                                 </div>
-                                <Input label="每格额外等待（毫秒）" type="number" value={gridDelay} onChange={v => setGridDelay(Number(v) || 0)} hint="一般保持 0；触控不稳定时可适当增加" />
-                                <p className="text-xs leading-5 text-tertiary">颜色使用游戏色板序号 0–39，坐标以左上角为原点，范围 0–23。</p>
+                                <Input label="每格额外等待（毫秒）" type="number" value={gridDelay} onChange={v => setGridDelay(Number(v) || 0)} hint="默认 0，触控不稳定时调大" />
                               </SpringReflow>
                             </div>
                           </SpringLayoutGroup>
@@ -214,7 +210,7 @@ export default function CustomTools() {
                           <div className="flex items-center justify-between gap-4 rounded-[var(--app-radius-md)] surface-soft px-3.5 py-3">
                             <div className="min-w-0">
                               <label htmlFor="auto-raise-potential-normal-token" className="text-sm font-medium text-primary">使用普通信物继续</label>
-                              <p className="text-xs text-tertiary">中坚信物不足时使用普通信物继续提升潜能</p>
+                              <p className="text-xs text-tertiary">中坚信物不足时生效</p>
                             </div>
                             <Switch id="auto-raise-potential-normal-token" label="中坚信物不足时使用普通信物继续" checked={useNormalToken} onChange={setUseNormalToken} />
                           </div>
@@ -224,12 +220,12 @@ export default function CustomTools() {
                           <div className="min-w-0">
                             <label className="mb-1.5 block text-sm font-medium text-primary" htmlFor="custom-tool-blacklist">不购买的商品名</label>
                             <textarea id="custom-tool-blacklist" className="app-input app-scroll-stable control-surface !h-auto !min-h-28 w-full resize-y px-3 py-2 text-sm" value={blacklistText} onChange={e => setBlacklistText(e.target.value)} placeholder="每行一个商品名，例如：固源岩" />
-                            <p className="mt-1.5 text-xs leading-5 text-tertiary">识别到的商品名包含任一条目时跳过该商品，最多 100{'\u00A0'}项。</p>
+                            <p className="mt-1.5 text-xs leading-5 text-tertiary">按包含匹配跳过，最多 100{'\u00A0'}项</p>
                           </div>
                         )}
 
                         {(selectedTool.id === 'material-synthesis' || selectedTool.id === 'cursed-relic') && (
-                          <p className="surface-soft rounded-[var(--app-radius-md)] p-3 text-xs leading-5 text-tertiary">该工具无需额外参数，执行后会直接在游戏中开始对应流程。</p>
+                          <p className="surface-soft rounded-[var(--app-radius-md)] p-3 text-xs leading-5 text-tertiary">无需配置参数</p>
                         )}
                       </SpringPanelTransition>
 

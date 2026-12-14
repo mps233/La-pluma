@@ -42,9 +42,9 @@ const formatDropItems = (list: unknown): string | null =>
     ? list.slice(0, 3).map(item => { const e = isRecord(item) ? item : {}; return `${e.name || e.itemName || '材料'}×${e.count || 1}` }).join('、')
     : null
 
-function SummaryCard({ kind, icon, title, subtitle, actionLabel, onAction, count, countLabel, stateTitle, stateDetail, hasFooterList, footer, layoutDependency }: {
-  kind: string; icon: ReactNode; title: string; subtitle: string; actionLabel: string; onAction: () => void
-  count: number; countLabel: string; stateTitle: string; stateDetail: string; hasFooterList: boolean; footer: ReactNode
+function SummaryCard({ kind, icon, title, actionLabel, onAction, count, countLabel, stateTitle, hasFooterList, footer, layoutDependency }: {
+  kind: string; icon: ReactNode; title: string; actionLabel: string; onAction: () => void
+  count: number; countLabel: string; stateTitle?: string; hasFooterList: boolean; footer: ReactNode
   layoutDependency?: unknown
 }) {
   return (
@@ -53,10 +53,7 @@ function SummaryCard({ kind, icon, title, subtitle, actionLabel, onAction, count
         <div className="dashboard-summary-header">
           <div className="dashboard-summary-heading">
             <span className="dashboard-summary-icon" aria-hidden="true">{icon}</span>
-            <div className="min-w-0">
-              <div className="app-card-title text-base font-bold text-primary">{title}</div>
-              <div className="mt-0.5 text-xs text-secondary">{subtitle}</div>
-            </div>
+            <div className="app-card-title min-w-0 text-base font-bold text-primary">{title}</div>
           </div>
           <GlassButton onClick={onAction} icon={<ChevronRight className="h-4 w-4" />} material="tinted" size="sm" title={actionLabel} aria-label={actionLabel} className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]" style={{ width: 36, height: 36, padding: 0 }} />
         </div>
@@ -66,10 +63,11 @@ function SummaryCard({ kind, icon, title, subtitle, actionLabel, onAction, count
               <div className={`dashboard-summary-number ${count > 0 ? 'is-nonzero' : ''}`}>{count}</div>
               <div className="dashboard-summary-number-label">{countLabel}</div>
             </div>
-            <div className="dashboard-summary-copy">
-              <div className="text-sm font-semibold text-primary">{stateTitle}</div>
-              <div className="dashboard-summary-detail">{stateDetail}</div>
-            </div>
+            {stateTitle && (
+              <div className="dashboard-summary-copy">
+                <div className="text-sm font-semibold text-primary">{stateTitle}</div>
+              </div>
+            )}
           </div>
           <div className={`dashboard-summary-footer${hasFooterList ? '' : ' is-action'}`}>{footer}</div>
         </div>
@@ -132,7 +130,7 @@ function refreshDashboardData(force = false): Promise<void> {
             count: drops.length,
             recent: [...drops].reverse().slice(0, 3).map(r => ({
               stage: firstString(r.stageName, r.stageCode, r.stage) || '未知关卡',
-              items: formatDropItems(r.drops) ?? formatDropItems(r.items) ?? firstString(r.itemName) ?? '已记录作战，暂无材料明细',
+              items: formatDropItems(r.drops) ?? formatDropItems(r.items) ?? firstString(r.itemName) ?? '暂无材料明细',
             })),
           },
           openStageSummary: { open, closed },
@@ -306,7 +304,8 @@ export default function Dashboard() {
   const connTitle = serviceStatus === 'offline' ? '当前网络离线' : serviceStatus === 'unavailable' ? '后端服务不可用' : '正在检查服务'
   const connDesc = serviceStatus === 'offline' ? '恢复网络连接后会自动重新检查服务' : serviceStatus === 'unavailable' ? (backendMessage || '确认 La Pluma 服务已启动后重试') : '正在确认自动化服务状态'
   const flowTitle = !automationAvailable ? connTitle : activityPreflightLoading ? (activityRunStatus || '正在准备当前活动') : flowIsRunning ? (scheduleSummary.currentTask || '流程执行中') : quickStartLoading ? '正在启动今日流程' : masteryRunning ? '自动专精中' : '准备就绪'
-  const flowDesc = keepNumberWithUnit(!automationAvailable ? connDesc : activityPreflightLoading ? '正在获取当前活动作业集，随后跳到自动战斗页' : flowIsRunning ? (scheduleSummary.message || '自动化任务正在按计划推进') : quickStartLoading ? '正在读取任务配置并提交执行' : masteryRunning ? masteryDesc : (scheduleSummary.message || '设备待命，可以开始今天的自动化任务'))
+  const flowDescRaw = !automationAvailable ? connDesc : (activityPreflightLoading || quickStartLoading) ? '' : flowIsRunning ? (scheduleSummary.message || '') : masteryRunning ? masteryDesc : (scheduleSummary.message || '')
+  const flowDesc = flowDescRaw ? keepNumberWithUnit(flowDescRaw) : ''
   const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
   const heroTone = `${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`.trim()
@@ -328,7 +327,7 @@ export default function Dashboard() {
   const metrics = [
     { id: 'activity', label: '当前活动', value: activitySummary.available ? (activitySummary.name || activitySummary.code || '进行中') : '暂无活动', sub: keepNumberWithUnit(formatActivitySubtitle(activitySummary)), Icon: CalendarDays, progress: activityProgress },
     { id: 'training', label: '养成目标', value: keepNumberWithUnit(`${trainingSummary.count} 项`), sub: trainingSummary.topNames.length > 0 ? trainingSummary.topNames.join('、') : '尚未添加目标', Icon: Target, progress: undefined },
-    { id: 'drops', label: '今日掉落', value: keepNumberWithUnit(`${dropSummary.count} 条`), sub: dropSummary.recent[0]?.items || '作战后自动汇总', Icon: PackageOpen, progress: undefined },
+    { id: 'drops', label: '今日掉落', value: keepNumberWithUnit(`${dropSummary.count} 条`), sub: dropSummary.recent[0]?.items || '暂无记录', Icon: PackageOpen, progress: undefined },
   ] as const
 
   const dashboardContent = (
@@ -336,7 +335,7 @@ export default function Dashboard() {
       <div className="app-page dashboard-page" data-page="dashboard">
         <div className="app-stack-section">
           <PageHeader
-            title="控制台" subtitle="当前活动、自动化进度、养成与掉落总览" mobileLayout="inline"
+            title="控制台" mobileLayout="inline"
             actions={<div className="dashboard-page-actions flex w-full items-center gap-2 sm:w-auto"><div className="dashboard-status-slot min-w-0 flex-1 sm:flex-none"><FloatingStatusIndicator className="dashboard-status-indicator w-full sm:w-auto" textClassName="truncate whitespace-nowrap" /></div></div>}
           />
           {onboardingLoaded && <Suspense fallback={null}><OnboardingDialog isOpen={onboardingOpen} onClose={closeOnboarding} /></Suspense>}
@@ -367,9 +366,11 @@ export default function Dashboard() {
                           <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-6 w-6" strokeWidth={2} /></div>
                           <div className="min-w-0">
                             <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
-                            <div className="dashboard-flow-subtitle truncate tabular-nums">
-                              {serviceStatus === 'offline' ? '网络已断开，等待重新联机' : serviceStatus === 'unavailable' ? '等待本地服务连接' : flowIsRunning ? '任务流正在自动推进' : lastUpdateDate ? `最近同步 ${lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : '自动化调度已就绪'}
-                            </div>
+                            {lastUpdateDate && (
+                              <div className="dashboard-flow-subtitle truncate tabular-nums">
+                                最近同步 {lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="dashboard-flow-meta flex shrink-0 items-center gap-2">
@@ -387,12 +388,14 @@ export default function Dashboard() {
                             </div>
                           )}
                           <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
-                          <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
-                            <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
-                              {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
-                            </span>
-                            <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
-                          </div>
+                          {flowDesc && (
+                            <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
+                              <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
+                                {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
+                              </span>
+                              <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                            </div>
+                          )}
                         </div>
                         <div className="dashboard-flow-actions">
                           <SpringPresence show={activitySummary.available && isWideViewport} preset="scaleFade" spring="snappy" className="flex min-w-0" presenceKey="dashboard-activity-action">
@@ -540,21 +543,19 @@ export default function Dashboard() {
 
           <div className="dashboard-summary-grid">
             <SummaryCard
-              kind="is-training" icon={<Target className="h-6 w-6" strokeWidth={1.8} />} title="养成摘要" subtitle="当前优先培养的干员目标"
+              kind="is-training" icon={<Target className="h-6 w-6" strokeWidth={1.8} />} title="养成摘要"
               actionLabel="打开养成" onAction={() => setActiveTab('training')} count={trainingSummary.count} countLabel="培养目标"
-              stateTitle={trainingSummary.count > 0 ? '队列已建立' : '等待添加目标'}
-              stateDetail={trainingSummary.count > 0 ? '按优先级推进当前培养计划' : '添加干员后会在这里汇总优先目标'}
+              stateTitle={trainingSummary.count > 0 ? undefined : '暂无目标'}
               hasFooterList={trainingSummary.topNames.length > 0}
               layoutDependency={reflowKey}
               footer={trainingSummary.topNames.length > 0
                 ? <div className="dashboard-stage-list">{trainingSummary.topNames.map(n => <span key={n} className="dashboard-stage-chip is-accent">{n}</span>)}</div>
-                : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加首个培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+                : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
             />
             <SummaryCard
-              kind="is-drops" icon={<PackageOpen className="h-6 w-6" strokeWidth={1.8} />} title="今日掉落摘要" subtitle="最近作战产出"
+              kind="is-drops" icon={<PackageOpen className="h-6 w-6" strokeWidth={1.8} />} title="今日掉落摘要"
               actionLabel="打开掉落记录" onAction={openDropStatistics} count={dropSummary.count} countLabel="掉落记录"
-              stateTitle={dropSummary.count > 0 ? '今日已记录' : '尚无作战产出'}
-              stateDetail={dropSummary.count > 0 ? '最近的关卡与材料已完成汇总' : '完成作战后会自动记录关卡与材料'}
+              stateTitle={dropSummary.count > 0 ? undefined : '暂无掉落'}
               hasFooterList={dropSummary.count > 0}
               layoutDependency={reflowKey}
               footer={dropSummary.count > 0

@@ -898,7 +898,7 @@ describe('CombatTasks execution recovery', () => {
     await flush()
 
     expect(mocks.getActivityPreflight).toHaveBeenCalled()
-    expect(container.textContent).toContain('已匹配当前活动')
+    expect(container.textContent).toContain('已匹配活动')
     expect(container.textContent).toContain('水晶行动')
 
     click(buttonsByText('立即执行')[0]!)

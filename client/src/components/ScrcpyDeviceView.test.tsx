@@ -290,7 +290,7 @@ describe('ScrcpyDeviceView automation availability', () => {
       />,
     )
 
-    expect(container.textContent).toContain('触控连接中，画面暂不可操作')
+    expect(container.textContent).toContain('触控连接中')
     const video = container.querySelector('video')!
     fireEvent(video, pointerEvent('pointerdown', 1, 20, 20))
 
@@ -322,7 +322,7 @@ describe('ScrcpyDeviceView automation availability', () => {
 
     await user.click(findButton('均衡画质')!)
     expect(container.textContent).toContain('1280p · 45 FPS')
-    expect(container.textContent).toContain('画质已修改，重连预览后生效')
+    expect(container.textContent).toContain('重连后生效')
 
     await user.click(findButton('60')!)
     expect(container.textContent).toContain('自定义 · 1280p · 60 FPS')

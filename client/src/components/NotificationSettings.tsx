@@ -89,10 +89,7 @@ export default function NotificationSettings() {
   return (
     <section className="automation-notification-panel">
       <div className="automation-notification-heading">
-        <div>
-          <h4><Bell size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>通知</CjkText></span></h4>
-          <p>任务完成后发送结果</p>
-        </div>
+        <h4><Bell size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>通知</CjkText></span></h4>
         <Switch checked={config.enabled} onChange={enabled => updateConfig(c => ({ ...c, enabled }))} disabled={locked} label="任务通知" className="automation-section-switch" />
       </div>
 
@@ -111,7 +108,7 @@ export default function NotificationSettings() {
 
         <SpringReflow className="automation-notification-channel">
           <div className="automation-notification-channel-heading">
-            <div><strong>Telegram</strong><small>机器人通知</small></div>
+            <strong>Telegram</strong>
             <Switch checked={telegram.enabled} onChange={enabled => updateTelegram({ enabled })} disabled={locked} label="Telegram 通知" className="automation-section-switch" />
           </div>
 

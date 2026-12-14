@@ -319,12 +319,12 @@ describe('MasteryTrainingWorkspace', () => {
   it('renders the mastery picker and empty queue', async () => {
     const view = renderWorkspace()
     await findCandidateButton()
-    await screen.findByText('还没有专精目标')
+    await screen.findByText('专精队列为空')
 
     expect(view.container.textContent).toContain('添加专精目标')
     expect(view.container.textContent).toContain('自动专精')
     expect(view.container.textContent).toContain('测试干员')
-    expect(view.container.textContent).toContain('还没有专精目标')
+    expect(view.container.textContent).toContain('专精队列为空')
   })
 
   it('marks a queued skill and asks before removing a target', async () => {
@@ -362,7 +362,7 @@ describe('MasteryTrainingWorkspace', () => {
   it('shows the preflight loading note instead of a failure', async () => {
     mocks.getMasteryPreflight.mockReturnValue(new Promise(() => {}))
     const view = renderWorkspace()
-    await screen.findByText('还没有专精目标')
+    await screen.findByText('专精队列为空')
 
     expect(view.container.textContent).toContain('正在检查运行环境...')
     expect(view.container.textContent).not.toContain('专精运行前检查未通过')

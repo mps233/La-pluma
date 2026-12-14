@@ -217,20 +217,15 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   }
 
   const emptyState = mode === 'off'
-    ? { title: '预览已关闭', description: '选择“快照”或“实时”开始查看模拟器。', action: accentBtn(<Play className="h-3.5 w-3.5" strokeWidth={1.8} />, '启动预览', () => setMode('live')) }
+    ? { title: '预览已关闭', description: '', action: accentBtn(<Play className="h-3.5 w-3.5" strokeWidth={1.8} />, '启动预览', () => setMode('live')) }
     : mode === 'snapshot'
-      ? { title: '等待画面快照', description: '快照每 10\u00A0秒刷新一次，仅可查看；切换到实时画面即可直接操作。', action: accentBtn(<Radio className="h-3.5 w-3.5" strokeWidth={1.8} />, '改用实时', () => setMode('live'), true, false) }
+      ? { title: '等待画面快照', description: '每 10\u00A0秒刷新，仅查看', action: accentBtn(<Radio className="h-3.5 w-3.5" strokeWidth={1.8} />, '改用实时', () => setMode('live'), true, false) }
       : connectionError
         ? { title: '预览连接失败', description: connectionError, action: accentBtn(<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} />, '重试预览', reconnectPreview) }
         : isConnecting
-          ? { title: '正在连接实时画面', description: '首次连接会自动启动预览服务。', action: undefined }
-          : { title: '等待实时画面', description: '若设备息屏，请先唤醒设备。', action: accentBtn(<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} />, '重试预览', reconnectPreview, false) }
+          ? { title: '正在连接实时画面', description: '', action: undefined }
+          : { title: '等待实时画面', description: '设备息屏时请先唤醒', action: accentBtn(<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} />, '重试预览', reconnectPreview, false) }
 
-  const subtitle = mode === 'off' ? '未开启预览，可切换快照或实时流'
-    : mode === 'snapshot' ? '低开销静态画面抓拍'
-    : showLivePreview ? (inputReady ? '实时画面 · 支持直接点按操作' : '实时画面 · 正在建立触控通道')
-    : isConnecting ? '正在建立实时画面连接'
-    : connectionError ? `实时连接失败 · ${connectionError}` : '等待设备输出画面'
   const liveClass = showLivePreview ? 'is-live' : isConnecting ? 'is-connecting' : ''
 
   return (
@@ -254,7 +249,6 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       <span>{headerStatusText}</span>
                     </span>
                   </div>
-                  <div className="dashboard-preview-subtitle truncate">{subtitle}</div>
                 </div>
               </div>
               <div className="dashboard-preview-header-actions flex shrink-0 items-center gap-1.5">
@@ -302,7 +296,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       className="rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90"
                       role="status"
                     >
-                      触控连接中，画面暂不可操作
+                      触控连接中
                     </SpringPresence>
                   </div>
                   <SpringPresence
@@ -315,7 +309,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                     <div className="scrcpy-empty-content w-full max-w-sm">
                       <div className="device-preview-empty-icon mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
                       <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{emptyState.title}</div>
-                      <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>
+                      {emptyState.description && <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>}
                       {emptyState.action && <div className="scrcpy-empty-actions mt-3 flex justify-center gap-2">{emptyState.action}</div>}
                     </div>
                   </SpringPresence>
@@ -413,7 +407,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
               )}
               {mode === 'live' && showLivePreview && !inputReady && (
                 <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
-                  触控连接中，画面暂不可操作
+                  触控连接中
                 </div>
               )}
               {commandError && (

@@ -350,7 +350,7 @@ describe('DataStatistics layout surfaces', () => {
 
     await typeSearch('龙门币')
     const empty = panel.querySelector('.depot-inventory-empty')
-    expect(empty?.textContent).toContain('没有匹配的物品')
+    expect(empty?.textContent).toContain('无匹配物品')
     expect(grid()).toBeNull()
 
     const clearButtons = Array.from(panel.querySelectorAll<HTMLButtonElement>('button'))

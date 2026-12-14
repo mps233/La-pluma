@@ -503,7 +503,7 @@ describe('Dashboard connectivity state', () => {
     mountDashboard()
     await waitForDashboardReady()
 
-    const emptyActions = [findButton('添加首个培养目标'), findButton('查看掉落数据')]
+    const emptyActions = [findButton('添加培养目标'), findButton('查看掉落数据')]
     emptyActions.forEach(action => {
       expect(action?.classList.contains('dashboard-summary-link')).toBe(true)
       expect(action?.classList.contains('min-h-11')).toBe(true)

@@ -51,9 +51,8 @@ export default function DesktopSettings() {
 
   return (
     <Card smoothCorners padding="none" className="config-desktop-card">
-      <CardHeader title="桌面" actions={<span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">native shell</span>} />
+      <CardHeader title="桌面" />
       <CardContent className="space-y-4">
-        <p className="text-sm text-secondary">托盘、原生文件选择、系统通知与开机自启由桌面外壳提供，Web/PWA 构建不显示这些选项。</p>
         <SkeletonGate
           loading={!info}
           skeleton={<DesktopAppInfoSkeleton />}
@@ -78,10 +77,7 @@ export default function DesktopSettings() {
           )}
         </SpringPresence>
         <div className="flex items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3">
-          <div>
-            <div className="text-sm text-primary">登录时启动 La Pluma</div>
-            <div className="text-xs text-tertiary">在系统登录后自动保持托盘与调度服务运行</div>
-          </div>
+          <div className="text-sm text-primary">登录时启动 La Pluma</div>
           <Switch checked={autostart} label="登录时启动 La Pluma" disabled={busy !== null} onChange={checked => run('设置开机自启', async () => { await desktopBridge.setAutostart(checked); setAutostart(checked); setMessage(checked ? '已开启登录启动' : '已关闭登录启动') })} />
         </div>
         <p className="min-h-5 text-xs leading-5 text-secondary" role="status" aria-live="polite">{message || '\u00A0'}</p>

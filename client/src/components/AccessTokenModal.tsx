@@ -60,9 +60,6 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
           save()
         }}
       >
-        <p className="text-sm text-secondary">
-          此服务要求访问令牌。输入管理员提供的令牌后，即可加载数据并连接实时预览。
-        </p>
         <Input
           label="访问令牌"
           name="la-pluma-access-token"
@@ -80,7 +77,7 @@ export default function AccessTokenModal({ isOpen, onClose }: AccessTokenModalPr
             setError('')
           }}
           placeholder="请输入访问令牌"
-          hint="令牌只保存在本机浏览器。"
+          hint="仅保存在当前浏览器"
           error={error}
           autoFocus={shouldAutoFocus}
         />

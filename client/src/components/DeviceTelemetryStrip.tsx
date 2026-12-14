@@ -44,7 +44,7 @@ function formatTempSub(temp: number | null | undefined, history: number[]): { te
     if (spread >= 1) return { text: `波动 ${Math.round(min)}°–${Math.round(max)}°`, tooltip }
     return { text: '恒温稳定', tooltip }
   }
-  return { text: '实时温控', tooltip: `当前温度 ${temp}°C` }
+  return { text: '', tooltip: `当前温度 ${temp}°C` }
 }
 
 function StatusPill({ label, tone }: { label: string; tone: AlertTone }) {
@@ -102,7 +102,7 @@ export default function DeviceTelemetryStrip({ stats, temperatureHistory }: { st
       key: 'cpu',
       label: 'CPU',
       pct: stats.cpuPct,
-      sub: stats.load1m != null ? `负载 ${stats.load1m.toFixed(1)}` : '实时负载',
+      sub: stats.load1m != null ? `负载 ${stats.load1m.toFixed(1)}` : '',
       tone: cpu.tone,
       badge: cpu.badge,
       Icon: Cpu,

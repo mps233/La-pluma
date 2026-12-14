@@ -7,7 +7,7 @@ import { Button, Card, CjkText, TruncatedText } from '../common'
 export interface TrainingWorkspaceLayoutProps {
   catalogTitleId: string
   catalogTitle: string
-  catalogSubtitle: string
+  catalogSubtitle?: string
   catalogHeaderExtra?: ReactNode
   catalogCountText: string
   filterBarRef?: RefObject<HTMLDivElement | null>
@@ -46,7 +46,7 @@ export function TrainingWorkspaceLayout({
           <div className="training-operator-header flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <h2 id={catalogTitleId} className="text-base font-semibold text-primary"><CjkText>{catalogTitle}</CjkText></h2>
-              <p className="text-xs text-secondary">{catalogSubtitle}</p>
+              {catalogSubtitle && <p className="text-xs text-secondary">{catalogSubtitle}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {catalogHeaderExtra}

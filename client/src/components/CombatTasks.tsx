@@ -139,9 +139,9 @@ const COMBAT_MODE_OPTIONS = [
 ] as const
 
 const COMBAT_TASKS: CombatTask[] = [
-  { id: 'copilot', name: '自动战斗作业', command: 'copilot', placeholder: 'prts://1234、作业站链接或本地文件路径', icon: <Icons.Document />, hasAdvanced: true, description: '支持单作业、作业集、作业站链接与循环次数' },
-  { id: 'ssscopilot', name: '保全派驻', command: 'ssscopilot', placeholder: 'prts://1234 或本地文件路径', icon: <Icons.Shield />, hasAdvanced: true, description: '保全派驻作业入口，一次只能执行一份作业' },
-  { id: 'paradoxcopilot', name: '悖论模拟', command: 'paradoxcopilot', placeholder: 'prts://1234 或本地文件路径', icon: <Icons.Puzzle />, hasAdvanced: false, description: '悖论模拟独立作业入口，可按干员搜索推荐作业并单独诊断' },
+  { id: 'copilot', name: '自动战斗作业', command: 'copilot', placeholder: 'prts://1234、作业站链接或本地文件路径', icon: <Icons.Document />, hasAdvanced: true, description: '' },
+  { id: 'ssscopilot', name: '保全派驻', command: 'ssscopilot', placeholder: 'prts://1234 或本地文件路径', icon: <Icons.Shield />, hasAdvanced: true, description: '' },
+  { id: 'paradoxcopilot', name: '悖论模拟', command: 'paradoxcopilot', placeholder: 'prts://1234 或本地文件路径', icon: <Icons.Puzzle />, hasAdvanced: false, description: '' },
 ]
 
 const ADVANCED_OPTIONS: Record<string, CombatAdvancedOption[]> = {
@@ -163,20 +163,13 @@ const FORMATION_OPTIONS = [{ value: 'auto', label: '自动决定' }, { value: 'o
 const RAID_OPTIONS = [{ value: 'normal', label: '普通模式' }, { value: 'raid', label: '突袭模式' }, { value: 'both', label: '普通+突袭' }]
 const SET_MODE_OPTIONS = [{ value: 'cli', label: '连续执行' }, { value: 'manual', label: '手动逐关' }]
 const TOGGLE_SHORT_HELPERS: Record<string, string> = {
-  allowOneMissingOperator: '活动缺 1 人时需配合上方助战模式',
-  addTrust: '自动补入未满信赖的干员',
-  useSanityPotion: '理智不足时自动使用理智药',
+  allowOneMissingOperator: '需配合上方助战模式',
 }
 const EMPTY_FORMAT_ROWS = [
   { title: '单作业链接', desc: 'maa:// · prts://', mono: true },
   { title: '作业集链接', desc: 'prts://s编号', mono: true },
   { title: '关卡名搜索', desc: '1-7 · EX-8', mono: false },
   { title: '本地 JSON', desc: '填绝对路径', mono: false },
-]
-const SSS_GUIDE_ROWS = [
-  { title: '单次仅支持一个 URI', body: '保全派驻每次执行 1 份 SSS 作业，输入多行时会自动提示校验。' },
-  { title: '支持多种作业来源', body: '支持 maa://、prts:// 链接、作业站网址或本机 JSON 文件路径。' },
-  { title: '支持多轮连续刷取', body: '在右侧底部填写循环次数即可自动连续执行多轮保全派驻。' },
 ]
 
 const formatFormationLabel = (m: FormationMode) => m === 'on' ? '自动编队' : m === 'off' ? '保留当前' : '自动决定'
@@ -956,7 +949,7 @@ export default function CombatTasks() {
         const copilots = await fetchCopilotSetDetails(parsed.id)
         if (!isCur()) return
         if (copilots.length) {
-          setCopilotSetInfo({ type: 'set', id: parsed.id, name: keepNumberWithUnit(`作业集 (${copilots.length} 个作业)`), note: '包含多个关卡，将按顺序执行', copilots, currentIndex: 0 })
+          setCopilotSetInfo({ type: 'set', id: parsed.id, name: keepNumberWithUnit(`作业集 (${copilots.length} 个作业)`), copilots, currentIndex: 0 })
           restoreSelectedCopilots(parsed.id, copilots)
           void loadActivityNavigationContext(parsed.id)
           setStatusMessage(keepNumberWithUnit(`已加载作业集：${copilots.length} 个作业`))
@@ -1079,14 +1072,14 @@ export default function CombatTasks() {
     }
 
     const hintText = copilotSetExecutionMode === 'manual'
-      ? '每关完成后暂停，请先在游戏中进入下一关界面，再点击“开始下一关”。'
+      ? '每关完成后暂停，进入下一关后手动继续'
       : showUnsupportedStageHint
-        ? '所选关卡属于 EX/特殊关卡，MAA 导航资源不支持自动进入；请先手动进入活动关卡地图，再点“立即执行”。'
+        ? 'EX/特殊关卡无法自动进入，请先手动打开活动地图'
         : canAutoNavigateActivity
-          ? `已匹配当前活动${activityNavigationMatch.context?.name ? `「${activityNavigationMatch.context.name}」` : ''}的关卡；执行时会先重启游戏，再自动进入活动并选中关卡。`
+          ? `已匹配活动${activityNavigationMatch.context?.name ? `「${activityNavigationMatch.context.name}」` : ''}，将自动重启并进入关卡`
           : activityNavigationMatch.matched
-            ? (activityNavigationMatch.context?.reason || '这些关卡属于当前活动，但未找到自动导航资源；执行前请先手动进入活动关卡地图。')
-            : '作业集拆分执行时“自动决定”会启用自动编队；需要逐关确认时可切换为手动逐关。'
+            ? (activityNavigationMatch.context?.reason || '无自动导航资源，执行前请先手动进入活动地图')
+            : '作业集模式下“自动决定”将启用自动编队'
 
     return (
       <SmoothPanel className="combat-settings-panel" surfaceClassName="combat-panel-surface">
@@ -1094,7 +1087,6 @@ export default function CombatTasks() {
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="combat-info-icon" aria-hidden="true"><Settings2 size={15} strokeWidth={1.9} /></span>
             <h5 className="combat-info-title">执行设置</h5>
-            <span className="hidden truncate text-xs text-tertiary sm:inline">编队、模式、助战与运行开关</span>
           </div>
           <span className="combat-info-kind">{formatRaidLabel(adv.raid)} · {keepNumberWithUnit(`${loopDisplay} 次`)}</span>
         </div>
@@ -1168,13 +1160,13 @@ export default function CombatTasks() {
             <span className={`combat-info-kind${copilotSetInfo?.type === 'set' ? ' is-set' : ''}`}>
               {copilotSetInfo ? (copilotSetInfo.type === 'set' ? '作业集' : '单个作业') : '等待预览'}
             </span>
-            {copilotSetInfo ? (
+            {copilotSetInfo && (
               <div className="ml-auto flex min-w-0 items-center gap-1.5">
                 {headerMeta && <span className="combat-info-footer-meta hidden sm:inline font-mono">{headerMeta}</span>}
                 {curSetItem && <Button variant="ghost" size="sm" className="shrink-0 text-xs" onClick={() => focusCopilotListItem(effectiveCurrentIndex)}>定位</Button>}
                 <Button onClick={() => setCopilotSetInfo(null)} variant="ghost" size="sm" className="shrink-0 text-xs">清除预览</Button>
               </div>
-            ) : <span className="ml-auto hidden truncate text-xs text-tertiary md:inline">预览作业后展示关卡进度与干员信息</span>}
+            )}
           </div>
 
           <div className="combat-info-body app-single-screen-scroll">
@@ -1272,10 +1264,7 @@ export default function CombatTasks() {
             <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center">
               <div className="flex min-w-0 shrink-0 items-center gap-3">
                 <div className="combat-task-icon">{task.icon}</div>
-                <div className="min-w-0">
-                  <TruncatedText as="h4" tooltip={task.name} className="text-base font-semibold text-primary">{task.name}</TruncatedText>
-                  <p className="truncate text-xs text-tertiary">单作业 · 作业集 · 关卡搜索</p>
-                </div>
+                <TruncatedText as="h4" tooltip={task.name} className="min-w-0 text-base font-semibold text-primary">{task.name}</TruncatedText>
               </div>
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <label htmlFor="combat-copilot-uri" className="sr-only">作业链接、本地路径或关卡名</label>
@@ -1349,7 +1338,7 @@ export default function CombatTasks() {
                         <div className="flex min-h-0 flex-1 flex-col">
                           <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
                             <h6 id="combat-copilot-search-heading" className="text-xs font-semibold text-secondary">搜索结果</h6>
-                            <span id="combat-copilot-search-count" className="shrink-0 whitespace-nowrap text-xs tabular-nums text-tertiary">{copilotSearchResult.copilots.length} 个作业 · 点击预览</span>
+                            <span id="combat-copilot-search-count" className="shrink-0 whitespace-nowrap text-xs tabular-nums text-tertiary">{copilotSearchResult.copilots.length} 个作业</span>
                           </div>
                           <p id="combat-copilot-search-hint" className="sr-only">选择结果后将预览作业</p>
                           <div className="combat-search-results-shell flex min-h-0 flex-1 flex-col">
@@ -1488,19 +1477,15 @@ export default function CombatTasks() {
                           </div>
                         </>
                       ) : copilotSetInfo?.type === 'single' ? (
-                        <div className="app-single-screen-scroll flex flex-1 flex-col justify-between gap-4 py-1">
+                        <div className="app-single-screen-scroll flex flex-1 flex-col gap-4 py-1">
                           <div>
                             <CombatExecutionProgress run={runBelongsToSingle ? currentRun : null} visible={runBelongsToSingle} />
                             <SingleCopilotSummary info={copilotSetInfo} />
                           </div>
-                          <div className="combat-format-list" aria-label="快速切换方式">
-                            <div className="combat-format-row"><span className="combat-format-title">切换作业集</span><span className="combat-format-desc font-mono">prts://s编号</span></div>
-                            <div className="combat-format-row"><span className="combat-format-title">按关卡搜索</span><span className="combat-format-desc">顶部输入关卡名</span></div>
-                          </div>
                         </div>
                       ) : (
                         <div className="combat-empty-guide flex flex-1 flex-col justify-between gap-4 py-2">
-                          <EmptyState compact className="combat-job-empty flex-1" icon={<FileText size={24} strokeWidth={1.7} />} title="等待作业" description="在顶部输入链接即可预览，本地作业可直接执行。" />
+                          <EmptyState compact className="combat-job-empty flex-1" icon={<FileText size={24} strokeWidth={1.7} />} title="等待作业" />
                           <div className="combat-format-list" aria-label="支持的输入方式">
                             {EMPTY_FORMAT_ROWS.map(r => (
                               <div key={r.title} className="combat-format-row">
@@ -1544,10 +1529,7 @@ export default function CombatTasks() {
             <div className="combat-task-heading combat-command-bar flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex min-w-0 shrink-0 items-center gap-3">
                 <div className="combat-task-icon">{task.icon}</div>
-                <div className="min-w-0">
-                  <TruncatedText as="h4" tooltip={task.name} className="text-base font-semibold text-primary">{task.name}</TruncatedText>
-                  <p className="truncate text-xs text-tertiary">{task.description}</p>
-                </div>
+                <TruncatedText as="h4" tooltip={task.name} className="min-w-0 text-base font-semibold text-primary">{task.name}</TruncatedText>
               </div>
               {isParadox && (
                 <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1587,7 +1569,7 @@ export default function CombatTasks() {
                           <div className="flex min-h-0 flex-1 flex-col gap-2">
                             <div className="flex items-center justify-between text-xs">
                               <span className="font-medium brand-text">{paradoxSearchResult.operator}</span>
-                              <span className="text-tertiary">{paradoxSearchResult.copilots.length} 个作业 · 点击填入</span>
+                              <span className="text-tertiary">{paradoxSearchResult.copilots.length} 个作业</span>
                             </div>
                             <div className="divide-y divide-[var(--app-border)] overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-solid)]">
                               {paradoxSearchResult.copilots.slice(0, 14).map((c, idx) => (
@@ -1609,7 +1591,7 @@ export default function CombatTasks() {
                               ))}
                             </div>
                           </div>
-                        ) : <EmptyState compact className="flex-1" icon={<Search size={22} strokeWidth={1.7} />} title="搜索干员作业" description="在顶部输入干员名即可检索热门悖论模拟作业并一键填入。" />}
+                        ) : <EmptyState compact className="flex-1" icon={<Search size={22} strokeWidth={1.7} />} title="搜索干员作业" />}
                       </SpringPanelTransition>
                     </div>
                     <div className="combat-panel-footer-meta">
@@ -1632,17 +1614,6 @@ export default function CombatTasks() {
                         <SpringCard className="combat-overview-tile"><span className="combat-info-metric-label">循环次数</span><span className="combat-info-metric-value">{keepNumberWithUnit(`${sssLoopVal} 次`)}</span></SpringCard>
                         <SpringCard className="combat-overview-tile"><span className="combat-info-metric-label">当前状态</span><span className={`combat-info-metric-value${sssState.cls}`}>{sssState.label}</span></SpringCard>
                         <SpringCard className="combat-overview-tile"><span className="combat-info-metric-label">执行命令</span><span className="combat-info-metric-value font-mono">{task.command}</span></SpringCard>
-                      </div>
-                      <div className="combat-settings-group">
-                        <h6 className="mb-2 text-xs font-semibold text-secondary">使用说明</h6>
-                        <div className="combat-toggle-list">
-                          {SSS_GUIDE_ROWS.map(r => (
-                            <div key={r.title} className="combat-guide-row">
-                              <span className="text-xs font-medium text-primary">{r.title}</span>
-                              <p className="mt-0.5 text-xs leading-5 text-tertiary">{r.body}</p>
-                            </div>
-                          ))}
-                        </div>
                       </div>
                     </div>
                   </SmoothPanel>
@@ -1683,10 +1654,7 @@ export default function CombatTasks() {
                     {isSss && sssLoopOpt && (
                       <div className="combat-special-footer-bar">
                         <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-center">
-                          <div className="min-w-0">
-                            <label htmlFor={`combat-${task.id}-${sssLoopOpt.key}`} className="block text-sm font-medium text-primary">{sssLoopOpt.label}</label>
-                            <p className="mt-0.5 text-xs text-tertiary">连续刷取轮数，默认执行 1 轮。</p>
-                          </div>
+                          <label htmlFor={`combat-${task.id}-${sssLoopOpt.key}`} className="block min-w-0 text-sm font-medium text-primary">{sssLoopOpt.label}</label>
                           <Input
                             id={`combat-${task.id}-${sssLoopOpt.key}`} type="number" name={`maa-${task.id}-${sssLoopOpt.key}`}
                             autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
@@ -1716,7 +1684,7 @@ export default function CombatTasks() {
                                 </div>
                               ))}
                             </div>
-                          ) : <EmptyState compact className="flex-1" icon={<Puzzle size={22} strokeWidth={1.7} />} title="等待作业输入" description="每行填写一个作业 URI，或在顶部搜索干员后从左侧结果一键填入。" />}
+                          ) : <EmptyState compact className="flex-1" icon={<Puzzle size={22} strokeWidth={1.7} />} title="等待作业输入" />}
                         </SpringPanelTransition>
                       </div>
                     )}
@@ -1734,7 +1702,7 @@ export default function CombatTasks() {
     <>
       <div className="app-page combat-page ios-workspace-page" data-workbench-tasks {...combatTrack.handlers}>
         <div className="app-stack-section">
-          <PageHeader title="自动战斗" subtitle="支持单作业、作业集、保全派驻、悖论模拟与链接识别" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
+          <PageHeader title="自动战斗" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
           <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="combat-config-sync-error" className="shrink-0">
             <div role="alert" className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5">

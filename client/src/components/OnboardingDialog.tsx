@@ -47,7 +47,7 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
           id: 'token',
           icon: <KeyRound className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />,
           title: '填写访问令牌',
-          description: '如果服务要求访问令牌，填写后即可加载数据；之后可在「配置」里修改。',
+          description: '启用鉴权时填写，可在「配置」修改。',
           actionLabel: '填写令牌',
           onAction: openTokenDialog,
         }]),
@@ -55,7 +55,7 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
       id: 'automation',
       icon: <Bot className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />,
       title: '创建第一个自动化任务',
-      description: '在「自动化任务」里编排日常流程，让重复操作自动完成。',
+      description: '编排日常任务流程。',
       actionLabel: '打开自动化任务',
       onAction: openAutomation,
     },
@@ -64,7 +64,7 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
           id: 'desktop',
           icon: <Monitor className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />,
           title: '使用桌面端',
-          description: '你正在桌面端运行 La Pluma，全部功能都已经就绪。',
+          description: '桌面端已就绪。',
           actionLabel: '开始使用',
           onAction: onClose,
         }
@@ -72,7 +72,7 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
           id: 'install',
           icon: <Download className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />,
           title: '安装为应用',
-          description: '安装到主屏幕后，可以像普通应用一样随时打开。',
+          description: '添加到主屏幕，快速打开。',
           actionLabel: '安装应用',
           onAction: openInstallPrompt,
         },
@@ -91,9 +91,6 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
       )}
     >
       <div className="space-y-4">
-        <p className="text-sm leading-6 text-secondary">
-          第一次使用 La Pluma？按下面的步骤准备好控制台。关闭后可以从「配置」里随时重新打开。
-        </p>
         <ol className="space-y-2.5">
           {steps.map((step, index) => (
             <li

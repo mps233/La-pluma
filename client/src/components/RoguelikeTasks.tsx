@@ -11,7 +11,7 @@ import {
 } from '@/components/motion'
 import { Check, Dices, Globe, Play, Square, X } from '@/icons'
 import { maaApi, type RoguelikeProgressData, type TaskStatusData } from '../services/api'
-import { PageHeader, Input, Select, Button, SmoothPanel, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
+import { PageHeader, Input, Select, Button, SmoothPanel, Switch, CjkText, SwipeModePager } from './common'
 import { CheckboxField } from '@/components/common/fields'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useRunStore, useStatusStore } from '@/state'
@@ -72,14 +72,14 @@ const BLACKFLOW_REWARDS = [
 ]
 
 const ROGUELIKE_OPTIONS: RoguelikeAdvancedOption[] = [
-  { key: 'mode', label: '模式', type: 'select', options: [], helper: '主题限制由 MaaCore 校验' },
-  { key: 'difficulty', label: '难度', type: 'number', placeholder: '-1', helper: '-1 表示不指定；黑流树海实托邦需要 6\u00A0以上' },
+  { key: 'mode', label: '模式', type: 'select', options: [] },
+  { key: 'difficulty', label: '难度', type: 'number', placeholder: '-1', helper: '-1 为不指定；实托邦需 ≥6' },
   { key: 'squad', label: '起始分队', type: 'select', options: [] },
   { key: 'roles', label: '职业组', type: 'select', options: [], defaultValue: '稳扎稳打' },
-  { key: 'coreCharList', label: '开局干员（最多 3\u00A0位）', type: 'core-char-list', helper: '按顺位招募；三个位置职业不能相同，助战可逐位开启' },
-  { key: 'collectibleModeCoreCharList', label: '准备局开局干员（模式 30003）', type: 'core-char-list', helper: '不填则沿用主开局干员列表', modes: ['30003'] },
-  { key: 'coreChar', label: '开局干员（兼容字段）', type: 'text', placeholder: '留空自动选择', helper: '仅在未填写上方干员列表时使用' },
-  { key: 'useSupport', label: '兼容字段使用助战', type: 'checkbox', helper: '仅作用于上方兼容字段' },
+  { key: 'coreCharList', label: '开局干员（最多 3\u00A0位）', type: 'core-char-list', helper: '按顺位招募，三位职业不可重复' },
+  { key: 'collectibleModeCoreCharList', label: '准备局开局干员（模式 30003）', type: 'core-char-list', helper: '留空沿用主开局干员', modes: ['30003'] },
+  { key: 'coreChar', label: '开局干员（兼容字段）', type: 'text', placeholder: '留空自动选择', helper: '上方列表为空时生效' },
+  { key: 'useSupport', label: '兼容字段使用助战', type: 'checkbox' },
   { key: 'useNonfriendSupport', label: '允许非好友助战', type: 'checkbox' },
   { key: 'startCount', label: '运行次数', type: 'number', placeholder: '无限' },
   { key: 'stopAtBoss', label: '最终 Boss 前停止', type: 'checkbox', modes: ['0'] },
@@ -87,16 +87,16 @@ const ROGUELIKE_OPTIONS: RoguelikeAdvancedOption[] = [
   { key: 'investmentEnabled', label: '投资源石锭', type: 'checkbox' },
   { key: 'investmentsCount', label: '投资次数', type: 'number', placeholder: '无限' },
   { key: 'stopWhenInvestmentFull', label: '投资满后停止', type: 'checkbox' },
-  { key: 'investmentWithMoreScore', label: '投资后购物', type: 'checkbox', helper: '仅模式 1', modes: ['1'] },
-  { key: 'collectibleModeStartList', label: '凹开局奖励（模式 4）', type: 'collectible-start-list', helper: '仅模式 4；勾选希望凹到的开局奖励', modes: ['4'] },
-  { key: 'startWithEliteTwo', label: '凹精二直升', type: 'checkbox', helper: '仅模式 4', modes: ['4'] },
-  { key: 'onlyStartWithEliteTwo', label: '只凹精二直升', type: 'checkbox', helper: '仅模式 4 且开启精二直升', modes: ['4'], requires: { key: 'startWithEliteTwo' } },
-  { key: 'refreshTraderWithDice', label: '骰子刷新商店', type: 'checkbox', helper: '仅水月主题', themes: ['Mizuki'] },
+  { key: 'investmentWithMoreScore', label: '投资后购物', type: 'checkbox', modes: ['1'] },
+  { key: 'collectibleModeStartList', label: '凹开局奖励（模式 4）', type: 'collectible-start-list', modes: ['4'] },
+  { key: 'startWithEliteTwo', label: '凹精二直升', type: 'checkbox', modes: ['4'] },
+  { key: 'onlyStartWithEliteTwo', label: '只凹精二直升', type: 'checkbox', modes: ['4'], requires: { key: 'startWithEliteTwo' } },
+  { key: 'refreshTraderWithDice', label: '骰子刷新商店', type: 'checkbox', themes: ['Mizuki'] },
   { key: 'firstFloorFoldartal', label: '第一层目标密文版', type: 'text', placeholder: '如：惊讶', themes: ['Sami'] },
-  { key: 'startFoldartalList', label: '开局目标密文板', type: 'text', placeholder: '多个用逗号分隔', helper: '仅萨米模式 4，需生活至上分队', themes: ['Sami'], modes: ['4'] },
-  { key: 'expectedCollapsalParadigms', label: '目标坍缩范式', type: 'text', placeholder: '目空一些,睁眼瞎', helper: '仅萨米模式 5，多个用逗号分隔', themes: ['Sami'], modes: ['5'] },
-  { key: 'useFoldartal', label: '使用密文板', type: 'checkbox', helper: '仅萨米主题', themes: ['Sami'] },
-  { key: 'checkCollapsalParadigms', label: '检测坍缩范式', type: 'checkbox', helper: '仅萨米主题', themes: ['Sami'] },
+  { key: 'startFoldartalList', label: '开局目标密文板', type: 'text', placeholder: '多个用逗号分隔', helper: '需生活至上分队', themes: ['Sami'], modes: ['4'] },
+  { key: 'expectedCollapsalParadigms', label: '目标坍缩范式', type: 'text', placeholder: '目空一些,睁眼瞎', helper: '逗号分隔', themes: ['Sami'], modes: ['5'] },
+  { key: 'useFoldartal', label: '使用密文板', type: 'checkbox', themes: ['Sami'] },
+  { key: 'checkCollapsalParadigms', label: '检测坍缩范式', type: 'checkbox', themes: ['Sami'] },
   { key: 'doubleCheckCollapsalParadigms', label: '坍缩范式防漏检测', type: 'checkbox', themes: ['Sami'], requires: { key: 'checkCollapsalParadigms' } },
   { key: 'monthlySquadAutoIterate', label: '月度小队自动切换', type: 'checkbox', modes: ['6'] },
   { key: 'monthlySquadCheckComms', label: '参考月度小队通信', type: 'checkbox', modes: ['6'] },
@@ -104,32 +104,32 @@ const ROGUELIKE_OPTIONS: RoguelikeAdvancedOption[] = [
   { key: 'collectibleModeShopping', label: '烧水时购物', type: 'checkbox', modes: ['4', '30003'] },
   { key: 'collectibleModeSquad', label: '烧水分队', type: 'text', placeholder: '默认与起始分队同步', modes: ['4', '30003'] },
   { key: 'collectibleModeRoles', label: '烧水职业组', type: 'text', placeholder: '默认与职业组同步', modes: ['4', '30003'] },
-  { key: 'startWithSeed', label: '固定种子', type: 'text', placeholder: '留空不启用', helper: '仅萨卡兹投资模式', themes: ['Sarkaz'], modes: ['1'] },
-  { key: 'findPlayTimeTarget', label: '常乐节点目标', type: 'select', themes: ['JieGarden'], modes: ['20001'], options: [{ value: '1', label: '令（掷地有声）' }, { value: '2', label: '黍（种因得果）' }, { value: '3', label: '年（三缺一）' }], helper: '仅界园模式 20001，必填' },
+  { key: 'startWithSeed', label: '固定种子', type: 'text', placeholder: '留空不启用', themes: ['Sarkaz'], modes: ['1'] },
+  { key: 'findPlayTimeTarget', label: '常乐节点目标', type: 'select', themes: ['JieGarden'], modes: ['20001'], options: [{ value: '1', label: '令（掷地有声）' }, { value: '2', label: '黍（种因得果）' }, { value: '3', label: '年（三缺一）' }], helper: '必填' },
   { key: 'blackflowStrategy', label: '黑流树海策略', type: 'select', themes: ['BlackFlow'], options: [
     { value: '', label: '按模式自动推断' }, { value: 'baby_animal', label: '培育襁褓动物' }, { value: 'investment', label: '投资路线' },
     { value: 'burn_with_investment', label: '投资后速通三层' }, { value: 'burn', label: '速通三层' },
     { value: 'ending1', label: '第一结局' }, { value: 'ending2', label: '第二结局' }, { value: 'ending3', label: '第三结局' },
-  ], helper: '仅刷等级模式 0；模式 30003 不读取' },
+  ], helper: '仅模式 0 生效' },
   { key: 'blackflowCultivationTarget', label: '培育目标', type: 'select', themes: ['BlackFlow'], modes: ['0'], options: [
     { value: 'swaddled_cat', label: '襁褓猫' }, { value: 'swaddled_feathered_serpent', label: '襁褓羽蛇' },
     { value: 'swaddled_dog', label: '襁褓狗' }, { value: 'swaddled_cerberus', label: '襁褓三头犬' },
-  ], helper: '仅策略为培育襁褓动物时使用' },
+  ], helper: '仅培育襁褓动物策略生效' },
   { key: 'blackflowStartAnimals', label: '模式 30003 襁褓动物', type: 'text', placeholder: 'swaddled_cat,swaddled_dog', helper: '0–2\u00A0项，羽蛇最多一项', modes: ['30003'] },
-  { key: 'blackflowStartRewards', label: '模式 30003 开局奖励', type: 'blackflow-rewards', helper: '命中任意一项即完成目标局', modes: ['30003'] },
-  { key: 'blackflowStartUtopia', label: '凹第一层实托邦', type: 'checkbox', helper: '难度 6\u00A0以上才会出现', modes: ['30003'] },
-  { key: 'blackflowStartRewardPriority', label: '实托邦奖励优先级', type: 'text', placeholder: 'space_lease,unnumbered_item', helper: '凹实托邦时必填，多个用逗号分隔', modes: ['30003'] },
+  { key: 'blackflowStartRewards', label: '模式 30003 开局奖励', type: 'blackflow-rewards', helper: '命中任一项即完成', modes: ['30003'] },
+  { key: 'blackflowStartUtopia', label: '凹第一层实托邦', type: 'checkbox', modes: ['30003'] },
+  { key: 'blackflowStartRewardPriority', label: '实托邦奖励优先级', type: 'text', placeholder: 'space_lease,unnumbered_item', helper: '凹实托邦必填，逗号分隔', modes: ['30003'] },
 ]
 
 const RECLAMATION_OPTIONS: RoguelikeAdvancedOption[] = [
   { key: 'mode', label: '模式', type: 'select', defaultValue: '1', options: [
     { value: '0', label: '沙洲遗闻：刷繁荣度（无存档）' }, { value: '1', label: '沙洲遗闻：制作工具刷繁荣度' },
     { value: '16', label: '重启锚点：RA-1 精耕细作' }, { value: '32', label: '重启锚点：RA-15 圣聆初雪 60\u00A0杀' }, { value: '48', label: '重启锚点：RA-4 维什戴尔 Boss' },
-  ], helper: '模式需与上方主题匹配' },
-  { key: 'toolsToCraft', label: '制作工具名称', type: 'text', placeholder: '荧光棒,发电机', helper: '仅沙洲遗闻模式 1，多个用逗号分隔', modes: ['1'] },
-  { key: 'clearStore', label: '完成后清空商店', type: 'checkbox', helper: '仅沙洲遗闻模式 0', modes: ['0'] },
-  { key: 'incrementMode', label: '点击方式', type: 'select', options: [{ value: '0', label: '连点' }, { value: '1', label: '长按' }], helper: '仅沙洲遗闻' },
-  { key: 'numCraftBatches', label: '制造轮数', type: 'number', placeholder: '16', helper: '仅沙洲遗闻', modes: ['1'] },
+  ], helper: '需与所选主题匹配' },
+  { key: 'toolsToCraft', label: '制作工具名称', type: 'text', placeholder: '荧光棒,发电机', helper: '逗号分隔', modes: ['1'] },
+  { key: 'clearStore', label: '完成后清空商店', type: 'checkbox', modes: ['0'] },
+  { key: 'incrementMode', label: '点击方式', type: 'select', options: [{ value: '0', label: '连点' }, { value: '1', label: '长按' }] },
+  { key: 'numCraftBatches', label: '制造轮数', type: 'number', placeholder: '16', modes: ['1'] },
 ]
 
 const STRING_FIELDS: Record<string, string> = {
@@ -606,7 +606,7 @@ export default function RoguelikeTasks() {
   return (
     <div className="app-page ios-workspace-page roguelike-page app-swipe-surface" data-workbench-tasks {...modeTrack.handlers}>
       <div className="app-stack-section">
-        <PageHeader title="肉鸽模式" subtitle="集成战略与生息演算配置" mobileLayout="inline" actions={<FloatingStatusIndicator className="w-full overflow-hidden sm:w-auto" textClassName="truncate whitespace-nowrap" />} />
+        <PageHeader title="肉鸽模式" mobileLayout="inline" actions={<FloatingStatusIndicator className="w-full overflow-hidden sm:w-auto" textClassName="truncate whitespace-nowrap" />} />
 
         <SpringPresence show={Boolean(configSyncError)} preset="collapse" spring="collapse" presenceKey="roguelike-config-sync-error" className="shrink-0">
           <div role="alert" className="status-warning flex min-h-11 flex-wrap items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm leading-5">
@@ -696,7 +696,7 @@ export default function RoguelikeTasks() {
                     <SpringReflow className="flex h-full min-h-0 min-w-0 flex-col">
                       <SmoothPanel className="roguelike-panel roguelike-theme-panel" surfaceClassName="roguelike-panel-surface">
                         <div className="roguelike-panel-heading">
-                          <div><h3><CjkText>主题</CjkText></h3><p>选择本次运行内容与常用开关</p></div>
+                          <h3><CjkText>主题</CjkText></h3>
                           <span>{keepNumberWithUnit(`${THEME_PRESETS[themeId].length} 个可用`)}</span>
                         </div>
                         <div className="roguelike-panel-body app-single-screen-scroll">
@@ -727,7 +727,7 @@ export default function RoguelikeTasks() {
                     <SpringReflow className="flex h-full min-h-0 min-w-0 flex-col">
                       <SmoothPanel className="roguelike-panel roguelike-settings-panel" surfaceClassName="roguelike-panel-surface">
                         <div className="roguelike-panel-heading">
-                          <div><h3><CjkText>策略设置</CjkText></h3><TruncatedText as="p" tooltip={task.name}>{task.name}</TruncatedText></div>
+                          <h3><CjkText>策略设置</CjkText></h3>
                           <span>{keepNumberWithUnit(`${advSec?.fieldCount ?? 0} 项`)}</span>
                         </div>
                         <div className="roguelike-panel-body roguelike-settings-body app-single-screen-scroll">

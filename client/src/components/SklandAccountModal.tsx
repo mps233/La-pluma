@@ -297,7 +297,7 @@ export default function SklandAccountModal() {
             <div className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-xs leading-5 text-secondary surface-soft">
               <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[var(--app-accent)]" aria-hidden="true" />
               <p>
-                登录森空岛后会自动同步<strong>实时理智、全量干员练度（含专精与模组）、仓库养成材料与训练室进度</strong>，直接供灵动岛、数据页、养成规划和作业匹配使用。账号密码仅使用 AES-256-GCM 加密保存在本机。
+                自动同步<strong>理智、干员、仓库与训练室进度</strong>；凭据仅加密保存在本机。
               </p>
             </div>
           )}
@@ -324,7 +324,7 @@ export default function SklandAccountModal() {
                     onSubmit={e => { e.preventDefault(); if (pending === null) void handlePasswordLogin() }}
                   >
                     <p className="text-xs leading-5 text-tertiary">
-                      使用鹰角通行证手机号与密码登录森空岛；密码加密保存于本机，凭证过期时自动重新登录续期。若触发人机验证风控，请切换到右侧 Cred / Token 登录。
+                      凭据自动续期；如遇风控，请改用 Cred / Token 登录。
                     </p>
                     <Input
                       label="手机号"
@@ -353,7 +353,7 @@ export default function SklandAccountModal() {
                       autoComplete="off"
                       value={uid}
                       onChange={setUid}
-                      placeholder="多角色绑定时可指定，留空自动使用默认角色"
+                      placeholder="留空使用默认角色"
                       disabled={pending !== null}
                     />
                     <div className="pt-1">
@@ -375,9 +375,6 @@ export default function SklandAccountModal() {
                     autoComplete="off"
                     onSubmit={e => { e.preventDefault(); if (pending === null) void handleSaveToken(true) }}
                   >
-                    <p className="text-xs leading-5 text-tertiary">
-                      粘贴从森空岛或明日方舟工具箱获取的 32 位 cred 与 token；仅保存在本机加密文件。
-                    </p>
                     <Input
                       label="Cred"
                       name="skland-cred"
@@ -403,7 +400,7 @@ export default function SklandAccountModal() {
                       autoComplete="off"
                       value={uid}
                       onChange={setUid}
-                      placeholder="多角色绑定时可指定，留空自动使用默认角色"
+                      placeholder="留空使用默认角色"
                       disabled={pending !== null}
                     />
                     <div className="flex flex-wrap gap-2 pt-1">

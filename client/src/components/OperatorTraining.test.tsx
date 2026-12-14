@@ -268,7 +268,7 @@ describe('OperatorTraining async interactions', () => {
 
     await waitFor(() => expect(mocks.getTrainingQueue).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(document.body.textContent).not.toContain('队列服务暂不可用'))
-    expect(document.body.textContent).toContain('养成队列还是空的')
+    expect(document.body.textContent).toContain('养成队列为空')
   })
 
   it('uses the shared iOS form controls for filters, plans, and settings', async () => {
@@ -312,11 +312,11 @@ describe('OperatorTraining async interactions', () => {
 
     await user.selectOptions(scopeSelect!, 'owned')
     await waitFor(() => expect(scopeSelect?.value).toBe('owned'))
-    expect(container.textContent).toContain('还没有已拥有干员')
+    expect(container.textContent).toContain('暂无已拥有干员')
 
     await user.selectOptions(scopeSelect!, 'all')
     await waitFor(() => expect(scopeSelect?.value).toBe('all'))
-    expect(container.textContent).toContain('没有干员数据')
+    expect(container.textContent).toContain('暂无干员数据')
   })
 
   it('reorders elite queue items with the shared up and down controls', async () => {

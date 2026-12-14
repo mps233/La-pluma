@@ -38,8 +38,8 @@ export default function IosPwaInstallDrawer({ open, logoUrl, onDismiss }: IosPwa
               <RoundedDrawerTitle id="pwa-prompt-title" className="text-base leading-6 font-semibold text-primary">
                 <CjkText>安装 La Pluma</CjkText>
               </RoundedDrawerTitle>
-              <RoundedDrawerDescription className="mt-1 text-sm leading-5 text-secondary">
-                添加到主屏幕后，可以像普通应用一样打开。
+              <RoundedDrawerDescription className="sr-only">
+                在 Safari 中添加到主屏幕。
               </RoundedDrawerDescription>
             </div>
           </div>

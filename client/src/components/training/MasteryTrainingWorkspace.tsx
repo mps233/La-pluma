@@ -190,7 +190,7 @@ function MasteryTargetModal({
           </div>
 
           <p className="text-xs leading-4 text-tertiary">
-            当前等级仅用于估算材料，实际专精等级以游戏内训练室为准。
+            当前等级仅作材料估算，实际以游戏内为准。
           </p>
 
           <div className="space-y-2">
@@ -455,7 +455,6 @@ export default function MasteryTrainingWorkspace() {
       <TrainingWorkspaceLayout
         catalogTitleId="mastery-operator-title"
         catalogTitle="添加专精目标"
-        catalogSubtitle="选择已精二干员，设置技能和专精等级"
         catalogHeaderExtra={(
           <Button
             variant="secondary"
@@ -498,8 +497,8 @@ export default function MasteryTrainingWorkspace() {
                 <EmptyState
                   compact
                   icon={<GraduationCap size={21} strokeWidth={1.8} />}
-                  title="没有找到可专精干员"
-                  description={statusFilter === 'eligible' ? '专精需要精二，可先查看全部干员确认进度' : '当前搜索或筛选没有结果'}
+                  title="暂无可专精干员"
+                  description={statusFilter === 'eligible' ? '仅已精二干员可专精' : undefined}
                   action={(
                     <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setRarity(''); setStatusFilter('all'); setVisibleCount(48) }}>
                       {search || rarity || statusFilter !== 'eligible' ? '清除筛选' : '查看全部干员'}
@@ -582,8 +581,7 @@ export default function MasteryTrainingWorkspace() {
                 <EmptyState
                   compact
                   icon={<GraduationCap size={21} strokeWidth={1.8} />}
-                  title="还没有专精目标"
-                  description="从左侧选择干员，设置技能和目标等级后加入队列"
+                  title="专精队列为空"
                   action={<Button variant="secondary" size="sm" onClick={() => catalogTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>去选择干员</Button>}
                 />
               </div>
@@ -666,10 +664,7 @@ export default function MasteryTrainingWorkspace() {
                   <Select aria-label="目标受阻时" value={status?.campaign.settings.onItemBlocked || 'skip'} onChange={v => void runAction('settings:blocked', () => updateMasterySettings({ onItemBlocked: v as 'skip' | 'pause' }))} options={BLOCKED_POLICY_OPTIONS} disabled={actionPending !== null} />
                 </div>
                 <div className="flex min-h-9 items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-primary">运行前启动游戏</div>
-                    <p className="text-[11px] text-tertiary">游戏未运行时自动拉起</p>
-                  </div>
+                  <div className="text-xs font-medium text-primary">运行前启动游戏</div>
                   <Switch compact checked={status?.campaign.settings.autoStartGame !== false} onChange={v => void runAction('settings:start-game', () => updateMasterySettings({ autoStartGame: v }))} label="运行前启动游戏" />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -702,7 +697,7 @@ export default function MasteryTrainingWorkspace() {
                 )}
               </div>
               <p className="mt-2 text-xs leading-5 text-tertiary">
-                自动执行只负责发起训练和逐级复核；材料不足、训练室被占用或前置不满足时会阻塞。队列在服务端继续执行，关闭页面不影响已开始的训练。
+                队列在服务端运行，关闭页面不影响执行。
               </p>
             </div>
           </div>

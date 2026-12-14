@@ -39,7 +39,7 @@ export default function DropRecords({
         <div className="drop-records-panel-content">
           <EmptyState
             className="py-12" icon={<TrendingUp className="h-8 w-8" strokeWidth={1.6} aria-hidden="true" />}
-            title="暂无掉落记录" description="执行作战任务后会自动记录掉落数据"
+            title="暂无掉落记录"
             action={<Button variant="secondary" size="sm" onClick={onRefresh} icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}>重新加载</Button>}
           />
         </div>
@@ -67,7 +67,6 @@ export default function DropRecords({
               <div className="drop-records-summary-header">
                 <div className="min-w-0">
                   <h2 className="text-lg font-semibold text-primary"><CjkText>掉落记录</CjkText></h2>
-                  <p className="mt-1 text-sm leading-relaxed tabular-nums text-secondary">{keepNumberWithUnit(`统计最近 ${dropDays} 天`)}</p>
                 </div>
                 <div className="drop-records-summary-actions">
                   <div className="drop-records-period" role="group" aria-label="统计周期">
@@ -109,7 +108,7 @@ export default function DropRecords({
                   <h3 className="drop-records-panel-heading mb-4 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold text-primary">
                     <PackageIcon className="h-4 w-4 flex-none self-center text-tertiary" strokeWidth={1.9} aria-hidden="true" />
                     <span className="min-w-0"><CjkText>材料掉落统计</CjkText></span>
-                    <span className="text-sm font-normal tabular-nums text-tertiary">共 {keepNumberWithUnit(`${sortedItems.length} 种`)}</span>
+                    <span className="text-sm font-normal tabular-nums text-tertiary">{keepNumberWithUnit(`${sortedItems.length} 种`)}</span>
                   </h3>
                   <div className="drop-records-panel-scroll app-single-screen-scroll app-scroll-stable">
                     <SpringPresence show={sortedItems.length > 0} preset="fadeSlide">
@@ -119,7 +118,7 @@ export default function DropRecords({
                       </figure>
                     </SpringPresence>
                     {sortedItems.length === 0 ? (
-                      <EmptyState compact className="py-8" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="本周期没有材料掉落" description="切换统计周期或完成作战后再查看。" />
+                      <EmptyState compact className="py-8" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="本周期无材料掉落" />
                     ) : (
                       <div className="drop-records-item-grid grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
                         {sortedItems.slice(0, 20).map(([itemName, itemData]) => (
@@ -149,11 +148,11 @@ export default function DropRecords({
                   <h3 className="drop-records-panel-heading mb-4 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold text-primary">
                     <Target className="h-4 w-4 flex-none self-center text-tertiary" strokeWidth={1.9} aria-hidden="true" />
                     <span className="min-w-0"><CjkText>关卡统计</CjkText></span>
-                    <span className="text-sm font-normal tabular-nums text-tertiary">共 {keepNumberWithUnit(`${sortedStages.length} 个关卡`)}</span>
+                    <span className="text-sm font-normal tabular-nums text-tertiary">{keepNumberWithUnit(`${sortedStages.length} 关`)}</span>
                   </h3>
                   <div className="drop-records-panel-scroll app-single-screen-scroll app-scroll-stable">
                     {sortedStages.length === 0 ? (
-                      <EmptyState compact className="py-8" icon={<Target className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="本周期没有关卡记录" description="切换统计周期或完成作战后再查看。" />
+                      <EmptyState compact className="py-8" icon={<Target className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="本周期无关卡记录" />
                     ) : (
                       <div className="drop-records-stage-list flex min-w-0 flex-col gap-3">
                         {sortedStages.map(([stageName, stageData]) => (
@@ -168,7 +167,7 @@ export default function DropRecords({
                             </div>
                             <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
                               {Object.entries(stageData.items).length === 0
-                                ? <span className="text-sm text-tertiary">没有记录到掉落物</span>
+                                ? <span className="text-sm text-tertiary">无掉落</span>
                                 : Object.entries(stageData.items).map(([itemName, count]) => (
                                   <span key={itemName} className="max-w-full break-words whitespace-normal text-xs tabular-nums text-secondary [overflow-wrap:anywhere]">{itemName} ×{count}</span>
                                 ))}

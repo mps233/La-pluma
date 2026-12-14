@@ -282,40 +282,40 @@ const STAGE_SUGGESTIONS = [
 ] as const
 
 const INFRAST_COMBO_TOGGLES = [
-  { key: 'use_pinus_sylvestris', label: '红松骑士团组合', desc: '允许跨设施组合红松骑士团技能' },
-  { key: 'use_perception_information', label: '感知信息组合', desc: '优先感知信息；会覆盖人间烟火组合' },
-  { key: 'use_worldly_plight', label: '人间烟火组合', desc: '允许跨设施组合人间烟火技能' },
-  { key: 'use_abyssal_hunter', label: '深海猎人组合', desc: '允许跨设施组合深海猎人技能' },
+  { key: 'use_pinus_sylvestris', label: '红松骑士团组合', desc: '' },
+  { key: 'use_perception_information', label: '感知信息组合', desc: '会覆盖人间烟火组合' },
+  { key: 'use_worldly_plight', label: '人间烟火组合', desc: '' },
+  { key: 'use_abyssal_hunter', label: '深海猎人组合', desc: '' },
 ] as const
 
 const AVAILABLE_TASKS: AutomationAvailableTask[] = [
   {
-    id: 'startup', name: '启动游戏', icon: <Icons.Play />, description: '启动游戏并进入主界面',
+    id: 'startup', name: '启动游戏', icon: <Icons.Play />, description: '',
     defaultParams: { clientType: 'Official', accountName: '', startGameEnabled: true },
     paramFields: [
-      { key: 'startGameEnabled', label: '启动游戏客户端', type: 'checkbox', span: 'full', helper: '关闭后只建立 MAA 连接，不拉起游戏客户端' },
+      { key: 'startGameEnabled', label: '启动游戏客户端', type: 'checkbox', span: 'full', helper: '关闭后仅连接 MAA，不启动客户端' },
       { key: 'clientType', label: '客户端类型', type: 'select', span: 'half', options: CLIENT_TYPE_OPTIONS },
-      { key: 'accountName', label: '切换账号', type: 'text', span: 'half', placeholder: '留空则不切换', helper: '输入已登录账号的部分字符即可，如 "123****4567" 可输入 "4567"' },
+      { key: 'accountName', label: '切换账号', type: 'text', span: 'half', placeholder: '留空则不切换', helper: '填账号部分字符即可，如 "4567"' },
     ],
   },
   {
-    id: 'fight', name: '理智作战', icon: <Icons.Sword />, description: '自动刷关卡消耗理智',
+    id: 'fight', name: '理智作战', icon: <Icons.Sword />, description: '',
     defaultParams: {
       stage: '1-7', stages: [{ stage: '1-7', times: '' }], medicine: 0, expiringMedicine: 0, medicineExpireDays: 0,
       expiryUnit: 'days', server: '', stone: 0, series: '1', drops: '', clientType: '', DrGrandet: false,
       report_to_penguin: false, penguin_id: '', report_to_yituliu: false, yituliu_id: '',
     },
     paramFields: [
-      { key: 'stages', label: '关卡', type: 'multi-stages', span: 'full', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: '使用 HD-数字代表当前活动关卡；置顶关卡会优先执行。主线可在末尾加 -NORMAL/-HARD：10-14\u00A0章为标准/磨难，15\u00A0章后为常规/险地' },
-      { key: 'drops', label: '掉落目标', type: 'text', span: 'full', placeholder: '30011=10,30062=5', helper: '任一物品达到目标数量后停止；格式为物品 ID=数量，多个目标用逗号分隔' },
-      { key: 'medicine', label: '理智药', type: 'number', span: 'half', placeholder: '0', helper: '使用理智药数量' },
-      { key: 'medicineExpireDays', label: '临期药', type: 'expiry-medicine', span: 'half', helper: '按天优先使用该天数内过期的理智药；按瓶直接指定临期药数量。0 表示不启用' },
-      { key: 'stone', label: '源石', type: 'number', span: 'half', placeholder: '0', helper: '使用源石数量' },
-      { key: 'series', label: '连战', type: 'select', span: 'half', options: [{ value: '-1', label: '禁用' }, { value: '0', label: '自动' }, ...Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}次` }))], helper: '单次代理作战重复次数；7–10\u00A0需要新资源，外服可能被拒绝' },
+      { key: 'stages', label: '关卡', type: 'multi-stages', span: 'full', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: 'HD-数字代表活动关；主线可加 -NORMAL/-HARD' },
+      { key: 'drops', label: '掉落目标', type: 'text', span: 'full', placeholder: '30011=10,30062=5', helper: '任一达标即停，格式：物品ID=数量，逗号分隔' },
+      { key: 'medicine', label: '理智药', type: 'number', span: 'half', placeholder: '0' },
+      { key: 'medicineExpireDays', label: '临期药', type: 'expiry-medicine', span: 'half', helper: '按天限过期范围，按瓶定数量；0 为不启用' },
+      { key: 'stone', label: '源石', type: 'number', span: 'half', placeholder: '0' },
+      { key: 'series', label: '连战', type: 'select', span: 'half', options: [{ value: '-1', label: '禁用' }, { value: '0', label: '自动' }, ...Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}次` }))], helper: '7–10\u00A0需新资源，外服可能不支持' },
     ],
   },
   {
-    id: 'infrast', name: '基建换班', icon: <Icons.Building />, description: '自动基建换班收菜', taskType: 'Infrast',
+    id: 'infrast', name: '基建换班', icon: <Icons.Building />, description: '', taskType: 'Infrast',
     defaultParams: {
       mode: '0', facility: ['Mfg', 'Trade', 'Power', 'Control', 'Reception', 'Office', 'Dorm'], drones: 'Money', threshold: '0.3',
       replenish: false, filename: '', plan_index: 0, continue_training: false, fiammetta_recovery_enabled: false, fiammetta_targets: '',
@@ -323,17 +323,17 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
       dorm_notstationed_enabled: false, dorm_trust_enabled: false, reception_message_board: true, reception_clue_exchange: true, reception_send_clue: true,
     },
     paramFields: [
-      { key: 'mode', label: '换班模式', type: 'select', span: 'half', options: [{ value: '0', label: '默认换班' }, { value: '10000', label: '自定义换班' }, { value: '20000', label: '一键轮换' }], helper: '一键轮换使用游戏内队列，并保留无人机、会客室等基础操作' },
+      { key: 'mode', label: '换班模式', type: 'select', span: 'half', options: [{ value: '0', label: '默认换班' }, { value: '10000', label: '自定义换班' }, { value: '20000', label: '一键轮换' }], helper: '一键轮换用游戏内队列，保留基础收菜' },
       { key: 'drones', label: '无人机用途', type: 'select', span: 'half', options: [{ value: '_NotUse', label: '不使用无人机' }, { value: 'Money', label: '龙门币' }, { value: 'SyntheticJade', label: '合成玉' }, { value: 'CombatRecord', label: '作战记录' }, { value: 'PureGold', label: '赤金' }, { value: 'OriginStone', label: '源石碎片' }, { value: 'Chip', label: '芯片' }], hiddenWhen: { key: 'mode', value: '10000' } },
-      { key: 'filename', label: '排班文件', type: 'text', span: 'half', placeholder: 'schedules/base.json', helper: '自定义换班使用的排班配置文件路径', visibleWhen: { key: 'mode', value: '10000' } },
-      { key: 'plan_index', label: '方案序号', type: 'number', span: 'half', placeholder: '0', min: '0', helper: '配置文件中的方案序号，从 0 开始', visibleWhen: { key: 'mode', value: '10000' } },
-      { key: 'facility', label: '设施选择', type: 'facility-select', span: 'full', helper: '选择要换班的设施' },
+      { key: 'filename', label: '排班文件', type: 'text', span: 'half', placeholder: 'schedules/base.json', visibleWhen: { key: 'mode', value: '10000' } },
+      { key: 'plan_index', label: '方案序号', type: 'number', span: 'half', placeholder: '0', min: '0', helper: '从 0 开始', visibleWhen: { key: 'mode', value: '10000' } },
+      { key: 'facility', label: '设施选择', type: 'facility-select', span: 'full' },
       { key: 'threshold', label: '心情阈值', type: 'number', span: 'half', placeholder: '0.3', step: '0.1', min: '0', max: '1' },
       { key: 'replenish', label: '自动补货', type: 'checkbox', span: 'half' },
     ],
   },
   {
-    id: 'recruit', name: '自动公招', icon: <Icons.Users />, description: '自动公开招募', taskType: 'Recruit',
+    id: 'recruit', name: '自动公招', icon: <Icons.Users />, description: '', taskType: 'Recruit',
     defaultParams: {
       refresh: true, force_refresh: true, select: [4, 5, 6], confirm: [3, 4], first_tags: '', extra_tags_mode: 0, times: '4',
       set_time: true, expedite: false, expedite_times: 0, calculationOnly: false, preserve_tags: '支援机械',
@@ -342,33 +342,33 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
     },
     paramFields: [
       { key: 'refresh', label: '刷新标签', type: 'checkbox', span: 'half' },
-      { key: 'force_refresh', label: '无许可时仍刷新', type: 'checkbox', span: 'half', helper: '招聘许可耗尽后，仍会使用可用刷新次数', visibleWhen: { key: 'refresh', value: true } },
-      { key: 'select', label: '招募星级', type: 'star-select', span: 'full', helper: '支持 6\u00A0星自动公招；勾选 6\u00A0星后会保留高价值标签并自动选择对应组合' },
-      { key: 'confirm', label: '确认星级', type: 'star-select', span: 'full', helper: '建议至少保留 5/6\u00A0星确认，避免高价值标签被跳过' },
+      { key: 'force_refresh', label: '无许可时仍刷新', type: 'checkbox', span: 'half', visibleWhen: { key: 'refresh', value: true } },
+      { key: 'select', label: '招募星级', type: 'star-select', span: 'full', helper: '勾选 6\u00A0星自动选择高价值标签' },
+      { key: 'confirm', label: '确认星级', type: 'star-select', span: 'full', helper: '建议勾选 5/6\u00A0星以防漏招' },
       { key: 'times', label: '招募次数', type: 'number', span: 'half', placeholder: '4' },
-      { key: 'level3_recruitment_permit_reserve', label: '3\u00A0星许可保留数', type: 'number', span: 'half', placeholder: '0', min: '0', helper: '剩余招聘许可不超过该值时跳过 3 星招募；0 表示禁用' },
+      { key: 'level3_recruitment_permit_reserve', label: '3\u00A0星许可保留数', type: 'number', span: 'half', placeholder: '0', min: '0', helper: '许可 ≤ 此值时跳过 3\u00A0星；0 为不启用' },
       { key: 'expedite', label: '使用加急', type: 'checkbox', span: 'half' },
       { key: 'expedite_times', label: '加急次数', type: 'number', span: 'half', placeholder: '0', visibleWhen: { key: 'expedite', value: true } },
-      { key: 'preserve_tags', label: '保留标签', type: 'text', span: 'full', placeholder: '支援机械,高级资深干员', helper: '识别到任一标签时保留该公招槽位，多个标签用逗号分隔' },
+      { key: 'preserve_tags', label: '保留标签', type: 'text', span: 'full', placeholder: '支援机械,高级资深干员', helper: '命中任一即保留槽位，逗号分隔' },
     ],
   },
   {
-    id: 'mall', name: '信用收支', icon: <Icons.Cash />, description: '访问好友、收取信用', taskType: 'Mall',
+    id: 'mall', name: '信用收支', icon: <Icons.Cash />, description: '', taskType: 'Mall',
     defaultParams: { visit_friends: true, shopping: true, buy_first: '', blacklist: '', force_shopping_if_credit_full: false, only_buy_discount: false, reserve_max_credit: false, credit_fight: false, formation_index: 0 },
     paramFields: [
       { key: 'visit_friends', label: '访问好友', type: 'checkbox', span: 'half' },
       { key: 'shopping', label: '自动购物', type: 'checkbox', span: 'half' },
       { key: 'buy_first', label: '优先购买', type: 'text', span: 'half', placeholder: '招聘许可,龙门币（逗号分隔）', visibleWhen: { key: 'shopping', value: true } },
       { key: 'blacklist', label: '黑名单', type: 'text', span: 'half', placeholder: '家具零件,碳（逗号分隔）', visibleWhen: { key: 'shopping', value: true } },
-      { key: 'only_buy_discount', label: '只买折扣商品', type: 'checkbox', span: 'half', helper: '仅影响优先购买之外的普通购物', visibleWhen: { key: 'shopping', value: true } },
-      { key: 'reserve_max_credit', label: '保留 300\u00A0信用', type: 'checkbox', span: 'half', helper: '普通购物时信用低于 300 就停止购买', visibleWhen: { key: 'shopping', value: true } },
+      { key: 'only_buy_discount', label: '只买折扣商品', type: 'checkbox', span: 'half', helper: '不影响优先购买', visibleWhen: { key: 'shopping', value: true } },
+      { key: 'reserve_max_credit', label: '保留 300\u00A0信用', type: 'checkbox', span: 'half', visibleWhen: { key: 'shopping', value: true } },
       { key: 'force_shopping_if_credit_full', label: '信用溢出时无视黑名单', type: 'checkbox', span: 'full', visibleWhen: { key: 'shopping', value: true } },
-      { key: 'credit_fight', label: '信用助战', type: 'checkbox', span: 'half', helper: '借助战完成一次 OF-1，以便次日获得更多信用' },
+      { key: 'credit_fight', label: '信用助战', type: 'checkbox', span: 'half', helper: '借助战刷一次 OF-1' },
       { key: 'formation_index', label: '助战编队', type: 'select', span: 'half', options: [{ value: '0', label: '当前编队' }, ...[1, 2, 3, 4].map(n => ({ value: String(n), label: `编队 ${n}` }))], visibleWhen: { key: 'credit_fight', value: true } },
     ],
   },
   {
-    id: 'award', name: '领取奖励', icon: <Icons.Gift />, description: '领取每日/每周奖励', taskType: 'Award',
+    id: 'award', name: '领取奖励', icon: <Icons.Gift />, description: '', taskType: 'Award',
     defaultParams: { award: true, mail: true, recruit: false, orundum: false, mining: false, specialaccess: false, signinevent: false },
     paramFields: [
       { key: 'award', label: '每日奖励', type: 'checkbox', span: 'half' },
@@ -377,16 +377,16 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
       { key: 'orundum', label: '合成玉奖励', type: 'checkbox', span: 'half' },
       { key: 'mining', label: '采矿奖励', type: 'checkbox', span: 'half' },
       { key: 'specialaccess', label: '特别通行证', type: 'checkbox', span: 'half' },
-      { key: 'signinevent', label: '限时签到奖励', type: 'checkbox', span: 'full', helper: '仅支持常见横向版式活动' },
+      { key: 'signinevent', label: '限时签到奖励', type: 'checkbox', span: 'full', helper: '仅支持横向版式' },
     ],
   },
   {
-    id: 'closedown', name: '关闭游戏', icon: <Icons.Stop />, description: '关闭游戏客户端',
+    id: 'closedown', name: '关闭游戏', icon: <Icons.Stop />, description: '',
     defaultParams: { clientType: 'Official', recognizeDepotBeforeClose: false, recognizeOperBoxBeforeClose: false },
     paramFields: [
       { key: 'clientType', label: '客户端类型', type: 'select', span: 'full', options: CLIENT_TYPE_OPTIONS },
-      { key: 'recognizeDepotBeforeClose', label: '关闭前识别仓库', type: 'checkbox', span: 'half', helper: '启用后会先识别并保存仓库数据，再关闭游戏客户端' },
-      { key: 'recognizeOperBoxBeforeClose', label: '关闭前识别干员', type: 'checkbox', span: 'half', helper: '启用后会先识别并保存干员数据，再关闭游戏客户端' },
+      { key: 'recognizeDepotBeforeClose', label: '关闭前识别仓库', type: 'checkbox', span: 'half' },
+      { key: 'recognizeOperBoxBeforeClose', label: '关闭前识别干员', type: 'checkbox', span: 'half' },
     ],
   },
 ]
@@ -439,7 +439,7 @@ function AutomationDragGhost({ task, index, width, height, initialX, initialY, r
     <div ref={elRef} className="automation-drag-ghost" style={{ width, height }} aria-hidden="true">
       <span className="automation-drag-ghost-grip"><GripVertical size={18} strokeWidth={1.8} /></span>
       <span className="automation-drag-ghost-index">{String(index + 1).padStart(2, '0')}</span>
-      <span className="automation-drag-ghost-copy"><strong>{task.name}</strong><small>{task.description}</small></span>
+      <span className="automation-drag-ghost-copy"><strong>{task.name}</strong>{task.description && <small>{task.description}</small>}</span>
     </div>,
     document.body,
   )
@@ -458,7 +458,7 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
   const hasSmart = smartStages.length > 0
   const validCount = stages.filter(s => typeof s === 'string' ? s.trim() : s.stage?.trim()).length
   const trainingOps = [...smartStages].reverse().find(s => s.trainingOperators?.length)?.trainingOperators || []
-  const smartDesc = hasSmart ? (trainingOps.length ? `正在养成：${trainingOps.join('、')}` : `已加入 ${smartStages.length} 个关卡`) : '根据养成队列自动生成刷取关卡'
+  const smartDesc = hasSmart ? (trainingOps.length ? `正在养成：${trainingOps.join('、')}` : `已加入 ${smartStages.length} 个关卡`) : '按养成队列生成'
 
   const updateStages = (next: Array<string | StageConfig>) => onUpdate(taskIndex, 'stages', next)
   const mutateStage = (i: number, fn: (cur: string | StageConfig) => StageConfig) => {
@@ -1299,7 +1299,7 @@ export default function AutomationTasks() {
     <>
       <div className="app-page ios-workspace-page" data-automation-tasks>
         <div className="app-stack-section">
-          <PageHeader title="自动化任务" subtitle="编排日常任务流程，一键执行或定时运行" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
+          <PageHeader title="自动化任务" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
           <SpringLayoutGroup id="automation-workspace">
             <div className="automation-workspace-grid">
@@ -1308,20 +1308,21 @@ export default function AutomationTasks() {
                 <div className="automation-flow-header">
                   <div className="min-w-0">
                     <h3><ClipboardList size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>任务流程</CjkText></span></h3>
-                    <p className="automation-flow-meta">
-                      <span>按顺序执行，拖动左侧手柄调整</span>
-                      {currentActivity && <span className="automation-flow-activity">当前活动 · {activityName || currentActivity}</span>}
-                      {isRunning && (
-                        <span className={`automation-flow-progress${isStopping ? ' is-stopping' : ''}`}>
-                          <span className="sr-only">{runProgress ? `第 ${runProgress.current} 步，共 ${runProgress.total} 步` : '任务执行中'}{isStopping ? '，正在终止' : ''}</span>
-                          <span aria-hidden="true">
-                            {isStopping ? '正在终止' : '执行中'}
-                            {runProgress ? ` · 第 ${runProgress.current}/${runProgress.total} 步` : ''}
-                            {runStartedAt !== null && <> · 已用时 <RunElapsed key={runStartedAt} startedAt={runStartedAt} /></>}
+                    {(currentActivity || isRunning) && (
+                      <p className="automation-flow-meta">
+                        {currentActivity && <span className="automation-flow-activity">当前活动 · {activityName || currentActivity}</span>}
+                        {isRunning && (
+                          <span className={`automation-flow-progress${isStopping ? ' is-stopping' : ''}`}>
+                            <span className="sr-only">{runProgress ? `第 ${runProgress.current} 步，共 ${runProgress.total} 步` : '任务执行中'}{isStopping ? '，正在终止' : ''}</span>
+                            <span aria-hidden="true">
+                              {isStopping ? '正在终止' : '执行中'}
+                              {runProgress ? ` · 第 ${runProgress.current}/${runProgress.total} 步` : ''}
+                              {runStartedAt !== null && <> · 已用时 <RunElapsed key={runStartedAt} startedAt={runStartedAt} /></>}
+                            </span>
                           </span>
-                        </span>
-                      )}
-                    </p>
+                        )}
+                      </p>
+                    )}
                   </div>
                   <span className="automation-flow-summary">{isRunning && runProgress ? `${runProgress.current}/${runProgress.total}` : `${taskFlow.filter(t => t.enabled).length}/${taskFlow.length}`}</span>
                   <span className="sr-only" aria-live="polite">{sortAnnouncement}</span>
@@ -1336,7 +1337,7 @@ export default function AutomationTasks() {
                   {!taskFlowLoaded && !taskFlow.length ? (
                     <span className="sr-only">任务流程加载中</span>
                   ) : !taskFlow.length ? (
-                    <EmptyState className="automation-sequence-empty" compact icon={<ListPlus size={20} strokeWidth={1.8} />} title="流程为空" description="使用下方入口添加任务" />
+                    <EmptyState className="automation-sequence-empty" compact icon={<ListPlus size={20} strokeWidth={1.8} />} title="流程为空" />
                   ) : (
                     <SpringLayoutGroup id="automation-sequence-list" inherit={false}>
                       <div className="automation-sequence-list">
@@ -1348,7 +1349,7 @@ export default function AutomationTasks() {
                           const settled = raw === 'success' || raw === 'failed' || raw === 'skipped' || raw === 'stopped' ? raw : null
                           const state = settled || (isCur ? 'running' : isRunning && task.enabled && currentStep > index ? 'completed' : 'idle')
                           const isDone = state !== 'idle' && state !== 'running'
-                          const label = state === 'failed' ? '失败' : state === 'skipped' ? '已跳过' : state === 'stopped' ? '已终止' : state === 'running' ? '正在执行' : state === 'completed' ? '已完成' : task.description
+                          const label = state === 'failed' ? '失败' : state === 'skipped' ? '已跳过' : state === 'stopped' ? '已终止' : state === 'running' ? '正在执行' : state === 'completed' ? '已完成' : ''
                           const isSel = activeTaskId === task.id
                           return (
                             <motion.div
@@ -1377,7 +1378,7 @@ export default function AutomationTasks() {
                                   <TruncatedText as="strong" tooltip={task.name}>{task.name}</TruncatedText>
                                   <span className="automation-sequence-step" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                                 </span>
-                                <TruncatedText as="small" tooltip={label}>{label}</TruncatedText>
+                                {label && <TruncatedText as="small" tooltip={label}>{label}</TruncatedText>}
                               </span>
                             </button>
                             <span className="automation-sequence-enabled" data-drag-ignore>
@@ -1454,11 +1455,11 @@ export default function AutomationTasks() {
                       <div className="automation-recent-heading">
                         <div className="min-w-0">
                           <h3><Activity size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>最近执行</CjkText></span></h3>
-                          <p className="tabular-nums">
-                            {lastExecutionSummary
-                              ? `${totalSteps > 0 ? keepNumberWithUnit(`共 ${totalSteps} 项 · `) : ''}耗时 ${durationLabel}`
-                              : '完成一次流程后在这里汇总结果'}
-                          </p>
+                          {lastExecutionSummary && (
+                            <p className="tabular-nums">
+                              {`${totalSteps > 0 ? keepNumberWithUnit(`共 ${totalSteps} 项 · `) : ''}耗时 ${durationLabel}`}
+                            </p>
+                          )}
                         </div>
                         {lastExecutionSummary && hasExecDetails && (
                           <button
@@ -1576,7 +1577,6 @@ export default function AutomationTasks() {
                       ) : (
                         <div className="automation-recent-empty">
                           <strong className="automation-recent-empty-title">暂无执行记录</strong>
-                          <span className="automation-recent-empty-desc">点击上方「立即执行」或等待定时运行</span>
                         </div>
                       )}
                     </>
@@ -1588,10 +1588,7 @@ export default function AutomationTasks() {
             <SpringReflow ref={editorColumnRef} id="automation-task-editor" className="automation-editor-column" tabIndex={-1} layoutDependency={workspaceReflowKey}>
               <SmoothPanel className="automation-editor-panel" surfaceClassName="automation-editor-surface">
                 <div className="automation-editor-heading">
-                  <div>
-                    <h3><SlidersHorizontal size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>任务配置</CjkText></span></h3>
-                    <p>选择流程步骤后调整参数</p>
-                  </div>
+                  <h3><SlidersHorizontal size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>任务配置</CjkText></span></h3>
                   {activeTaskId && <span>{String(taskFlow.findIndex(t => t.id === activeTaskId) + 1).padStart(2, '0')}</span>}
                 </div>
                 <SkeletonGate
@@ -1601,7 +1598,7 @@ export default function AutomationTasks() {
                   label="正在加载任务配置"
                 >
                   {!taskFlowLoaded && !activeTaskId ? null : !activeTaskId ? (
-                    <EmptyState className="automation-editor-empty" compact icon={<SlidersHorizontal size={22} strokeWidth={1.7} />} title="暂无可配置任务" description="先从任务流程中添加一个任务" />
+                    <EmptyState className="automation-editor-empty" compact icon={<SlidersHorizontal size={22} strokeWidth={1.7} />} title="暂无可配置任务" />
                   ) : (
                     <div className="automation-editor-content app-single-screen-scroll">
                     <SpringPanelTransition panelKey={activeTaskId} spring="presence">
@@ -1661,9 +1658,6 @@ export default function AutomationTasks() {
                                             )
                                           })}
                                         </div>
-                                        <SpringPresence show={task.id === 'recruit' && field.key === 'select' && Array.isArray(task.params.select) && task.params.select.includes(6)} preset="collapse" spring="collapse" presenceKey={`recruit-6star-${task.id}`}>
-                                          <div className="mt-2 rounded-xl px-3 py-2 text-xs brand-chip">已开启 6 星自动公招：遇到高级资深干员等高价值标签时，会优先保留并自动选择。</div>
-                                        </SpringPresence>
                                       </fieldset>
                                     ) : field.type === 'facility-select' ? (
                                       <fieldset>
@@ -1750,10 +1744,9 @@ export default function AutomationTasks() {
                                   <Select id={`${task.id}-fight-client-type`} value={task.params.clientType || ''} onChange={v => updateTaskParam(index, 'clientType', v)} disabled={dis} options={[{ value: '', label: '不启用' }, ...CLIENT_TYPE_OPTIONS]} className="min-w-0 flex-1" />
                                 </div>
                               </div>
-                              <p className="text-xs text-tertiary">选择客户端后，游戏闪退时会自动重新启动。</p>
                               <label className="flex min-h-11 cursor-pointer items-start gap-2 text-sm text-secondary">
                                 <CheckboxField checked={Boolean(task.params.DrGrandet)} onChange={v => updateTaskParam(index, 'DrGrandet', v)} disabled={dis} className="mt-0.5" />
-                                <span><span className="block">葛朗台碎石模式</span><span className="mt-0.5 block text-xs text-tertiary">使用源石前等待自然恢复 1{'\u00A0'}点理智，尽量减少碎石浪费。</span></span>
+                                <span><span className="block">葛朗台碎石模式</span><span className="mt-0.5 block text-xs text-tertiary">碎石前等待自然恢复 1{'\u00A0'}点理智</span></span>
                               </label>
                               <section className="space-y-2 border-t border-[var(--app-border)] pt-3">
                                 <div className="flex items-center gap-2">
@@ -1762,7 +1755,6 @@ export default function AutomationTasks() {
                                     <Select id={`${task.id}-fight-server`} value={task.params.server || ''} onChange={v => updateTaskParam(index, 'server', v)} disabled={dis} options={[{ value: '', label: '自动' }, ...SERVER_OPTIONS]} className="min-w-0 flex-1" />
                                   </div>
                                 </div>
-                                <p className="text-xs text-tertiary">外服资源可能只接受 -1~6 倍代理</p>
                               </section>
                               {renderReportToggle(task, index, { flag: 'report_to_penguin', idKey: 'penguin_id', idSuffix: 'penguin-id', label: '汇报掉落至企鹅物流', idLabel: '用户 ID:', placeholder: '留空则匿名汇报', clearLabel: '清空用户 ID', wrapClass: 'space-y-2 border-t border-[var(--app-border)] pt-3' })}
                               {renderReportToggle(task, index, { flag: 'report_to_yituliu', idKey: 'yituliu_id', idSuffix: 'yituliu-id', label: '汇报掉落至一图流', idLabel: '用户 ID:', placeholder: '留空则匿名汇报', clearLabel: '清空用户 ID', wrapClass: 'space-y-2 border-t border-[var(--app-border)] pt-3' })}
@@ -1796,19 +1788,19 @@ export default function AutomationTasks() {
                                 <h4 className="text-xs font-semibold text-secondary"><CjkText>干员组合</CjkText></h4>
                                 <div>
                                   <CheckboxRow checked={Boolean(task.params.fiammetta_recovery_enabled)} onChange={v => updateTaskParam(index, 'fiammetta_recovery_enabled', v)} disabled={dis} label="菲亚梅塔恢复" />
-                                  <InfoHint text="第一轮宿舍优先配对菲亚梅塔；默认关闭" />
+                                  <InfoHint text="第一轮宿舍优先配对菲亚梅塔" />
                                   <SpringPresence show={Boolean(task.params.fiammetta_recovery_enabled)} preset="collapse" spring="collapse" presenceKey={`fiammetta-${task.id}`}>
                                     <div className="mt-2 flex items-center gap-2 pl-6">
                                       <label htmlFor={`${task.id}-fiammetta-targets`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">恢复目标:</label>
                                       <Input id={`${task.id}-fiammetta-targets`} type="text" value={Array.isArray(task.params.fiammetta_targets) ? task.params.fiammetta_targets.join(',') : (task.params.fiammetta_targets || '')} onChange={v => updateTaskParam(index, 'fiammetta_targets', v)} placeholder="清流,可露希尔,但书" clearLabel="清空恢复目标" disabled={dis} className="min-w-0 flex-1" />
                                     </div>
-                                    <InfoHint text="多个干员用逗号分隔；留空使用默认名单" className="mt-1.5 pl-6" />
+                                    <InfoHint text="逗号分隔；留空用默认名单" className="mt-1.5 pl-6" />
                                   </SpringPresence>
                                 </div>
                                 {INFRAST_COMBO_TOGGLES.map(c => (
                                   <div key={c.key}>
                                     <CheckboxRow checked={Boolean(task.params[c.key])} onChange={v => updateTaskParam(index, c.key, v)} disabled={dis} label={c.label} />
-                                    <InfoHint text={c.desc} />
+                                    {c.desc && <InfoHint text={c.desc} />}
                                   </div>
                                 ))}
                               </section>
@@ -1827,7 +1819,7 @@ export default function AutomationTasks() {
                                 <label htmlFor={`${task.id}-first-tags`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">三星首选:</label>
                                 <Input id={`${task.id}-first-tags`} type="text" value={Array.isArray(task.params.first_tags) ? task.params.first_tags.join(',') : (task.params.first_tags || '')} onChange={v => updateTaskParam(index, 'first_tags', v)} placeholder="近卫干员,治疗" clearLabel="清空三星首选" disabled={dis} className="min-w-0 flex-1" />
                               </div>
-                              <p className="text-xs text-tertiary">仅在三星组合中优先选择，多个标签用逗号分隔。</p>
+                              <p className="text-xs text-tertiary">逗号分隔，仅对 3{'\u00A0'}星生效</p>
                               <fieldset>
                                 <legend className="mb-2 block text-sm text-secondary">招募时长:</legend>
                                 <div className="grid gap-2">
@@ -1846,28 +1838,22 @@ export default function AutomationTasks() {
                                     )
                                   })}
                                 </div>
-                                <p className="mt-1.5 text-xs text-tertiary">可设置 60{'\u00A0'}至 540{'\u00A0'}分钟，按 10{'\u00A0'}分钟调整；五星和六星固定为 540{'\u00A0'}分钟。</p>
+                                <p className="mt-1.5 text-xs text-tertiary">60–540{'\u00A0'}分钟（步进 10），5/6{'\u00A0'}星固定 540</p>
                               </fieldset>
                               <section className="space-y-2 border-t border-[var(--app-border)] pt-3">
                                 <h4 className="text-xs font-semibold text-secondary"><CjkText>执行方式</CjkText></h4>
-                                <div>
-                                  <CheckboxRow checked={Boolean(task.params.calculationOnly)} onChange={v => updateTaskParam(index, 'calculationOnly', v)} disabled={dis} label="仅计算公招（不招募）" />
-                                  <InfoHint text="发送 times=0、confirm=[]，只计算标签组合" />
-                                </div>
+                                <CheckboxRow checked={Boolean(task.params.calculationOnly)} onChange={v => updateTaskParam(index, 'calculationOnly', v)} disabled={dis} label="仅计算公招（不招募）" />
                                 <CheckboxRow checked={Boolean(task.params.set_time)} onChange={v => updateTaskParam(index, 'set_time', v)} disabled={dis} label="设置时间" />
                               </section>
                               <section className="space-y-2 border-t border-[var(--app-border)] pt-3">
                                 <h4 className="text-xs font-semibold text-secondary"><CjkText>数据上报</CjkText></h4>
                                 {renderReportToggle(task, index, { flag: 'report_to_penguin', idKey: 'penguin_id', idSuffix: 'penguin-id', label: '上报企鹅数据', idLabel: '企鹅 ID:', placeholder: '留空匿名上报', clearLabel: '清空企鹅 ID' })}
                                 {renderReportToggle(task, index, { flag: 'report_to_yituliu', idKey: 'yituliu_id', idSuffix: 'yituliu-id', label: '上报一图流', idLabel: '一图流 ID:', placeholder: '留空匿名上报', clearLabel: '清空一图流 ID' })}
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <label htmlFor={`${task.id}-recruit-server`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">公招服务器:</label>
-                                    <div className="automation-select-control min-w-0 flex-1">
-                                      <Select id={`${task.id}-recruit-server`} value={task.params.server || 'CN'} onChange={v => updateTaskParam(index, 'server', v)} disabled={dis} options={SERVER_OPTIONS} className="min-w-0 flex-1" />
-                                    </div>
+                                <div className="flex items-center gap-2">
+                                  <label htmlFor={`${task.id}-recruit-server`} className="w-20 shrink-0 whitespace-nowrap text-sm text-secondary">公招服务器:</label>
+                                  <div className="automation-select-control min-w-0 flex-1">
+                                    <Select id={`${task.id}-recruit-server`} value={task.params.server || 'CN'} onChange={v => updateTaskParam(index, 'server', v)} disabled={dis} options={SERVER_OPTIONS} className="min-w-0 flex-1" />
                                   </div>
-                                  <InfoHint text="影响公招数据上报的服务器判定" className="mt-1.5" />
                                 </div>
                               </section>
                             </AdvancedDetails>
@@ -1911,10 +1897,7 @@ export default function AutomationTasks() {
               <SpringCard className="automation-schedule-column" layoutDependency={workspaceReflowKey}>
                 <SmoothPanel className="automation-schedule-panel" surfaceClassName="automation-schedule-surface">
                   <div className="automation-schedule-heading">
-                    <div>
-                      <h3><Clock3 size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>定时执行</CjkText></span></h3>
-                      <p>按时间表自动运行流程</p>
-                    </div>
+                    <h3><Clock3 size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>定时执行</CjkText></span></h3>
                     <div className="automation-schedule-actions">
                       <Switch checked={scheduleEnabled} onChange={en => { setScheduleEnabled(en); autoSave(taskFlow, en, scheduleEntries) }} disabled={isRunning} label="定时执行" className="automation-section-switch" />
                     </div>
@@ -1958,7 +1941,7 @@ export default function AutomationTasks() {
                       </div>
                     </SpringPresence>
                     <SpringPresence show={!scheduleEnabled} preset="collapse" spring="collapse" presenceKey="schedule-disabled">
-                      <div className="automation-schedule-empty"><strong>定时运行已关闭</strong><p>打开右上角开关后设置执行时间</p></div>
+                      <div className="automation-schedule-empty"><strong>定时运行已关闭</strong></div>
                     </SpringPresence>
                   </div>
                 </SmoothPanel>

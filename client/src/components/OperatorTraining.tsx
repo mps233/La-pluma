@@ -480,10 +480,10 @@ export default function OperatorTraining() {
   const queuedIds = useMemo(() => new Set(queue.map(q => q.operatorId)), [queue])
 
   const getEmptyCopy = (status: TrainingFilters['status']) => {
-    if (normalizedSearch || filters.rarity) return { title: '没有找到符合条件的干员', description: '换个名称、稀有度或状态筛选再试。' }
-    if (status === 'trainable') return { title: '没有可养成干员', description: '当前没有可直接加入队列的干员，可以切到“已拥有”或“全部”查看其他状态。' }
-    if (status === 'owned') return { title: '还没有已拥有干员', description: '请先在“数据统计”页面识别干员，或切到“全部”查看完整干员列表。' }
-    return { title: '没有干员数据', description: '全量干员数据暂不可用，请先更新资源或稍后重试。' }
+    if (normalizedSearch || filters.rarity) return { title: '无匹配干员', description: '' }
+    if (status === 'trainable') return { title: '暂无可养成干员', description: '' }
+    if (status === 'owned') return { title: '暂无已拥有干员', description: '请先在「数据」页识别干员' }
+    return { title: '暂无干员数据', description: '请先更新资源后重试' }
   }
 
   const openStageCount = getOpenStageCount(plan)
@@ -501,7 +501,7 @@ export default function OperatorTraining() {
   return (
     <div className="app-page ios-workspace-page ios-borderless-cards" data-page="training">
       <div className="app-stack-section">
-        <PageHeader title="养成" subtitle={trainingMode === 'mastery' ? '规划干员技能专精与自动训练队列' : '整理干员目标、材料缺口与今日刷取流程'} mobileLayout="inline" actions={<FloatingStatusIndicator />} />
+        <PageHeader title="养成" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
         <div className="training-mode-row flex min-h-10 flex-wrap items-center justify-between gap-3">
           <div className="training-mode-shell">
@@ -519,7 +519,6 @@ export default function OperatorTraining() {
           <TrainingWorkspaceLayout
             catalogTitleId="elite-operator-title"
             catalogTitle="添加养成目标"
-            catalogSubtitle="选择干员加入精英化队列，规划材料缺口与今日刷取关卡"
             catalogCountText={isInitialOperatorsLoading ? '读取中' : `${activeOperators.length} 名${activeStatusLabel}`}
             filterBarRef={catalogTopRef}
             filterBarClassName="training-filters-elite"
@@ -614,8 +613,7 @@ export default function OperatorTraining() {
                     <EmptyState
                       compact
                       icon={<ClipboardList size={21} strokeWidth={1.8} />}
-                      title="养成队列还是空的"
-                      description="从左侧选择干员加入队列，即可规划材料与今日刷取关卡"
+                      title="养成队列为空"
                       action={<Button variant="secondary" size="sm" onClick={() => catalogTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>去选择干员</Button>}
                     />
                   </div>
@@ -713,7 +711,7 @@ export default function OperatorTraining() {
                           )}
                         </div>
                       ) : (
-                        <div className="mt-1.5 text-xs text-tertiary">今天没有可直接推进的养成关卡。</div>
+                        <div className="mt-1.5 text-xs text-tertiary">今日无开放关卡</div>
                       )}
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
                         <Button onClick={handleApplyPlan} disabled={applyingPlan || openStageCount === 0} loading={applyingPlan} loadingText="应用中" variant="success" size="sm" icon={<Check size={14} strokeWidth={2.2} aria-hidden="true" />}>加入今日流程</Button>
@@ -742,9 +740,6 @@ export default function OperatorTraining() {
                     <Select aria-label="计划范围" value={planMode} onChange={m => setPlanMode(m as TrainingPlanMode)} options={PLAN_MODE_OPTIONS} className="min-w-0" />
                     <Button onClick={handleGeneratePlan} disabled={generatingPlan || !queue.length} loading={generatingPlan} loadingText="生成中" variant="primary" size="md" className="shrink-0 whitespace-nowrap" icon={<Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />}>生成计划</Button>
                   </div>
-                  <p className="mt-2 text-xs leading-5 text-tertiary">
-                    点击左侧干员可直接加入队列；生成计划后可一键应用到今日作战流程或查看材料合成树。
-                  </p>
                 </div>
               </div>
             )}

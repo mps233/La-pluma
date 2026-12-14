@@ -221,9 +221,9 @@ function LogModeCard({
                   <Button type="button" variant="outline" size="sm" onClick={onRetry}>重新加载</Button>
                 </div>
               )}
-              {!activeError && logsCount === 0 && <div className="log-console-state"><FileText className="h-5 w-5" aria-hidden="true" /><span>{viewingHistory ? '这个日志文件没有内容' : '暂无实时日志，等待任务执行'}</span></div>}
-              {!activeError && summaryEmpty && <div className="log-console-state"><FileText className="h-5 w-5" aria-hidden="true" /><span>当前日志没有需要关注的事件</span></div>}
-              {!activeError && filteredEmpty && <div className="log-console-state"><Search className="h-5 w-5" aria-hidden="true" /><span>没有符合当前筛选条件的日志</span></div>}
+              {!activeError && logsCount === 0 && <div className="log-console-state"><FileText className="h-5 w-5" aria-hidden="true" /><span>{viewingHistory ? '日志文件为空' : '暂无实时日志'}</span></div>}
+              {!activeError && summaryEmpty && <div className="log-console-state"><FileText className="h-5 w-5" aria-hidden="true" /><span>暂无关键事件</span></div>}
+              {!activeError && filteredEmpty && <div className="log-console-state"><Search className="h-5 w-5" aria-hidden="true" /><span>无匹配日志</span></div>}
               {visibleLogs.map(log => {
                 const rowKey = getLogRowKey(log)
                 return (
@@ -489,7 +489,7 @@ export default function LogViewer() {
     <SpringLayoutGroup id="log-viewer">
       <div className="app-page log-viewer ios-workspace-page ios-borderless-cards app-swipe-surface" {...logTrack.handlers}>
         <div className="app-stack-section">
-          <PageHeader title="日志" subtitle="实时查看任务执行与历史记录" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
+          <PageHeader title="日志" mobileLayout="inline" actions={<FloatingStatusIndicator />} />
 
           <SpringPresence show={Boolean(notice)} preset="collapse" className="shrink-0">
             {notice && (
@@ -578,7 +578,7 @@ export default function LogViewer() {
                     )}
                   </SpringPresence>
                   <SpringPresence show={!historyError && historyFiles.length === 0} preset="fadeSlide">
-                    <div className="log-history-state"><FileText className="h-5 w-5" aria-hidden="true" /><div><p>暂无历史日志文件</p><span>执行任务后会自动生成</span></div></div>
+                    <div className="log-history-state"><FileText className="h-5 w-5" aria-hidden="true" /><p>暂无历史日志</p></div>
                   </SpringPresence>
                   {!historyError && historyFiles.length > 0 && (
                     <div className="log-history-list">

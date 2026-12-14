@@ -94,8 +94,8 @@ const DEVICE_STATE_LABEL: Record<DiscoveredDevice['state'], string> = {
   unknown: '状态未知',
 }
 const MANAGED_SECTIONS = [
-  { id: 'resource-config-readonly-title', title: '资源配置由 MAA 管理', body: '当前资源来源保持不变。需要调整时，可打开配置目录编辑对应文件。' },
-  { id: 'instance-config-readonly-title', title: '实例选项由 MAA 管理', body: '触摸模式等实例选项保持当前设置。需要调整时，可打开配置目录编辑对应文件。' },
+  { id: 'resource-config-readonly-title', title: '资源配置由 MAA 管理' },
+  { id: 'instance-config-readonly-title', title: '实例选项由 MAA 管理' },
 ] as const
 
 const normalizeConfigSection = (v: string | null): ConfigSectionId =>
@@ -517,7 +517,6 @@ export default function ConfigManager() {
       <div className="app-page app-stack-section ios-workspace-page ios-borderless-cards app-swipe-surface config-page" data-page="config" {...configTrack.handlers}>
       <PageHeader
         title="配置"
-        subtitle="连接设备、管理运行选项与组件更新"
         mobileLayout="inline"
         actions={<FloatingStatusIndicator className="w-full overflow-hidden sm:w-auto" textClassName="truncate whitespace-nowrap" />}
       />
@@ -562,31 +561,27 @@ export default function ConfigManager() {
                       label="ADB 路径"
                       value={configData.adb_path}
                       onChange={v => updateConnectionConfig(c => ({ ...c, adb_path: v }))}
-                      hint="ADB 可执行文件的完整路径"
                       autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
                     />
                     <Input
                       label="连接地址"
                       value={configData.address}
                       onChange={v => { updateConnectionConfig(c => ({ ...c, address: v })); setConnectionFeedback(null) }}
-                      hint="模拟器地址，例如 127.0.0.1:16384"
+                      placeholder="127.0.0.1:16384"
                       autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
                     />
                   </div>
 
                   <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
-                    <Select label="平台配置" value={configData.config} onChange={v => updateConnectionConfig(c => ({ ...c, config: v }))} options={PLATFORM_OPTIONS} hint="选择与服务器系统匹配的平台预设" />
-                    <Select label="客户端类型" value={configData.client_type || 'Official'} onChange={v => updateConnectionConfig(c => ({ ...c, client_type: v }))} options={CLIENT_TYPE_OPTIONS} hint="用于动态任务、作业集和活动识别" />
+                    <Select label="平台配置" value={configData.config} onChange={v => updateConnectionConfig(c => ({ ...c, config: v }))} options={PLATFORM_OPTIONS} />
+                    <Select label="客户端类型" value={configData.client_type || 'Official'} onChange={v => updateConnectionConfig(c => ({ ...c, client_type: v }))} options={CLIENT_TYPE_OPTIONS} />
                   </div>
 
                   <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
-                    <Select label="连接预设" value={configData.preset || ''} onChange={v => updateConnectionConfig(c => ({ ...c, preset: v }))} options={PRESET_OPTIONS} hint="对应 maa-cli 的 connection.preset；自动时不写入" />
-                    <Select label="触控模式" value={configData.touch_mode || ''} onChange={v => updateConnectionConfig(c => ({ ...c, touch_mode: v }))} options={TOUCH_MODE_OPTIONS} hint="对应 instance_options.touch_mode；自动时不写入" />
+                    <Select label="连接预设" value={configData.preset || ''} onChange={v => updateConnectionConfig(c => ({ ...c, preset: v }))} options={PRESET_OPTIONS} />
+                    <Select label="触控模式" value={configData.touch_mode || ''} onChange={v => updateConnectionConfig(c => ({ ...c, touch_mode: v }))} options={TOUCH_MODE_OPTIONS} />
                     <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-primary">自动重连</div>
-                        <div className="mt-0.5 text-xs leading-5 text-tertiary">连接中断后自动尝试恢复</div>
-                      </div>
+                      <div className="text-sm font-medium text-primary">自动重连</div>
                       <Switch label="启用自动重连" checked={configData.auto_reconnect !== false} onChange={v => updateConnectionConfig(c => ({ ...c, auto_reconnect: v }))} />
                     </div>
                   </div>
@@ -608,9 +603,8 @@ export default function ConfigManager() {
               />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable">
                 <section aria-label="模拟器查找与连接测试">
-                  <p className="text-xs leading-5 text-tertiary">查找本机模拟器，或测试当前连接地址。</p>
                   <SpringPresence show={Boolean(discoveryMessage)} preset="collapse">
-                    {discoveryMessage && <p className="mt-3 text-xs text-secondary" role="status">{discoveryMessage}</p>}
+                    {discoveryMessage && <p className="text-xs text-secondary" role="status">{discoveryMessage}</p>}
                   </SpringPresence>
                   <SpringPresence show={discoveredDevices.length > 0} preset="collapse">
                     {discoveredDevices.length > 0 && (
@@ -638,7 +632,7 @@ export default function ConfigManager() {
                     )}
                   </SpringPresence>
                   <SpringPresence show={hasSearchedDevices && !discoveredDevices.length} preset="collapse">
-                    <p className="mt-3 text-xs leading-5 text-tertiary">未找到已连接设备。启动模拟器后重新查找，或手动填写连接地址。</p>
+                    <p className="mt-3 text-xs leading-5 text-tertiary">未找到设备，请启动模拟器后重试或手动填写地址。</p>
                   </SpringPresence>
                   <SpringPresence show={Boolean(connectionFeedback)} preset="collapse">
                     {connectionFeedback && (
@@ -681,12 +675,9 @@ export default function ConfigManager() {
               <CardContent>
                 <section aria-label="新手引导">
                   <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text"><Compass size={18} aria-hidden="true" /></span>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-primary"><CjkText>新手引导</CjkText></h3>
-                        <p className="mt-0.5 text-xs leading-5 text-tertiary">访问令牌、第一个自动化任务与安装步骤。</p>
-                      </div>
+                      <h3 className="text-sm font-semibold text-primary"><CjkText>新手引导</CjkText></h3>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={openOnboarding} icon={<Compass size={16} aria-hidden="true" />}>打开引导</Button>
                   </div>
@@ -704,12 +695,9 @@ export default function ConfigManager() {
                 actions={<Switch checked={autoUpdate.enabled} onChange={v => handleAutoUpdateChange('enabled', v)} label="启用自动更新" />}
               />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
-                <div className="flex min-w-0 items-start gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text"><Clock3 size={18} aria-hidden="true" /></span>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-primary"><CjkText>定时检查与更新</CjkText></h3>
-                    <p className="mt-1 text-xs leading-5 text-tertiary">每天按设定时间更新所选组件</p>
-                  </div>
+                  <h3 className="text-sm font-semibold text-primary"><CjkText>定时检查与更新</CjkText></h3>
                 </div>
 
                 <SpringPresence show={autoUpdate.enabled} preset="collapse">
@@ -727,7 +715,7 @@ export default function ConfigManager() {
                 </SpringPresence>
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t border-[var(--app-border)] pt-4">
-                  <p className="text-xs text-tertiary">{autoUpdateDirty ? '有尚未保存的更改' : '设置会在保存后生效'}</p>
+                  <p className="text-xs text-tertiary">{autoUpdateDirty ? '有未保存的更改' : ''}</p>
                   <Button type="button" variant="outline" size="sm" loading={autoUpdateSaving} loadingText="保存中" disabled={!autoUpdateDirty || autoUpdateSaving} onClick={() => void saveAutoUpdateConfig(autoUpdate)} icon={<Save size={16} aria-hidden="true" />}>保存自动更新</Button>
                 </div>
               </CardContent>
@@ -758,7 +746,6 @@ export default function ConfigManager() {
                         ) : null}
                       </SkeletonGate>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-secondary">核心组件与游戏资源</p>
                     <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2 text-xs">
                       <SkeletonGate
                         loading={!versionInfo}
@@ -803,7 +790,6 @@ export default function ConfigManager() {
                       </SkeletonGate>
                       <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">正式版</span>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-secondary">命令行工具与任务运行入口</p>
                     <div className="mt-auto pt-4">
                       <Button onClick={handleUpdateCli} disabled={updateBusy} loading={updating.cli} loadingText="更新中" variant="primary" fullWidth icon={<Download size={16} aria-hidden="true" />}>更新 MAA CLI</Button>
                     </div>
@@ -841,12 +827,9 @@ export default function ConfigManager() {
               />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
                 {MANAGED_SECTIONS.map(item => (
-                  <SpringCard as="section" key={item.id} className="surface-soft flex items-start gap-4 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-labelledby={item.id}>
+                  <SpringCard as="section" key={item.id} className="surface-soft flex items-center gap-4 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]" aria-labelledby={item.id}>
                     <span className="icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--app-radius-md)] brand-text"><LockKeyhole size={18} aria-hidden="true" /></span>
-                    <div className="min-w-0">
-                      <h3 id={item.id} className="text-sm font-semibold text-primary"><CjkText>{item.title}</CjkText></h3>
-                      <p className="mt-1 text-sm leading-6 text-secondary">{item.body}</p>
-                    </div>
+                    <h3 id={item.id} className="min-w-0 text-sm font-semibold text-primary"><CjkText>{item.title}</CjkText></h3>
                   </SpringCard>
                 ))}
               </CardContent>

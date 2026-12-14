@@ -272,7 +272,7 @@ describe('ConfigManager layout surfaces', () => {
 
     expect(mocks.saveUserConfig).not.toHaveBeenCalled()
     expect(mocks.setupAutoUpdate).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('有尚未保存的更改')
+    expect(container.textContent).toContain('有未保存的更改')
 
     const saveButton = screen.getByRole('button', { name: '保存自动更新' }) as HTMLButtonElement
     expect(saveButton.disabled).toBe(false)
@@ -459,8 +459,8 @@ describe('ConfigManager layout surfaces', () => {
 
     const activeSlide = container.querySelector('.swipe-mode-slide:not([aria-hidden="true"])')
     const managedCard = activeSlide?.querySelector('.config-managed-card')
-    expect(managedCard?.textContent).toContain('当前资源来源保持不变')
-    expect(managedCard?.textContent).toContain('触摸模式等实例选项保持当前设置')
+    expect(managedCard?.textContent).toContain('资源配置由 MAA 管理')
+    expect(managedCard?.textContent).toContain('实例选项由 MAA 管理')
     expect(managedCard?.querySelector('select')).toBeNull()
     expect(Array.from(managedCard?.querySelectorAll('button') ?? []).some(button => button.textContent?.trim() === '保存')).toBe(false)
   })

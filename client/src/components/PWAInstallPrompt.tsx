@@ -162,9 +162,6 @@ function PWAInstallPromptWeb() {
               <img src={logoUrl} alt="" width={44} height={44} aria-hidden="true" className="h-11 w-11 shrink-0" />
               <div className="min-w-0 flex-1">
                 <h2 id="pwa-prompt-title" className="text-base font-semibold text-primary"><CjkText>{showUpdateCard ? '发现新版本' : '安装 La Pluma'}</CjkText></h2>
-                <p className="mt-1 text-sm leading-6 text-secondary">
-                  {showUpdateCard ? '刷新页面后即可使用最新版本。' : isIos ? '添加到主屏幕后，可以像普通应用一样打开。' : '安装到设备后，可以从桌面快速打开。'}
-                </p>
                 {showInstallCard && isIos && (
                   <ol className="surface-soft mt-3 space-y-2 rounded-lg p-3 text-xs leading-5 text-secondary">
                     <li className="flex items-center gap-2"><Share2 className="h-4 w-4 shrink-0 brand-text" aria-hidden="true" />在 Safari 工具栏中点击“分享”</li>

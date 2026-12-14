@@ -731,7 +731,7 @@ export default function DataStatistics() {
       <div className="app-page ios-workspace-page ios-borderless-cards data-statistics-page app-swipe-surface" {...statisticsTrack.handlers}>
       <div className="app-stack-section">
         <PageHeader
-          title="数据" subtitle="识别并查看仓库、干员与掉落数据" mobileLayout="inline"
+          title="数据" mobileLayout="inline"
           actions={<div className="data-statistics-status min-w-0 max-w-full"><FloatingStatusIndicator className="max-w-full" textClassName="truncate whitespace-nowrap" /></div>}
         />
 
@@ -754,7 +754,6 @@ export default function DataStatistics() {
                       <div className="flex h-10 w-10 flex-none items-center justify-center rounded-[var(--app-radius-md)] surface-soft text-secondary" aria-hidden="true"><Users size={20} strokeWidth={1.9} /></div>
                       <div className="min-w-0">
                         <h2 className="text-lg font-semibold text-primary"><CjkText>干员识别</CjkText></h2>
-                        <p className="mt-1 text-sm leading-relaxed text-secondary">读取档案、等级、精英化与潜能数据</p>
                       </div>
                     </div>
                     <div className="data-statistics-task-actions flex shrink-0 items-center gap-2">
@@ -771,7 +770,7 @@ export default function DataStatistics() {
                     {operatorDataError && <InlineDataError title="干员数据读取失败" description={operatorDataError} isRetrying={operatorDataLoading} onRetry={() => void loadOperatorData()} />}
                   </SpringPresence>
                   <SpringPresence show={!operatorDataLoading && !operatorDataError && !isRunning && (!operBoxData?.data || !operBoxData.data.length)} preset="fadeSlide">
-                    <EmptyState compact className="py-10" icon={<Users className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="还没有干员识别结果" description="完成一次干员识别后，清单会显示在这里。" />
+                    <EmptyState compact className="py-10" icon={<Users className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="暂无干员数据" />
                   </SpringPresence>
                   {Boolean(operBoxData?.data?.length) && operBoxData && (
                     <div className="data-statistics-loaded-body app-stack-card">
@@ -1004,7 +1003,7 @@ export default function DataStatistics() {
                         {!getFilteredAndSortedOperators.length ? (
                           <EmptyState
                             compact className="py-10" icon={<Users className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />}
-                            title="没有符合条件的干员" description="调整筛选条件后再查看。"
+                            title="无匹配干员"
                             action={hasActiveOperatorFilters ? <Button variant="secondary" size="sm" onClick={resetOperatorFilters}>清除筛选</Button> : undefined}
                           />
                         ) : activeOperboxScrollParent ? (
@@ -1037,7 +1036,6 @@ export default function DataStatistics() {
                       <div className="flex h-10 w-10 flex-none items-center justify-center rounded-[var(--app-radius-md)] surface-soft text-secondary" aria-hidden="true"><PackageIcon size={20} strokeWidth={1.9} /></div>
                       <div className="min-w-0">
                         <h2 className="text-lg font-semibold text-primary"><CjkText>仓库识别</CjkText></h2>
-                        <p className="mt-1 text-sm leading-relaxed text-secondary">汇总物品库存、材料分类与数量</p>
                       </div>
                     </div>
                     <div className="data-statistics-task-actions flex shrink-0 items-center gap-2">
@@ -1053,7 +1051,7 @@ export default function DataStatistics() {
                     {depotDataError && <InlineDataError title="仓库数据读取失败" description={depotDataError} isRetrying={depotDataLoading} onRetry={() => void loadDepotData()} />}
                   </SpringPresence>
                   <SpringPresence show={!depotDataLoading && !depotDataError && !isRunning && !depotData} preset="fadeSlide">
-                    <EmptyState compact className="py-10" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="还没有仓库识别结果" description="完成一次仓库识别后，物品清单会显示在这里。" />
+                    <EmptyState compact className="py-10" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="暂无仓库数据" />
                   </SpringPresence>
                   {depotData && (
                     <div className="data-statistics-loaded-body app-stack-card">
@@ -1121,7 +1119,7 @@ export default function DataStatistics() {
 
                         <div ref={setDepotScrollEl} className="data-statistics-grid-scroll app-single-screen-scroll app-scroll-stable">
                           {!depotData.items.length ? (
-                            <EmptyState compact className="depot-inventory-empty" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="还没有物品记录" description="下一次仓库识别会重新读取物品清单。" />
+                            <EmptyState compact className="depot-inventory-empty" icon={<PackageIcon className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="暂无物品" />
                           ) : depotFilteredItems.length > 0 ? (
                             activeDepotScrollParent ? (
                               <VirtuosoGrid<DepotEntry, DepotGridContext>
@@ -1139,7 +1137,7 @@ export default function DataStatistics() {
                               </ul>
                             )
                           ) : (
-                            <EmptyState compact className="depot-inventory-empty" icon={<Search className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="没有匹配的物品" description="试着换一个分类，或者检查搜索关键词。" action={<Button variant="secondary" size="sm" onClick={clearDepotFilters}>清除筛选</Button>} />
+                            <EmptyState compact className="depot-inventory-empty" icon={<Search className="h-7 w-7" strokeWidth={1.6} aria-hidden="true" />} title="无匹配物品" action={<Button variant="secondary" size="sm" onClick={clearDepotFilters}>清除筛选</Button>} />
                           )}
                         </div>
                       </section>

@@ -319,16 +319,18 @@ export default function ScrcpyDeviceView({
               <img src={webrtc.lastFramePoster} alt="模拟器最近一帧画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             )}
             {webrtc.status === 'connected' && !webrtc.inputReady && (
-              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status" aria-live="polite">触控连接中，画面暂不可操作</div>
+              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status" aria-live="polite">触控连接中</div>
             )}
             {webrtc.status !== 'connected' && (
               <div className="scrcpy-empty-state absolute inset-0 flex items-center justify-center px-6 text-center" role={visibleError ? 'alert' : 'status'} aria-live="polite">
                 <div className="scrcpy-empty-content w-full max-w-sm">
                   <div className="device-preview-empty-icon mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
                   <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{visibleError ? '预览启动失败' : '等待实时画面'}</div>
-                  <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">
-                    {visibleError || (!automationAvailable ? automationUnavailableMessage : isCompact ? '预览服务尚未连接。' : '点击“启动实时预览”后，La-pluma 会自动启动服务、连接 MuMu 并显示实时画面。')}
-                  </div>
+                  {(visibleError || !automationAvailable) && (
+                    <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">
+                      {visibleError || automationUnavailableMessage}
+                    </div>
+                  )}
                   <div className="scrcpy-empty-actions mt-4 flex justify-center gap-2">
                     <Button size="sm" variant="primary" className="scrcpy-empty-action min-w-32 px-4" icon={<Plug className="h-3.5 w-3.5" strokeWidth={1.8} />} onClick={async () => { if (await connect()) setSettingsDirty(false) }} disabled={!automationAvailable || infraBusy || isConnecting} title={!automationAvailable ? automationUnavailableMessage : undefined} loading={previewBusy}>
                       {visibleError ? '重试预览' : '启动预览'}
@@ -423,7 +425,7 @@ export default function ScrcpyDeviceView({
                       <input id="scrcpy-bitrate" type="range" min={2} max={32} step={1} value={customBitrateMbps} aria-label="视频码率" onChange={e => { setCustomBitrateMbps(Number(e.target.value)); setQuality('custom'); setSettingsDirty(true) }} />
                     </div>
                   </div>
-                  <p className={`text-xs leading-5 ${settingsDirty ? 'text-[var(--app-accent-strong)]' : 'text-secondary'}`} role="status">{settingsDirty ? '画质已修改，重连预览后生效' : '画质调整会在下次连接时生效'}</p>
+                  {settingsDirty && <p className="text-xs leading-5 text-[var(--app-accent-strong)]" role="status">重连后生效</p>}
                 </div>
               </div>
             </section>
@@ -442,7 +444,7 @@ export default function ScrcpyDeviceView({
               {immersivePoster && (
                 <img src={immersivePoster} alt="模拟器过渡画面" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
               )}
-              {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中，画面暂不可操作</div>}
+              {!webrtc.inputReady && <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">触控连接中</div>}
             </div>
             <div className="dashboard-preview-immersive-bar flex shrink-0 items-center justify-center gap-2" role="toolbar" aria-label="沉浸预览控制">
               <DeviceNavButtons connected={webrtc.status === 'connected'} automationAvailable={automationAvailable} unavailableMsg={automationUnavailableMessage} immersive onCommand={sendDeviceCommand} />

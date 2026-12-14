@@ -71,11 +71,11 @@ export default function AccessTokenSettings() {
         actions={<span className={`min-w-[4.5rem] rounded-[var(--app-radius-pill)] px-2 py-1 text-center text-xs ${saved ? 'status-success' : 'text-tertiary'}`}>{badge}</span>}
       />
       <CardContent className="space-y-4">
-        <p className="text-sm text-secondary">
-          {desktop ? '桌面端和服务端共用此令牌。修改后当前窗口会自动切换，手机 PWA 或其他浏览器需要使用新令牌。' : '手机 PWA 或远程访问要求令牌时，在这里输入一次即可。令牌只保存在当前浏览器。'}
+        <p className="text-xs text-tertiary">
+          {desktop ? '修改后其他设备需重新输入。' : '仅保存在当前浏览器。'}
         </p>
         <SpringPresence show={desktop && desktopLocked} preset="collapse">
-          <p className="text-sm text-secondary">访问令牌由环境变量 LA_PLUMA_TOKEN 设置，应用内修改不会生效。</p>
+          <p className="text-xs text-secondary">由环境变量 LA_PLUMA_TOKEN 控制，无法在此修改。</p>
         </SpringPresence>
         <form className="space-y-4" autoComplete="off" onSubmit={e => { e.preventDefault(); void handleSubmit() }}>
           <Input
@@ -83,8 +83,7 @@ export default function AccessTokenSettings() {
             autoComplete="new-password" autoCorrect="off" autoCapitalize="none" spellCheck={false}
             data-1p-ignore="" data-lpignore="true" data-form-type="other"
             value={value} onChange={next => { setValue(next); setMessage('') }}
-            placeholder={desktop ? '6–128 个可见 ASCII 字符' : '请输入访问令牌'}
-            hint={desktop ? '只能使用可见 ASCII 字符，不能包含空格。保存后立即生效。' : '保存后令牌会用于 API 与实时预览连接。'}
+            placeholder={desktop ? '6–128 位 ASCII，不含空格' : '请输入访问令牌'}
             disabled={desktop && (desktopLoading || desktopLocked)}
           />
           <div className="flex flex-wrap gap-2">
