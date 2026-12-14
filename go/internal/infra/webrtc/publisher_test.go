@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	pionwebrtc "github.com/pion/webrtc/v4"
+
 	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
 )
 
@@ -118,5 +120,63 @@ func TestCreateOfferNegotiatesNACKFeedback(t *testing.T) {
 	}
 	if !strings.Contains(sdp, "rtcp-fb:") || !strings.Contains(sdp, "nack") {
 		t.Fatalf("expected NACK rtcp-fb in SDP offer: %s", sdp)
+	}
+}
+
+func TestSetAnswerAcceptsSafariAndChromeH264Profiles(t *testing.T) {
+	profiles := []struct {
+		name string
+		fmtp string
+	}{
+		{"ios-safari-constrained-baseline", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"},
+		{"baseline-42001f", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"},
+		{"scrcpy-42c029", "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42c029"},
+	}
+	for _, tc := range profiles {
+		t.Run(tc.name, func(t *testing.T) {
+			pub, err := New(&scrcpy.Session{Width: 1600, Height: 900}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pub.Close()
+			// Simulate VideoToolbox emitting Baseline Level 4.2 SPS (42002a).
+			pub.profileLevel = "42002a"
+
+			offerSDP, _, err := pub.CreateOffer("peer-" + tc.name)
+			if err != nil {
+				t.Fatalf("CreateOffer: %v", err)
+			}
+
+			remoteME := &pionwebrtc.MediaEngine{}
+			if err := remoteME.RegisterCodec(pionwebrtc.RTPCodecParameters{
+				RTPCodecCapability: pionwebrtc.RTPCodecCapability{
+					MimeType:    pionwebrtc.MimeTypeH264,
+					ClockRate:   90000,
+					SDPFmtpLine: tc.fmtp,
+				},
+				PayloadType: 102,
+			}, pionwebrtc.RTPCodecTypeVideo); err != nil {
+				t.Fatal(err)
+			}
+			remotePC, err := pionwebrtc.NewAPI(pionwebrtc.WithMediaEngine(remoteME)).NewPeerConnection(pionwebrtc.Configuration{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer remotePC.Close()
+
+			if err := remotePC.SetRemoteDescription(pionwebrtc.SessionDescription{Type: pionwebrtc.SDPTypeOffer, SDP: offerSDP}); err != nil {
+				t.Fatalf("remote SetRemoteDescription: %v", err)
+			}
+			answer, err := remotePC.CreateAnswer(nil)
+			if err != nil {
+				t.Fatalf("remote CreateAnswer: %v", err)
+			}
+			if err := remotePC.SetLocalDescription(answer); err != nil {
+				t.Fatalf("remote SetLocalDescription: %v", err)
+			}
+			if err := pub.SetAnswer("peer-"+tc.name, answer.SDP); err != nil {
+				t.Fatalf("pub.SetAnswer(%s) failed: %v", tc.name, err)
+			}
+		})
 	}
 }
