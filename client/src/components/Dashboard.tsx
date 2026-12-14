@@ -41,7 +41,7 @@ const DASHBOARD_REFLOW_QUERIES = [
 
 const extractDropItems = (list: unknown): DropSummaryItem[] | null => {
   if (!Array.isArray(list) || list.length === 0) return null
-  return list.slice(0, 3).map(item => {
+  return list.slice(0, 4).map(item => {
     const e = isRecord(item) ? item : {}
     const name = firstString(e.name, e.itemName) || '材料'
     const rawCount = Number(e.count)
@@ -53,6 +53,56 @@ const extractDropItems = (list: unknown): DropSummaryItem[] | null => {
 
 const formatDropItems = (items: DropSummaryItem[] | null): string | null =>
   items && items.length > 0 ? items.map(i => `${i.name}×${i.count}`).join('、') : null
+
+function SummaryOperatorTile({ operator }: { operator: TrainingSummaryOperator }) {
+  const [failed, setFailed] = useState(false)
+  const showImage = Boolean(operator.id) && !failed
+  return (
+    <div className="dashboard-training-tile" title={operator.name}>
+      <div className="dashboard-training-avatar-wrap">
+        {showImage ? (
+          <img
+            src={getOperatorAvatarUrl(operator.id!)}
+            alt={operator.name}
+            width={48}
+            height={48}
+            loading="lazy"
+            decoding="async"
+            className="dashboard-summary-avatar"
+            onError={() => setFailed(true)}
+          />
+        ) : (
+          <span className="dashboard-training-avatar-fallback" aria-hidden="true">{operator.name.slice(0, 1)}</span>
+        )}
+      </div>
+      <span className="dashboard-training-name">{operator.name}</span>
+    </div>
+  )
+}
+
+function SummaryDropTile({ item }: { item: DropSummaryItem }) {
+  const [failed, setFailed] = useState(false)
+  const showImage = Boolean(item.iconId) && !failed
+  return (
+    <div className="dashboard-drop-item-tile" title={`${item.name}×${item.count}`} aria-label={`${item.name}×${item.count}`}>
+      {showImage ? (
+        <img
+          src={getItemIconUrl(item.iconId!)}
+          alt={item.name}
+          width={40}
+          height={40}
+          loading="lazy"
+          decoding="async"
+          className="maa-item-icon dashboard-drop-item-icon"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="dashboard-drop-item-fallback">{item.name.slice(0, 2)}</span>
+      )}
+      <span className="dashboard-drop-item-badge">×{item.count}</span>
+    </div>
+  )
+}
 
 function SummaryCard({ kind, icon, title, actionLabel, onAction, count, countLabel, stateTitle, hasFooterList, footer, layoutDependency }: {
   kind: string; icon: ReactNode; title: string; actionLabel: string; onAction: () => void
@@ -582,23 +632,9 @@ export default function Dashboard() {
                   layoutDependency={reflowKey}
                   footer={trainingOperators.length > 0
                     ? (
-                      <div className="dashboard-stage-list">
+                      <div className="dashboard-training-list">
                         {trainingOperators.map((op, idx) => (
-                          <span key={op.id ?? `${op.name}-${idx}`} className={`dashboard-stage-chip is-accent${op.id ? ' has-media' : ''}`}>
-                            {op.id && (
-                              <img
-                                src={getOperatorAvatarUrl(op.id)}
-                                alt=""
-                                width={22}
-                                height={22}
-                                loading="lazy"
-                                decoding="async"
-                                className="dashboard-summary-avatar"
-                                onError={e => { e.currentTarget.style.display = 'none' }}
-                              />
-                            )}
-                            <span>{op.name}</span>
-                          </span>
+                          <SummaryOperatorTile key={op.id ?? `${op.name}-${idx}`} operator={op} />
                         ))}
                       </div>
                     )
@@ -621,22 +657,7 @@ export default function Dashboard() {
                         {r.itemDetails && r.itemDetails.length > 0 ? (
                           <div className="dashboard-drop-item-list">
                             {r.itemDetails.map((item, j) => (
-                              <span key={`${item.name}-${j}`} className={`dashboard-drop-item-chip${item.iconId ? ' has-media' : ''}`} title={`${item.name}×${item.count}`}>
-                                {item.iconId && (
-                                  <img
-                                    src={getItemIconUrl(item.iconId)}
-                                    alt=""
-                                    width={20}
-                                    height={20}
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="maa-item-icon dashboard-drop-item-icon"
-                                    onError={e => { e.currentTarget.style.display = 'none' }}
-                                  />
-                                )}
-                                <span className="dashboard-drop-item-name">{item.name}</span>
-                                <span className="dashboard-drop-item-count">×{item.count}</span>
-                              </span>
+                              <SummaryDropTile key={`${item.name}-${j}`} item={item} />
                             ))}
                           </div>
                         ) : (
