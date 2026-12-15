@@ -847,10 +847,10 @@ describe('Dashboard onboarding', () => {
     await waitFor(() => expect(view.container.textContent).toContain('喵帕斯'))
 
     expect(view.container.textContent).toContain('Lv.120')
-    expect(view.container.textContent).toContain('官服 · UID 71345635 · 主线 17-18')
+    expect(view.container.textContent).toContain('官服 · 17-18')
     expect(screen.getByRole('progressbar', { name: '当前理智' }).getAttribute('aria-valuenow')).toBe('112')
     expect(view.container.textContent).toContain('100/100')
-    expect(view.container.textContent).toContain('1800/1800')
+    expect(view.container.textContent).toContain('1800')
     expect(view.container.textContent).toContain('疲劳')
     expect(view.container.querySelector('.dashboard-flow-doctor-trigger')).not.toBeNull()
   })
