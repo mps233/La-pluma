@@ -18,7 +18,7 @@ import {
 } from '@/components/motion'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
-import { DoctorGaugeStrip, SanityHeroDial } from './DashboardSanityHero'
+import { SanityHeroDial } from './DashboardSanityHero'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivitySubtitle } from '../utils/activitySummary'
@@ -651,10 +651,6 @@ export default function Dashboard() {
                           </GlassActionButton>
                         </div>
                       </div>
-
-                      {sklandConfigured && sklandStatus && (
-                        <DoctorGaugeStrip status={sklandStatus} />
-                      )}
                     </div>
 
                     <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
