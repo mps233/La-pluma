@@ -18,7 +18,7 @@ import {
 } from '@/components/motion'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
-import { SanityHeroDial } from './DashboardSanityHero'
+import { DoctorQuickStats, SanityHeroDial } from './DashboardSanityHero'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivitySubtitle } from '../utils/activitySummary'
@@ -666,7 +666,7 @@ export default function Dashboard() {
                           </div>
                         </div>
 
-                        <TruncatedText as="div" className="dashboard-flow-activity-title text-primary" tooltip={activityMetric.value}>{activityMetric.value}</TruncatedText>
+                        <TruncatedText as="div" className="dashboard-flow-tile-main dashboard-flow-activity-title text-primary" tooltip={activityMetric.value}>{activityMetric.value}</TruncatedText>
 
                         {activityMetric.progress ? (
                           <div className="dashboard-flow-meter">
@@ -697,6 +697,10 @@ export default function Dashboard() {
                         )}
                       </SpringReflow>
                     </div>
+
+                    {sklandConfigured && sklandStatus && (
+                      <DoctorQuickStats status={sklandStatus} />
+                    )}
 
                     <SpringPresence show={isWideViewport && openStageSummary.open.length > 0} preset="collapse" spring="collapse" presenceKey="dashboard-flow-stages">
                       <div className="dashboard-flow-stages">

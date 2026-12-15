@@ -1,4 +1,5 @@
 import { FlaskConical } from '@/icons'
+import type { SklandStatus } from '@/types/components'
 import type { LiveSanityReading } from '@/utils/sklandSanity'
 import { formatRemainingDuration } from '@/utils/format'
 
@@ -33,7 +34,7 @@ export function SanityHeroDial({ sanity }: { sanity: LiveSanityReading }) {
         </span>
       </div>
 
-      <div className="dashboard-flow-sanity-reading">
+      <div className="dashboard-flow-tile-main dashboard-flow-sanity-reading">
         <span className={`dashboard-flow-sanity-value ${tone}`}>{sanity.current}</span>
         <span className="dashboard-flow-sanity-max">/{sanity.max}</span>
       </div>
@@ -61,6 +62,105 @@ export function SanityHeroDial({ sanity }: { sanity: LiveSanityReading }) {
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+interface StatCell {
+  key: string
+  label: string
+  primary: string
+  secondary?: string
+  note?: string
+  tooltip: string
+  tone?: 'done' | 'warn' | 'accent'
+}
+
+export function DoctorQuickStats({ status }: { status: SklandStatus }) {
+  const cells: StatCell[] = []
+
+  if (status.routine && status.routine.dailyTotal > 0) {
+    const cur = status.routine.dailyCurrent
+    const max = status.routine.dailyTotal
+    cells.push({
+      key: 'daily',
+      label: '日常',
+      primary: `${cur}`,
+      secondary: `/${max}`,
+      tooltip: `日常任务 ${cur}/${max}`,
+      tone: cur >= max ? 'done' : undefined,
+    })
+  }
+  if (status.routine && status.routine.weeklyTotal > 0) {
+    const cur = status.routine.weeklyCurrent
+    const max = status.routine.weeklyTotal
+    cells.push({
+      key: 'weekly',
+      label: '周常',
+      primary: `${cur}`,
+      secondary: `/${max}`,
+      tooltip: `周常任务 ${cur}/${max}`,
+      tone: cur >= max ? 'done' : undefined,
+    })
+  }
+  if (status.campaign && status.campaign.total > 0) {
+    const cur = status.campaign.current
+    const max = status.campaign.total
+    cells.push({
+      key: 'campaign',
+      label: '剿灭',
+      primary: `${cur}`,
+      secondary: `/${max}`,
+      tooltip: `本周剿灭 ${cur}/${max}`,
+      tone: cur >= max ? 'done' : undefined,
+    })
+  }
+  if (status.building && status.building.laborMax > 0) {
+    const cur = status.building.laborCurrent
+    const max = status.building.laborMax
+    const notes: string[] = []
+    if (status.building.tiredCount > 0) notes.push(`疲劳 ${status.building.tiredCount}`)
+    if (status.building.recruitReady > 0) notes.push(`公招 ${status.building.recruitReady}`)
+    cells.push({
+      key: 'labor',
+      label: '无人机',
+      primary: `${cur}`,
+      secondary: `/${max}`,
+      note: notes.join(' · ') || undefined,
+      tooltip: `基建无人机 ${cur}/${max}${notes.length ? ` · ${notes.join(' · ')}` : ''}`,
+      tone: status.building.tiredCount > 0 || cur >= max ? 'warn' : status.building.recruitReady > 0 ? 'accent' : undefined,
+    })
+  } else if (status.training && status.training.remainSecs > 0) {
+    cells.push({
+      key: 'training',
+      label: '训练室',
+      primary: status.training.traineeName || '进行中',
+      note: formatCompactEta(status.training.remainSecs),
+      tooltip: `训练室 ${status.training.traineeName || '进行中'} · 剩余 ${formatRemainingDuration(status.training.remainSecs)}`,
+      tone: 'accent',
+    })
+  }
+
+  if (cells.length === 0) return null
+
+  return (
+    <div className="dashboard-flow-stats" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }} aria-label="罗德岛进度">
+      {cells.map(cell => (
+        <div key={cell.key} className="dashboard-flow-stat-cell" title={cell.tooltip}>
+          <div className="dashboard-flow-stat-head">
+            <span className="dashboard-flow-stat-label">{cell.label}</span>
+            {cell.note ? (
+              <span className={`dashboard-flow-stat-note tabular-nums${cell.tone ? ` is-${cell.tone}` : ''}`}>
+                {cell.note}
+              </span>
+            ) : null}
+          </div>
+          <div className={`dashboard-flow-stat-value tabular-nums${cell.tone ? ` is-${cell.tone}` : ''}`}>
+            <span>{cell.primary}</span>
+            {cell.secondary ? <span className="dashboard-flow-stat-sub">{cell.secondary}</span> : null}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
