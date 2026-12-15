@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@/utils/errorMessage'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, PackageOpen, Play, ServerOff, Sparkles, Swords, Target, WifiOff } from '@/icons'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, FlaskConical, PackageOpen, Play, RefreshCw, ServerOff, Sparkles, Swords, Target, WifiOff } from '@/icons'
 import { getItemIconUrl, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
@@ -18,16 +18,17 @@ import {
 } from '@/components/motion'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
-import DashboardDoctorStrip from './DashboardDoctorStrip'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivitySubtitle } from '../utils/activitySummary'
+import { formatRemainingDuration } from '../utils/format'
 import { keepNumberWithUnit } from '../utils/typography'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
+import { computeLiveSanity } from '../utils/sklandSanity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useShallow } from 'zustand/react/shallow'
-import { useDashboardStore, useMasteryStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
+import { useDashboardStore, useMasteryStore, useSklandStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
 import type { StatusMessageType } from '../utils/statusMessage'
@@ -39,6 +40,13 @@ const DASHBOARD_REFLOW_QUERIES = [
   '(min-height: 1080px) and (max-aspect-ratio: 11/10)',
   '(min-height: 1440px) and (max-aspect-ratio: 4/5)',
 ] as const
+
+const resolveDoctorAvatarCharId = (avatarType?: string, avatarId?: string, secretaryCharId?: string): string | null => {
+  if (secretaryCharId && secretaryCharId.startsWith('char_')) return secretaryCharId
+  if (avatarId && avatarId.startsWith('char_')) return avatarId
+  if (avatarType === 'ASSISTANT' && avatarId) return avatarId
+  return null
+}
 
 const extractDropItems = (list: unknown): DropSummaryItem[] | null => {
   if (!Array.isArray(list) || list.length === 0) return null
@@ -240,6 +248,12 @@ export default function Dashboard() {
     deviceStats: s.deviceStats, temperatureHistory: s.temperatureHistory,
   })))
   const masteryStatus = useMasteryStore(s => s.status)
+  const sklandStatus = useSklandStore(s => s.status)
+  const sklandPending = useSklandStore(s => s.pending)
+  const syncSkland = useSklandStore(s => s.sync)
+  const setSklandModalOpen = useSklandStore(s => s.setAccountModalOpen)
+  const [sanityClockMs, setSanityClockMs] = useState(() => Date.now())
+  const [failedDoctorAvatarId, setFailedDoctorAvatarId] = useState<string | null>(null)
   const wasOnlineRef = useRef(isOnline)
   const reflowKey = useBreakpointReflowKey(DASHBOARD_REFLOW_QUERIES)
   const isNarrowViewport = useMediaQuery('(max-width: 640px)', false)
@@ -375,6 +389,92 @@ export default function Dashboard() {
   }
 
   const lastUpdateDate = lastUpdate ? new Date(lastUpdate) : null
+  const sklandConfigured = Boolean(sklandStatus?.configured)
+  const liveSanity = useMemo(
+    () => (sklandConfigured ? computeLiveSanity(sklandStatus?.sanity, sanityClockMs) : null),
+    [sklandConfigured, sklandStatus?.sanity, sanityClockMs],
+  )
+
+  useEffect(() => {
+    if (!sklandConfigured || !liveSanity || liveSanity.isFull) return
+    const timer = window.setInterval(() => setSanityClockMs(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [sklandConfigured, liveSanity])
+
+  const doctorTelemetry = useMemo(() => {
+    if (!sklandConfigured || !sklandStatus) return [] as Array<{ key: string; label: string; value: string; tone?: 'done' | 'warn' | 'accent' }>
+    const items: Array<{ key: string; label: string; value: string; tone?: 'done' | 'warn' | 'accent' }> = []
+    if (sklandStatus.routine && sklandStatus.routine.dailyTotal > 0) {
+      items.push({
+        key: 'daily',
+        label: '日常',
+        value: `${sklandStatus.routine.dailyCurrent}/${sklandStatus.routine.dailyTotal}`,
+        tone: sklandStatus.routine.dailyCurrent >= sklandStatus.routine.dailyTotal ? 'done' : undefined,
+      })
+    }
+    if (sklandStatus.routine && sklandStatus.routine.weeklyTotal > 0) {
+      items.push({
+        key: 'weekly',
+        label: '周常',
+        value: `${sklandStatus.routine.weeklyCurrent}/${sklandStatus.routine.weeklyTotal}`,
+        tone: sklandStatus.routine.weeklyCurrent >= sklandStatus.routine.weeklyTotal ? 'done' : undefined,
+      })
+    }
+    if (sklandStatus.campaign && sklandStatus.campaign.total > 0) {
+      items.push({
+        key: 'campaign',
+        label: '剿灭',
+        value: `${sklandStatus.campaign.current}/${sklandStatus.campaign.total}`,
+        tone: sklandStatus.campaign.current >= sklandStatus.campaign.total ? 'done' : undefined,
+      })
+    }
+    if (sklandStatus.building && sklandStatus.building.laborMax > 0) {
+      items.push({
+        key: 'labor',
+        label: '无人机',
+        value: `${sklandStatus.building.laborCurrent}/${sklandStatus.building.laborMax}`,
+        tone: sklandStatus.building.laborCurrent >= sklandStatus.building.laborMax ? 'warn' : undefined,
+      })
+    }
+    if (sklandStatus.building && sklandStatus.building.tiredCount > 0) {
+      items.push({ key: 'tired', label: '疲劳', value: `${sklandStatus.building.tiredCount}`, tone: 'warn' })
+    }
+    if (sklandStatus.building && sklandStatus.building.recruitReady > 0) {
+      items.push({ key: 'recruit', label: '公招可领', value: `${sklandStatus.building.recruitReady}`, tone: 'accent' })
+    }
+    if (sklandStatus.training && sklandStatus.training.remainSecs > 0) {
+      items.push({
+        key: 'training',
+        label: sklandStatus.training.traineeName ? `训练室 ${sklandStatus.training.traineeName}` : '训练室',
+        value: formatRemainingDuration(sklandStatus.training.remainSecs),
+        tone: 'accent',
+      })
+    }
+    return items
+  }, [sklandConfigured, sklandStatus])
+
+  const doctorName = sklandStatus?.nickname || '博士'
+  const doctorLevel = sklandStatus?.profile?.level
+  const doctorAvatarCharId = sklandConfigured
+    ? resolveDoctorAvatarCharId(sklandStatus?.profile?.avatarType, sklandStatus?.profile?.avatarId, sklandStatus?.profile?.secretaryCharId)
+    : null
+  const showDoctorAvatar = Boolean(doctorAvatarCharId) && failedDoctorAvatarId !== doctorAvatarCharId
+  const doctorSubMeta = [
+    sklandStatus?.channel,
+    sklandStatus?.uid ? `UID ${sklandStatus.uid}` : null,
+    sklandStatus?.profile?.mainStageProgress ? `主线 ${sklandStatus.profile.mainStageProgress}` : null,
+  ].filter(Boolean).join(' · ')
+  const sklandAccountCount = sklandStatus?.accounts?.length ?? (sklandConfigured ? 1 : 0)
+
+  const handleSyncSkland = async () => {
+    if (sklandPending !== null) return
+    const ok = await syncSkland()
+    if (ok) {
+      setSanityClockMs(Date.now())
+      setStatusMessage('森空岛状态已同步', 'success')
+    }
+  }
+
   const flowIsRunning = scheduleSummary.isRunning || runStatus.isRunning
   const masteryRunning = automationAvailable && masteryStatus?.campaign.status === 'running'
   const masteryItem = masteryRunning ? masteryActiveItem(masteryStatus) : null
@@ -386,7 +486,18 @@ export default function Dashboard() {
   const flowDesc = flowDescRaw ? keepNumberWithUnit(flowDescRaw) : ''
   const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
-  const heroTone = `${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : ''}`.trim()
+  const showSanityHero = sklandConfigured && automationAvailable && !flowIsRunning && !masteryRunning && !quickStartLoading && !activityPreflightLoading && liveSanity !== null
+  const sanityTone = liveSanity?.isFull ? 'is-full' : liveSanity?.isHigh ? 'is-high' : ''
+  const sanityRecoveryText = !liveSanity
+    ? ''
+    : liveSanity.isFull
+      ? '理智已回满'
+      : `${formatRemainingDuration(liveSanity.remainSecs)}后回满${liveSanity.fullAtLabel ? ` · ${liveSanity.fullAtLabel}` : ''}`
+  const heroTone = [
+    automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : '',
+    serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : '',
+    showSanityHero && liveSanity?.isFull ? 'is-danger' : showSanityHero && liveSanity?.isHigh ? 'is-warning' : '',
+  ].filter(Boolean).join(' ')
 
   const comp = activitySummary.completion
   const activityCompleted = comp?.complete === true
@@ -440,43 +551,158 @@ export default function Dashboard() {
                   <Card smoothCorners padding="none" className="dashboard-flow-card">
                     <div className={`dashboard-flow-hero ${heroTone}`}>
                       <div className="dashboard-flow-header">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-6 w-6" strokeWidth={2} /></div>
-                          <div className="min-w-0">
-                            <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
-                            {lastUpdateDate && (
-                              <div className="dashboard-flow-subtitle truncate tabular-nums">
-                                最近同步 {lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+                        {sklandConfigured ? (
+                          <button
+                            type="button"
+                            className="dashboard-flow-doctor-trigger"
+                            onClick={() => setSklandModalOpen(true)}
+                            title="管理或切换森空岛账号"
+                          >
+                            <span className="dashboard-flow-doctor-avatar" aria-hidden="true">
+                              {showDoctorAvatar && doctorAvatarCharId ? (
+                                <img
+                                  src={getOperatorAvatarUrl(doctorAvatarCharId)}
+                                  alt=""
+                                  width={40}
+                                  height={40}
+                                  decoding="async"
+                                  className="h-full w-full object-cover"
+                                  onError={() => setFailedDoctorAvatarId(doctorAvatarCharId)}
+                                />
+                              ) : (
+                                <span className="dashboard-flow-doctor-initial">{doctorName.slice(0, 1)}</span>
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1 text-left">
+                              <span className="flex items-baseline gap-2">
+                                <h2 className="dashboard-flow-title truncate text-primary">{doctorName}</h2>
+                                {doctorLevel ? (
+                                  <span className="dashboard-flow-doctor-lv tabular-nums">Lv.{doctorLevel}</span>
+                                ) : null}
+                                {sklandAccountCount > 1 ? (
+                                  <span className="dashboard-flow-doctor-multi tabular-nums">· {sklandAccountCount} 账号</span>
+                                ) : null}
+                              </span>
+                              {doctorSubMeta && (
+                                <div className="dashboard-flow-subtitle truncate tabular-nums">
+                                  {doctorSubMeta}
+                                </div>
+                              )}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-6 w-6" strokeWidth={2} /></div>
+                            <div className="min-w-0">
+                              <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
+                              <div className="dashboard-flow-subtitle flex items-center gap-1.5 truncate tabular-nums">
+                                {lastUpdateDate && (
+                                  <span>最近同步 {lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                                )}
+                                {lastUpdateDate && <span aria-hidden="true">·</span>}
+                                <button
+                                  type="button"
+                                  className="dashboard-flow-bind-link"
+                                  onClick={() => setSklandModalOpen(true)}
+                                >
+                                  <span>关联森空岛</span>
+                                  <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                                </button>
                               </div>
-                            )}
+                            </div>
                           </div>
-                        </div>
-                        <div className="dashboard-flow-meta flex shrink-0 items-center gap-2">
+                        )}
+                        <div className="dashboard-flow-meta flex shrink-0 items-center gap-1.5">
+                          {sklandConfigured && (
+                            <button
+                              type="button"
+                              className="dashboard-flow-sync-btn"
+                              onClick={() => void handleSyncSkland()}
+                              disabled={sklandPending !== null}
+                              aria-label="同步森空岛状态"
+                              title="同步森空岛理智与状态"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5${sklandPending === 'sync' ? ' motion-safe:animate-spin' : ''}`}
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
                           <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
                             <span className="dashboard-flow-status-dot" />{flowStatusLabel}
                           </div>
                         </div>
                       </div>
 
-                      <DashboardDoctorStrip />
-
                       <div className={`dashboard-flow-command ${heroTone}`}>
-                        <div className="dashboard-flow-copy min-w-0">
-                          {flowContextLabel && (
-                            <div className="dashboard-flow-context-slot">
-                              <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
+                        {showSanityHero && liveSanity ? (
+                          <div className="dashboard-flow-copy is-sanity-hero min-w-0">
+                            <div className="dashboard-flow-sanity-eyebrow">
+                              <FlaskConical className={`dashboard-flow-sanity-icon ${sanityTone}`} strokeWidth={2} aria-hidden="true" />
+                              <span className="text-xs font-semibold text-secondary">理智</span>
+                              <span className="text-tertiary" aria-hidden="true">·</span>
+                              <span className={`dashboard-flow-sanity-recovery ${sanityTone}`}>{sanityRecoveryText}</span>
                             </div>
-                          )}
-                          <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
-                          {flowDesc && (
-                            <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
-                              <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
-                                {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
-                              </span>
-                              <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                            <div className="dashboard-flow-sanity-figure">
+                              <span className={`dashboard-flow-sanity-value ${sanityTone}`}>{liveSanity.current}</span>
+                              <span className="dashboard-flow-sanity-slash" aria-hidden="true">/</span>
+                              <span className="dashboard-flow-sanity-max">{liveSanity.max}</span>
                             </div>
-                          )}
-                        </div>
+                            <div
+                              className="dashboard-flow-sanity-track"
+                              role="progressbar"
+                              aria-label="当前理智"
+                              aria-valuemin={0}
+                              aria-valuemax={liveSanity.max}
+                              aria-valuenow={liveSanity.current}
+                              aria-valuetext={`${liveSanity.current}/${liveSanity.max}（${sanityRecoveryText}）`}
+                            >
+                              <span
+                                className={`dashboard-flow-sanity-fill ${sanityTone}`}
+                                style={{ width: `${liveSanity.percent}%` }}
+                              />
+                            </div>
+                            {doctorTelemetry.length > 0 && (
+                              <div className="dashboard-flow-telemetry-line">
+                                {doctorTelemetry.map((item, idx) => (
+                                  <span key={item.key} className="dashboard-flow-telemetry-item">
+                                    {idx > 0 && <span className="dashboard-flow-telemetry-sep" aria-hidden="true">·</span>}
+                                    <span className={`dashboard-flow-telemetry-entry${item.tone ? ` is-${item.tone}` : ''}`}>
+                                      <span>{item.label}</span>
+                                      <strong className="tabular-nums">{item.value}</strong>
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="dashboard-flow-copy min-w-0">
+                            {flowContextLabel && (
+                              <div className="dashboard-flow-context-slot">
+                                <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
+                              </div>
+                            )}
+                            <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
+                            {flowDesc && (
+                              <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
+                                <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
+                                  {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
+                                </span>
+                                <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                              </div>
+                            )}
+                            {sklandConfigured && liveSanity && (
+                              <div className="dashboard-flow-inline-sanity">
+                                <FlaskConical className={`h-3 w-3 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
+                                <span className="tabular-nums font-semibold text-primary">{liveSanity.current}/{liveSanity.max}</span>
+                                <span className="text-tertiary" aria-hidden="true">·</span>
+                                <span className={`truncate ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{sanityRecoveryText}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                         <div className="dashboard-flow-actions">
                           <SpringPresence show={activitySummary.available && isWideViewport} preset="scaleFade" spring="snappy" className="flex min-w-0" presenceKey="dashboard-activity-action">
                             <GlassButton

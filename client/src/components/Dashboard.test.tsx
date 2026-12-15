@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useDashboardStore, useMasteryStore } from '@/state'
+import { useDashboardStore, useMasteryStore, useSklandStore } from '@/state'
 import { useStatusStore } from '@/state'
 import type { MasteryQueueItem, MasteryQueueStatus } from '@/types/components'
 import Dashboard, { DASHBOARD_REFRESH_INTERVAL_MS } from './Dashboard'
@@ -217,6 +217,7 @@ afterEach(cleanup)
 describe('Dashboard connectivity state', () => {
   beforeEach(() => {
     online = true
+    useSklandStore.getState().reset()
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       get: () => online,
@@ -729,6 +730,7 @@ describe('Dashboard drop summary navigation', () => {
 describe('Dashboard onboarding', () => {
   beforeEach(() => {
     online = true
+    useSklandStore.getState().reset()
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online })
     apiMocks.getTaskStatus.mockResolvedValue({ success: true, data: { isRunning: false } })
     apiMocks.getDeviceStats.mockResolvedValue({ success: false })
@@ -820,5 +822,36 @@ describe('Dashboard onboarding', () => {
     expect(dropImg?.getAttribute('src')).toBe('/api/maa-assets/items/MTL_SL_RMA7012.png')
     expect(dropTile?.getAttribute('title')).toBe('凝胶×3')
     expect(dropTile?.textContent).toBe('×3')
+  })
+
+  it('integrates Skland doctor identity and live sanity hero directly into Today Flow card when bound', async () => {
+    window.localStorage.setItem('onboarding-seen-at', '1')
+    const nowSec = Math.floor(Date.now() / 1000)
+    useSklandStore.setState({
+      initialized: true,
+      status: {
+        configured: true,
+        uid: '71345635',
+        channel: '官服',
+        nickname: '喵帕斯',
+        characterCount: 280,
+        profile: { level: 120, secretaryCharId: 'char_002_amiya', mainStageProgress: '17-18' },
+        sanity: { current: 112, max: 135, reportAt: new Date().toISOString(), completeRecoveryTime: nowSec + 23 * 360 },
+        routine: { dailyCurrent: 100, dailyTotal: 100, weeklyCurrent: 800, weeklyTotal: 1000 },
+        campaign: { current: 1800, total: 1800 },
+        building: { laborCurrent: 180, laborMax: 200, tiredCount: 2, recruitReady: 1, recruitTotal: 4, clueBoardCount: 5, hireRefreshCount: 3 },
+      },
+    })
+
+    mountDashboard()
+    await waitFor(() => expect(view.container.textContent).toContain('喵帕斯'))
+
+    expect(view.container.textContent).toContain('Lv.120')
+    expect(view.container.textContent).toContain('官服 · UID 71345635 · 主线 17-18')
+    expect(screen.getByRole('progressbar', { name: '当前理智' }).getAttribute('aria-valuenow')).toBe('112')
+    expect(view.container.textContent).toContain('100/100')
+    expect(view.container.textContent).toContain('1800/1800')
+    expect(view.container.textContent).toContain('疲劳')
+    expect(view.container.querySelector('.dashboard-flow-doctor-trigger')).not.toBeNull()
   })
 })
