@@ -48,34 +48,45 @@ export function DashboardPageSkeleton() {
         <div className="dashboard-bento-main">
           <div className="dashboard-flow-layout">
             <div className="dashboard-flow-glow-shell min-w-0">
-              <Card smoothCorners padding="none" className="dashboard-flow-card">
-                <CardHeaderSkeleton titleWidth="7.5rem" />
-                <div className="dashboard-flow-command">
-                  <div className="flex min-w-0 flex-col gap-2">
-                    <SkelBar width="58%" height="1.5rem" />
-                    <SkelBar width="78%" height="0.8125rem" />
+              <div className="dashboard-flow-card dashboard-flow-bento">
+                <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-hero-tile">
+                  <div className="dashboard-bento-hero-content">
+                    <div className="dashboard-bento-hero-top">
+                      <div className="flex items-center gap-3">
+                        <SkelCircle size="2.5rem" />
+                        <div className="flex flex-col gap-1.5">
+                          <SkelBar width="6.5rem" height="0.9375rem" />
+                          <SkelBar width="4.5rem" height="0.6875rem" />
+                        </div>
+                      </div>
+                      <SkelPill width="3.75rem" height="1.5rem" />
+                    </div>
+                    <div className="dashboard-bento-hero-body">
+                      <SkelBar width="7rem" height="2.25rem" />
+                      <SkelBar width="5rem" height="0.8125rem" />
+                    </div>
                   </div>
-                  <SkelPill width="7.5rem" height="2.75rem" />
-                </div>
-                <div className="dashboard-flow-metrics">
-                  {[0, 1, 2].map(idx => (
-                    <div key={idx} className="dashboard-flow-metric flex flex-col gap-2">
-                      <SkelBar width="4.5rem" height="0.6875rem" />
-                      <SkelBar width="5.5rem" height="1.375rem" />
-                      <SkelBlock width="100%" height="0.25rem" radius="pill" />
+                </Card>
+                <div className="dashboard-bento-bottom-row">
+                  <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-activity-tile">
+                    <div className="dashboard-bento-tile-inner">
+                      <SkelBar width="5rem" height="0.75rem" />
+                      <SkelBar width="78%" height="1.125rem" />
+                      <SkelPill width="100%" height="2.25rem" />
                     </div>
-                  ))}
-                </div>
-                <div className="dashboard-flow-shortcuts">
-                  {[0, 1, 2].map(idx => (
-                    <div key={idx} className="dashboard-flow-shortcut">
-                      <SkelCircle size="1.75rem" />
-                      <SkelBar width="60%" height="0.75rem" />
-                      <SkelBar width="0.75rem" height="0.75rem" />
+                  </Card>
+                  <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-launch-tile">
+                    <div className="dashboard-bento-tile-inner">
+                      <div className="flex items-center gap-1.5">
+                        <SkelPill width="2.75rem" height="1.375rem" />
+                        <SkelPill width="2.75rem" height="1.375rem" />
+                        <SkelPill width="2.75rem" height="1.375rem" />
+                      </div>
+                      <SkelPill width="100%" height="2.25rem" />
                     </div>
-                  ))}
+                  </Card>
                 </div>
-              </Card>
+              </div>
             </div>
 
             <div className="dashboard-flow-preview-slot min-w-0">
