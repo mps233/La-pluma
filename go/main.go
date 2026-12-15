@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +19,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -148,24 +145,14 @@ func (w *rotatingFileWriter) Close() error {
 }
 
 type desktopRuntime struct {
-	app         *app.App
-	server      *http.Server
-	listener    net.Listener
-	tokenHolder *atomic.Value
-	tokenEnv    bool
-	baseURL     string
-	closeOnce   sync.Once
-	window      *mygo.Window
-	tray        *mygo.Tray
-	panel       *mygo.Window
-}
-
-func (r *desktopRuntime) currentToken() string {
-	if r.tokenHolder == nil {
-		return ""
-	}
-	tok, _ := r.tokenHolder.Load().(string)
-	return tok
+	app       *app.App
+	server    *http.Server
+	listener  net.Listener
+	baseURL   string
+	closeOnce sync.Once
+	window    *mygo.Window
+	tray      *mygo.Tray
+	panel     *mygo.Window
 }
 
 func startDesktop() {
@@ -209,25 +196,7 @@ func startDesktop() {
 		}
 	}
 
-	tokenSettings := loadDesktopSettings()
 	token := strings.TrimSpace(os.Getenv("LA_PLUMA_TOKEN"))
-	tokenFromEnv := token != ""
-	if token == "" {
-		if saved, err := normalizeDesktopAccessToken(tokenSettings.AccessToken); err == nil {
-			token = saved
-		} else {
-			if token, err = randomHex(16); err != nil {
-				abortStartup(logger, "token", err)
-				return
-			}
-			tokenSettings.AccessToken = token
-			if err := saveDesktopSettings(tokenSettings); err != nil {
-				logger.Warn("persist access token", "error", err)
-			}
-		}
-	}
-	tokenHolder := &atomic.Value{}
-	tokenHolder.Store(token)
 
 	paths := config.DefaultPaths(".")
 	paths.DataDir, paths.CacheDir, paths.ClientDist = filepath.Join(userData, "data"), cacheDir, clientDist
@@ -242,7 +211,7 @@ func startDesktop() {
 		return
 	}
 	application.ResumeInterruptedFlows(context.Background(), logger)
-	opts := append(bootstrap.ServerOptions(application, logger), httpapi.WithTokenSource(func() string { return tokenHolder.Load().(string) }))
+	opts := bootstrap.ServerOptions(application, logger)
 	handler := httpapi.New(cfg, logger, opts...).Handler()
 
 	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, desktopPort))
@@ -252,7 +221,7 @@ func startDesktop() {
 		return
 	}
 	rt := &desktopRuntime{
-		app: application, listener: listener, tokenHolder: tokenHolder, tokenEnv: tokenFromEnv,
+		app: application, listener: listener,
 		baseURL: fmt.Sprintf("http://127.0.0.1:%d/", desktopPort),
 		server:  &http.Server{Handler: handler, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second},
 	}
@@ -306,14 +275,8 @@ func (r *desktopRuntime) close(logger *slog.Logger) {
 	})
 }
 
-func preloadScript(token string) string {
-	return fmt.Sprintf("try {\n  localStorage.setItem('laPlumaToken', %q);\n  window.__LA_PLUMA_DESKTOP__ = true;\n} catch (error) {}", token)
-}
-
-func randomHex(size int) (string, error) {
-	b := make([]byte, size)
-	_, err := rand.Read(b)
-	return hex.EncodeToString(b), err
+func preloadScript() string {
+	return "try {\n  localStorage.removeItem('laPlumaToken');\n  window.__LA_PLUMA_DESKTOP__ = true;\n} catch (error) {}"
 }
 
 func fileExists(path string) bool      { info, err := os.Stat(path); return err == nil && !info.IsDir() }
@@ -426,53 +389,6 @@ func (DesktopBridge) AppInfo() map[string]any {
 	return map[string]any{"name": "La Pluma", "version": "0.1.0", "platform": runtime.GOOS, "userData": userData}
 }
 
-func (DesktopBridge) GetAccessToken() (map[string]any, error) {
-	if activeDesktop == nil {
-		return nil, errors.New("桌面服务尚未就绪")
-	}
-	src := "settings"
-	if activeDesktop.tokenEnv {
-		src = "env"
-	}
-	return map[string]any{"token": activeDesktop.currentToken(), "source": src}, nil
-}
-
-func (DesktopBridge) SetAccessToken(value string) (string, error) {
-	if activeDesktop == nil || activeDesktop.tokenHolder == nil {
-		return "", errors.New("桌面服务尚未就绪")
-	}
-	if activeDesktop.tokenEnv {
-		return "", errors.New("访问令牌由环境变量 LA_PLUMA_TOKEN 设置，无法在应用内修改")
-	}
-	token, err := normalizeDesktopAccessToken(value)
-	if err != nil {
-		return "", err
-	}
-	s := loadDesktopSettings()
-	s.AccessToken = token
-	if err := saveDesktopSettings(s); err != nil {
-		return "", err
-	}
-	activeDesktop.tokenHolder.Store(token)
-	return token, nil
-}
-
-func normalizeDesktopAccessToken(value string) (string, error) {
-	token := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(value), "Bearer "))
-	if token == "" {
-		return "", errors.New("访问令牌不能为空")
-	}
-	if len(token) < 6 || len(token) > 128 {
-		return "", errors.New("访问令牌需要 6–128 个字符")
-	}
-	for _, c := range token {
-		if c < 0x21 || c > 0x7e {
-			return "", errors.New("访问令牌只能使用可见的 ASCII 字符，且不能包含空格")
-		}
-	}
-	return token, nil
-}
-
 func seedDataDir(resources, dataDir string) {
 	seedDir := filepath.Join(resources, "seed")
 	entries, err := os.ReadDir(seedDir)
@@ -511,7 +427,7 @@ func (r *desktopRuntime) showWindow() {
 		TitleBarStyle: style, TrafficLightPosition: tlPos,
 		Page: mygo.PageOptions{
 			TrustedOrigins: []string{r.baseURL[:len(r.baseURL)-1]}, BackgroundThrottling: mygo.ThrottlingOff,
-			Autoplay: mygo.AutoplayAllow, PreloadScript: preloadScript(r.currentToken()),
+			Autoplay: mygo.AutoplayAllow, PreloadScript: preloadScript(),
 		},
 	})
 	if runtime.GOOS == "darwin" {

@@ -147,23 +147,43 @@ type Snapshot struct {
 	Sanity     *Sanity          `json:"sanity,omitempty"`
 }
 
+type AccountSummary struct {
+	ID              string           `json:"id"`
+	UID             string           `json:"uid"`
+	Channel         string           `json:"channel,omitempty"`
+	Nickname        string           `json:"nickname,omitempty"`
+	AvatarType      string           `json:"avatarType,omitempty"`
+	AvatarID        string           `json:"avatarId,omitempty"`
+	SecretaryCharID string           `json:"secretaryCharId,omitempty"`
+	Level           int              `json:"level,omitempty"`
+	Sanity          *Sanity          `json:"sanity,omitempty"`
+	AutoRefresh     bool             `json:"autoRefresh"`
+	UpdatedAt       string           `json:"updatedAt,omitempty"`
+	LastSyncedAt    string           `json:"lastSyncedAt,omitempty"`
+	CharacterCount  int              `json:"characterCount"`
+	Bindings        []BindingAccount `json:"bindings,omitempty"`
+	Active          bool             `json:"active"`
+}
+
 type Status struct {
-	Configured     bool             `json:"configured"`
-	UID            string           `json:"uid,omitempty"`
-	Channel        string           `json:"channel,omitempty"`
-	Nickname       string           `json:"nickname,omitempty"`
-	Bindings       []BindingAccount `json:"bindings,omitempty"`
-	UpdatedAt      string           `json:"updatedAt,omitempty"`
-	LastSyncedAt   string           `json:"lastSyncedAt,omitempty"`
-	CharacterCount int              `json:"characterCount"`
-	ItemCount      int              `json:"itemCount,omitempty"`
-	Profile        *Profile         `json:"profile,omitempty"`
-	Routine        *Routine         `json:"routine,omitempty"`
-	Campaign       *Campaign        `json:"campaign,omitempty"`
-	Building       *BuildingSummary `json:"building,omitempty"`
-	Training       *Training        `json:"training,omitempty"`
-	Sanity         *Sanity          `json:"sanity,omitempty"`
-	AutoRefresh    bool             `json:"autoRefresh"`
+	Configured      bool             `json:"configured"`
+	ActiveAccountID string           `json:"activeAccountId,omitempty"`
+	Accounts        []AccountSummary `json:"accounts,omitempty"`
+	UID             string           `json:"uid,omitempty"`
+	Channel         string           `json:"channel,omitempty"`
+	Nickname        string           `json:"nickname,omitempty"`
+	Bindings        []BindingAccount `json:"bindings,omitempty"`
+	UpdatedAt       string           `json:"updatedAt,omitempty"`
+	LastSyncedAt    string           `json:"lastSyncedAt,omitempty"`
+	CharacterCount  int              `json:"characterCount"`
+	ItemCount       int              `json:"itemCount,omitempty"`
+	Profile         *Profile         `json:"profile,omitempty"`
+	Routine         *Routine         `json:"routine,omitempty"`
+	Campaign        *Campaign        `json:"campaign,omitempty"`
+	Building        *BuildingSummary `json:"building,omitempty"`
+	Training        *Training        `json:"training,omitempty"`
+	Sanity          *Sanity          `json:"sanity,omitempty"`
+	AutoRefresh     bool             `json:"autoRefresh"`
 }
 
 type BindingAccount struct {
@@ -530,11 +550,15 @@ func (s *Service) StopAutoSync() {
 }
 
 func (s *Service) syncIfStale(ctx context.Context) {
-	_, configured, err := s.store.LoadCredentials()
-	if err != nil || !configured {
+	vault, err := s.store.LoadVault()
+	if err != nil {
 		return
 	}
-	if snap, ok, err := s.store.LoadSnapshot(); err == nil && ok && snap.FetchedAt != "" {
+	active, configured := vault.Active()
+	if !configured {
+		return
+	}
+	if snap, ok, err := s.store.LoadAccountSnapshot(active.ID, active.Credentials.UID); err == nil && ok && snap.FetchedAt != "" {
 		if ts, parseErr := time.Parse(time.RFC3339Nano, snap.FetchedAt); parseErr == nil {
 			if s.now().Sub(ts) < s.autoSyncStaleAge {
 				return
@@ -549,38 +573,77 @@ func (s *Service) syncIfStale(ctx context.Context) {
 }
 
 func (s *Service) Status() (Status, error) {
-	creds, configured, err := s.store.LoadCredentials()
+	vault, err := s.store.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
-	snap, hasSnap, err := s.store.LoadSnapshot()
-	if err != nil {
-		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	active, configured := vault.Active()
+	if !configured {
+		return Status{Configured: false}, nil
 	}
-	st := Status{Configured: configured}
-	if configured {
-		st.UID, st.Channel, st.Nickname, st.UpdatedAt = creds.UID, creds.Channel, creds.Nickname, creds.UpdatedAt
-		st.Bindings = creds.Bindings
-		st.AutoRefresh = creds.Account != "" && creds.Password != ""
+	st := Status{
+		Configured:      true,
+		ActiveAccountID: active.ID,
+		Accounts:        make([]AccountSummary, 0, len(vault.Accounts)),
 	}
-	if hasSnap {
-		st.LastSyncedAt = snap.FetchedAt
-		st.CharacterCount = len(snap.Characters)
-		st.ItemCount = len(snap.Items)
-		st.Profile = snap.Profile
-		st.Routine = snap.Routine
-		st.Campaign = snap.Campaign
-		st.Building = snap.Building
-		st.Training = snap.Training
-		st.Sanity = snap.Sanity
-		if st.Nickname == "" {
-			st.Nickname = snap.Nickname
+	for _, rec := range vault.Accounts {
+		snap, hasSnap, snapErr := s.store.LoadAccountSnapshot(rec.ID, rec.Credentials.UID)
+		if snapErr != nil {
+			return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+snapErr.Error(), http.StatusInternalServerError, false, nil)
+		}
+		isActive := rec.ID == active.ID
+		summary := AccountSummary{
+			ID:          rec.ID,
+			UID:         rec.Credentials.UID,
+			Channel:     rec.Credentials.Channel,
+			Nickname:    rec.Credentials.Nickname,
+			AutoRefresh: rec.Credentials.Account != "" && rec.Credentials.Password != "",
+			UpdatedAt:   rec.Credentials.UpdatedAt,
+			Bindings:    rec.Credentials.Bindings,
+			Active:      isActive,
+		}
+		if hasSnap {
+			summary.LastSyncedAt = snap.FetchedAt
+			summary.CharacterCount = len(snap.Characters)
+			summary.Sanity = snap.Sanity
+			if summary.Nickname == "" {
+				summary.Nickname = snap.Nickname
+			}
+			if snap.Profile != nil {
+				summary.AvatarType = snap.Profile.AvatarType
+				summary.AvatarID = snap.Profile.AvatarID
+				summary.SecretaryCharID = snap.Profile.SecretaryCharID
+				summary.Level = snap.Profile.Level
+			}
+		}
+		st.Accounts = append(st.Accounts, summary)
+		if isActive {
+			st.UID = rec.Credentials.UID
+			st.Channel = rec.Credentials.Channel
+			st.Nickname = rec.Credentials.Nickname
+			st.UpdatedAt = rec.Credentials.UpdatedAt
+			st.Bindings = rec.Credentials.Bindings
+			st.AutoRefresh = summary.AutoRefresh
+			if hasSnap {
+				st.LastSyncedAt = snap.FetchedAt
+				st.CharacterCount = len(snap.Characters)
+				st.ItemCount = len(snap.Items)
+				st.Profile = snap.Profile
+				st.Routine = snap.Routine
+				st.Campaign = snap.Campaign
+				st.Building = snap.Building
+				st.Training = snap.Training
+				st.Sanity = snap.Sanity
+				if st.Nickname == "" {
+					st.Nickname = snap.Nickname
+				}
+			}
 		}
 	}
 	return st, nil
 }
 
-func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid string) (Status, error) {
+func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid, targetAccountID string) (Status, error) {
 	accounts, err := s.client(creds).Binding(ctx)
 	if err != nil {
 		return Status{}, err
@@ -606,10 +669,52 @@ func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid string
 	}
 	creds.UID, creds.Channel, creds.Nickname = chosen.UID, chosen.ChannelName, chosen.Nickname
 	creds.Bindings = accounts
-	if creds.UpdatedAt == "" {
-		creds.UpdatedAt = timefmt.FormatMillis(s.now())
+	creds.UpdatedAt = timefmt.FormatMillis(s.now())
+
+	vault, err := s.store.LoadVault()
+	if err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
-	if err := s.store.SaveCredentials(creds); err != nil {
+	targetID := strings.TrimSpace(targetAccountID)
+	matchedIdx := -1
+	if targetID != "" {
+		for i, rec := range vault.Accounts {
+			if rec.ID == targetID {
+				matchedIdx = i
+				break
+			}
+		}
+	}
+	if matchedIdx < 0 && creds.Account != "" {
+		for i, rec := range vault.Accounts {
+			if rec.Credentials.Account != "" && strings.EqualFold(rec.Credentials.Account, creds.Account) {
+				matchedIdx = i
+				break
+			}
+		}
+	}
+	if matchedIdx < 0 {
+		for i, rec := range vault.Accounts {
+			if (creds.Cred != "" && rec.Credentials.Cred == creds.Cred) || (creds.UID != "" && rec.Credentials.UID == creds.UID) {
+				matchedIdx = i
+				break
+			}
+		}
+	}
+
+	if matchedIdx >= 0 {
+		vault.Accounts[matchedIdx].Credentials = creds
+		vault.ActiveID = vault.Accounts[matchedIdx].ID
+	} else {
+		id := targetID
+		if id == "" {
+			id = newAccountID()
+		}
+		vault.Accounts = append(vault.Accounts, AccountRecord{ID: id, Credentials: creds})
+		vault.ActiveID = id
+	}
+
+	if err := s.store.SaveVault(vault); err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "森空岛凭证保存失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
@@ -617,14 +722,22 @@ func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid string
 }
 
 func (s *Service) SaveCredentials(ctx context.Context, cred, token, uid string) (Status, error) {
+	return s.SaveAccountCredentials(ctx, cred, token, uid, "")
+}
+
+func (s *Service) SaveAccountCredentials(ctx context.Context, cred, token, uid, accountID string) (Status, error) {
 	cred, token = strings.TrimSpace(cred), strings.TrimSpace(token)
 	if cred == "" || token == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_CREDENTIALS_INVALID", "cred 和 token 都必须填写", http.StatusBadRequest, false, nil)
 	}
-	return s.bindAndSave(ctx, Credentials{Cred: cred, Token: token}, uid)
+	return s.bindAndSave(ctx, Credentials{Cred: cred, Token: token}, uid, accountID)
 }
 
 func (s *Service) Login(ctx context.Context, account, password, uid string) (Status, error) {
+	return s.LoginAccount(ctx, account, password, uid, "")
+}
+
+func (s *Service) LoginAccount(ctx context.Context, account, password, uid, accountID string) (Status, error) {
 	account = strings.TrimSpace(account)
 	if account == "" || password == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_CREDENTIALS_INVALID", "账号和密码都必须填写", http.StatusBadRequest, false, nil)
@@ -634,7 +747,85 @@ func (s *Service) Login(ctx context.Context, account, password, uid string) (Sta
 		return Status{}, err
 	}
 	creds.Account, creds.Password = account, password
-	return s.bindAndSave(ctx, creds, uid)
+	return s.bindAndSave(ctx, creds, uid, accountID)
+}
+
+func (s *Service) SwitchAccount(ctx context.Context, accountID string) (Status, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_INVALID", "请指定要切换的森空岛账号", http.StatusBadRequest, false, nil)
+	}
+	vault, err := s.store.LoadVault()
+	if err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	var target AccountRecord
+	found := false
+	for _, rec := range vault.Accounts {
+		if rec.ID == accountID {
+			target, found = rec, true
+			break
+		}
+	}
+	if !found {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_NOT_FOUND", "指定的森空岛账号不存在", http.StatusNotFound, false, map[string]any{"accountId": accountID})
+	}
+	vault.ActiveID = target.ID
+	if err := s.store.SaveVault(vault); err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "切换森空岛账号失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	s.invalidateTraining()
+
+	snap, hasSnap, snapErr := s.store.LoadAccountSnapshot(target.ID, target.Credentials.UID)
+	if snapErr == nil && hasSnap {
+		if s.onSync != nil {
+			s.onSync(snap)
+		}
+		return s.Status()
+	}
+	return s.Sync(ctx)
+}
+
+func (s *Service) RemoveAccount(accountID string) (Status, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_INVALID", "请指定要解绑的森空岛账号", http.StatusBadRequest, false, nil)
+	}
+	vault, err := s.store.LoadVault()
+	if err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	next := make([]AccountRecord, 0, len(vault.Accounts))
+	found := false
+	for _, rec := range vault.Accounts {
+		if rec.ID == accountID {
+			found = true
+			continue
+		}
+		next = append(next, rec)
+	}
+	if !found {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_NOT_FOUND", "指定的森空岛账号不存在", http.StatusNotFound, false, map[string]any{"accountId": accountID})
+	}
+	wasActive := vault.ActiveID == accountID
+	vault.Accounts = next
+	if wasActive {
+		vault.ActiveID = ""
+	}
+	vault.Normalize()
+	s.store.RemoveAccountSnapshot(accountID)
+	if err := s.store.SaveVault(vault); err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "解绑森空岛账号失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	s.invalidateTraining()
+	if wasActive {
+		if active, ok := vault.Active(); ok {
+			if snap, hasSnap, _ := s.store.LoadAccountSnapshot(active.ID, active.Credentials.UID); hasSnap && s.onSync != nil {
+				s.onSync(snap)
+			}
+		}
+	}
+	return s.Status()
 }
 
 func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error) {
@@ -642,14 +833,19 @@ func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error)
 	if uid == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_BINDING_INVALID", "请指定要切换的角色 UID", http.StatusBadRequest, false, nil)
 	}
-	creds, configured, err := s.store.LoadCredentials()
-	if err != nil || !configured {
+	vault, err := s.store.LoadVault()
+	if err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	active, configured := vault.Active()
+	if !configured {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_NOT_CONFIGURED", "尚未配置森空岛凭证", http.StatusConflict, false, nil)
 	}
-	if _, err := s.bindAndSave(ctx, creds, uid); err != nil {
+	creds := active.Credentials
+	if _, err := s.bindAndSave(ctx, creds, uid, active.ID); err != nil {
 		if isAuthInvalid(err) {
-			if refreshed, ok, rErr := s.refreshCredentials(ctx, creds); rErr == nil && ok {
-				if _, err = s.bindAndSave(ctx, refreshed, uid); err != nil {
+			if refreshed, ok, rErr := s.refreshCredentials(ctx, active.ID, creds); rErr == nil && ok {
+				if _, err = s.bindAndSave(ctx, refreshed, uid, active.ID); err != nil {
 					return Status{}, err
 				}
 			} else {
@@ -663,10 +859,15 @@ func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error)
 }
 
 func (s *Service) Training(ctx context.Context) (Training, bool, error) {
-	creds, configured, err := s.store.LoadCredentials()
-	if err != nil || !configured {
+	vault, err := s.store.LoadVault()
+	if err != nil {
 		return Training{}, false, nil
 	}
+	active, configured := vault.Active()
+	if !configured {
+		return Training{}, false, nil
+	}
+	creds := active.Credentials
 	s.trainingMu.Lock()
 	if !s.trainingAt.IsZero() && time.Since(s.trainingAt) < 30*time.Second {
 		st, ok := s.training, s.trainingOK
@@ -677,7 +878,7 @@ func (s *Service) Training(ctx context.Context) (Training, bool, error) {
 
 	raw, err := s.client(creds).PlayerInfo(ctx, creds.UID)
 	if err != nil && isAuthInvalid(err) {
-		if refreshed, ok, rErr := s.refreshCredentials(ctx, creds); rErr == nil && ok {
+		if refreshed, ok, rErr := s.refreshCredentials(ctx, active.ID, creds); rErr == nil && ok {
 			creds = refreshed
 			raw, err = s.client(creds).PlayerInfo(ctx, creds.UID)
 		}
@@ -693,7 +894,7 @@ func (s *Service) Training(ctx context.Context) (Training, bool, error) {
 	ok := false
 	if tr := player.Building.Training; tr != nil && tr.Trainee != nil {
 		state = Training{TraineeID: tr.Trainee.CharID, TargetSkill: tr.Trainee.TargetSkill, RemainSecs: tr.RemainSecs, SlotState: tr.SlotState}
-		if snap, has, _ := s.store.LoadSnapshot(); has {
+		if snap, has, _ := s.store.LoadAccountSnapshot(active.ID, creds.UID); has {
 			for _, ch := range snap.Characters {
 				if ch.ID == state.TraineeID {
 					state.TraineeName = ch.Name
@@ -728,31 +929,44 @@ func isAuthInvalid(err error) bool {
 	return ok && appErr.Code == "AGENT_SKLAND_AUTH_INVALID"
 }
 
-func (s *Service) refreshCredentials(ctx context.Context, creds Credentials) (Credentials, bool, error) {
+func (s *Service) refreshCredentials(ctx context.Context, accountID string, creds Credentials) (Credentials, bool, error) {
 	if creds.Account == "" || creds.Password == "" {
 		return creds, false, nil
 	}
-	if _, err := s.Login(ctx, creds.Account, creds.Password, creds.UID); err != nil {
+	if _, err := s.LoginAccount(ctx, creds.Account, creds.Password, creds.UID, accountID); err != nil {
 		return creds, false, err
 	}
-	refreshed, ok, err := s.store.LoadCredentials()
-	if err != nil || !ok {
+	vault, err := s.store.LoadVault()
+	if err != nil {
 		return creds, false, err
 	}
-	return refreshed, true, nil
+	for _, rec := range vault.Accounts {
+		if rec.ID == accountID {
+			return rec.Credentials, true, nil
+		}
+	}
+	if active, ok := vault.Active(); ok {
+		return active.Credentials, true, nil
+	}
+	return creds, false, nil
 }
 
 func (s *Service) Sync(ctx context.Context) (Status, error) {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
-	creds, configured, err := s.store.LoadCredentials()
-	if err != nil || !configured {
+	vault, err := s.store.LoadVault()
+	if err != nil {
+		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	active, configured := vault.Active()
+	if !configured {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_NOT_CONFIGURED", "尚未配置森空岛凭证", http.StatusConflict, false, nil)
 	}
+	creds := active.Credentials
 	snap, err := s.fetchSnapshot(ctx, creds)
 	if err != nil && isAuthInvalid(err) {
-		refreshed, ok, rErr := s.refreshCredentials(ctx, creds)
+		refreshed, ok, rErr := s.refreshCredentials(ctx, active.ID, creds)
 		if rErr != nil {
 			return Status{}, apperrors.WithStatus("AGENT_SKLAND_AUTH_INVALID", "森空岛凭证已失效，自动续期失败："+rErr.Error(), http.StatusUnauthorized, false, nil)
 		}
@@ -764,7 +978,7 @@ func (s *Service) Sync(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if err := s.store.SaveSnapshot(snap); err != nil {
+	if err := s.store.SaveAccountSnapshot(active.ID, snap); err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "森空岛快照保存失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
@@ -796,9 +1010,17 @@ func (s *Service) fetchSnapshot(ctx context.Context, creds Credentials) (Snapsho
 }
 
 func (s *Service) Snapshot() (Snapshot, bool, error) {
-	snap, ok, err := s.store.LoadSnapshot()
+	vault, err := s.store.LoadVault()
 	if err != nil {
 		return Snapshot{}, false, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
-	return snap, ok, nil
+	active, ok := vault.Active()
+	if !ok {
+		return Snapshot{}, false, nil
+	}
+	snap, has, err := s.store.LoadAccountSnapshot(active.ID, active.Credentials.UID)
+	if err != nil {
+		return Snapshot{}, false, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	return snap, has, nil
 }

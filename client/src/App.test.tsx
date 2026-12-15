@@ -26,6 +26,21 @@ vi.mock('framer-motion', () => ({
 
 vi.mock('@/state', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/state')>()),
+  useAuthStore: (selector: (state: {
+    checked: boolean
+    initialized: boolean
+    authenticated: boolean
+    username: string
+    check: () => Promise<void>
+    markUnauthenticated: () => void
+  }) => unknown) => selector({
+    checked: true,
+    initialized: true,
+    authenticated: true,
+    username: 'doctor',
+    check: () => Promise.resolve(),
+    markUnauthenticated: () => undefined,
+  }),
   useUIStore: (selector: (state: { theme: 'dark' }) => unknown) => selector({ theme: 'dark' }),
   usePreviewStore: (selector: (state: { quality: 'power'; fps: number; maxSize: number; bitrateMbps: number }) => unknown) =>
     selector({ quality: 'power', fps: 15, maxSize: 640, bitrateMbps: 1.5 }),

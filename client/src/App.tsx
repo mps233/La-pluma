@@ -4,15 +4,17 @@ import { PageSkeletonSuspense } from '@/components/skeleton'
 import { SPRING_SHELL } from './components/shellMotion'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
+import LoginPage from './components/LoginPage'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
-import AccessTokenGate from './components/AccessTokenGate'
 import { isDesktopRuntime } from './desktop/bridge'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
 import { useRunStatusMonitor } from './hooks/useRunStatusMonitor'
 import { useMasteryStatusMonitor } from './hooks/useMasteryStatusMonitor'
-import { useUIStore } from '@/state'
+import { useAuthStore, useSklandStore, useUIStore } from '@/state'
 import { PreviewSessionProvider } from './contexts/PreviewSessionContext'
 import { RoundedDrawerProvider } from './components/rounded-drawer/provider'
+import { AUTH_REQUIRED_EVENT } from './utils/accessToken'
+import { brandMarkUrl } from './utils/brandAssets'
 import { pageLoaders } from './utils/pagePreload'
 
 const AutomationTasks = lazy(pageLoaders.automation)
@@ -67,11 +69,11 @@ class PageErrorBoundary extends React.Component<PageErrorBoundaryProps, { hasErr
 
   render() {
     const content = this.state.hasError ? (
-        <div className="p-6">
-          <div className="rounded-2xl border border-transparent p-4 text-sm status-danger">
-            页面渲染失败：{this.state.errorMessage}
-          </div>
+      <div className="p-6">
+        <div className="rounded-2xl border border-transparent p-4 text-sm status-danger">
+          页面渲染失败：{this.state.errorMessage}
         </div>
+      </div>
     ) : this.props.children
 
     return (
@@ -108,12 +110,31 @@ function VisitedWorkspaces({ activeTab }: { activeTab: string }) {
     ))
 }
 
-function App() {
+function AuthenticatedWorkspace() {
   useBackendStatusMonitor()
-  const desktopShell = isDesktopRuntime()
   useRunStatusMonitor()
   useMasteryStatusMonitor()
+
+  return (
+    <>
+      <PreviewSessionProvider>
+        <Layout>
+          {({ activeTab }) => <VisitedWorkspaces activeTab={activeTab} />}
+        </Layout>
+      </PreviewSessionProvider>
+      <PWAInstallPrompt />
+    </>
+  )
+}
+
+function App() {
+  const desktopShell = isDesktopRuntime()
   const theme = useUIStore(state => state.theme)
+  const checked = useAuthStore(state => state.checked)
+  const authenticated = useAuthStore(state => state.authenticated)
+  const checkAuth = useAuthStore(state => state.check)
+  const markUnauthenticated = useAuthStore(state => state.markUnauthenticated)
+
   const isDark = theme === 'dark'
     || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
 
@@ -121,17 +142,36 @@ function App() {
     document.getElementById('app-root')?.classList.toggle('dark', isDark)
   }, [isDark])
 
+  useEffect(() => {
+    void checkAuth()
+  }, [checkAuth])
+
+  useEffect(() => {
+    const handleAuthRequired = () => {
+      useSklandStore.getState().reset()
+      markUnauthenticated()
+      void checkAuth()
+    }
+    window.addEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired)
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired)
+  }, [checkAuth, markUnauthenticated])
+
   return (
     <MotionConfig reducedMotion="user" transition={SPRING_SHELL}>
       <RoundedDrawerProvider underToolbar={!desktopShell}>
         <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
-          <PreviewSessionProvider>
-            <Layout>
-              {({ activeTab }) => <VisitedWorkspaces activeTab={activeTab} />}
-            </Layout>
-          </PreviewSessionProvider>
-          <PWAInstallPrompt />
-          <AccessTokenGate />
+          {!checked ? (
+            <div className="la-pluma-login-shell" role="status" aria-label="正在检查登录状态">
+              <div className="desktop-titlebar" aria-hidden="true" />
+              <div className="la-pluma-login-boot">
+                <img src={brandMarkUrl(isDark ? 'dark' : 'light')} alt="" width={44} height={44} className="la-pluma-brand-mark" />
+              </div>
+            </div>
+          ) : authenticated ? (
+            <AuthenticatedWorkspace />
+          ) : (
+            <LoginPage />
+          )}
         </div>
       </RoundedDrawerProvider>
     </MotionConfig>

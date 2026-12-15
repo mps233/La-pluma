@@ -1,14 +1,29 @@
 import { useMemo, useState } from 'react'
 import { GlassSegmented } from '@/components/glass'
-import { CheckCircle2, KeyRound, LockKeyhole, Package, RefreshCw, Sparkles, Users } from '@/icons'
+import {
+  Check,
+  CheckCircle2,
+  KeyRound,
+  LockKeyhole,
+  Package,
+  Plus,
+  Power,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Users,
+} from '@/icons'
 import { Button, Input, Select } from '@/components/common'
 import { ConfirmDialog, Modal } from '@/components/common/Modal'
 import SmoothCollapse from '@/components/common/SmoothCollapse'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
-import { useSklandStore, useStatusStore } from '@/state'
+import { useAuthStore, useSklandStore, useStatusStore } from '@/state'
+import type { SklandAccountSummary } from '@/types/components'
 import { formatDateTimeCompact, formatRemainingDuration } from '@/utils/format'
 
 type LoginMethod = 'password' | 'token'
+type FormMode = 'closed' | 'add' | 'relogin'
 
 const CRED_INPUT_PROPS = {
   type: 'text' as const,
@@ -47,8 +62,12 @@ export default function SklandAccountModal() {
   const login = useSklandStore(s => s.login)
   const saveCredentials = useSklandStore(s => s.saveCredentials)
   const sync = useSklandStore(s => s.sync)
+  const selectAccount = useSklandStore(s => s.selectAccount)
   const selectUid = useSklandStore(s => s.selectUid)
+  const removeAccount = useSklandStore(s => s.removeAccount)
   const clear = useSklandStore(s => s.clear)
+  const projectUsername = useAuthStore(s => s.username)
+  const projectLogout = useAuthStore(s => s.logout)
   const setGlobalMessage = useStatusStore(s => s.setMessage)
 
   const [method, setMethod] = useState<LoginMethod>('password')
@@ -57,23 +76,24 @@ export default function SklandAccountModal() {
   const [cred, setCred] = useState('')
   const [token, setToken] = useState('')
   const [uid, setUid] = useState('')
-  const [showRelogin, setShowRelogin] = useState(false)
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  const [formMode, setFormMode] = useState<FormMode>('closed')
+  const [removeTarget, setRemoveTarget] = useState<SklandAccountSummary | null>(null)
+  const [logoutProjectConfirm, setLogoutProjectConfirm] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  const [failedAvatarCharId, setFailedAvatarCharId] = useState<string | null>(null)
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
 
   const configured = Boolean(status?.configured)
+  const accounts = useMemo(() => status?.accounts || [], [status?.accounts])
   const avatarCharId = resolveAvatarCharId(
     status?.profile?.avatarType,
     status?.profile?.avatarId,
     status?.profile?.secretaryCharId,
   )
-  const avatarFailed = avatarCharId !== null && failedAvatarCharId === avatarCharId
 
   const handleClose = () => {
     if (pending) return
     setLocalError(null)
-    setShowRelogin(false)
+    setFormMode('closed')
     setOpen(false)
   }
 
@@ -86,6 +106,8 @@ export default function SklandAccountModal() {
     [status?.bindings],
   )
 
+  const targetAccountIdForForm = formMode === 'relogin' ? status?.activeAccountId : undefined
+
   const handlePasswordLogin = async () => {
     setLocalError(null)
     clearError()
@@ -93,13 +115,13 @@ export default function SklandAccountModal() {
       setLocalError('请填写森空岛手机号和密码')
       return
     }
-    const ok = await login(account.trim(), password, uid.trim() || undefined)
+    const ok = await login(account.trim(), password, uid.trim() || undefined, targetAccountIdForForm)
     if (ok) {
       setAccount('')
       setPassword('')
       setUid('')
-      setShowRelogin(false)
-      setGlobalMessage('森空岛登录并同步成功', 'success')
+      setFormMode('closed')
+      setGlobalMessage(formMode === 'add' ? '已绑定新的森空岛账号并同步' : '森空岛登录并同步成功', 'success')
     }
   }
 
@@ -110,12 +132,12 @@ export default function SklandAccountModal() {
       setLocalError('cred 和 token 都必须填写')
       return
     }
-    const ok = await saveCredentials(cred.trim(), token.trim(), uid.trim() || undefined, withSync)
+    const ok = await saveCredentials(cred.trim(), token.trim(), uid.trim() || undefined, withSync, targetAccountIdForForm)
     if (ok) {
       setCred('')
       setToken('')
       setUid('')
-      setShowRelogin(false)
+      setFormMode('closed')
       setGlobalMessage(withSync ? '森空岛凭证已保存并同步' : '森空岛凭证已保存', 'success')
     }
   }
@@ -127,6 +149,14 @@ export default function SklandAccountModal() {
     if (ok) setGlobalMessage('森空岛数据已同步', 'success')
   }
 
+  const handleSwitchAccount = async (target: SklandAccountSummary) => {
+    if (target.active || pending !== null) return
+    setLocalError(null)
+    clearError()
+    const ok = await selectAccount(target.id)
+    if (ok) setGlobalMessage(`已切换至 ${target.nickname || target.uid}`, 'success')
+  }
+
   const handleSwitchUid = async (nextUid: string) => {
     if (!nextUid || nextUid === status?.uid) return
     setLocalError(null)
@@ -135,39 +165,148 @@ export default function SklandAccountModal() {
     if (ok) setGlobalMessage('已切换森空岛角色并同步数据', 'success')
   }
 
-  const handleClear = async () => {
-    setClearConfirmOpen(false)
-    const ok = await clear()
+  const handleConfirmRemove = async () => {
+    const target = removeTarget
+    setRemoveTarget(null)
+    if (!target) return
+    const ok = accounts.length > 0 ? await removeAccount(target.id) : await clear()
     if (ok) {
-      setShowRelogin(false)
-      setGlobalMessage('已退出森空岛账号', 'info')
+      setFormMode('closed')
+      setGlobalMessage(`已解绑森空岛账号 ${target.nickname || target.uid}`, 'info')
     }
+  }
+
+  const handleLogoutProject = async () => {
+    setLogoutProjectConfirm(false)
+    setOpen(false)
+    useSklandStore.getState().reset()
+    await projectLogout()
   }
 
   const sanity = status?.sanity
   const recoveryHint = formatSanityRecovery(sanity?.completeRecoveryTime)
+  const formOpen = !configured || formMode !== 'closed'
 
   return (
     <>
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
-        title={configured ? '森空岛账号' : '登录森空岛账号'}
+        title={configured ? '森空岛账号管理' : '绑定森空岛账号'}
         size="md"
       >
         <div className="space-y-4">
           {configured && status ? (
             <div className="space-y-3">
-              <div className="flex items-center gap-3.5 rounded-2xl border border-[var(--app-border)] p-3.5 surface-soft">
-                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--app-surface-muted)]">
-                  {avatarCharId && !avatarFailed ? (
+              {/* Bound Skland accounts switcher */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-secondary">
+                    已绑定森空岛账号（{Math.max(accounts.length, 1)}）
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setFormMode(mode => (mode === 'add' ? 'closed' : 'add'))
+                      setLocalError(null)
+                      clearError()
+                    }}
+                    disabled={pending !== null}
+                    icon={<Plus size={14} aria-hidden="true" />}
+                  >
+                    {formMode === 'add' ? '收起添加' : '绑定新账号'}
+                  </Button>
+                </div>
+
+                {accounts.length > 0 && (
+                  <div className="space-y-1.5" role="list" aria-label="已绑定森空岛账号列表">
+                    {accounts.map(item => {
+                      const itemAvatar = resolveAvatarCharId(item.avatarType, item.avatarId, item.secretaryCharId)
+                      const itemFailed = itemAvatar ? Boolean(failedAvatars[itemAvatar]) : false
+                      return (
+                        <div
+                          key={item.id}
+                          role="listitem"
+                          className={`la-pluma-skland-account-row${item.active ? ' is-active' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="la-pluma-skland-account-select"
+                            onClick={() => void handleSwitchAccount(item)}
+                            disabled={pending !== null || item.active}
+                            aria-current={item.active ? 'true' : undefined}
+                          >
+                            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[var(--app-radius-md)] bg-[var(--app-surface-muted)]">
+                              {itemAvatar && !itemFailed ? (
+                                <img
+                                  src={getOperatorAvatarUrl(itemAvatar)}
+                                  alt=""
+                                  width={36}
+                                  height={36}
+                                  className="h-full w-full object-cover"
+                                  onError={() => setFailedAvatars(prev => ({ ...prev, [itemAvatar]: true }))}
+                                />
+                              ) : (
+                                <Users className="h-4 w-4 text-secondary" aria-hidden="true" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1 text-left">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-sm font-semibold text-primary">
+                                  {item.nickname || '博士'}
+                                </span>
+                                {item.channel ? (
+                                  <span className="rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)] px-1.5 py-0.5 text-[10px] font-medium text-secondary">
+                                    {item.channel}
+                                  </span>
+                                ) : null}
+                                {item.active ? (
+                                  <span className="brand-chip inline-flex items-center gap-0.5 rounded-[var(--app-radius-pill)] px-1.5 py-0.5 text-[10px] font-semibold">
+                                    <Check size={10} aria-hidden="true" />
+                                    当前
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums text-tertiary">
+                                <span>UID {item.uid}</span>
+                                {item.sanity ? (
+                                  <>
+                                    <span>·</span>
+                                    <span>理智 {item.sanity.current}/{item.sanity.max}</span>
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
+                          </button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`解绑 ${item.nickname || item.uid}`}
+                            disabled={pending !== null}
+                            onClick={() => setRemoveTarget(item)}
+                            icon={<Trash2 size={14} aria-hidden="true" />}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Active account summary card */}
+              <div className="surface-soft flex items-center gap-3.5 rounded-[var(--app-radius-lg)] border border-[var(--app-border)] p-3.5">
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[var(--app-radius-md)] bg-[var(--app-surface-muted)]">
+                  {avatarCharId && !failedAvatars[avatarCharId] ? (
                     <img
                       src={getOperatorAvatarUrl(avatarCharId)}
                       alt={status.nickname || '博士头像'}
                       width={48}
                       height={48}
                       className="h-full w-full object-cover"
-                      onError={() => setFailedAvatarCharId(avatarCharId)}
+                      onError={() => setFailedAvatars(prev => ({ ...prev, [avatarCharId]: true }))}
                     />
                   ) : (
                     <Users className="h-5 w-5 text-secondary" aria-hidden="true" />
@@ -179,12 +318,12 @@ export default function SklandAccountModal() {
                       {status.nickname || '博士'}
                     </span>
                     {status.profile?.level ? (
-                      <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums brand-chip">
+                      <span className="brand-chip rounded-[var(--app-radius-pill)] px-2 py-0.5 text-[11px] font-semibold tabular-nums">
                         Lv.{status.profile.level}
                       </span>
                     ) : null}
                     {status.channel ? (
-                      <span className="rounded-full bg-[var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-secondary">
+                      <span className="rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-secondary">
                         {status.channel}
                       </span>
                     ) : null}
@@ -204,7 +343,7 @@ export default function SklandAccountModal() {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                <div className="rounded-xl p-3 surface-soft">
+                <div className="surface-soft rounded-[var(--app-radius-md)] p-3">
                   <div className="text-[11px] font-medium text-tertiary">实时理智</div>
                   <div className="mt-1 text-base font-bold tabular-nums text-primary">
                     {sanity ? `${sanity.current} / ${sanity.max}` : '待同步'}
@@ -213,7 +352,7 @@ export default function SklandAccountModal() {
                     <div className="mt-0.5 text-[11px] text-secondary">{recoveryHint}</div>
                   ) : null}
                 </div>
-                <div className="rounded-xl p-3 surface-soft">
+                <div className="surface-soft rounded-[var(--app-radius-md)] p-3">
                   <div className="flex items-center gap-1 text-[11px] font-medium text-tertiary">
                     <Users className="h-3 w-3" aria-hidden="true" />
                     <span>已同步干员</span>
@@ -227,7 +366,7 @@ export default function SklandAccountModal() {
                     </div>
                   ) : null}
                 </div>
-                <div className="col-span-2 rounded-xl p-3 surface-soft sm:col-span-1">
+                <div className="surface-soft col-span-2 rounded-[var(--app-radius-md)] p-3 sm:col-span-1">
                   <div className="flex items-center gap-1 text-[11px] font-medium text-tertiary">
                     <Package className="h-3 w-3" aria-hidden="true" />
                     <span>仓库材料</span>
@@ -244,7 +383,7 @@ export default function SklandAccountModal() {
               </div>
 
               {status.training ? (
-                <div className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-secondary surface-soft">
+                <div className="surface-soft flex items-center gap-2 rounded-[var(--app-radius-md)] px-3 py-2 text-xs text-secondary">
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent)]" aria-hidden="true" />
                   <span className="min-w-0 truncate">
                     训练室：{status.training.traineeName || status.training.traineeId || '进行中'} · {formatRemainingDuration(status.training.remainSecs)}
@@ -254,7 +393,7 @@ export default function SklandAccountModal() {
 
               {bindingOptions.length > 1 ? (
                 <Select
-                  label="切换绑定角色"
+                  label="切换同账号下游戏角色"
                   value={status.uid || ''}
                   onChange={v => void handleSwitchUid(v)}
                   options={bindingOptions}
@@ -277,36 +416,37 @@ export default function SklandAccountModal() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => { setShowRelogin(v => !v); setLocalError(null); clearError() }}
+                  onClick={() => {
+                    setFormMode(mode => (mode === 'relogin' ? 'closed' : 'relogin'))
+                    setLocalError(null)
+                    clearError()
+                  }}
                   disabled={pending !== null}
                   icon={<KeyRound size={14} strokeWidth={1.9} aria-hidden="true" />}
                 >
-                  {showRelogin ? '收起登录表单' : '切换/更新凭证'}
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setClearConfirmOpen(true)}
-                  disabled={pending !== null}
-                >
-                  退出登录
+                  {formMode === 'relogin' ? '收起更新' : '更新当前凭证'}
                 </Button>
               </div>
             </div>
           ) : (
-            <div className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-xs leading-5 text-secondary surface-soft">
+            <div className="surface-soft flex items-start gap-2.5 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs leading-5 text-secondary">
               <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[var(--app-accent)]" aria-hidden="true" />
               <p>
-                自动同步<strong>理智、干员、仓库与训练室进度</strong>；凭据仅加密保存在本机。
+                可绑定一个或多个森空岛账号并随时切换，自动同步<strong>理智、干员、仓库与训练室进度</strong>；凭据仅加密保存在本机。
               </p>
             </div>
           )}
 
-          <SmoothCollapse open={!configured || showRelogin}>
-            {(!configured || showRelogin) && (
-              <div className="space-y-3 rounded-2xl border border-[var(--app-border)] p-3.5">
+          <SmoothCollapse open={formOpen}>
+            {formOpen && (
+              <div className="space-y-3 rounded-[var(--app-radius-lg)] border border-[var(--app-border)] p-3.5">
+                {configured && (
+                  <div className="text-xs font-semibold text-primary">
+                    {formMode === 'add' ? '绑定新的森空岛账号' : `更新 ${status?.nickname || status?.uid || '当前账号'} 的凭证`}
+                  </div>
+                )}
                 <GlassSegmented
-                  aria-label="登录方式"
+                  aria-label="森空岛绑定方式"
                   value={LOGIN_METHODS.findIndex(item => item.value === method)}
                   onChange={idx => {
                     const next = LOGIN_METHODS[idx]
@@ -324,13 +464,13 @@ export default function SklandAccountModal() {
                     onSubmit={e => { e.preventDefault(); if (pending === null) void handlePasswordLogin() }}
                   >
                     <p className="text-xs leading-5 text-tertiary">
-                      凭据自动续期；如遇风控，请改用 Cred / Token 登录。
+                      凭据自动续期；如遇风控或 B 服账号，请改用 Cred / Token 绑定。
                     </p>
                     <Input
                       label="手机号"
                       name="skland-account"
                       type="text"
-                      autoComplete="username"
+                      autoComplete="off"
                       value={account}
                       onChange={setAccount}
                       placeholder="森空岛账号手机号"
@@ -340,7 +480,7 @@ export default function SklandAccountModal() {
                       label="密码"
                       name="skland-password"
                       type="password"
-                      autoComplete="current-password"
+                      autoComplete="off"
                       value={password}
                       onChange={setPassword}
                       placeholder="森空岛账号密码"
@@ -362,10 +502,10 @@ export default function SklandAccountModal() {
                         variant="primary"
                         size="sm"
                         loading={pending === 'login'}
-                        loadingText="登录并同步中"
+                        loadingText="绑定并同步中"
                         disabled={pending !== null}
                       >
-                        登录并同步
+                        {formMode === 'add' ? '绑定并同步' : '登录并同步'}
                       </Button>
                     </div>
                   </form>
@@ -435,20 +575,49 @@ export default function SklandAccountModal() {
 
           <SmoothCollapse open={Boolean(displayError)}>
             {displayError ? (
-              <div className="rounded-xl px-3 py-2 text-xs status-danger" role="alert">
+              <div className="status-danger rounded-[var(--app-radius-md)] px-3 py-2 text-xs" role="alert">
                 {displayError}
               </div>
             ) : null}
           </SmoothCollapse>
+
+          {/* Project account footer bar */}
+          {projectUsername && (
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--app-border)] pt-3">
+              <div className="flex min-w-0 items-center gap-2 text-xs text-secondary">
+                <ShieldCheck size={14} className="shrink-0 text-tertiary" aria-hidden="true" />
+                <span className="truncate">当前 La Pluma 账号：{projectUsername}</span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setLogoutProjectConfirm(true)}
+                icon={<Power size={13} aria-hidden="true" />}
+              >
+                退出项目
+              </Button>
+            </div>
+          )}
         </div>
       </Modal>
 
       <ConfirmDialog
-        isOpen={clearConfirmOpen}
-        onClose={() => setClearConfirmOpen(false)}
-        onConfirm={() => void handleClear()}
-        title="退出森空岛账号"
-        message="将删除本机加密保存的森空岛账号凭据与快照缓存；已保存的养成队列和历史识别数据不受影响。"
+        isOpen={removeTarget !== null}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={() => void handleConfirmRemove()}
+        title="解绑森空岛账号"
+        message={`将移除「${removeTarget?.nickname || removeTarget?.uid || '该账号'}」在本机加密保存的凭据与快照缓存；已保存的养成队列不受影响。`}
+        confirmText="确认解绑"
+        variant="danger"
+      />
+
+      <ConfirmDialog
+        isOpen={logoutProjectConfirm}
+        onClose={() => setLogoutProjectConfirm(false)}
+        onConfirm={() => void handleLogoutProject()}
+        title="退出 La Pluma"
+        message="将退出当前设备的项目登录状态并返回登录页；已绑定的森空岛账号不受影响。"
         confirmText="退出登录"
         variant="danger"
       />

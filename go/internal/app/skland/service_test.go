@@ -326,3 +326,106 @@ func TestRichSnapshotParsingAndBindingSwitch(t *testing.T) {
 		t.Fatalf("expected second OnSync for uid-a, got %d", len(syncedSnapshots))
 	}
 }
+
+func TestMultiAccountBindSwitchRemove(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
+	var syncedUIDs []string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cred := r.Header.Get("cred")
+		write := func(data any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "message": "OK", "data": data})
+		}
+		switch r.URL.Path {
+		case "/api/v1/game/player/binding":
+			if cred == "cred-a" {
+				write(map[string]any{"list": []any{map[string]any{
+					"appCode": "arknights",
+					"bindingList": []any{
+						map[string]any{"uid": "uid-1", "channelName": "官服", "nickName": "博士一号", "isOfficial": true, "isDefault": true},
+					},
+				}}})
+				return
+			}
+			write(map[string]any{"list": []any{map[string]any{
+				"appCode": "arknights",
+				"bindingList": []any{
+					map[string]any{"uid": "uid-2", "channelName": "B服", "nickName": "博士二号", "isOfficial": false, "isDefault": true},
+				},
+			}}})
+		case "/api/v1/game/cultivate/player":
+			write(map[string]any{"characters": []any{}, "items": []any{}})
+		case "/api/v1/game/player/info":
+			uid := r.URL.Query().Get("uid")
+			name := "博士一号"
+			ap := 110
+			if uid == "uid-2" {
+				name = "博士二号"
+				ap = 65
+			}
+			write(map[string]any{
+				"status": map[string]any{
+					"uid": uid, "name": name, "level": 120,
+					"ap": map[string]any{"current": ap, "max": 135},
+				},
+				"chars":       []any{},
+				"charInfoMap": map[string]any{},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(Options{
+		Paths:   config.Paths{DataDir: dir},
+		BaseURL: server.URL,
+		Now:     func() time.Time { return now },
+		OnSync:  func(s Snapshot) { syncedUIDs = append(syncedUIDs, s.UID) },
+	})
+
+	st1, err := svc.SaveCredentials(context.Background(), "cred-a", "tok-a", "")
+	if err != nil {
+		t.Fatalf("bind account 1: %v", err)
+	}
+	if _, err := svc.Sync(context.Background()); err != nil {
+		t.Fatalf("sync account 1: %v", err)
+	}
+	acc1ID := st1.ActiveAccountID
+
+	st2, err := svc.SaveCredentials(context.Background(), "cred-b", "tok-b", "")
+	if err != nil {
+		t.Fatalf("bind account 2: %v", err)
+	}
+	st2, err = svc.Sync(context.Background())
+	if err != nil {
+		t.Fatalf("sync account 2: %v", err)
+	}
+	acc2ID := st2.ActiveAccountID
+	if acc1ID == acc2ID || len(st2.Accounts) != 2 || st2.UID != "uid-2" {
+		t.Fatalf("expected 2 distinct accounts with uid-2 active, got %+v", st2)
+	}
+
+	// Switch back to account 1 — uses cached snapshot and replays OnSync immediately.
+	switched, err := svc.SwitchAccount(context.Background(), acc1ID)
+	if err != nil {
+		t.Fatalf("switch to account 1: %v", err)
+	}
+	if switched.ActiveAccountID != acc1ID || switched.UID != "uid-1" || switched.Sanity == nil || switched.Sanity.Current != 110 {
+		t.Fatalf("unexpected switched status: %+v", switched)
+	}
+	if len(syncedUIDs) == 0 || syncedUIDs[len(syncedUIDs)-1] != "uid-1" {
+		t.Fatalf("expected OnSync triggered with uid-1, got %v", syncedUIDs)
+	}
+
+	// Remove active account 1 — automatically activates account 2.
+	afterRemove, err := svc.RemoveAccount(acc1ID)
+	if err != nil {
+		t.Fatalf("remove account 1: %v", err)
+	}
+	if len(afterRemove.Accounts) != 1 || afterRemove.ActiveAccountID != acc2ID || afterRemove.UID != "uid-2" {
+		t.Fatalf("expected account 2 active after removing account 1, got %+v", afterRemove)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	scwebrtc "github.com/mps233/la-pluma/go/internal/infra/webrtc"
 	"github.com/mps233/la-pluma/go/internal/transport/agentapi"
 	"github.com/mps233/la-pluma/go/internal/transport/assetsapi"
+	"github.com/mps233/la-pluma/go/internal/transport/authapi"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
 	"github.com/mps233/la-pluma/go/internal/transport/quotesapi"
 	"github.com/mps233/la-pluma/go/internal/transport/signaling"
@@ -22,10 +23,20 @@ func ServerOptions(application *app.App, logger *slog.Logger) []httpapi.Option {
 	}, logger)
 	signalServer.SetICEServers(application.WebRTC.ICEServers)
 	signalServer.SetICEServersForHost(application.WebRTC.ICEServersForHost)
-	return []httpapi.Option{
+	opts := []httpapi.Option{
 		httpapi.WithAgentHandler(agentapi.New(application, logger)),
 		httpapi.WithSignalingHandler(signalServer.Handler()),
 		httpapi.WithQuotesHandler(quotesapi.NewHandler(application.Quotes)),
 		httpapi.WithAssetsHandler(assetsapi.New(application.Assets, logger)),
 	}
+	if application != nil && application.Auth != nil {
+		opts = append(opts,
+			httpapi.WithAuthHandler(authapi.New(application.Auth)),
+			httpapi.WithSessionValidator(func(raw string) bool {
+				_, ok := application.Auth.ValidateSession(raw)
+				return ok
+			}),
+		)
+	}
+	return opts
 }

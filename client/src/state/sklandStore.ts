@@ -4,14 +4,16 @@ import {
   getSklandSnapshot,
   getSklandStatus,
   loginSkland,
+  removeSklandAccount,
   saveSklandCredentials,
+  selectSklandAccount,
   selectSklandUid,
   syncSkland,
 } from '@/services/api'
 import { getErrorMessage } from '@/utils/errorMessage'
 import type { SklandSnapshot, SklandStatus } from '@/types/components'
 
-export type SklandPendingAction = 'load' | 'login' | 'save' | 'save-sync' | 'sync' | 'switch' | 'clear' | null
+export type SklandPendingAction = 'load' | 'login' | 'save' | 'save-sync' | 'sync' | 'switch' | 'switch-account' | 'remove' | 'clear' | null
 
 interface SklandState {
   status: SklandStatus | null
@@ -24,11 +26,14 @@ interface SklandState {
 
   setAccountModalOpen: (open: boolean) => void
   clearError: () => void
+  reset: () => void
   load: (withSnapshot?: boolean) => Promise<void>
-  login: (account: string, password: string, uid?: string) => Promise<boolean>
-  saveCredentials: (cred: string, token: string, uid?: string, withSync?: boolean) => Promise<boolean>
+  login: (account: string, password: string, uid?: string, accountId?: string) => Promise<boolean>
+  saveCredentials: (cred: string, token: string, uid?: string, withSync?: boolean, accountId?: string) => Promise<boolean>
   sync: () => Promise<boolean>
+  selectAccount: (accountId: string) => Promise<boolean>
   selectUid: (uid: string) => Promise<boolean>
+  removeAccount: (accountId: string) => Promise<boolean>
   clear: () => Promise<boolean>
 }
 
@@ -43,6 +48,14 @@ export const useSklandStore = create<SklandState>((set, get) => ({
 
   setAccountModalOpen: (open) => set(open ? { accountModalOpen: true, error: null } : { accountModalOpen: false }),
   clearError: () => set({ error: null }),
+  reset: () => set({
+    status: null,
+    snapshot: null,
+    initialized: false,
+    pending: null,
+    error: null,
+    accountModalOpen: false,
+  }),
 
   load: async (withSnapshot = true) => {
     try {
@@ -67,10 +80,10 @@ export const useSklandStore = create<SklandState>((set, get) => ({
     }
   },
 
-  login: async (account, password, uid) => {
+  login: async (account, password, uid, accountId) => {
     set({ pending: 'login', error: null })
     try {
-      const res = await loginSkland(account, password, uid)
+      const res = await loginSkland(account, password, uid, accountId)
       if (!res.success) {
         set({ error: res.message || '森空岛登录失败' })
         return false
@@ -92,10 +105,10 @@ export const useSklandStore = create<SklandState>((set, get) => ({
     }
   },
 
-  saveCredentials: async (cred, token, uid, withSync = true) => {
+  saveCredentials: async (cred, token, uid, withSync = true, accountId) => {
     set({ pending: withSync ? 'save-sync' : 'save', error: null })
     try {
-      const res = await saveSklandCredentials(cred, token, uid)
+      const res = await saveSklandCredentials(cred, token, uid, accountId)
       if (!res.success) {
         set({ error: res.message || '森空岛凭证保存失败' })
         return false
@@ -138,6 +151,25 @@ export const useSklandStore = create<SklandState>((set, get) => ({
     }
   },
 
+  selectAccount: async (accountId) => {
+    set({ pending: 'switch-account', error: null })
+    try {
+      const res = await selectSklandAccount(accountId)
+      if (!res.success) {
+        set({ error: res.message || '切换森空岛账号失败' })
+        return false
+      }
+      set(state => ({ status: res.data || state.status, lastSyncedRevision: state.lastSyncedRevision + 1 }))
+      await get().load(true)
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '切换森空岛账号失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
   selectUid: async (uid) => {
     set({ pending: 'switch', error: null })
     try {
@@ -151,6 +183,32 @@ export const useSklandStore = create<SklandState>((set, get) => ({
       return true
     } catch (e) {
       set({ error: getErrorMessage(e) || '切换角色失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  removeAccount: async (accountId) => {
+    set({ pending: 'remove', error: null })
+    try {
+      const res = await removeSklandAccount(accountId)
+      if (!res.success) {
+        set({ error: res.message || '解绑森空岛账号失败' })
+        return false
+      }
+      const nextStatus = res.data || { configured: false, characterCount: 0 }
+      set(state => ({
+        status: nextStatus,
+        snapshot: nextStatus.configured ? state.snapshot : null,
+        lastSyncedRevision: state.lastSyncedRevision + 1,
+      }))
+      if (nextStatus.configured) {
+        await get().load(true)
+      }
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '解绑森空岛账号失败' })
       return false
     } finally {
       set({ pending: null })

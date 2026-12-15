@@ -215,8 +215,44 @@ export interface SklandSnapshot {
   profile?: SklandProfile | null; routine?: SklandRoutine | null; campaign?: SklandCampaign | null
   building?: SklandBuildingSummary | null; training?: SklandTraining | null; sanity?: SklandSanity | null
 }
+export interface AuthStatus {
+  initialized: boolean
+  authenticated: boolean
+  username?: string
+  currentSessionId?: string
+}
+export interface AuthSessionInfo {
+  id: string
+  username: string
+  device: string
+  remoteAddr?: string
+  createdAt: string
+  lastUsedAt: string
+  expiresAt: string
+  current: boolean
+}
+export interface SklandAccountSummary {
+  id: string
+  uid: string
+  channel?: string
+  nickname?: string
+  avatarType?: string
+  avatarId?: string
+  secretaryCharId?: string
+  level?: number
+  sanity?: SklandSanity | null
+  autoRefresh?: boolean
+  updatedAt?: string
+  lastSyncedAt?: string
+  characterCount: number
+  bindings?: SklandBinding[]
+  active: boolean
+}
 export interface SklandStatus {
-  configured: boolean; uid?: string; channel?: string; nickname?: string; bindings?: SklandBinding[]
+  configured: boolean
+  activeAccountId?: string
+  accounts?: SklandAccountSummary[]
+  uid?: string; channel?: string; nickname?: string; bindings?: SklandBinding[]
   updatedAt?: string; lastSyncedAt?: string; characterCount: number; itemCount?: number
   profile?: SklandProfile | null; routine?: SklandRoutine | null; campaign?: SklandCampaign | null
   building?: SklandBuildingSummary | null; training?: SklandTraining | null; sanity?: SklandSanity | null

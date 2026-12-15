@@ -3,7 +3,7 @@
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { useStatusStore } from '@/state'
+import { useAuthStore, useStatusStore } from '@/state'
 import {
   invalidateBackendStatusProbe,
   probeBackendAvailability,
@@ -17,6 +17,7 @@ const apiMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../services/api', () => ({
+  getAuthStatus: () => Promise.resolve({ success: true, data: { initialized: true, authenticated: true, username: 'doctor' } }),
   maaApi: {
     getTaskStatus: apiMocks.getTaskStatus,
     getErrorMessage: (result?: { message?: string; error?: string }) => result?.message || result?.error || '未知错误',
@@ -74,6 +75,15 @@ describe('useBackendStatusMonitor', () => {
       get: () => online,
     })
     apiMocks.getTaskStatus.mockReset()
+    useAuthStore.setState({
+      checked: true,
+      initialized: true,
+      authenticated: true,
+      username: 'doctor',
+      currentSessionId: 'test-session',
+      pending: false,
+      error: null,
+    })
     useStatusStore.getState().setBackendStatus('unknown')
     useStatusStore.getState().setActive(false)
     invalidateBackendStatusProbe()

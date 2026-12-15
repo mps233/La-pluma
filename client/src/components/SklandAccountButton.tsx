@@ -25,17 +25,18 @@ export default function SklandAccountButton() {
   }, [initialized, load])
 
   const configured = Boolean(status?.configured)
+  const accountCount = status?.accounts?.length ?? (configured ? 1 : 0)
   const avatarCharId = configured
     ? resolveAvatarCharId(status?.profile?.avatarType, status?.profile?.avatarId, status?.profile?.secretaryCharId)
     : null
   const avatarFailed = avatarCharId !== null && failedAvatarCharId === avatarCharId
 
   const label = configured
-    ? `${status?.nickname || '森空岛账号'}（森空岛账号）`
-    : '登录森空岛账号'
+    ? `${status?.nickname || '森空岛账号'}（森空岛账号${accountCount > 1 ? ` · 共 ${accountCount} 个` : ''}）`
+    : '绑定森空岛账号'
   const tooltip = configured
-    ? `${status?.nickname || '森空岛账号'}${status?.channel ? ` · ${status.channel}` : ''}`
-    : '登录森空岛账号'
+    ? `${status?.nickname || '森空岛账号'}${status?.channel ? ` · ${status.channel}` : ''}${accountCount > 1 ? `（已绑定 ${accountCount} 个账号）` : ''}`
+    : '绑定森空岛账号'
 
   const icon = configured && avatarCharId && !avatarFailed ? (
     <span className="la-pluma-account-avatar-wrap">
@@ -48,14 +49,26 @@ export default function SklandAccountButton() {
         className="la-pluma-account-avatar"
         onError={() => setFailedAvatarCharId(avatarCharId)}
       />
-      <span className={`la-pluma-account-dot${pending ? ' is-syncing' : ''}`} aria-hidden="true" />
+      {accountCount > 1 ? (
+        <span className="la-pluma-account-count-badge" aria-hidden="true">
+          {accountCount}
+        </span>
+      ) : (
+        <span className={`la-pluma-account-dot${pending ? ' is-syncing' : ''}`} aria-hidden="true" />
+      )}
     </span>
   ) : configured ? (
     <span className="la-pluma-account-avatar-wrap is-fallback">
       <span className="la-pluma-account-initial" aria-hidden="true">
         {(status?.nickname || '博').slice(0, 1)}
       </span>
-      <span className={`la-pluma-account-dot${pending ? ' is-syncing' : ''}`} aria-hidden="true" />
+      {accountCount > 1 ? (
+        <span className="la-pluma-account-count-badge" aria-hidden="true">
+          {accountCount}
+        </span>
+      ) : (
+        <span className={`la-pluma-account-dot${pending ? ' is-syncing' : ''}`} aria-hidden="true" />
+      )}
     </span>
   ) : (
     <Users strokeWidth={1.85} aria-hidden="true" />

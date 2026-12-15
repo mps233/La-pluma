@@ -1,5 +1,7 @@
 import type { ApiResponse } from '@/types/api'
 import type {
+  AuthSessionInfo,
+  AuthStatus,
   AutoUpdateConfig,
   CopilotSearchResult,
   DepotDataDetailed,
@@ -133,9 +135,11 @@ export const fetchWithAuth = async (input: RequestInfo | URL, init: RequestInit 
     headers.set('Authorization', `Bearer ${token}`)
     headers.set('X-La-Pluma-Token', token)
   }
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+  const isAuthEndpoint = /\/api\/auth\/(status|setup|login|logout)(\?|$)/.test(url)
   try {
-    const response = await fetch(input, { ...init, headers })
-    if (response.status === 401) notifyAuthRequired()
+    const response = await fetch(input, { credentials: 'same-origin', ...init, headers })
+    if (response.status === 401 && !isAuthEndpoint) notifyAuthRequired()
     return response
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error
@@ -312,12 +316,29 @@ export const resumeMasteryCampaign = () => post<MasteryQueueStatus>('/agent/oper
 export const stopMasteryCampaign = () => post<MasteryQueueStatus & { task?: unknown }>('/agent/operator-mastery/stop', {})
 export const retryMasteryTarget = (id: string) => post<MasteryQueueItem>(`/agent/operator-mastery/items/${enc(id)}/retry`, {})
 
+export const getAuthStatus = () => get<AuthStatus>('/auth/status')
+export const setupAuthAccount = (username: string, password: string) =>
+  post<AuthStatus & { session?: AuthSessionInfo }>('/auth/setup', { username, password })
+export const loginAuthAccount = (username: string, password: string) =>
+  post<AuthStatus & { session?: AuthSessionInfo }>('/auth/login', { username, password })
+export const logoutAuthAccount = () => post<{ authenticated: boolean }>('/auth/logout', {})
+export const getAuthSessions = () => get<{ sessions: AuthSessionInfo[] }>('/auth/sessions')
+export const revokeAuthSession = (id: string) =>
+  del<{ revoked: string; revokedCurrent?: boolean }>(`/auth/sessions/${enc(id)}`)
+export const revokeOtherAuthSessions = () => post<{ removed: number }>('/auth/sessions/revoke-others', {})
+export const updateAuthAccount = (payload: { currentPassword: string; username?: string; newPassword?: string }) =>
+  post<AuthStatus>('/auth/account', payload)
+
 export const getSklandStatus = () => get<SklandStatus>('/agent/skland/status')
 export const getSklandSnapshot = () => get<{ available: boolean; snapshot: SklandSnapshot }>('/agent/skland/snapshot')
-export const loginSkland = (account: string, password: string, uid?: string) => post<SklandStatus>('/agent/skland/login', { account, password, uid: uid || '' })
-export const saveSklandCredentials = (cred: string, token: string, uid?: string) => post<SklandStatus>('/agent/skland/credentials', { cred, token, uid: uid || '' })
+export const loginSkland = (account: string, password: string, uid?: string, accountId?: string) =>
+  post<SklandStatus>('/agent/skland/login', { account, password, uid: uid || '', accountId: accountId || '' })
+export const saveSklandCredentials = (cred: string, token: string, uid?: string, accountId?: string) =>
+  post<SklandStatus>('/agent/skland/credentials', { cred, token, uid: uid || '', accountId: accountId || '' })
 export const clearSklandCredentials = () => del('/agent/skland/credentials')
+export const removeSklandAccount = (accountId: string) => del<SklandStatus>(`/agent/skland/accounts/${enc(accountId)}`)
 export const syncSkland = () => post<SklandStatus>('/agent/skland/sync', {})
+export const selectSklandAccount = (accountId: string) => post<SklandStatus>('/agent/skland/select-account', { accountId })
 export const selectSklandUid = (uid: string) => post<SklandStatus>('/agent/skland/select-uid', { uid })
 
 export const searchParadoxCopilot = (operatorName: string) => get<ParadoxSearchResult>(`/agent/paradox/search?name=${enc(operatorName)}`)

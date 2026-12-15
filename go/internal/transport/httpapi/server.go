@@ -25,12 +25,17 @@ type Option func(*serverOptions)
 type Middleware func(http.Handler) http.Handler
 
 type serverOptions struct {
-	agentHandler, signalingHandler, quotesHandler, assetsHandler http.Handler
-	tokenSource                                                  func() string
+	authHandler, agentHandler, signalingHandler, quotesHandler, assetsHandler http.Handler
+	tokenSource                                                               func() string
+	sessionValidator                                                          func(string) bool
 }
 
+func WithAuthHandler(h http.Handler) Option  { return func(o *serverOptions) { o.authHandler = h } }
 func WithAgentHandler(h http.Handler) Option { return func(o *serverOptions) { o.agentHandler = h } }
 func WithTokenSource(s func() string) Option { return func(o *serverOptions) { o.tokenSource = s } }
+func WithSessionValidator(v func(string) bool) Option {
+	return func(o *serverOptions) { o.sessionValidator = v }
+}
 func WithSignalingHandler(h http.Handler) Option {
 	return func(o *serverOptions) { o.signalingHandler = h }
 }
@@ -54,6 +59,9 @@ func New(cfg config.Config, logger *slog.Logger, options ...Option) *Server {
 	tokenSource := opts.tokenSource
 	if tokenSource == nil {
 		tokenSource = func() string { return cfg.Token }
+	}
+	if opts.authHandler != nil {
+		mux.Handle("/api/auth/", http.StripPrefix("/api/auth", opts.authHandler))
 	}
 	if opts.agentHandler != nil {
 		mux.Handle("/api/agent/", http.StripPrefix("/api/agent", opts.agentHandler))
@@ -84,7 +92,7 @@ func New(cfg config.Config, logger *slog.Logger, options ...Option) *Server {
 			httpx.Failure(w, http.StatusNotFound, httpx.NewError("NOT_FOUND", "资源不存在"))
 		})
 	}
-	return &Server{handler: Chain(mux, Recover(logger), RequestID(), AccessLog(logger), CORS(), Gzip(), AuthSource(tokenSource))}
+	return &Server{handler: Chain(mux, Recover(logger), RequestID(), AccessLog(logger), CORS(), Gzip(), AuthMiddleware(tokenSource, opts.sessionValidator))}
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
@@ -202,17 +210,25 @@ func requiresAuth(p string) bool {
 	if p == "/api/maa-assets" || strings.HasPrefix(p, "/api/maa-assets/") {
 		return false
 	}
+	switch p {
+	case "/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout":
+		return false
+	}
 	return p == "/api" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/webrtc-signaling/api/")
 }
 
 func AuthSource(source func() string) Middleware {
+	return AuthMiddleware(source, nil)
+}
+
+func AuthMiddleware(source func() string, validateSession func(string) bool) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := ""
 			if source != nil {
 				token = source()
 			}
-			if token == "" || !requiresAuth(r.URL.Path) {
+			if (token == "" && validateSession == nil) || !requiresAuth(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -221,12 +237,28 @@ func AuthSource(source func() string) Middleware {
 				bearer = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 			}
 			headerToken := strings.TrimSpace(r.Header.Get("X-La-Pluma-Token"))
-			if !sameToken(bearer, token) && !sameToken(headerToken, token) {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="la-pluma"`)
-				httpx.Failure(w, http.StatusUnauthorized, &httpx.APIError{Code: "AGENT_AUTH_REQUIRED", Message: "需要有效的 LA_PLUMA_TOKEN"})
+			if token != "" && (sameToken(bearer, token) || sameToken(headerToken, token)) {
+				next.ServeHTTP(w, r)
 				return
 			}
-			next.ServeHTTP(w, r)
+			if validateSession != nil {
+				cookieToken := ""
+				if c, err := r.Cookie("la_pluma_session"); err == nil {
+					cookieToken = strings.TrimSpace(c.Value)
+				}
+				if (cookieToken != "" && validateSession(cookieToken)) ||
+					(bearer != "" && validateSession(bearer)) ||
+					(headerToken != "" && validateSession(headerToken)) {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			w.Header().Set("WWW-Authenticate", `Bearer realm="la-pluma"`)
+			msg := "请先登录 La Pluma"
+			if validateSession == nil {
+				msg = "需要有效的 LA_PLUMA_TOKEN"
+			}
+			httpx.Failure(w, http.StatusUnauthorized, &httpx.APIError{Code: "AGENT_AUTH_REQUIRED", Message: msg})
 		})
 	}
 }

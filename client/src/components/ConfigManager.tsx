@@ -10,7 +10,7 @@ import { useStatusStore } from '@/state'
 import { startMaaUpdate } from '../hooks/useMaaUpdateIsland'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import DesktopSettings from './DesktopSettings'
-import AccessTokenSettings from './AccessTokenSettings'
+import AccountSecuritySettings from './AccountSecuritySettings'
 import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'
 import { markOnboardingSeen } from '../utils/onboarding'
 import type { MaaConnectionConfig, AutoUpdateConfig, ConfigSection, UpdateStatus } from '@/types/components'
@@ -501,7 +501,7 @@ export default function ConfigManager() {
   const configSections = [
     { id: 'connection', name: '连接配置', description: 'ADB、模拟器与目录', icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" /> },
     { id: 'updates', name: '组件更新', description: 'MaaCore、CLI 与自动更新', icon: <Download className="h-4 w-4" aria-hidden="true" /> },
-    { id: 'system', name: '系统与安全', description: '访问令牌、桌面与托管配置', icon: <LockKeyhole className="h-4 w-4" aria-hidden="true" /> },
+    { id: 'system', name: '系统与安全', description: '账号安全、桌面与托管配置', icon: <LockKeyhole className="h-4 w-4" aria-hidden="true" /> },
   ] satisfies Array<ConfigSection & { description: string }>
 
   const configSectionIndex = Math.max(0, CONFIG_SECTION_IDS.indexOf(configType))
@@ -815,7 +815,7 @@ export default function ConfigManager() {
 
         <div className="config-workspace-grid grid min-w-0 gap-[var(--app-space-section)] lg:grid-cols-[minmax(0,1.1fr)_minmax(16.5rem,0.9fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(21rem,0.9fr)] lg:items-stretch">
           <SpringReflow className="config-workspace-primary app-stack-section min-w-0">
-            <div className="config-access-token"><AccessTokenSettings /></div>
+            <div className="config-access-token"><AccountSecuritySettings /></div>
             <DesktopSettings />
           </SpringReflow>
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app/activity"
 	"github.com/mps233/la-pluma/go/internal/app/agentrun"
+	"github.com/mps233/la-pluma/go/internal/app/auth"
 	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	connectionapp "github.com/mps233/la-pluma/go/internal/app/connection"
 	"github.com/mps233/la-pluma/go/internal/app/copilot"
@@ -39,6 +40,7 @@ type App struct {
 	cfg           config.Config
 	logger        *slog.Logger
 	Runs          *agentrun.Service
+	Auth          *auth.Service
 	Execution     *execution.Manager
 	ConfigStore   *configapp.Storage
 	Profiles      *configapp.Profiles
@@ -90,6 +92,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	if _, err := runs.Initialize(); err != nil {
 		logger.Error("agent run store unavailable", "error", err)
 	}
+	authSvc := auth.NewService(auth.Options{Paths: cfg.Paths})
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "la-pluma"
@@ -156,7 +159,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	})
 
 	a := &App{
-		cfg: cfg, logger: logger, Runs: runs, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles,
+		cfg: cfg, logger: logger, Runs: runs, Auth: authSvc, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles,
 		MAA: runner, MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
 		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger}),
 		Notifications: notifSvc, Quotes: quotes.New(cfg.Paths, logger), CustomTools: customtools.New(cfg.Paths, maaAdapter),
