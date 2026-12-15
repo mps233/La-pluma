@@ -84,6 +84,8 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
 export function SanityLiquidBackdrop({ sanity }: { sanity: LiveSanityReading }) {
   const tone = sanity.isFull ? 'is-full' : sanity.isHigh ? 'is-high' : ''
   const clamped = Math.max(0, Math.min(100, sanity.percent))
+  // Keep a small visible water pool floor when sanity > 0 so the wave sits naturally above the bottom rim.
+  const visualHeight = clamped <= 0 ? 0 : clamped >= 100 ? 100 : Math.max(12, Math.min(92, clamped))
   const recoveryTooltip = sanity.isFull
     ? '理智已回满'
     : `${formatRemainingDuration(sanity.remainSecs)}后回满${sanity.fullAtLabel ? `（${sanity.fullAtLabel}）` : ''}`
@@ -98,17 +100,15 @@ export function SanityLiquidBackdrop({ sanity }: { sanity: LiveSanityReading }) 
       aria-valuenow={sanity.current}
       aria-valuetext={`${sanity.current}/${sanity.max}（${recoveryTooltip}）`}
     >
-      {clamped > 0 && (
+      {visualHeight > 0 && (
         <div
           className={`dashboard-sanity-liquid-fill${clamped >= 99.5 ? ' is-capped' : ''}`}
-          style={{ width: `${clamped.toFixed(1)}%` }}
-        />
+          style={{ height: `${visualHeight.toFixed(1)}%` }}
+        >
+          <span className="dashboard-sanity-wave dashboard-sanity-wave-back" aria-hidden="true" />
+          <span className="dashboard-sanity-wave dashboard-sanity-wave-front" aria-hidden="true" />
+        </div>
       )}
-      <div className="dashboard-sanity-liquid-ticks" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
     </div>
   )
 }

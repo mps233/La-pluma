@@ -408,9 +408,12 @@ export default function Dashboard() {
     ? resolveDoctorAvatarCharId(sklandStatus?.profile?.avatarType, sklandStatus?.profile?.avatarId, sklandStatus?.profile?.secretaryCharId)
     : null
   const showDoctorAvatar = Boolean(doctorAvatarCharId) && failedDoctorAvatarId !== doctorAvatarCharId
+  const mainStageLabel = sklandStatus?.profile?.mainStageProgress
+    ? sklandStatus.profile.mainStageProgress.replace(/^main_/i, '')
+    : null
   const doctorSubMeta = [
     sklandStatus?.channel,
-    sklandStatus?.profile?.mainStageProgress || (sklandStatus?.uid ? `#${sklandStatus.uid}` : null),
+    mainStageLabel || (sklandStatus?.uid ? `#${sklandStatus.uid}` : null),
   ].filter(Boolean).join(' · ')
   const doctorTitleTooltip = [
     doctorName,
@@ -657,7 +660,7 @@ export default function Dashboard() {
                             <div className="dashboard-bento-tile-head">
                               <span className="inline-flex min-w-0 items-center gap-1.5">
                                 <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent-strong)]" strokeWidth={1.9} aria-hidden="true" />
-                                <span className="truncate text-xs font-medium text-secondary">{activityMetric.label}</span>
+                                <span className="dashboard-bento-activity-label truncate text-xs font-medium text-secondary">{activityMetric.label}</span>
                               </span>
                               <TruncatedText as="span" className="dashboard-bento-tile-meta tabular-nums" tooltip={activityMetric.sub}>{activityMetric.sub}</TruncatedText>
                             </div>
