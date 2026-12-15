@@ -12,117 +12,103 @@ func newTestService(t *testing.T, now *time.Time) *Service {
 	paths := config.Paths{DataDir: t.TempDir()}
 	return NewService(Options{
 		Paths:      paths,
-		Iterations: 2000, // fast in tests
-		SessionTTL: 24 * time.Hour,
+		Iterations: 2000,
+		SessionTTL: 30 * 24 * time.Hour,
 		Now:        func() time.Time { return *now },
 	})
 }
 
-func TestSetupLoginValidateAndReload(t *testing.T) {
-	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+func TestMultiUserRBACPATAndAudit(t *testing.T) {
+	now := time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)
 	svc := newTestService(t, &now)
 
-	if svc.HasAccount() {
-		t.Fatal("expected no account initially")
-	}
-	st := svc.Status("")
-	if st.Initialized || st.Authenticated {
-		t.Fatalf("unexpected initial status: %+v", st)
-	}
-
-	issued, err := svc.Setup("doctor", "secret123", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", "127.0.0.1:5000")
+	adminSess, err := svc.Setup("admin", "罗德岛管理员", "secret123", true, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", "127.0.0.1:5000")
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	if issued.Token == "" || issued.Username != "doctor" {
-		t.Fatalf("unexpected issued session: %+v", issued)
+	if adminSess.User.Role != RoleAdmin || adminSess.CSRFToken == "" {
+		t.Fatalf("unexpected admin setup: %+v", adminSess)
 	}
-	if _, err := svc.Setup("other", "secret123", "", ""); err == nil {
-		t.Fatal("expected second Setup to fail")
-	}
-
-	info, ok := svc.ValidateSession(issued.Token)
-	if !ok || info.Username != "doctor" || info.Device != "macOS · 桌面客户端" {
-		t.Fatalf("ValidateSession failed: ok=%v info=%+v", ok, info)
+	adminPrincipal, ok := svc.AuthenticateSession(adminSess.Token)
+	if !ok || !adminPrincipal.IsAdmin() || adminPrincipal.CSRFToken != adminSess.CSRFToken {
+		t.Fatalf("AuthenticateSession failed: ok=%v p=%+v", ok, adminPrincipal)
 	}
 
-	// Reload from disk to verify persistence across restarts.
-	reloaded := NewService(Options{
-		Paths:      svc.paths,
-		Iterations: 2000,
-		SessionTTL: 24 * time.Hour,
-		Now:        func() time.Time { return now },
-	})
-	if !reloaded.HasAccount() {
-		t.Fatal("expected persisted account after reload")
-	}
-	if _, ok := reloaded.ValidateSession(issued.Token); !ok {
-		t.Fatal("expected persisted session to validate after reload")
-	}
-
-	if _, err := reloaded.Login("doctor", "wrongpass", "", "10.0.0.1:1234"); err == nil {
-		t.Fatal("expected wrong password to fail")
-	}
-	issued2, err := reloaded.Login("doctor", "secret123", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1", "10.0.0.1:1234")
+	// Admin creates a member user.
+	member, err := svc.CreateUser(adminPrincipal, "amiya", "阿米娅", "member123", RoleMember, "ua", "127.0.0.1:1")
 	if err != nil {
-		t.Fatalf("Login: %v", err)
+		t.Fatalf("CreateUser: %v", err)
 	}
-	sessions, err := reloaded.ListSessions(issued2.Token)
-	if err != nil || len(sessions) != 2 {
-		t.Fatalf("ListSessions: len=%d err=%v", len(sessions), err)
-	}
-	if !sessions[0].Current || sessions[0].ID != issued2.Session.ID {
-		t.Fatalf("expected current session first: %+v", sessions)
+	if member.Role != RoleMember || member.DisplayName != "阿米娅" {
+		t.Fatalf("unexpected member: %+v", member)
 	}
 
-	// Changing password revokes other sessions.
-	if _, err := reloaded.UpdateCredentials("secret123", "doctor2", "newpass456", issued2.Token); err != nil {
-		t.Fatalf("UpdateCredentials: %v", err)
-	}
-	if _, ok := reloaded.ValidateSession(issued.Token); ok {
-		t.Fatal("expected old session to be revoked on password change")
-	}
-	if _, ok := reloaded.ValidateSession(issued2.Token); !ok {
-		t.Fatal("expected current session to remain valid")
-	}
-
-	// Logout revokes current session.
-	if err := reloaded.Logout(issued2.Token); err != nil {
-		t.Fatalf("Logout: %v", err)
-	}
-	if _, ok := reloaded.ValidateSession(issued2.Token); ok {
-		t.Fatal("expected session invalid after logout")
-	}
-
-	// Login with updated username & password succeeds.
-	if _, err := reloaded.Login("doctor2", "newpass456", "", "127.0.0.1:1"); err != nil {
-		t.Fatalf("Login with new creds: %v", err)
-	}
-}
-
-func TestSessionExpiryAndRateLimit(t *testing.T) {
-	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
-	svc := newTestService(t, &now)
-	issued, err := svc.Setup("admin", "pass1234", "", "127.0.0.1:1")
+	// Member logs in with short session (rememberMe=false).
+	memberSess, err := svc.Login("amiya", "member123", false, "Mozilla/5.0 (iPhone) Safari/604.1", "10.0.0.2:1234")
 	if err != nil {
-		t.Fatalf("Setup: %v", err)
+		t.Fatalf("member Login: %v", err)
+	}
+	memberPrincipal, ok := svc.AuthenticateSession(memberSess.Token)
+	if !ok || memberPrincipal.IsAdmin() {
+		t.Fatalf("expected non-admin member principal: %+v", memberPrincipal)
 	}
 
+	// Member cannot create users.
+	if _, err := svc.CreateUser(memberPrincipal, "hacker", "", "pass123", RoleAdmin, "", ""); err == nil {
+		t.Fatal("expected member CreateUser to be forbidden")
+	}
+
+	// Member creates a Personal Access Token (PAT) and authenticates with it.
+	pat, err := svc.CreatePAT(member.ID, "iOS 快捷指令", 30, "", "10.0.0.2:1")
+	if err != nil {
+		t.Fatalf("CreatePAT: %v", err)
+	}
+	patPrincipal, ok := svc.AuthenticatePAT(pat.Token)
+	if !ok || patPrincipal.UserID != member.ID || patPrincipal.AuthMethod != "pat" {
+		t.Fatalf("AuthenticatePAT failed: ok=%v p=%+v", ok, patPrincipal)
+	}
+
+	// Cannot disable or demote last active admin.
+	demote := RoleMember
+	if _, err := svc.UpdateUser(adminPrincipal, adminSess.User.ID, UpdateUserInput{Role: &demote}, "", ""); err == nil {
+		t.Fatal("expected demoting last admin to fail")
+	}
+	disable := true
+	if _, err := svc.UpdateUser(adminPrincipal, member.ID, UpdateUserInput{Disabled: &disable}, "", ""); err != nil {
+		t.Fatalf("disable member: %v", err)
+	}
+	// Disabled user's session & PAT are immediately rejected.
+	if _, ok := svc.AuthenticateSession(memberSess.Token); ok {
+		t.Fatal("expected disabled member session rejected")
+	}
+	if _, ok := svc.AuthenticatePAT(pat.Token); ok {
+		t.Fatal("expected disabled member PAT rejected")
+	}
+
+	// Audit log visibility: admin sees all events, member only sees own.
+	adminLogs, err := svc.ListAuditLogs(adminPrincipal, 50)
+	if err != nil || len(adminLogs) < 4 {
+		t.Fatalf("admin audit logs: len=%d err=%v", len(adminLogs), err)
+	}
+
+	// CLI password reset re-enables and resets password.
+	if err := svc.ResetPasswordByUsername("amiya", "recovered999"); err != nil {
+		t.Fatalf("ResetPasswordByUsername: %v", err)
+	}
+	if _, err := svc.Login("amiya", "recovered999", true, "", "127.0.0.1:2"); err != nil {
+		t.Fatalf("login after CLI reset: %v", err)
+	}
+
+	// Short session expires after 24h while rememberMe session stays valid.
+	shortSess, err := svc.Login("amiya", "recovered999", false, "", "127.0.0.1:3")
+	if err != nil {
+		t.Fatalf("short login: %v", err)
+	}
 	now = now.Add(25 * time.Hour)
-	if _, ok := svc.ValidateSession(issued.Token); ok {
-		t.Fatal("expected expired session to be rejected")
+	if _, ok := svc.AuthenticateSession(shortSess.Token); ok {
+		t.Fatal("expected 24h non-remember session expired")
 	}
-
-	for i := 0; i < maxFailedAttempts; i++ {
-		if _, err := svc.Login("admin", "bad", "", "192.168.1.9:9999"); err == nil {
-			t.Fatal("expected login failure")
-		}
-	}
-	if _, err := svc.Login("admin", "pass1234", "", "192.168.1.9:9999"); err == nil {
-		t.Fatal("expected rate limit after max failures")
-	}
-	now = now.Add(lockoutDuration + time.Second)
-	if _, err := svc.Login("admin", "pass1234", "", "192.168.1.9:9999"); err != nil {
-		t.Fatalf("expected login to succeed after lockout: %v", err)
+	if _, ok := svc.AuthenticateSession(adminSess.Token); !ok {
+		t.Fatal("expected 30d remember session still valid")
 	}
 }

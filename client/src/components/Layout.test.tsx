@@ -58,9 +58,9 @@ vi.mock('framer-motion', async () => {
 })
 
 vi.mock('./ThemeToggle', () => ({ default: () => <button type="button">主题</button> }))
-vi.mock('./SklandAccountButton', () => ({
+vi.mock('./UserAccountMenu', () => ({
   default: () => (
-    <button type="button" className="link la-pluma-account-trigger h-11 w-11" aria-label="登录森空岛账号">
+    <button type="button" className="link la-pluma-account-trigger h-11 w-11" aria-label="博士（账号菜单）">
       <svg aria-hidden="true" />
     </button>
   ),
@@ -521,7 +521,7 @@ describe('top-level application navigation', () => {
     expect(container.querySelector('a[href*="github.com"]')).toBeNull()
     const accountTrigger = container.querySelector<HTMLButtonElement>('.la-pluma-account-trigger')!
     expect(accountTrigger).not.toBeNull()
-    expect(accountTrigger.getAttribute('aria-label')).toBe('登录森空岛账号')
+    expect(accountTrigger.getAttribute('aria-label')).toBe('博士（账号菜单）')
     expect(accountTrigger.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1)
   })
 

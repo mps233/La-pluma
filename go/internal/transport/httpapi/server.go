@@ -18,6 +18,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/config"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 type Server struct{ handler http.Handler }
@@ -28,6 +29,7 @@ type serverOptions struct {
 	authHandler, agentHandler, signalingHandler, quotesHandler, assetsHandler http.Handler
 	tokenSource                                                               func() string
 	sessionValidator                                                          func(string) bool
+	authenticator                                                             func(*http.Request) (*http.Request, error)
 }
 
 func WithAuthHandler(h http.Handler) Option  { return func(o *serverOptions) { o.authHandler = h } }
@@ -35,6 +37,9 @@ func WithAgentHandler(h http.Handler) Option { return func(o *serverOptions) { o
 func WithTokenSource(s func() string) Option { return func(o *serverOptions) { o.tokenSource = s } }
 func WithSessionValidator(v func(string) bool) Option {
 	return func(o *serverOptions) { o.sessionValidator = v }
+}
+func WithAuthenticator(fn func(*http.Request) (*http.Request, error)) Option {
+	return func(o *serverOptions) { o.authenticator = fn }
 }
 func WithSignalingHandler(h http.Handler) Option {
 	return func(o *serverOptions) { o.signalingHandler = h }
@@ -92,7 +97,7 @@ func New(cfg config.Config, logger *slog.Logger, options ...Option) *Server {
 			httpx.Failure(w, http.StatusNotFound, httpx.NewError("NOT_FOUND", "资源不存在"))
 		})
 	}
-	return &Server{handler: Chain(mux, Recover(logger), RequestID(), AccessLog(logger), CORS(), Gzip(), AuthMiddleware(tokenSource, opts.sessionValidator))}
+	return &Server{handler: Chain(mux, Recover(logger), RequestID(), AccessLog(logger), CORS(), Gzip(), AuthMiddleware(tokenSource, opts.sessionValidator, opts.authenticator))}
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
@@ -195,7 +200,7 @@ func CORS() Middleware {
 				w.Header().Set("Access-Control-Allow-Origin", "*")
 			}
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, X-La-Pluma-Token, Content-Type, Idempotency-Key, X-Request-Id")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, X-La-Pluma-Token, X-CSRF-Token, Content-Type, Idempotency-Key, X-Request-Id")
 			w.Header().Set("Access-Control-Max-Age", "600")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -218,17 +223,43 @@ func requiresAuth(p string) bool {
 }
 
 func AuthSource(source func() string) Middleware {
-	return AuthMiddleware(source, nil)
+	return AuthMiddleware(source, nil, nil)
 }
 
-func AuthMiddleware(source func() string, validateSession func(string) bool) Middleware {
+func AuthMiddleware(source func() string, validateSession func(string) bool, authenticator func(*http.Request) (*http.Request, error)) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !requiresAuth(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if authenticator != nil {
+				authedReq, err := authenticator(r)
+				if err == nil {
+					next.ServeHTTP(w, authedReq)
+					return
+				}
+				if appErr, ok := apperrors.As(err); ok {
+					if appErr.StatusCode == http.StatusUnauthorized {
+						w.Header().Set("WWW-Authenticate", `Bearer realm="la-pluma"`)
+					}
+					httpx.Failure(w, appErr.StatusCode, &httpx.APIError{
+						Code:      appErr.Code,
+						Message:   appErr.Message,
+						Retryable: appErr.Retryable,
+						Details:   appErr.Details,
+					})
+					return
+				}
+				w.Header().Set("WWW-Authenticate", `Bearer realm="la-pluma"`)
+				httpx.Failure(w, http.StatusUnauthorized, &httpx.APIError{Code: "AGENT_AUTH_REQUIRED", Message: "请先登录 La Pluma"})
+				return
+			}
 			token := ""
 			if source != nil {
 				token = source()
 			}
-			if (token == "" && validateSession == nil) || !requiresAuth(r.URL.Path) {
+			if token == "" && validateSession == nil {
 				next.ServeHTTP(w, r)
 				return
 			}

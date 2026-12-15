@@ -15,7 +15,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
+	"github.com/mps233/la-pluma/go/internal/app/auth"
+	"github.com/mps233/la-pluma/go/internal/config"
 	"github.com/mps233/la-pluma/go/internal/infra/gamedata"
 )
 
@@ -38,6 +42,8 @@ func run(args []string) error {
 		return runSeed(args[1:])
 	case "materials":
 		return runMaterials(args[1:])
+	case "reset-password":
+		return runResetPassword(args[1:])
 	case "help", "-h", "--help":
 		printUsage(os.Stdout)
 		return nil
@@ -51,10 +57,11 @@ func printUsage(writer *os.File) {
 	fmt.Fprintln(writer, `Usage:
   tools seed [-source URL] [-out DIR]
   tools materials [-source URL] [-out DIR]
+  tools reset-password -username USER -password NEWPASS [-data-dir DIR]
 
 seed writes stages.json, paradox-operators.json, operator-materials.json and
 operator-mastery.json. materials refreshes materials.json and
-material-formulas.json.
+material-formulas.json. reset-password resets a local La Pluma user's password.
 
 Defaults: -source `+gamedata.DefaultSourceURL+`, -out `+defaultOutDir+`
 (run from the go module directory).`)
@@ -119,4 +126,53 @@ func runMaterials(args []string) error {
 		result.MergedCount,
 	)
 	return nil
+}
+
+func runResetPassword(args []string) error {
+	flags := flag.NewFlagSet("reset-password", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	username := flags.String("username", "", "La Pluma username to reset")
+	password := flags.String("password", "", "new password (6-128 chars)")
+	dataDir := flags.String("data-dir", "", "La Pluma data directory (defaults to desktop user data or ./data)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*username) == "" || *password == "" {
+		return fmt.Errorf("reset-password requires -username and -password")
+	}
+	resolvedDir := strings.TrimSpace(*dataDir)
+	if resolvedDir == "" {
+		resolvedDir = discoverDataDir()
+	}
+	svc := auth.NewService(auth.Options{Paths: config.Paths{DataDir: resolvedDir}})
+	if err := svc.ResetPasswordByUsername(*username, *password); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "已重置用户 %s 的密码并注销其历史会话（数据目录：%s）\n", strings.TrimSpace(*username), resolvedDir)
+	return nil
+}
+
+func discoverDataDir() string {
+	if envDir := strings.TrimSpace(os.Getenv("LA_PLUMA_DATA_DIR")); envDir != "" {
+		return envDir
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		var desktopDir string
+		switch runtime.GOOS {
+		case "darwin":
+			desktopDir = filepath.Join(home, "Library", "Application Support", "La Pluma", "data")
+		case "windows":
+			if appData := os.Getenv("APPDATA"); appData != "" {
+				desktopDir = filepath.Join(appData, "La Pluma", "data")
+			}
+		default:
+			desktopDir = filepath.Join(home, ".config", "La Pluma", "data")
+		}
+		if desktopDir != "" {
+			if info, err := os.Stat(desktopDir); err == nil && info.IsDir() {
+				return desktopDir
+			}
+		}
+	}
+	return config.DefaultPaths(".").DataDir
 }

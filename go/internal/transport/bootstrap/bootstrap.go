@@ -30,12 +30,10 @@ func ServerOptions(application *app.App, logger *slog.Logger) []httpapi.Option {
 		httpapi.WithAssetsHandler(assetsapi.New(application.Assets, logger)),
 	}
 	if application != nil && application.Auth != nil {
+		token := application.Config().Token
 		opts = append(opts,
 			httpapi.WithAuthHandler(authapi.New(application.Auth)),
-			httpapi.WithSessionValidator(func(raw string) bool {
-				_, ok := application.Auth.ValidateSession(raw)
-				return ok
-			}),
+			httpapi.WithAuthenticator(authapi.AuthenticateRequest(application.Auth, func() string { return token })),
 		)
 	}
 	return opts

@@ -440,6 +440,7 @@ type Options struct {
 	HTTP             *http.Client
 	Now              func() time.Time
 	OnSync           func(Snapshot)
+	DefaultUserID    func() string
 	AutoSyncInterval time.Duration
 	AutoSyncStaleAge time.Duration
 }
@@ -451,6 +452,7 @@ type Service struct {
 	http             *http.Client
 	now              func() time.Time
 	onSync           func(Snapshot)
+	defaultUserIDFn  func() string
 	autoSyncInterval time.Duration
 	autoSyncStaleAge time.Duration
 
@@ -487,9 +489,30 @@ func NewService(o Options) *Service {
 		http:             o.HTTP,
 		now:              o.Now,
 		onSync:           o.OnSync,
+		defaultUserIDFn:  o.DefaultUserID,
 		autoSyncInterval: interval,
 		autoSyncStaleAge: staleAge,
 	}
+}
+
+func (s *Service) defaultUserID() string {
+	if s.defaultUserIDFn == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.defaultUserIDFn())
+}
+
+func (s *Service) storeFor(userID string) *Store {
+	uid := strings.TrimSpace(userID)
+	def := s.defaultUserID()
+	if uid == "" {
+		uid = def
+	}
+	if uid == "" {
+		return s.store
+	}
+	inheritLegacy := def == "" || uid == def
+	return s.store.ForUser(uid, inheritLegacy)
 }
 
 func (s *Service) client(c Credentials) *Client { return NewClient(s.baseURL, c.Cred, c.Token, s.http) }
@@ -550,7 +573,8 @@ func (s *Service) StopAutoSync() {
 }
 
 func (s *Service) syncIfStale(ctx context.Context) {
-	vault, err := s.store.LoadVault()
+	st := s.storeFor("")
+	vault, err := st.LoadVault()
 	if err != nil {
 		return
 	}
@@ -558,7 +582,7 @@ func (s *Service) syncIfStale(ctx context.Context) {
 	if !configured {
 		return
 	}
-	if snap, ok, err := s.store.LoadAccountSnapshot(active.ID, active.Credentials.UID); err == nil && ok && snap.FetchedAt != "" {
+	if snap, ok, err := st.LoadAccountSnapshot(active.ID, active.Credentials.UID); err == nil && ok && snap.FetchedAt != "" {
 		if ts, parseErr := time.Parse(time.RFC3339Nano, snap.FetchedAt); parseErr == nil {
 			if s.now().Sub(ts) < s.autoSyncStaleAge {
 				return
@@ -573,7 +597,12 @@ func (s *Service) syncIfStale(ctx context.Context) {
 }
 
 func (s *Service) Status() (Status, error) {
-	vault, err := s.store.LoadVault()
+	return s.StatusForUser("")
+}
+
+func (s *Service) StatusForUser(userID string) (Status, error) {
+	stStore := s.storeFor(userID)
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -587,7 +616,7 @@ func (s *Service) Status() (Status, error) {
 		Accounts:        make([]AccountSummary, 0, len(vault.Accounts)),
 	}
 	for _, rec := range vault.Accounts {
-		snap, hasSnap, snapErr := s.store.LoadAccountSnapshot(rec.ID, rec.Credentials.UID)
+		snap, hasSnap, snapErr := stStore.LoadAccountSnapshot(rec.ID, rec.Credentials.UID)
 		if snapErr != nil {
 			return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+snapErr.Error(), http.StatusInternalServerError, false, nil)
 		}
@@ -643,7 +672,8 @@ func (s *Service) Status() (Status, error) {
 	return st, nil
 }
 
-func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid, targetAccountID string) (Status, error) {
+func (s *Service) bindAndSave(ctx context.Context, userID string, creds Credentials, uid, targetAccountID string) (Status, error) {
+	stStore := s.storeFor(userID)
 	accounts, err := s.client(creds).Binding(ctx)
 	if err != nil {
 		return Status{}, err
@@ -671,7 +701,7 @@ func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid, targe
 	creds.Bindings = accounts
 	creds.UpdatedAt = timefmt.FormatMillis(s.now())
 
-	vault, err := s.store.LoadVault()
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -714,30 +744,38 @@ func (s *Service) bindAndSave(ctx context.Context, creds Credentials, uid, targe
 		vault.ActiveID = id
 	}
 
-	if err := s.store.SaveVault(vault); err != nil {
+	if err := stStore.SaveVault(vault); err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "森空岛凭证保存失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
-	return s.Status()
+	return s.StatusForUser(userID)
 }
 
 func (s *Service) SaveCredentials(ctx context.Context, cred, token, uid string) (Status, error) {
-	return s.SaveAccountCredentials(ctx, cred, token, uid, "")
+	return s.SaveAccountCredentialsForUser(ctx, "", cred, token, uid, "")
 }
 
 func (s *Service) SaveAccountCredentials(ctx context.Context, cred, token, uid, accountID string) (Status, error) {
+	return s.SaveAccountCredentialsForUser(ctx, "", cred, token, uid, accountID)
+}
+
+func (s *Service) SaveAccountCredentialsForUser(ctx context.Context, userID, cred, token, uid, accountID string) (Status, error) {
 	cred, token = strings.TrimSpace(cred), strings.TrimSpace(token)
 	if cred == "" || token == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_CREDENTIALS_INVALID", "cred 和 token 都必须填写", http.StatusBadRequest, false, nil)
 	}
-	return s.bindAndSave(ctx, Credentials{Cred: cred, Token: token}, uid, accountID)
+	return s.bindAndSave(ctx, userID, Credentials{Cred: cred, Token: token}, uid, accountID)
 }
 
 func (s *Service) Login(ctx context.Context, account, password, uid string) (Status, error) {
-	return s.LoginAccount(ctx, account, password, uid, "")
+	return s.LoginAccountForUser(ctx, "", account, password, uid, "")
 }
 
 func (s *Service) LoginAccount(ctx context.Context, account, password, uid, accountID string) (Status, error) {
+	return s.LoginAccountForUser(ctx, "", account, password, uid, accountID)
+}
+
+func (s *Service) LoginAccountForUser(ctx context.Context, userID, account, password, uid, accountID string) (Status, error) {
 	account = strings.TrimSpace(account)
 	if account == "" || password == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_CREDENTIALS_INVALID", "账号和密码都必须填写", http.StatusBadRequest, false, nil)
@@ -747,15 +785,20 @@ func (s *Service) LoginAccount(ctx context.Context, account, password, uid, acco
 		return Status{}, err
 	}
 	creds.Account, creds.Password = account, password
-	return s.bindAndSave(ctx, creds, uid, accountID)
+	return s.bindAndSave(ctx, userID, creds, uid, accountID)
 }
 
 func (s *Service) SwitchAccount(ctx context.Context, accountID string) (Status, error) {
+	return s.SwitchAccountForUser(ctx, "", accountID)
+}
+
+func (s *Service) SwitchAccountForUser(ctx context.Context, userID, accountID string) (Status, error) {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_INVALID", "请指定要切换的森空岛账号", http.StatusBadRequest, false, nil)
 	}
-	vault, err := s.store.LoadVault()
+	stStore := s.storeFor(userID)
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -771,27 +814,32 @@ func (s *Service) SwitchAccount(ctx context.Context, accountID string) (Status, 
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_NOT_FOUND", "指定的森空岛账号不存在", http.StatusNotFound, false, map[string]any{"accountId": accountID})
 	}
 	vault.ActiveID = target.ID
-	if err := s.store.SaveVault(vault); err != nil {
+	if err := stStore.SaveVault(vault); err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "切换森空岛账号失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
 
-	snap, hasSnap, snapErr := s.store.LoadAccountSnapshot(target.ID, target.Credentials.UID)
+	snap, hasSnap, snapErr := stStore.LoadAccountSnapshot(target.ID, target.Credentials.UID)
 	if snapErr == nil && hasSnap {
 		if s.onSync != nil {
 			s.onSync(snap)
 		}
-		return s.Status()
+		return s.StatusForUser(userID)
 	}
-	return s.Sync(ctx)
+	return s.SyncForUser(ctx, userID)
 }
 
 func (s *Service) RemoveAccount(accountID string) (Status, error) {
+	return s.RemoveAccountForUser("", accountID)
+}
+
+func (s *Service) RemoveAccountForUser(userID, accountID string) (Status, error) {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_ACCOUNT_INVALID", "请指定要解绑的森空岛账号", http.StatusBadRequest, false, nil)
 	}
-	vault, err := s.store.LoadVault()
+	stStore := s.storeFor(userID)
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -813,27 +861,32 @@ func (s *Service) RemoveAccount(accountID string) (Status, error) {
 		vault.ActiveID = ""
 	}
 	vault.Normalize()
-	s.store.RemoveAccountSnapshot(accountID)
-	if err := s.store.SaveVault(vault); err != nil {
+	stStore.RemoveAccountSnapshot(accountID)
+	if err := stStore.SaveVault(vault); err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "解绑森空岛账号失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
 	if wasActive {
 		if active, ok := vault.Active(); ok {
-			if snap, hasSnap, _ := s.store.LoadAccountSnapshot(active.ID, active.Credentials.UID); hasSnap && s.onSync != nil {
+			if snap, hasSnap, _ := stStore.LoadAccountSnapshot(active.ID, active.Credentials.UID); hasSnap && s.onSync != nil {
 				s.onSync(snap)
 			}
 		}
 	}
-	return s.Status()
+	return s.StatusForUser(userID)
 }
 
 func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error) {
+	return s.SwitchBindingForUser(ctx, "", uid)
+}
+
+func (s *Service) SwitchBindingForUser(ctx context.Context, userID, uid string) (Status, error) {
 	uid = strings.TrimSpace(uid)
 	if uid == "" {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_BINDING_INVALID", "请指定要切换的角色 UID", http.StatusBadRequest, false, nil)
 	}
-	vault, err := s.store.LoadVault()
+	stStore := s.storeFor(userID)
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -842,10 +895,10 @@ func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error)
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_NOT_CONFIGURED", "尚未配置森空岛凭证", http.StatusConflict, false, nil)
 	}
 	creds := active.Credentials
-	if _, err := s.bindAndSave(ctx, creds, uid, active.ID); err != nil {
+	if _, err := s.bindAndSave(ctx, userID, creds, uid, active.ID); err != nil {
 		if isAuthInvalid(err) {
-			if refreshed, ok, rErr := s.refreshCredentials(ctx, active.ID, creds); rErr == nil && ok {
-				if _, err = s.bindAndSave(ctx, refreshed, uid, active.ID); err != nil {
+			if refreshed, ok, rErr := s.refreshCredentials(ctx, userID, active.ID, creds); rErr == nil && ok {
+				if _, err = s.bindAndSave(ctx, userID, refreshed, uid, active.ID); err != nil {
 					return Status{}, err
 				}
 			} else {
@@ -855,11 +908,12 @@ func (s *Service) SwitchBinding(ctx context.Context, uid string) (Status, error)
 			return Status{}, err
 		}
 	}
-	return s.Sync(ctx)
+	return s.SyncForUser(ctx, userID)
 }
 
 func (s *Service) Training(ctx context.Context) (Training, bool, error) {
-	vault, err := s.store.LoadVault()
+	stStore := s.storeFor("")
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Training{}, false, nil
 	}
@@ -878,7 +932,7 @@ func (s *Service) Training(ctx context.Context) (Training, bool, error) {
 
 	raw, err := s.client(creds).PlayerInfo(ctx, creds.UID)
 	if err != nil && isAuthInvalid(err) {
-		if refreshed, ok, rErr := s.refreshCredentials(ctx, active.ID, creds); rErr == nil && ok {
+		if refreshed, ok, rErr := s.refreshCredentials(ctx, "", active.ID, creds); rErr == nil && ok {
 			creds = refreshed
 			raw, err = s.client(creds).PlayerInfo(ctx, creds.UID)
 		}
@@ -894,7 +948,7 @@ func (s *Service) Training(ctx context.Context) (Training, bool, error) {
 	ok := false
 	if tr := player.Building.Training; tr != nil && tr.Trainee != nil {
 		state = Training{TraineeID: tr.Trainee.CharID, TargetSkill: tr.Trainee.TargetSkill, RemainSecs: tr.RemainSecs, SlotState: tr.SlotState}
-		if snap, has, _ := s.store.LoadAccountSnapshot(active.ID, creds.UID); has {
+		if snap, has, _ := stStore.LoadAccountSnapshot(active.ID, creds.UID); has {
 			for _, ch := range snap.Characters {
 				if ch.ID == state.TraineeID {
 					state.TraineeName = ch.Name
@@ -917,8 +971,12 @@ func (s *Service) invalidateTraining() {
 }
 
 func (s *Service) ClearCredentials() error {
+	return s.ClearCredentialsForUser("")
+}
+
+func (s *Service) ClearCredentialsForUser(userID string) error {
 	s.invalidateTraining()
-	if err := s.store.ClearCredentials(); err != nil {
+	if err := s.storeFor(userID).ClearCredentials(); err != nil {
 		return apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "森空岛凭证清除失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	return nil
@@ -929,14 +987,14 @@ func isAuthInvalid(err error) bool {
 	return ok && appErr.Code == "AGENT_SKLAND_AUTH_INVALID"
 }
 
-func (s *Service) refreshCredentials(ctx context.Context, accountID string, creds Credentials) (Credentials, bool, error) {
+func (s *Service) refreshCredentials(ctx context.Context, userID, accountID string, creds Credentials) (Credentials, bool, error) {
 	if creds.Account == "" || creds.Password == "" {
 		return creds, false, nil
 	}
-	if _, err := s.LoginAccount(ctx, creds.Account, creds.Password, creds.UID, accountID); err != nil {
+	if _, err := s.LoginAccountForUser(ctx, userID, creds.Account, creds.Password, creds.UID, accountID); err != nil {
 		return creds, false, err
 	}
-	vault, err := s.store.LoadVault()
+	vault, err := s.storeFor(userID).LoadVault()
 	if err != nil {
 		return creds, false, err
 	}
@@ -952,10 +1010,15 @@ func (s *Service) refreshCredentials(ctx context.Context, accountID string, cred
 }
 
 func (s *Service) Sync(ctx context.Context) (Status, error) {
+	return s.SyncForUser(ctx, "")
+}
+
+func (s *Service) SyncForUser(ctx context.Context, userID string) (Status, error) {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
-	vault, err := s.store.LoadVault()
+	stStore := s.storeFor(userID)
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛凭证读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -966,7 +1029,7 @@ func (s *Service) Sync(ctx context.Context) (Status, error) {
 	creds := active.Credentials
 	snap, err := s.fetchSnapshot(ctx, creds)
 	if err != nil && isAuthInvalid(err) {
-		refreshed, ok, rErr := s.refreshCredentials(ctx, active.ID, creds)
+		refreshed, ok, rErr := s.refreshCredentials(ctx, userID, active.ID, creds)
 		if rErr != nil {
 			return Status{}, apperrors.WithStatus("AGENT_SKLAND_AUTH_INVALID", "森空岛凭证已失效，自动续期失败："+rErr.Error(), http.StatusUnauthorized, false, nil)
 		}
@@ -978,14 +1041,14 @@ func (s *Service) Sync(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if err := s.store.SaveAccountSnapshot(active.ID, snap); err != nil {
+	if err := stStore.SaveAccountSnapshot(active.ID, snap); err != nil {
 		return Status{}, apperrors.WithStatus("AGENT_SKLAND_STORE_FAILED", "森空岛快照保存失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	s.invalidateTraining()
 	if s.onSync != nil {
 		s.onSync(snap)
 	}
-	return s.Status()
+	return s.StatusForUser(userID)
 }
 
 func (s *Service) fetchSnapshot(ctx context.Context, creds Credentials) (Snapshot, error) {
@@ -1010,7 +1073,12 @@ func (s *Service) fetchSnapshot(ctx context.Context, creds Credentials) (Snapsho
 }
 
 func (s *Service) Snapshot() (Snapshot, bool, error) {
-	vault, err := s.store.LoadVault()
+	return s.SnapshotForUser("")
+}
+
+func (s *Service) SnapshotForUser(userID string) (Snapshot, bool, error) {
+	stStore := s.storeFor(userID)
+	vault, err := stStore.LoadVault()
 	if err != nil {
 		return Snapshot{}, false, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}
@@ -1018,7 +1086,7 @@ func (s *Service) Snapshot() (Snapshot, bool, error) {
 	if !ok {
 		return Snapshot{}, false, nil
 	}
-	snap, has, err := s.store.LoadAccountSnapshot(active.ID, active.Credentials.UID)
+	snap, has, err := stStore.LoadAccountSnapshot(active.ID, active.Credentials.UID)
 	if err != nil {
 		return Snapshot{}, false, apperrors.WithStatus("AGENT_SKLAND_STORE_INVALID", "森空岛快照读取失败："+err.Error(), http.StatusInternalServerError, false, nil)
 	}

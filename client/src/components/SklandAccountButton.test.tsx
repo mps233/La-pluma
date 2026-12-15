@@ -32,6 +32,7 @@ vi.mock('@/services/api', () => ({
   setupAuthAccount: vi.fn(),
   loginAuthAccount: vi.fn(),
   logoutAuthAccount: vi.fn(),
+  setCsrfToken: vi.fn(),
 }))
 
 vi.mock('@/services/operatorQuotes', () => ({

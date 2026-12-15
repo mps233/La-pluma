@@ -1,10 +1,11 @@
-import React, { Activity, lazy, useEffect, useState } from 'react'
+import React, { Activity, lazy, useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion'
 import { PageSkeletonSuspense } from '@/components/skeleton'
 import { SPRING_SHELL } from './components/shellMotion'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
 import LoginPage from './components/LoginPage'
+import SetupWizard from './components/SetupWizard'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
 import { isDesktopRuntime } from './desktop/bridge'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
@@ -38,8 +39,18 @@ const appPages = [
   { id: 'config', Component: ConfigManager },
 ] as const
 
-/** Keep recently visited workspaces alive without retaining the whole app. */
 const MAX_VISITED_WORKSPACES = 4
+
+function isAuthRoute(pathname: string): boolean {
+  return pathname === '/login' || pathname === '/setup'
+}
+
+function sanitizeRedirectTarget(raw: string | null): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || isAuthRoute(raw.split('?')[0])) {
+    return '/'
+  }
+  return raw
+}
 
 interface PageErrorBoundaryProps {
   activeKey: string
@@ -131,10 +142,13 @@ function App() {
   const desktopShell = isDesktopRuntime()
   const theme = useUIStore(state => state.theme)
   const checked = useAuthStore(state => state.checked)
+  const initialized = useAuthStore(state => state.initialized)
   const authenticated = useAuthStore(state => state.authenticated)
+  const setupStep = useAuthStore(state => state.setupStep)
   const checkAuth = useAuthStore(state => state.check)
   const markUnauthenticated = useAuthStore(state => state.markUnauthenticated)
 
+  const redirectRef = useRef<string>('/')
   const isDark = theme === 'dark'
     || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
 
@@ -156,6 +170,42 @@ function App() {
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired)
   }, [checkAuth, markUnauthenticated])
 
+  const inSetupWizard = checked && (!initialized || setupStep !== null)
+  const inLoginView = checked && initialized && !authenticated && setupStep === null
+
+  // Synchronize URL between /setup, /login?redirect=..., and app workspace routes.
+  useEffect(() => {
+    if (!checked || typeof window === 'undefined') return
+    const { pathname, search } = window.location
+    if (inSetupWizard) {
+      if (pathname !== '/setup') {
+        window.history.replaceState(null, '', '/setup')
+      }
+      return
+    }
+    if (inLoginView) {
+      if (!isAuthRoute(pathname)) {
+        const currentTarget = sanitizeRedirectTarget(`${pathname}${search}`)
+        redirectRef.current = currentTarget
+        const targetUrl = currentTarget !== '/'
+          ? `/login?redirect=${encodeURIComponent(currentTarget)}`
+          : '/login'
+        window.history.replaceState(null, '', targetUrl)
+      } else if (pathname === '/login') {
+        const params = new URLSearchParams(search)
+        redirectRef.current = sanitizeRedirectTarget(params.get('redirect'))
+      } else {
+        window.history.replaceState(null, '', '/login')
+      }
+      return
+    }
+    if (authenticated && isAuthRoute(pathname)) {
+      const next = sanitizeRedirectTarget(redirectRef.current)
+      redirectRef.current = '/'
+      window.history.replaceState(null, '', next)
+    }
+  }, [authenticated, checked, inLoginView, inSetupWizard])
+
   return (
     <MotionConfig reducedMotion="user" transition={SPRING_SHELL}>
       <RoundedDrawerProvider underToolbar={!desktopShell}>
@@ -167,10 +217,12 @@ function App() {
                 <img src={brandMarkUrl(isDark ? 'dark' : 'light')} alt="" width={44} height={44} className="la-pluma-brand-mark" />
               </div>
             </div>
-          ) : authenticated ? (
-            <AuthenticatedWorkspace />
-          ) : (
+          ) : inSetupWizard ? (
+            <SetupWizard />
+          ) : inLoginView ? (
             <LoginPage />
+          ) : (
+            <AuthenticatedWorkspace />
           )}
         </div>
       </RoundedDrawerProvider>

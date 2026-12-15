@@ -6,7 +6,7 @@ import { GlassSearch } from '@/components/glass'
 import { GlassMenu, GlassNav } from './LayoutGlassChrome'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import ThemeToggle from './ThemeToggle'
-import SklandAccountButton from './SklandAccountButton'
+import UserAccountMenu from './UserAccountMenu'
 import IslandHost from './IslandHost'
 import AsciiFieldBackdrop from './backgrounds/AsciiFieldBackdrop'
 import { appTabFromPath, appTabPath, isAppTab, useUIStore, type AppTab } from '@/state'
@@ -469,7 +469,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                   <FloatingStatusIndicator floating={false} className="w-full" textClassName="truncate whitespace-nowrap" />
                 </motion.div>
                 <ThemeToggle />
-                <SklandAccountButton />
+                <UserAccountMenu />
               </div>
             </div>
             <IslandHost />

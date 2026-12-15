@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   setupAuthAccount: vi.fn(),
   loginAuthAccount: vi.fn(),
   logoutAuthAccount: vi.fn(),
+  setCsrfToken: vi.fn(),
 }))
 
 vi.mock('@/services/api', () => ({
@@ -18,6 +19,7 @@ vi.mock('@/services/api', () => ({
   setupAuthAccount: mocks.setupAuthAccount,
   loginAuthAccount: mocks.loginAuthAccount,
   logoutAuthAccount: mocks.logoutAuthAccount,
+  setCsrfToken: mocks.setCsrfToken,
 }))
 
 vi.mock('./backgrounds/AsciiFieldBackdrop', () => ({ default: () => null }))
@@ -33,57 +35,66 @@ beforeEach(() => {
     checked: true,
     initialized: true,
     authenticated: false,
+    user: null,
     username: null,
     currentSessionId: null,
+    csrfToken: null,
+    setupStep: null,
     pending: false,
     error: null,
   })
 })
 
 describe('LoginPage', () => {
-  it('renders setup mode when uninitialized and validates password confirmation', async () => {
-    const user = userEvent.setup()
-    useAuthStore.setState({ initialized: false })
-    mocks.setupAuthAccount.mockResolvedValue({
-      success: true,
-      data: { initialized: true, authenticated: true, username: 'doctor', currentSessionId: 's1' },
-    })
-
-    render(<LoginPage />)
-    expect(screen.getByRole('heading', { name: '创建 La Pluma 账号' })).toBeTruthy()
-
-    await user.type(screen.getByLabelText('用户名'), 'doctor')
-    await user.type(screen.getByLabelText('密码'), 'pass1234')
-    await user.type(screen.getByLabelText('确认密码'), 'different')
-    await user.click(screen.getByRole('button', { name: '创建并登录' }))
-
-    expect(screen.getByRole('alert').textContent).toContain('两次输入的密码不一致')
-    expect(mocks.setupAuthAccount).not.toHaveBeenCalled()
-
-    await user.clear(screen.getByLabelText('确认密码'))
-    await user.type(screen.getByLabelText('确认密码'), 'pass1234')
-    await user.click(screen.getByRole('button', { name: '创建并登录' }))
-
-    await waitFor(() => expect(mocks.setupAuthAccount).toHaveBeenCalledWith('doctor', 'pass1234'))
-    expect(useAuthStore.getState().authenticated).toBe(true)
-    expect(useAuthStore.getState().username).toBe('doctor')
-  })
-
-  it('submits username and password in login mode', async () => {
+  it('submits username, password, and rememberMe option and supports password visibility toggle', async () => {
     const user = userEvent.setup()
     mocks.loginAuthAccount.mockResolvedValue({
       success: true,
-      data: { initialized: true, authenticated: true, username: 'admin', currentSessionId: 's2' },
+      data: {
+        initialized: true,
+        authenticated: true,
+        user: {
+          id: 'u1',
+          username: 'admin',
+          displayName: '管理员',
+          role: 'admin',
+          disabled: false,
+          createdAt: '2026-12-15T00:00:00.000Z',
+          updatedAt: '2026-12-15T00:00:00.000Z',
+        },
+        username: 'admin',
+        currentSessionId: 's2',
+        csrfToken: 'csrf-123',
+      },
     })
 
     render(<LoginPage />)
     expect(screen.getByRole('heading', { name: '登录 La Pluma' })).toBeTruthy()
 
+    const passwordInput = screen.getByLabelText('密码')
+    expect(passwordInput.getAttribute('type')).toBe('password')
+    await user.click(screen.getByRole('button', { name: '显示密码' }))
+    expect(passwordInput.getAttribute('type')).toBe('text')
+
     await user.type(screen.getByLabelText('用户名'), 'admin')
-    await user.type(screen.getByLabelText('密码'), 'secret123')
+    await user.type(passwordInput, 'secret123')
     await user.click(screen.getByRole('button', { name: '登录' }))
 
-    await waitFor(() => expect(mocks.loginAuthAccount).toHaveBeenCalledWith('admin', 'secret123'))
+    await waitFor(() => expect(mocks.loginAuthAccount).toHaveBeenCalledWith({
+      username: 'admin',
+      password: 'secret123',
+      rememberMe: true,
+    }))
     expect(useAuthStore.getState().authenticated).toBe(true)
+    expect(useAuthStore.getState().user?.role).toBe('admin')
+    expect(mocks.setCsrfToken).toHaveBeenCalledWith('csrf-123')
+  })
+
+  it('reveals CLI password recovery hint when requested', async () => {
+    const user = userEvent.setup()
+    render(<LoginPage />)
+
+    await user.click(screen.getByRole('button', { name: '忘记密码？' }))
+    expect(screen.getByText(/reset-password/)).toBeTruthy()
   })
 })

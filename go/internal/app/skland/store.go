@@ -69,16 +69,54 @@ func (v *AccountVault) Active() (AccountRecord, bool) {
 }
 
 type Store struct {
-	paths config.Paths
-	mu    sync.Mutex
+	paths         config.Paths
+	mu            *sync.Mutex
+	userScope     string
+	inheritLegacy bool
 }
 
-func NewStore(paths config.Paths) *Store { return &Store{paths: paths} }
+func NewStore(paths config.Paths) *Store {
+	return &Store{paths: paths, mu: &sync.Mutex{}, inheritLegacy: true}
+}
 
-func (s *Store) credentialsPath() string { return s.paths.UserConfigPath("skland.json") }
-func (s *Store) keyPath() string         { return s.paths.UserConfigPath("skland.key") }
-func (s *Store) snapshotPath() string    { return s.paths.UserConfigPath("skland-snapshot.json") }
-func (s *Store) snapshotsDir() string    { return s.paths.UserConfigPath("skland-snapshots") }
+func (s *Store) ForUser(userID string, inheritLegacy bool) *Store {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return s
+	}
+	return &Store{
+		paths:         s.paths,
+		mu:            s.mu,
+		userScope:     sanitizeAccountID(uid),
+		inheritLegacy: inheritLegacy,
+	}
+}
+
+func (s *Store) legacyCredentialsPath() string { return s.paths.UserConfigPath("skland.json") }
+func (s *Store) keyPath() string               { return s.paths.UserConfigPath("skland.key") }
+func (s *Store) legacySnapshotPath() string    { return s.paths.UserConfigPath("skland-snapshot.json") }
+func (s *Store) legacySnapshotsDir() string    { return s.paths.UserConfigPath("skland-snapshots") }
+
+func (s *Store) credentialsPath() string {
+	if s.userScope == "" {
+		return s.legacyCredentialsPath()
+	}
+	return s.paths.UserConfigPath(filepath.Join("skland-users", s.userScope, "vault.json"))
+}
+
+func (s *Store) snapshotPath() string {
+	if s.userScope == "" {
+		return s.legacySnapshotPath()
+	}
+	return s.paths.UserConfigPath(filepath.Join("skland-users", s.userScope, "snapshot.json"))
+}
+
+func (s *Store) snapshotsDir() string {
+	if s.userScope == "" {
+		return s.legacySnapshotsDir()
+	}
+	return s.paths.UserConfigPath(filepath.Join("skland-users", s.userScope, "snapshots"))
+}
 
 func (s *Store) accountSnapshotPath(accountID string) string {
 	return filepath.Join(s.snapshotsDir(), sanitizeAccountID(accountID)+".json")
@@ -148,9 +186,20 @@ func (s *Store) LoadVault() (AccountVault, error) {
 	raw, err := os.ReadFile(s.credentialsPath())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return AccountVault{}, nil
+			if s.userScope != "" && s.inheritLegacy {
+				raw, err = os.ReadFile(s.legacyCredentialsPath())
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						return AccountVault{}, nil
+					}
+					return AccountVault{}, err
+				}
+			} else {
+				return AccountVault{}, nil
+			}
+		} else {
+			return AccountVault{}, err
 		}
-		return AccountVault{}, err
 	}
 	var blob encryptedCredentials
 	if err := json.Unmarshal(raw, &blob); err != nil {
@@ -257,10 +306,28 @@ func (s *Store) LoadAccountSnapshot(accountID string, fallbackUID string) (Snaps
 		if !errors.Is(err, os.ErrNotExist) {
 			return Snapshot{}, false, err
 		}
+		if s.userScope != "" && s.inheritLegacy {
+			legacyPath := filepath.Join(s.legacySnapshotsDir(), sanitizeAccountID(accountID)+".json")
+			if raw, lErr := os.ReadFile(legacyPath); lErr == nil {
+				var snap Snapshot
+				uErr := json.Unmarshal(raw, &snap)
+				return snap, uErr == nil, uErr
+			}
+		}
+	}
+	if s.userScope != "" && !s.inheritLegacy {
+		return Snapshot{}, false, nil
 	}
 	// Fallback to legacy single snapshot file when migrating an existing install.
-	snap, ok, err := s.LoadSnapshot()
-	if err != nil || !ok {
+	raw, err := os.ReadFile(s.legacySnapshotPath())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Snapshot{}, false, nil
+		}
+		return Snapshot{}, false, err
+	}
+	var snap Snapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
 		return Snapshot{}, false, err
 	}
 	if fallbackUID != "" && snap.UID != "" && snap.UID != fallbackUID {

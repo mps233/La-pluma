@@ -429,3 +429,51 @@ func TestMultiAccountBindSwitchRemove(t *testing.T) {
 		t.Fatalf("expected account 2 active after removing account 1, got %+v", afterRemove)
 	}
 }
+
+func TestPerUserSklandVaultIsolation(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cred := r.Header.Get("cred")
+		write := func(data any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "message": "OK", "data": data})
+		}
+		if r.URL.Path == "/api/v1/game/player/binding" {
+			uid, name := "uid-admin", "管理员博士"
+			if cred == "cred-member" {
+				uid, name = "uid-member", "成员博士"
+			}
+			write(map[string]any{"list": []any{map[string]any{
+				"appCode": "arknights",
+				"bindingList": []any{
+					map[string]any{"uid": uid, "channelName": "官服", "nickName": name, "isOfficial": true, "isDefault": true},
+				},
+			}}})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	svc := NewService(Options{
+		Paths:         config.Paths{DataDir: dir},
+		BaseURL:       server.URL,
+		DefaultUserID: func() string { return "usr_admin" },
+	})
+
+	if _, err := svc.SaveAccountCredentialsForUser(context.Background(), "usr_admin", "cred-admin", "tok-1", "", ""); err != nil {
+		t.Fatalf("admin bind: %v", err)
+	}
+	memberBefore, err := svc.StatusForUser("usr_member")
+	if err != nil || memberBefore.Configured {
+		t.Fatalf("expected member vault isolated and empty, got %+v err=%v", memberBefore, err)
+	}
+	if _, err := svc.SaveAccountCredentialsForUser(context.Background(), "usr_member", "cred-member", "tok-2", "", ""); err != nil {
+		t.Fatalf("member bind: %v", err)
+	}
+	adminStatus, _ := svc.StatusForUser("usr_admin")
+	memberStatus, _ := svc.StatusForUser("usr_member")
+	if adminStatus.UID != "uid-admin" || memberStatus.UID != "uid-member" {
+		t.Fatalf("unexpected isolated statuses: admin=%+v member=%+v", adminStatus, memberStatus)
+	}
+}

@@ -140,8 +140,9 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	})
 	recogSvc := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
 	sklandSvc := skland.NewService(skland.Options{
-		Paths:  cfg.Paths,
-		Logger: logger,
+		Paths:         cfg.Paths,
+		Logger:        logger,
+		DefaultUserID: authSvc.FirstAdminUserID,
 		OnSync: func(snap skland.Snapshot) {
 			syncRecognitionFromSkland(recogSvc, snap, logger)
 		},

@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { KeyRound, LockKeyhole, ShieldCheck } from '@/icons'
-import { Button, Card, CardContent, Input } from './common'
+import { KeyRound, LockKeyhole } from '@/icons'
+import { Button, Card, CardContent, Checkbox, Input } from './common'
+import PasswordInput from './PasswordInput'
+import SmoothCollapse from './common/SmoothCollapse'
 import ThemeToggle from './ThemeToggle'
 import AsciiFieldBackdrop from './backgrounds/AsciiFieldBackdrop'
 import { useAuthStore } from '@/state'
@@ -9,20 +11,18 @@ import { brandMarkUrl } from '@/utils/brandAssets'
 
 export default function LoginPage() {
   const resolvedTheme = useResolvedTheme()
-  const initialized = useAuthStore(s => s.initialized)
   const pending = useAuthStore(s => s.pending)
   const storeError = useAuthStore(s => s.error)
   const clearError = useAuthStore(s => s.clearError)
   const login = useAuthStore(s => s.login)
-  const setup = useAuthStore(s => s.setup)
   const check = useAuthStore(s => s.check)
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
+  const [rememberMe, setRememberMe] = useState(true)
+  const [showRecoveryTip, setShowRecoveryTip] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
-  const isSetup = !initialized
   const displayError = localError || storeError
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -32,31 +32,11 @@ export default function LoginPage() {
     clearError()
 
     const trimmedUser = username.trim()
-    if (trimmedUser.length < 2 || trimmedUser.length > 32) {
-      setLocalError('用户名需要 2–32 个字符')
+    if (!trimmedUser || !password) {
+      setLocalError('请输入用户名和密码')
       return
     }
-    if (/\s/.test(trimmedUser)) {
-      setLocalError('用户名不能包含空格')
-      return
-    }
-    if (password.length < 6 || password.length > 128) {
-      setLocalError('密码长度需要 6–128 个字符')
-      return
-    }
-    if (isSetup) {
-      if (password !== confirmPassword) {
-        setLocalError('两次输入的密码不一致')
-        return
-      }
-      const ok = await setup(trimmedUser, password)
-      if (ok) {
-        setPassword('')
-        setConfirmPassword('')
-      }
-      return
-    }
-    const ok = await login(trimmedUser, password)
+    const ok = await login({ username: trimmedUser, password, rememberMe })
     if (ok) {
       setPassword('')
     }
@@ -81,12 +61,10 @@ export default function LoginPage() {
                 </span>
                 <div className="la-pluma-login-heading">
                   <h1 className="text-xl font-semibold tracking-tight text-primary">
-                    {isSetup ? '创建 La Pluma 账号' : '登录 La Pluma'}
+                    登录 La Pluma
                   </h1>
                   <p className="mt-1 text-xs leading-5 text-secondary">
-                    {isSetup
-                      ? '首次使用请设置项目管理员账号，登录后可绑定一个或多个森空岛账号。'
-                      : '使用项目账号密码登录以管理自动化任务与森空岛账号。'}
+                    使用你的 La Pluma 项目账号登录
                   </p>
                 </div>
               </div>
@@ -107,47 +85,51 @@ export default function LoginPage() {
                     setLocalError(null)
                     if (storeError) clearError()
                   }}
-                  placeholder={isSetup ? '2–32 位字符，不含空格' : '请输入用户名'}
+                  placeholder="请输入用户名"
                   disabled={pending}
                 />
 
-                <Input
+                <PasswordInput
                   label="密码"
                   name="password"
-                  type="password"
-                  autoComplete={isSetup ? 'new-password' : 'current-password'}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
+                  autoComplete="current-password"
                   value={password}
                   onChange={next => {
                     setPassword(next)
                     setLocalError(null)
                     if (storeError) clearError()
                   }}
-                  placeholder={isSetup ? '至少 6 位字符' : '请输入密码'}
+                  placeholder="请输入密码"
                   disabled={pending}
                 />
 
-                {isSetup && (
-                  <Input
-                    label="确认密码"
-                    name="confirm-password"
-                    type="password"
-                    autoComplete="new-password"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    value={confirmPassword}
-                    onChange={next => {
-                      setConfirmPassword(next)
-                      setLocalError(null)
-                      if (storeError) clearError()
-                    }}
-                    placeholder="请再次输入密码"
+                <div className="flex items-center justify-between gap-2">
+                  <Checkbox
+                    label="保持登录（30 天）"
+                    checked={rememberMe}
+                    onChange={setRememberMe}
                     disabled={pending}
                   />
-                )}
+                  <button
+                    type="button"
+                    className="la-pluma-text-link"
+                    onClick={() => setShowRecoveryTip(v => !v)}
+                  >
+                    忘记密码？
+                  </button>
+                </div>
+
+                <SmoothCollapse open={showRecoveryTip}>
+                  {showRecoveryTip && (
+                    <div className="surface-soft rounded-[var(--app-radius-md)] border border-[var(--app-border)] p-3 text-xs leading-5 text-secondary">
+                      <p className="font-medium text-primary">本地命令行重置密码</p>
+                      <p className="mt-1 text-tertiary">在宿主机 `go/` 目录执行：</p>
+                      <code className="mt-1 block overflow-x-auto rounded-[var(--app-radius-sm)] bg-[var(--app-surface-muted)] px-2 py-1 font-mono text-[11px] text-primary">
+                        go run ./cmd/tools reset-password -username 用户名 -password 新密码
+                      </code>
+                    </div>
+                  )}
+                </SmoothCollapse>
 
                 {displayError && (
                   <div className="status-danger rounded-[var(--app-radius-md)] px-3 py-2 text-xs leading-5" role="alert">
@@ -167,17 +149,17 @@ export default function LoginPage() {
                   variant="primary"
                   fullWidth
                   loading={pending}
-                  loadingText={isSetup ? '创建中' : '登录中'}
-                  disabled={pending || !username.trim() || !password || (isSetup && !confirmPassword)}
-                  icon={isSetup ? <ShieldCheck size={16} aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />}
+                  loadingText="登录中"
+                  disabled={pending || !username.trim() || !password}
+                  icon={<KeyRound size={16} aria-hidden="true" />}
                 >
-                  {isSetup ? '创建并登录' : '登录'}
+                  登录
                 </Button>
               </form>
 
               <div className="la-pluma-login-footnote">
                 <LockKeyhole size={13} aria-hidden="true" />
-                <span>会话登录状态将在当前设备保持 30 天</span>
+                <span>{rememberMe ? '当前设备将保持 30 天登录态' : '仅在本次浏览器会话期间保持登录'}</span>
               </div>
             </CardContent>
           </Card>

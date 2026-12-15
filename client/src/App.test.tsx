@@ -30,6 +30,8 @@ vi.mock('@/state', async (importOriginal) => ({
     checked: boolean
     initialized: boolean
     authenticated: boolean
+    setupStep: 'account' | 'skland' | null
+    user: { id: string; username: string; displayName: string; role: 'admin'; disabled: boolean; createdAt: string; updatedAt: string }
     username: string
     check: () => Promise<void>
     markUnauthenticated: () => void
@@ -37,6 +39,8 @@ vi.mock('@/state', async (importOriginal) => ({
     checked: true,
     initialized: true,
     authenticated: true,
+    setupStep: null,
+    user: { id: 'u1', username: 'doctor', displayName: '博士', role: 'admin', disabled: false, createdAt: '', updatedAt: '' },
     username: 'doctor',
     check: () => Promise.resolve(),
     markUnauthenticated: () => undefined,

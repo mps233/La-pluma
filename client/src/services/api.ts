@@ -1,7 +1,12 @@
 import type { ApiResponse } from '@/types/api'
 import type {
+  AuthAuditEvent,
+  AuthPATInfo,
+  AuthPATIssued,
+  AuthRole,
   AuthSessionInfo,
   AuthStatus,
+  AuthUser,
   AutoUpdateConfig,
   CopilotSearchResult,
   DepotDataDetailed,
@@ -128,12 +133,32 @@ export const getItemIconUrl = (iconId: string | number): string => {
   return version > 0 ? `${path}?v=${version}` : path
 }
 
+let runtimeCsrfToken = ''
+
+export const setCsrfToken = (token: string | null | undefined) => {
+  runtimeCsrfToken = token?.trim() || ''
+}
+
+const readCsrfCookie = (): string => {
+  if (runtimeCsrfToken) return runtimeCsrfToken
+  if (typeof document === 'undefined' || !document.cookie) return ''
+  const match = document.cookie.match(/(?:^|;\s*)la_pluma_csrf=([^;]+)/)
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
 export const fetchWithAuth = async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const headers = new Headers(init.headers || {})
   const token = readAccessToken()
   if (token) {
     headers.set('Authorization', `Bearer ${token}`)
     headers.set('X-La-Pluma-Token', token)
+  }
+  const method = (init.method || 'GET').toUpperCase()
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+    const csrf = readCsrfCookie()
+    if (csrf && !headers.has('X-CSRF-Token')) {
+      headers.set('X-CSRF-Token', csrf)
+    }
   }
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
   const isAuthEndpoint = /\/api\/auth\/(status|setup|login|logout)(\?|$)/.test(url)
@@ -317,17 +342,30 @@ export const stopMasteryCampaign = () => post<MasteryQueueStatus & { task?: unkn
 export const retryMasteryTarget = (id: string) => post<MasteryQueueItem>(`/agent/operator-mastery/items/${enc(id)}/retry`, {})
 
 export const getAuthStatus = () => get<AuthStatus>('/auth/status')
-export const setupAuthAccount = (username: string, password: string) =>
-  post<AuthStatus & { session?: AuthSessionInfo }>('/auth/setup', { username, password })
-export const loginAuthAccount = (username: string, password: string) =>
-  post<AuthStatus & { session?: AuthSessionInfo }>('/auth/login', { username, password })
+export const setupAuthAccount = (payload: { username: string; displayName?: string; password: string; rememberMe?: boolean }) =>
+  post<AuthStatus & { session?: AuthSessionInfo }>('/auth/setup', payload)
+export const loginAuthAccount = (payload: { username: string; password: string; rememberMe?: boolean }) =>
+  post<AuthStatus & { session?: AuthSessionInfo }>('/auth/login', payload)
 export const logoutAuthAccount = () => post<{ authenticated: boolean }>('/auth/logout', {})
+export const updateAuthProfile = (payload: { displayName?: string; username?: string }) =>
+  patch<{ user: AuthUser }>('/auth/profile', payload)
+export const changeAuthPassword = (payload: { currentPassword: string; newPassword: string }) =>
+  post<{ updated: boolean }>('/auth/password', payload)
 export const getAuthSessions = () => get<{ sessions: AuthSessionInfo[] }>('/auth/sessions')
 export const revokeAuthSession = (id: string) =>
   del<{ revoked: string; revokedCurrent?: boolean }>(`/auth/sessions/${enc(id)}`)
 export const revokeOtherAuthSessions = () => post<{ removed: number }>('/auth/sessions/revoke-others', {})
-export const updateAuthAccount = (payload: { currentPassword: string; username?: string; newPassword?: string }) =>
-  post<AuthStatus>('/auth/account', payload)
+export const getAuthTokens = () => get<{ tokens: AuthPATInfo[] }>('/auth/tokens')
+export const createAuthToken = (payload: { name: string; expiresInDays?: number }) =>
+  post<AuthPATIssued>('/auth/tokens', payload)
+export const revokeAuthToken = (id: string) => del<{ revoked: string }>(`/auth/tokens/${enc(id)}`)
+export const getAuthAuditLogs = (limit = 50) => get<{ events: AuthAuditEvent[] }>(`/auth/audit?limit=${limit}`)
+export const getAuthUsers = () => get<{ users: AuthUser[] }>('/auth/users')
+export const createAuthUser = (payload: { username: string; displayName?: string; password: string; role: AuthRole }) =>
+  post<{ user: AuthUser }>('/auth/users', payload)
+export const updateAuthUser = (id: string, payload: { displayName?: string; role?: AuthRole; disabled?: boolean; password?: string }) =>
+  patch<{ user: AuthUser }>(`/auth/users/${enc(id)}`, payload)
+export const deleteAuthUser = (id: string) => del<{ deleted: string }>(`/auth/users/${enc(id)}`)
 
 export const getSklandStatus = () => get<SklandStatus>('/agent/skland/status')
 export const getSklandSnapshot = () => get<{ available: boolean; snapshot: SklandSnapshot }>('/agent/skland/snapshot')

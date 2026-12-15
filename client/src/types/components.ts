@@ -215,21 +215,60 @@ export interface SklandSnapshot {
   profile?: SklandProfile | null; routine?: SklandRoutine | null; campaign?: SklandCampaign | null
   building?: SklandBuildingSummary | null; training?: SklandTraining | null; sanity?: SklandSanity | null
 }
+export type AuthRole = 'admin' | 'member'
+export interface AuthUser {
+  id: string
+  username: string
+  displayName: string
+  role: AuthRole
+  disabled: boolean
+  createdAt: string
+  updatedAt: string
+  lastLoginAt?: string
+  activeSessions?: number
+}
 export interface AuthStatus {
   initialized: boolean
   authenticated: boolean
+  user?: AuthUser | null
   username?: string
   currentSessionId?: string
+  csrfToken?: string
 }
 export interface AuthSessionInfo {
   id: string
+  userId?: string
   username: string
   device: string
   remoteAddr?: string
+  rememberMe?: boolean
   createdAt: string
   lastUsedAt: string
   expiresAt: string
   current: boolean
+}
+export interface AuthPATInfo {
+  id: string
+  name: string
+  prefix: string
+  createdAt: string
+  lastUsedAt?: string
+  expiresAt?: string
+}
+export interface AuthPATIssued {
+  token: string
+  info: AuthPATInfo
+}
+export interface AuthAuditEvent {
+  id: string
+  userId?: string
+  username?: string
+  action: string
+  device?: string
+  remoteAddr?: string
+  success: boolean
+  detail?: string
+  timestamp: string
 }
 export interface SklandAccountSummary {
   id: string

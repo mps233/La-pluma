@@ -18,6 +18,7 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('../services/api', () => ({
   getAuthStatus: () => Promise.resolve({ success: true, data: { initialized: true, authenticated: true, username: 'doctor' } }),
+  setCsrfToken: () => undefined,
   maaApi: {
     getTaskStatus: apiMocks.getTaskStatus,
     getErrorMessage: (result?: { message?: string; error?: string }) => result?.message || result?.error || '未知错误',
@@ -79,6 +80,8 @@ describe('useBackendStatusMonitor', () => {
       checked: true,
       initialized: true,
       authenticated: true,
+      setupStep: null,
+      user: { id: 'u1', username: 'doctor', displayName: '博士', role: 'admin', disabled: false, createdAt: '', updatedAt: '' },
       username: 'doctor',
       currentSessionId: 'test-session',
       pending: false,

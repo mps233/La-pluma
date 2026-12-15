@@ -7,9 +7,7 @@ import {
   LockKeyhole,
   Package,
   Plus,
-  Power,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
@@ -18,7 +16,7 @@ import { Button, Input, Select } from '@/components/common'
 import { ConfirmDialog, Modal } from '@/components/common/Modal'
 import SmoothCollapse from '@/components/common/SmoothCollapse'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
-import { useAuthStore, useSklandStore, useStatusStore } from '@/state'
+import { useSklandStore, useStatusStore } from '@/state'
 import type { SklandAccountSummary } from '@/types/components'
 import { formatDateTimeCompact, formatRemainingDuration } from '@/utils/format'
 
@@ -66,8 +64,6 @@ export default function SklandAccountModal() {
   const selectUid = useSklandStore(s => s.selectUid)
   const removeAccount = useSklandStore(s => s.removeAccount)
   const clear = useSklandStore(s => s.clear)
-  const projectUsername = useAuthStore(s => s.username)
-  const projectLogout = useAuthStore(s => s.logout)
   const setGlobalMessage = useStatusStore(s => s.setMessage)
 
   const [method, setMethod] = useState<LoginMethod>('password')
@@ -78,7 +74,6 @@ export default function SklandAccountModal() {
   const [uid, setUid] = useState('')
   const [formMode, setFormMode] = useState<FormMode>('closed')
   const [removeTarget, setRemoveTarget] = useState<SklandAccountSummary | null>(null)
-  const [logoutProjectConfirm, setLogoutProjectConfirm] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
 
@@ -174,13 +169,6 @@ export default function SklandAccountModal() {
       setFormMode('closed')
       setGlobalMessage(`已解绑森空岛账号 ${target.nickname || target.uid}`, 'info')
     }
-  }
-
-  const handleLogoutProject = async () => {
-    setLogoutProjectConfirm(false)
-    setOpen(false)
-    useSklandStore.getState().reset()
-    await projectLogout()
   }
 
   const sanity = status?.sanity
@@ -580,25 +568,6 @@ export default function SklandAccountModal() {
               </div>
             ) : null}
           </SmoothCollapse>
-
-          {/* Project account footer bar */}
-          {projectUsername && (
-            <div className="flex items-center justify-between gap-2 border-t border-[var(--app-border)] pt-3">
-              <div className="flex min-w-0 items-center gap-2 text-xs text-secondary">
-                <ShieldCheck size={14} className="shrink-0 text-tertiary" aria-hidden="true" />
-                <span className="truncate">当前 La Pluma 账号：{projectUsername}</span>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setLogoutProjectConfirm(true)}
-                icon={<Power size={13} aria-hidden="true" />}
-              >
-                退出项目
-              </Button>
-            </div>
-          )}
         </div>
       </Modal>
 
@@ -609,16 +578,6 @@ export default function SklandAccountModal() {
         title="解绑森空岛账号"
         message={`将移除「${removeTarget?.nickname || removeTarget?.uid || '该账号'}」在本机加密保存的凭据与快照缓存；已保存的养成队列不受影响。`}
         confirmText="确认解绑"
-        variant="danger"
-      />
-
-      <ConfirmDialog
-        isOpen={logoutProjectConfirm}
-        onClose={() => setLogoutProjectConfirm(false)}
-        onConfirm={() => void handleLogoutProject()}
-        title="退出 La Pluma"
-        message="将退出当前设备的项目登录状态并返回登录页；已绑定的森空岛账号不受影响。"
-        confirmText="退出登录"
         variant="danger"
       />
     </>
