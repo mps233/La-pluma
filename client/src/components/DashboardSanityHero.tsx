@@ -24,9 +24,7 @@ export function SanityHeroDial({ sanity }: { sanity: LiveSanityReading }) {
   return (
     <div className={`dashboard-flow-sanity-hero ${tone}`} title={recoveryTooltip}>
       <div className="dashboard-flow-sanity-reading">
-        <span className={`dashboard-flow-sanity-well ${tone}`} aria-hidden="true">
-          <FlaskConical className="h-3.5 w-3.5" strokeWidth={1.9} />
-        </span>
+        <FlaskConical className={`dashboard-flow-sanity-glyph ${tone}`} strokeWidth={1.85} aria-hidden="true" />
         <span className={`dashboard-flow-sanity-value ${tone}`}>{sanity.current}</span>
         <span className="dashboard-flow-sanity-max">/{sanity.max}</span>
       </div>
