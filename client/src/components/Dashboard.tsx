@@ -18,6 +18,7 @@ import {
 } from '@/components/motion'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
+import DashboardDoctorStrip from './DashboardDoctorStrip'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivitySubtitle } from '../utils/activitySummary'
@@ -456,6 +457,8 @@ export default function Dashboard() {
                           </div>
                         </div>
                       </div>
+
+                      <DashboardDoctorStrip />
 
                       <div className={`dashboard-flow-command ${heroTone}`}>
                         <div className="dashboard-flow-copy min-w-0">

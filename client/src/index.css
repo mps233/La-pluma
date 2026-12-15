@@ -458,6 +458,67 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-flow-status-dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--app-text-soft); }
   .dashboard-flow-status.is-running .dashboard-flow-status-dot { background: var(--app-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 14%, transparent); }
   .dashboard-flow-status.is-checking .dashboard-flow-status-dot { background: var(--app-info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-info) 13%, transparent); }
+  .dashboard-flow-doctor-wrap { padding: 0 1.25rem; }
+  .dashboard-flow-doctor { display: flex; flex-direction: column; gap: 0.5625rem; padding: 0.6875rem 0.875rem; border-radius: var(--app-radius-md); background: color-mix(in srgb, var(--app-surface-muted) 68%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 24%, transparent), inset 0 0 0 1px var(--app-border); transition: box-shadow var(--app-duration-base) var(--app-ease-standard), background var(--app-duration-base) var(--app-ease-standard); }
+  .dark .dashboard-flow-doctor { background: color-mix(in srgb, var(--app-surface-muted) 72%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 7%, transparent), inset 0 0 0 1px var(--app-border); }
+  .dashboard-flow-doctor.is-high { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-warning) 30%, var(--app-border)); }
+  .dashboard-flow-doctor.is-full { background: color-mix(in srgb, var(--app-danger) 7%, var(--app-surface-muted)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-danger) 32%, var(--app-border)); }
+  .dashboard-flow-doctor-main { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; }
+  .dashboard-flow-doctor-identity { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 0.625rem; border: 0; padding: 0; border-radius: var(--app-radius-sm); background: transparent; cursor: pointer; text-align: left; }
+  .dashboard-flow-doctor-identity:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; }
+  .dashboard-flow-doctor-avatar { position: relative; display: flex; width: 2.375rem; height: 2.375rem; flex: none; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--app-radius-md); background: var(--app-accent-soft); color: var(--app-accent-strong); box-shadow: inset 0 0 0 1px var(--app-border); }
+  .dashboard-flow-doctor-initial { font-size: 0.9375rem; font-weight: 700; line-height: 1; }
+  .dashboard-flow-doctor-badge { display: inline-flex; flex: none; align-items: center; gap: 0.1875rem; padding: 0.0625rem 0.4375rem; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-surface-solid) 76%, transparent); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); font-size: 0.65rem; font-weight: 600; line-height: 1.35; }
+  .dashboard-flow-doctor-badge.is-level { background: var(--app-accent-soft); color: var(--app-accent-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 24%, transparent); }
+  .dashboard-flow-doctor-badge.is-multi { color: var(--app-text); }
+  .dashboard-flow-doctor-sanity { display: flex; flex: none; align-items: center; gap: 0.5rem; }
+  .dashboard-flow-sanity-readout { text-align: right; line-height: 1.15; }
+  .dashboard-flow-sanity-icon { width: 0.875rem; height: 0.875rem; align-self: center; color: var(--app-accent-strong); }
+  .dashboard-flow-sanity-icon.is-high { color: var(--app-warning-text); }
+  .dashboard-flow-sanity-icon.is-full { color: var(--app-danger-text); }
+  .dashboard-flow-sanity-current { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.035em; color: var(--app-text); }
+  .dashboard-flow-sanity-current.is-high { color: var(--app-warning-text); }
+  .dashboard-flow-sanity-current.is-full { color: var(--app-danger-text); }
+  .dashboard-flow-sanity-max { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--app-text-soft); }
+  .dashboard-flow-sanity-hint { margin-top: 0.1875rem; font-size: 0.6875rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--app-text-muted); white-space: nowrap; }
+  .dashboard-flow-sanity-hint.is-high { color: var(--app-warning-text); }
+  .dashboard-flow-sanity-hint.is-full { color: var(--app-danger-text); font-weight: 600; }
+  .dashboard-flow-doctor-sync { display: inline-flex; width: 1.875rem; height: 1.875rem; flex: none; align-items: center; justify-content: center; border: 0; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-surface-solid) 78%, transparent); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); cursor: pointer; transition: color var(--app-duration-fast) var(--app-ease-standard), background var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-flow-doctor-sync:active:not(:disabled) { transform: scale(0.92); }
+  .dashboard-flow-doctor-sync:disabled { opacity: 0.5; cursor: not-allowed; }
+  .dashboard-flow-doctor-sync:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; }
+  .dashboard-flow-sanity-track { height: 0.3125rem; width: 100%; overflow: hidden; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-text) 9%, transparent); box-shadow: inset 0 1px 1.5px color-mix(in srgb, var(--la-navy-950) 10%, transparent); }
+  .dark .dashboard-flow-sanity-track { background: color-mix(in srgb, var(--la-slate-100) 10%, transparent); box-shadow: inset 0 1px 1.5px color-mix(in srgb, var(--la-shadow-dark) 40%, transparent); }
+  .dashboard-flow-sanity-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--app-accent) 78%, transparent) 0%, var(--app-accent) 100%); box-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--la-white) 42%, transparent); transition: width var(--app-duration-base) var(--app-ease-standard); }
+  .dashboard-flow-sanity-fill.is-high { background: linear-gradient(90deg, color-mix(in srgb, var(--app-warning) 78%, transparent) 0%, var(--app-warning) 100%); }
+  .dashboard-flow-sanity-fill.is-full { background: linear-gradient(90deg, color-mix(in srgb, var(--app-danger) 82%, transparent) 0%, var(--app-danger) 100%); }
+  .dashboard-flow-doctor-pulses { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  .dashboard-flow-pulse-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 0.25rem; padding: 0.125rem 0.5rem; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-surface-solid) 76%, transparent); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); font-size: 0.6875rem; font-weight: 500; line-height: 1.35; }
+  .dashboard-flow-pulse-chip strong { color: var(--app-text); font-weight: 600; }
+  .dashboard-flow-pulse-chip.is-done { background: color-mix(in srgb, var(--app-success) 10%, transparent); color: var(--app-success-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-success) 24%, transparent); }
+  .dashboard-flow-pulse-chip.is-done strong { color: var(--app-success-text); }
+  .dashboard-flow-pulse-chip.is-warn { background: color-mix(in srgb, var(--app-warning) 12%, transparent); color: var(--app-warning-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-warning) 26%, transparent); }
+  .dashboard-flow-pulse-chip.is-warn strong { color: var(--app-warning-text); }
+  .dashboard-flow-pulse-chip.is-accent { background: color-mix(in srgb, var(--app-accent) 11%, transparent); color: var(--app-accent-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 24%, transparent); }
+  .dashboard-flow-pulse-chip.is-accent strong { color: var(--app-accent-strong); }
+  .dashboard-flow-doctor-empty { display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.625rem; padding: 0.5rem 0.75rem; border: 0; border-radius: var(--app-radius-md); background: color-mix(in srgb, var(--app-surface-muted) 64%, transparent); box-shadow: inset 0 0 0 1px var(--app-border); cursor: pointer; transition: background var(--app-duration-fast) var(--app-ease-standard), box-shadow var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-flow-doctor-empty:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; }
+  .dashboard-flow-doctor-empty-icon { display: inline-flex; width: 1.75rem; height: 1.75rem; flex: none; align-items: center; justify-content: center; border-radius: var(--app-radius-sm); background: var(--app-accent-soft); color: var(--app-accent-strong); }
+  .dashboard-flow-doctor-empty-cta { display: inline-flex; flex: none; align-items: center; gap: 0.125rem; color: var(--app-accent-strong); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+  @media (hover: hover) {
+    .dashboard-flow-doctor-sync:hover:not(:disabled) { color: var(--app-text); background: var(--app-surface-solid); }
+    .dashboard-flow-doctor-empty:hover { background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent); box-shadow: inset 0 0 0 1px var(--app-border-strong); }
+  }
+  @container dashboard-flow (max-width: 26rem) {
+    .dashboard-flow-doctor-main { flex-wrap: wrap; gap: 0.5rem; }
+    .dashboard-flow-doctor-sanity { width: 100%; justify-content: space-between; padding-top: 0.375rem; border-top: 1px solid color-mix(in srgb, var(--app-border) 72%, transparent); }
+    .dashboard-flow-sanity-readout { text-align: left; }
+    .dashboard-flow-sanity-readout > div:first-child { justify-content: flex-start; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dashboard-flow-sanity-fill { transition: none; }
+    .dashboard-flow-doctor-sync:active:not(:disabled) { transform: none; }
+  }
   .dashboard-flow-command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1.25rem; padding: 1.05rem 1.25rem 1.25rem; --command-tint: var(--app-accent); }
   .dashboard-flow-command.is-running { --command-tint: var(--app-success); }
   .dashboard-flow-command.is-warning { --command-tint: var(--app-warning); }
@@ -2390,6 +2451,8 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-sidebar-footer { padding-top: 0.5rem; padding-bottom: 0.75rem; }
     .la-pluma-app .la-pluma-sidebar-item { min-height: 2.375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-metric { padding: 0.375rem 0.875rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor-wrap { padding: 0 1rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor { gap: 0.375rem; padding: 0.5rem 0.75rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command { min-height: 0; padding: 0.4375rem 1rem 0.5625rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-stages { padding: 0.3125rem 1rem; }
     .la-pluma-app .dashboard-page .dashboard-summary-header { min-height: 2.625rem; padding: 0.3125rem 1rem; }
@@ -2450,6 +2513,11 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-content .dashboard-preview-surface .scrcpy-preview-toolbar { padding-bottom: 0.375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-header,
     .la-pluma-app .dashboard-page .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header { min-height: 2.625rem; padding: 0.375rem 0.875rem 0.3125rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor-wrap { padding: 0 0.875rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor { gap: 0.3125rem; padding: 0.4375rem 0.6875rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor-avatar { width: 2rem; height: 2rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-sanity-current { font-size: 1.0625rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor-empty { min-height: 2.25rem; padding: 0.3125rem 0.625rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command { padding: 0.375rem 0.875rem 0.4375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title { font-size: 1.25rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-metrics { padding: 0.25rem 0.875rem; }
@@ -2486,6 +2554,9 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-app .dashboard-page .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header { min-height: 2.375rem; padding: 0.25rem 0.75rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-subtitle,
     .la-pluma-app .dashboard-page .dashboard-preview-subtitle { display: none; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor-wrap { padding: 0 0.75rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor { gap: 0.25rem; padding: 0.375rem 0.625rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-doctor-meta { display: none; }
     .la-pluma-app .dashboard-page .dashboard-flow-command { padding: 0.3125rem 0.75rem 0.375rem; gap: 0.375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title { font-size: 1.125rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-description { margin-top: 0.125rem; }
