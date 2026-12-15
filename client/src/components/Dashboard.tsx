@@ -704,7 +704,12 @@ export default function Dashboard() {
                             <div className="dashboard-bento-launch-top">
                               {openStageSummary.open.length > 0 ? (
                                 <div className="dashboard-bento-stages" aria-label="今日开放关卡">
-                                  <span className="dashboard-flow-rail-dot" aria-hidden="true" />
+                                  <div className="dashboard-bento-tile-head">
+                                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                                      <span className="dashboard-flow-rail-dot" aria-hidden="true" />
+                                      <span className="truncate text-xs font-medium text-secondary">今日开放</span>
+                                    </span>
+                                  </div>
                                   <div className="dashboard-bento-stage-pills">
                                     {openStageSummary.open.map(item => (
                                       <span
