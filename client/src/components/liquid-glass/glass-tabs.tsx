@@ -1,33 +1,68 @@
 'use client'
+
+// GlassTabs — a segmented control whose selection slides as a liquid glass lens.
+//
+//   const [view, setView] = useState('week')
+//   <GlassTabs
+//     aria-label="Range"
+//     value={view}
+//     onValueChange={setView}
+//     options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]}
+//   />
+//
+// Behaviour comes from UI SDK's segmented control: a radiogroup with one tab stop, arrow
+// keys that move the selection, and a hidden radio per option so `name` submits with a
+// form. Needs @ui-sdk/core and @ui-sdk/react. Colours come from the classes below:
+// change `highlightClassName` to recolour the lens. COPY VERBATIM. MIT.
+
 import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import type { ReactNode } from 'react'
+
 import { GlassLens } from './glass-lens'
+
 export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; 'aria-label'?: string }
+
 export type GlassTabsProps<T extends string> = {
   options: readonly GlassTabOption<T>[]
   value: T | null
   onValueChange: (value: T) => void
   'aria-label': string
+  /** Side by side (default) or stacked. */
+  orientation?: 'horizontal' | 'vertical'
+  /** Submits the selected value under this name with the form around it. */
   name?: string
   size?: 'sm' | 'md' | 'lg'
+  /** Classes of the selected (resting) pill; its background colour is the lens colour. */
   highlightClassName?: string
   className?: string
 }
+
 const sizes = {
   sm: 'h-7 px-3 text-xs gap-1.5 [&_svg]:size-3.5',
   md: 'h-8 px-3.5 text-[13px] gap-1.5 [&_svg]:size-4',
   lg: 'h-10 px-4 text-sm gap-2 [&_svg]:size-4',
 }
+
+// Outer corners concentric with the pill items (`item half-height + p-1`).
+const stacked = {
+  sm: 'rounded-[18px]',
+  md: 'rounded-[20px]',
+  lg: 'rounded-[24px]',
+}
+
 export function GlassTabs<T extends string>({
   options,
   value,
   onValueChange,
+  orientation = 'horizontal',
   name,
   size = 'md',
   highlightClassName = 'lg-tabs-highlight',
   className = '',
   ...aria
 }: GlassTabsProps<T>) {
+  const vertical = orientation === 'vertical'
+  const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? stacked[size] : 'rounded-full'
   return (
     <SegmentedControl<T>
       aria-label={aria['aria-label']}
@@ -35,11 +70,12 @@ export function GlassTabs<T extends string>({
       onValueChange={(next) => {
         if (next !== null) onValueChange(next)
       }}
+      orientation={orientation}
       name={name}
       data-glass-host=""
-      className={`lg-tabs-track relative isolate inline-flex items-center gap-1 rounded-full p-1 ${className}`}
+      className={`lg-tabs-track relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} p-1 ${className}`}
     >
-      <GlassLens value={value} />
+      <GlassLens value={value} orientation={orientation} />
       {options.map((o) => {
         const selected = o.value === value
         return (
@@ -68,4 +104,5 @@ export function GlassTabs<T extends string>({
     </SegmentedControl>
   )
 }
+
 export default GlassTabs
