@@ -1,15 +1,15 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Check, Clock3, FlaskConical, Sparkles } from '@/icons'
 import type { SklandStatus } from '@/types/components'
 import type { LiveSanityReading } from '@/utils/sklandSanity'
 import { formatRemainingDuration } from '@/utils/format'
 
-interface MiniGaugeItem {
+interface MiniMeterItem {
   key: string
   label: string
   value: string
   tooltip: string
-  ratio: number
+  percent: number
   tone: 'default' | 'done' | 'warn' | 'accent'
 }
 
@@ -31,27 +31,9 @@ function formatCompactDuration(secs: number): string {
   return `${Math.max(1, mins)}m`
 }
 
-function ringStyle(percent: number): CSSProperties {
-  const clamped = Math.max(0, Math.min(100, percent))
-  return { '--ring-pct': `${clamped.toFixed(1)}%` } as CSSProperties
-}
-
-function MiniProgressRing({ ratio, tone }: { ratio: number; tone: MiniGaugeItem['tone'] }) {
-  const done = tone === 'done'
-  return (
-    <span
-      className={`dashboard-flow-mini-ring is-${tone}`}
-      style={ringStyle(ratio * 100)}
-      aria-hidden="true"
-    >
-      <span className="dashboard-flow-ring-meter" />
-      {done ? <Check className="dashboard-flow-mini-ring-check" strokeWidth={2.5} /> : null}
-    </span>
-  )
-}
-
 export function SanityHeroDial({ sanity }: { sanity: LiveSanityReading }) {
   const tone = sanity.isFull ? 'is-full' : sanity.isHigh ? 'is-high' : ''
+  const clamped = Math.max(0, Math.min(100, sanity.percent))
   const recoveryShort = sanity.isFull
     ? '已满'
     : sanity.fullAtLabel || formatCompactDuration(sanity.remainSecs)
@@ -61,23 +43,9 @@ export function SanityHeroDial({ sanity }: { sanity: LiveSanityReading }) {
 
   return (
     <div className="dashboard-flow-sanity-hero">
-      <div
-        className={`dashboard-flow-sanity-dial ${tone}`}
-        style={ringStyle(sanity.percent)}
-        role="progressbar"
-        aria-label="当前理智"
-        aria-valuemin={0}
-        aria-valuemax={sanity.max}
-        aria-valuenow={sanity.current}
-        aria-valuetext={`${sanity.current}/${sanity.max}（${recoveryTooltip}）`}
-        title={recoveryTooltip}
-      >
-        <span className="dashboard-flow-ring-meter" aria-hidden="true" />
-        <FlaskConical className="dashboard-flow-sanity-dial-icon" strokeWidth={2} aria-hidden="true" />
-      </div>
-
-      <div className="min-w-0">
+      <div className="dashboard-flow-sanity-top">
         <div className="dashboard-flow-sanity-figure">
+          <FlaskConical className={`dashboard-flow-sanity-glyph ${tone}`} strokeWidth={2} aria-hidden="true" />
           <span className={`dashboard-flow-sanity-value ${tone}`}>{sanity.current}</span>
           <span className="dashboard-flow-sanity-slash" aria-hidden="true">/</span>
           <span className="dashboard-flow-sanity-max">{sanity.max}</span>
@@ -96,64 +64,75 @@ export function SanityHeroDial({ sanity }: { sanity: LiveSanityReading }) {
           ) : null}
         </div>
       </div>
+      <div
+        className="dashboard-flow-sanity-bar"
+        role="progressbar"
+        aria-label="当前理智"
+        aria-valuemin={0}
+        aria-valuemax={sanity.max}
+        aria-valuenow={sanity.current}
+        aria-valuetext={`${sanity.current}/${sanity.max}（${recoveryTooltip}）`}
+        title={recoveryTooltip}
+      >
+        <span
+          className={`dashboard-flow-sanity-bar-fill ${tone}`}
+          style={{ width: `${clamped}%` }}
+        />
+      </div>
     </div>
   )
 }
 
 export function DoctorGaugeStrip({ status }: { status: SklandStatus }) {
-  const gauges: MiniGaugeItem[] = []
+  const meters: MiniMeterItem[] = []
   const alerts: AlertBadgeItem[] = []
 
   if (status.routine && status.routine.dailyTotal > 0) {
     const cur = status.routine.dailyCurrent
     const max = status.routine.dailyTotal
-    const done = cur >= max
-    gauges.push({
+    meters.push({
       key: 'daily',
       label: '日常',
       value: `${cur}/${max}`,
       tooltip: `日常任务 ${cur}/${max}`,
-      ratio: cur / max,
-      tone: done ? 'done' : 'default',
+      percent: Math.min(100, Math.max(0, (cur / max) * 100)),
+      tone: cur >= max ? 'done' : 'default',
     })
   }
   if (status.routine && status.routine.weeklyTotal > 0) {
     const cur = status.routine.weeklyCurrent
     const max = status.routine.weeklyTotal
-    const done = cur >= max
-    gauges.push({
+    meters.push({
       key: 'weekly',
       label: '周常',
       value: `${cur}/${max}`,
       tooltip: `周常任务 ${cur}/${max}`,
-      ratio: cur / max,
-      tone: done ? 'done' : 'default',
+      percent: Math.min(100, Math.max(0, (cur / max) * 100)),
+      tone: cur >= max ? 'done' : 'default',
     })
   }
   if (status.campaign && status.campaign.total > 0) {
     const cur = status.campaign.current
     const max = status.campaign.total
-    const done = cur >= max
-    gauges.push({
+    meters.push({
       key: 'campaign',
       label: '剿灭',
       value: `${cur}`,
       tooltip: `本周剿灭 ${cur}/${max}`,
-      ratio: cur / max,
-      tone: done ? 'done' : 'default',
+      percent: Math.min(100, Math.max(0, (cur / max) * 100)),
+      tone: cur >= max ? 'done' : 'default',
     })
   }
   if (status.building && status.building.laborMax > 0) {
     const cur = status.building.laborCurrent
     const max = status.building.laborMax
-    const full = cur >= max
-    gauges.push({
+    meters.push({
       key: 'labor',
       label: '无人机',
       value: `${cur}/${max}`,
       tooltip: `基建无人机 ${cur}/${max}`,
-      ratio: cur / max,
-      tone: full ? 'warn' : 'default',
+      percent: Math.min(100, Math.max(0, (cur / max) * 100)),
+      tone: cur >= max ? 'warn' : 'default',
     })
   }
 
@@ -187,26 +166,35 @@ export function DoctorGaugeStrip({ status }: { status: SklandStatus }) {
     })
   }
 
-  if (gauges.length === 0 && alerts.length === 0) return null
+  if (meters.length === 0 && alerts.length === 0) return null
 
   return (
-    <div className="dashboard-flow-gauges" aria-label="罗德岛实时概览">
-      {gauges.map(item => (
-        <div key={item.key} className="dashboard-flow-gauge-item" title={item.tooltip}>
-          <MiniProgressRing ratio={item.ratio} tone={item.tone} />
-          <div className="dashboard-flow-gauge-copy">
-            <span className={`dashboard-flow-gauge-val tabular-nums is-${item.tone}`}>{item.value}</span>
-            <span className="dashboard-flow-gauge-label">{item.label}</span>
+    <div className="dashboard-flow-meters" aria-label="罗德岛实时概览">
+      {meters.map(item => (
+        <div key={item.key} className="dashboard-flow-meter-item" title={item.tooltip}>
+          <div className="dashboard-flow-meter-head">
+            <span className="dashboard-flow-meter-label">{item.label}</span>
+            <span className={`dashboard-flow-meter-val tabular-nums is-${item.tone}`}>{item.value}</span>
+          </div>
+          <div className="dashboard-flow-meter-track" aria-hidden="true">
+            <span
+              className={`dashboard-flow-meter-fill is-${item.tone}`}
+              style={{ width: `${item.percent}%` }}
+            />
           </div>
         </div>
       ))}
-      {alerts.map(item => (
-        <div key={item.key} className={`dashboard-flow-alert-item is-${item.tone}`} title={item.tooltip}>
-          {item.icon ?? <span className="dashboard-flow-alert-dot" aria-hidden="true" />}
-          <span className="dashboard-flow-alert-label">{item.label}</span>
-          <strong className="dashboard-flow-alert-val tabular-nums">{item.value}</strong>
+      {alerts.length > 0 && (
+        <div className="dashboard-flow-alert-group">
+          {alerts.map(item => (
+            <div key={item.key} className={`dashboard-flow-alert-item is-${item.tone}`} title={item.tooltip}>
+              {item.icon ?? <span className="dashboard-flow-alert-dot" aria-hidden="true" />}
+              <span className="dashboard-flow-alert-label">{item.label}</span>
+              <strong className="dashboard-flow-alert-val tabular-nums">{item.value}</strong>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   )
 }
