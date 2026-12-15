@@ -506,19 +506,6 @@ export default function Dashboard() {
                 <div className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`} aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}>
                   <Card smoothCorners padding="none" className="dashboard-flow-card">
                     <div className={`dashboard-flow-hero ${heroTone}`}>
-                      {showDoctorAvatar && doctorAvatarCharId && (
-                        <div className="dashboard-flow-aura" aria-hidden="true">
-                          <img
-                            src={getOperatorAvatarUrl(doctorAvatarCharId)}
-                            alt=""
-                            width={180}
-                            height={180}
-                            decoding="async"
-                            className="dashboard-flow-aura-img"
-                          />
-                        </div>
-                      )}
-
                       <div className="dashboard-flow-header">
                         {sklandConfigured ? (
                           <button
@@ -532,8 +519,8 @@ export default function Dashboard() {
                                 <img
                                   src={getOperatorAvatarUrl(doctorAvatarCharId)}
                                   alt=""
-                                  width={48}
-                                  height={48}
+                                  width={40}
+                                  height={40}
                                   decoding="async"
                                   className="h-full w-full object-cover"
                                   onError={() => setFailedDoctorAvatarId(doctorAvatarCharId)}
@@ -543,7 +530,7 @@ export default function Dashboard() {
                               )}
                             </span>
                             <span className="min-w-0 flex-1 text-left">
-                              <span className="flex items-baseline gap-2">
+                              <span className="flex items-baseline gap-1.5">
                                 <h2 className="dashboard-flow-title truncate text-primary">{doctorName}</h2>
                                 {doctorLevel ? (
                                   <span className="dashboard-flow-doctor-lv tabular-nums">Lv.{doctorLevel}</span>
@@ -603,12 +590,18 @@ export default function Dashboard() {
                           </div>
                         </div>
                       </div>
+                    </div>
 
-                      <div className={`dashboard-flow-command ${heroTone}`}>
+                    <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
+                      <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>
+                        <span className="dashboard-flow-message-dot" aria-hidden="true" /><span className="min-w-0 flex-1">{quickStartMessage}</span>
+                      </div>
+                    </SpringPresence>
+
+                    <div className="dashboard-flow-twin">
+                      <div className={`dashboard-flow-twin-cell dashboard-flow-command ${heroTone}`}>
                         {showSanityHero && liveSanity ? (
-                          <div className="dashboard-flow-copy is-sanity-hero min-w-0">
-                            <SanityHeroDial sanity={liveSanity} />
-                          </div>
+                          <SanityHeroDial sanity={liveSanity} />
                         ) : (
                           <div className="dashboard-flow-copy min-w-0">
                             {flowContextLabel && (
@@ -616,7 +609,7 @@ export default function Dashboard() {
                                 <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
                               </div>
                             )}
-                            <div className="app-hero-title truncate text-[1.75rem] font-bold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
+                            <div className="app-hero-title truncate text-[1.5rem] font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
                             {flowDesc && (
                               <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
                                 <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
@@ -630,101 +623,115 @@ export default function Dashboard() {
                                 <FlaskConical className={`h-3.5 w-3.5 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
                                 <span className="tabular-nums font-semibold text-primary">{liveSanity.current}/{liveSanity.max}</span>
                                 <span className="text-tertiary" aria-hidden="true">·</span>
-                                <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已回满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
+                                <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
                               </div>
                             )}
                           </div>
                         )}
                       </div>
-                    </div>
 
-                    <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
-                      <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>
-                        <span className="dashboard-flow-message-dot" aria-hidden="true" /><span className="min-w-0 flex-1">{quickStartMessage}</span>
-                      </div>
-                    </SpringPresence>
-
-                    <div className="dashboard-flow-metrics">
-                      <SpringReflow className="dashboard-flow-metric" data-flow-metric="activity" layoutDependency={reflowKey}>
-                        <div className="dashboard-flow-metric-head">
+                      <SpringReflow className="dashboard-flow-twin-cell dashboard-flow-metric" data-flow-metric="activity" layoutDependency={reflowKey}>
+                        <div className="dashboard-flow-tile-head">
                           <div className="flex min-w-0 items-center gap-1.5">
-                            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-tertiary" strokeWidth={1.9} />
-                            <span className="truncate text-[11.5px] font-medium text-secondary">{activityMetric.label}</span>
+                            <CalendarDays className="h-4 w-4 shrink-0 text-[var(--app-accent-strong)]" strokeWidth={1.9} aria-hidden="true" />
+                            <span className="truncate text-xs font-medium text-secondary">{activityMetric.label}</span>
                           </div>
-                          {activitySummary.available ? (
-                            <button
-                              type="button"
-                              onClick={prepareCurrentActivity}
-                              disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
-                              aria-busy={activityPreflightLoading || undefined}
-                              aria-label={activityCompleted ? '重新准备当前活动' : '开打当前活动'}
-                              title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
-                              className={`dashboard-flow-metric-action ${activityCompleted ? 'is-completed' : ''}`}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <TruncatedText as="span" className="dashboard-flow-tile-meta tabular-nums" tooltip={activityMetric.sub}>{activityMetric.sub}</TruncatedText>
+                            {activitySummary.available ? (
+                              <button
+                                type="button"
+                                onClick={prepareCurrentActivity}
+                                disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                                aria-busy={activityPreflightLoading || undefined}
+                                aria-label={activityCompleted ? '重新准备当前活动' : '开打当前活动'}
+                                title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
+                                className={`dashboard-flow-metric-action ${activityCompleted ? 'is-completed' : ''}`}
+                              >
+                                {activityPreflightLoading ? (
+                                  <ActivityIndicator size="sm" />
+                                ) : activityCompleted ? (
+                                  <>
+                                    <CheckCircle2 className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                    <span>已通关</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>开打</span>
+                                    <ChevronRight className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
+                                  </>
+                                )}
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <TruncatedText as="div" className="dashboard-flow-activity-title text-primary" tooltip={activityMetric.value}>{activityMetric.value}</TruncatedText>
+
+                        {activityMetric.progress ? (
+                          <div className="dashboard-flow-meter">
+                            <div
+                              className="dashboard-flow-meter-track"
+                              role="progressbar"
+                              aria-label={activityMetric.progress.label}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(activityMetric.progress.percent)}
+                              aria-valuetext={activityMetric.progress.valueText}
                             >
-                              {activityPreflightLoading ? (
-                                <ActivityIndicator size="sm" />
-                              ) : activityCompleted ? (
-                                <>
-                                  <CheckCircle2 className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                                  <span>已通关</span>
-                                </>
-                              ) : (
-                                <>
-                                  <span>开打</span>
-                                  <ChevronRight className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
-                                </>
-                              )}
-                            </button>
-                          ) : null}
-                        </div>
-                        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                          <TruncatedText as="div" className="dashboard-flow-metric-value min-w-0 tabular-nums text-primary" tooltip={activityMetric.value}>{activityMetric.value}</TruncatedText>
-                          <TruncatedText as="div" className="shrink-0 text-xs tabular-nums text-secondary" tooltip={activityMetric.sub}>{activityMetric.sub}</TruncatedText>
-                        </div>
-                        {activityMetric.progress && (
-                          <div className="dashboard-flow-metric-progress">
-                            {activityMetric.progress.value && <span className="dashboard-flow-metric-progress-value">{activityMetric.progress.value}</span>}
-                            <div className="dashboard-flow-metric-progress-track" role="progressbar" aria-label={activityMetric.progress.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(activityMetric.progress.percent)} aria-valuetext={activityMetric.progress.valueText}>
-                              <span style={{ width: `${activityMetric.progress.percent}%` }} />
+                              <div className="dashboard-flow-meter-ticks" aria-hidden="true">
+                                <span />
+                                <span />
+                                <span />
+                              </div>
+                              <div
+                                className="dashboard-flow-meter-fill"
+                                style={{ width: `${Math.max(0, Math.min(100, activityMetric.progress.percent)).toFixed(1)}%` }}
+                              />
                             </div>
+                          </div>
+                        ) : (
+                          <div className="dashboard-flow-meter is-muted" aria-hidden="true">
+                            <div className="dashboard-flow-meter-track" />
                           </div>
                         )}
                       </SpringReflow>
-
-                      <SpringPresence show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-metric min-w-0" presenceKey="dashboard-metric-stages">
-                        <div className="dashboard-flow-metric-head">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <span className="dashboard-flow-rail-dot" aria-hidden="true" />
-                            <span className="truncate text-[11.5px] font-medium text-secondary">今日开放</span>
-                          </div>
-                          {openStageSummary.open.length > 0 && (
-                            <span className="text-[11px] font-medium tabular-nums text-tertiary">{openStageSummary.open.length}</span>
-                          )}
-                        </div>
-                        <div className="dashboard-flow-stage-pills">
-                          {openStageSummary.open.length > 0
-                            ? openStageSummary.open.map(item => (
-                              <span
-                                key={item.stage}
-                                className="dashboard-flow-stage-pill"
-                                title={`${item.stage} · ${item.name}`}
-                              >
-                                <strong className="tabular-nums">{item.stage}</strong>
-                                <span className="dashboard-flow-stage-name">{item.name}</span>
-                              </span>
-                            ))
-                            : <span className="text-xs text-tertiary">暂无开放关卡</span>}
-                        </div>
-                      </SpringPresence>
                     </div>
+
+                    <SpringPresence show={isWideViewport && openStageSummary.open.length > 0} preset="collapse" spring="collapse" presenceKey="dashboard-flow-stages">
+                      <div className="dashboard-flow-stages">
+                        <span className="dashboard-flow-stages-label">
+                          <span className="dashboard-flow-rail-dot" aria-hidden="true" />
+                          <span>今日开放</span>
+                        </span>
+                        <div className="dashboard-flow-stage-pills">
+                          {openStageSummary.open.map(item => (
+                            <span
+                              key={item.stage}
+                              className="dashboard-flow-stage-pill"
+                              title={`${item.stage} · ${item.name}`}
+                            >
+                              <strong className="tabular-nums">{item.stage}</strong>
+                              <span className="dashboard-flow-stage-name">{item.name}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </SpringPresence>
 
                     <div className="dashboard-flow-footer mt-auto shrink-0">
                       <SpringPresence show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-dock-links" presenceKey="dashboard-flow-shortcuts">
                         <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
                           {([{ label: '自动化', tab: 'automation', Icon: Bot }, { label: '作业', tab: 'combat', Icon: Swords }, { label: '养成', tab: 'training', Icon: Target }] as const).map(({ label, tab, Icon }) => (
-                            <button key={tab} type="button" onClick={() => setActiveTab(tab)} className="dashboard-flow-shortcut" aria-label={`打开${label}`}>
-                              <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                              <span className="truncate">{label}</span>
+                            <button
+                              key={tab}
+                              type="button"
+                              onClick={() => setActiveTab(tab)}
+                              className="dashboard-flow-shortcut-btn"
+                              aria-label={`打开${label}`}
+                              title={label}
+                            >
+                              <Icon className="h-4 w-4" strokeWidth={1.85} aria-hidden="true" />
                             </button>
                           ))}
                         </div>
