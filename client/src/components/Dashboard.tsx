@@ -468,11 +468,12 @@ export default function Dashboard() {
     percent: (stageProg.completed / stageProg.total) * 100, value: stageProg.completed < stageProg.total ? `${stageProg.completed}/${stageProg.total}` : undefined,
   } : undefined)
 
-  const metrics = [
-    { id: 'activity', label: '当前活动', value: activitySummary.available ? (activitySummary.name || activitySummary.code || '进行中') : '暂无活动', sub: keepNumberWithUnit(formatActivitySubtitle(activitySummary)), Icon: CalendarDays, progress: activityProgress },
-    { id: 'training', label: '养成目标', value: keepNumberWithUnit(`${trainingSummary.count} 项`), sub: trainingSummary.topNames.length > 0 ? trainingSummary.topNames.join('、') : '尚未添加目标', Icon: Target, progress: undefined },
-    { id: 'drops', label: '今日掉落', value: keepNumberWithUnit(`${dropSummary.count} 条`), sub: dropSummary.recent[0]?.items || '暂无记录', Icon: PackageOpen, progress: undefined },
-  ] as const
+  const activityMetric = {
+    label: '当前活动',
+    value: activitySummary.available ? (activitySummary.name || activitySummary.code || '进行中') : '暂无活动',
+    sub: keepNumberWithUnit(formatActivitySubtitle(activitySummary)),
+    progress: activityProgress,
+  }
 
   const dashboardContent = (
     <SpringLayoutGroup id="dashboard-workspace">
@@ -505,6 +506,19 @@ export default function Dashboard() {
                 <div className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`} aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}>
                   <Card smoothCorners padding="none" className="dashboard-flow-card">
                     <div className={`dashboard-flow-hero ${heroTone}`}>
+                      {showDoctorAvatar && doctorAvatarCharId && (
+                        <div className="dashboard-flow-aura" aria-hidden="true">
+                          <img
+                            src={getOperatorAvatarUrl(doctorAvatarCharId)}
+                            alt=""
+                            width={180}
+                            height={180}
+                            decoding="async"
+                            className="dashboard-flow-aura-img"
+                          />
+                        </div>
+                      )}
+
                       <div className="dashboard-flow-header">
                         {sklandConfigured ? (
                           <button
@@ -518,8 +532,8 @@ export default function Dashboard() {
                                 <img
                                   src={getOperatorAvatarUrl(doctorAvatarCharId)}
                                   alt=""
-                                  width={40}
-                                  height={40}
+                                  width={48}
+                                  height={48}
                                   decoding="async"
                                   className="h-full w-full object-cover"
                                   onError={() => setFailedDoctorAvatarId(doctorAvatarCharId)}
@@ -529,7 +543,7 @@ export default function Dashboard() {
                               )}
                             </span>
                             <span className="min-w-0 flex-1 text-left">
-                              <span className="flex items-baseline gap-1.5">
+                              <span className="flex items-baseline gap-2">
                                 <h2 className="dashboard-flow-title truncate text-primary">{doctorName}</h2>
                                 {doctorLevel ? (
                                   <span className="dashboard-flow-doctor-lv tabular-nums">Lv.{doctorLevel}</span>
@@ -613,43 +627,14 @@ export default function Dashboard() {
                             )}
                             {sklandConfigured && liveSanity && (
                               <div className="dashboard-flow-inline-sanity">
-                                <FlaskConical className={`h-3 w-3 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
+                                <FlaskConical className={`h-3.5 w-3.5 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
                                 <span className="tabular-nums font-semibold text-primary">{liveSanity.current}/{liveSanity.max}</span>
                                 <span className="text-tertiary" aria-hidden="true">·</span>
-                                <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
+                                <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已回满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
                               </div>
                             )}
                           </div>
                         )}
-                        <div className="dashboard-flow-actions">
-                          <SpringPresence show={activitySummary.available && isWideViewport} preset="scaleFade" spring="snappy" className="flex min-w-0" presenceKey="dashboard-activity-action">
-                            <GlassButton
-                              ref={activityBtnRef}
-                              onClick={prepareCurrentActivity} size="md" material="tinted" style={{ height: 44 }}
-                              disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
-                              aria-busy={activityPreflightLoading || undefined} data-status-key={activityPreflightLoading ? 'running' : 'ready'}
-                              className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button justify-center whitespace-nowrap bg-[var(--app-surface-muted)] text-[var(--app-text)] ${activityCompleted ? 'is-completed' : ''}`}
-                              title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
-                              aria-label={activityCompleted ? '重新执行当前活动' : '打当前活动'} iconPosition="start"
-                              icon={activityPreflightLoading ? undefined : activityCompleted ? <CheckCircle2 className="h-4 w-4" strokeWidth={2} /> : <Target className="h-4 w-4" strokeWidth={2} />}
-                            >
-                              {activityPreflightLoading ? (
-                                <span className="inline-flex items-center justify-center"><ActivityIndicator size="sm" /><span className="sr-only">准备中</span></span>
-                              ) : activityCompleted ? (<><span className="dashboard-flow-activity-completed-label">活动已通关</span><span className="dashboard-flow-activity-run-label">打当前活动</span></>) : '打当前活动'}
-                            </GlassButton>
-                          </SpringPresence>
-                          <GlassActionButton
-                            onAction={async () => { if (!await runTodayFlow()) throw new Error('今日流程未启动') }}
-                            onActionError={() => {}} material="tinted" size="md"
-                            style={{ height: 44, paddingLeft: 10, paddingRight: 65, backgroundColor: 'var(--app-accent-action)', color: 'var(--app-on-accent)' }}
-                            disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
-                            data-status-key={quickStartLoading ? 'starting' : flowIsRunning ? 'running' : 'ready'}
-                            className="dashboard-flow-primary-action dashboard-flow-action-button justify-center whitespace-nowrap"
-                            title={flowIsRunning ? '今日流程正在运行' : '立即执行今日流程'} pendingLabel="启动中" successLabel="已启动" resetAfter={2400}
-                          >
-                            {flowIsRunning ? '正在运行' : '开始今日流程'}
-                          </GlassActionButton>
-                        </div>
                       </div>
                     </div>
 
@@ -660,92 +645,121 @@ export default function Dashboard() {
                     </SpringPresence>
 
                     <div className="dashboard-flow-metrics">
-                      {metrics.map(({ id, label, value, sub, Icon, progress }) => {
-                        const metricBody = (
-                          <>
-                            <div className="dashboard-flow-metric-head">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <Icon className="h-3.5 w-3.5 shrink-0 text-tertiary" strokeWidth={1.9} />
-                                <span className="truncate text-[11.5px] font-medium text-secondary">{label}</span>
-                              </div>
-                              {id === 'activity' && activitySummary.available && (
-                                <button
-                                  type="button"
-                                  onClick={prepareCurrentActivity}
-                                  disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
-                                  aria-busy={activityPreflightLoading || undefined}
-                                  aria-label={activityCompleted ? '重新准备当前活动' : '开打当前活动'}
-                                  title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
-                                  className={`dashboard-flow-metric-action ${activityCompleted ? 'is-completed' : ''}`}
-                                >
-                                  {activityPreflightLoading ? (
-                                    <ActivityIndicator size="sm" />
-                                  ) : activityCompleted ? (
-                                    <>
-                                      <CheckCircle2 className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                                      <span>已通关</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span>开打</span>
-                                      <ChevronRight className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
-                                    </>
-                                  )}
-                                </button>
+                      <SpringReflow className="dashboard-flow-metric" data-flow-metric="activity" layoutDependency={reflowKey}>
+                        <div className="dashboard-flow-metric-head">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-tertiary" strokeWidth={1.9} />
+                            <span className="truncate text-[11.5px] font-medium text-secondary">{activityMetric.label}</span>
+                          </div>
+                          {activitySummary.available ? (
+                            <button
+                              type="button"
+                              onClick={prepareCurrentActivity}
+                              disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                              aria-busy={activityPreflightLoading || undefined}
+                              aria-label={activityCompleted ? '重新准备当前活动' : '开打当前活动'}
+                              title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
+                              className={`dashboard-flow-metric-action ${activityCompleted ? 'is-completed' : ''}`}
+                            >
+                              {activityPreflightLoading ? (
+                                <ActivityIndicator size="sm" />
+                              ) : activityCompleted ? (
+                                <>
+                                  <CheckCircle2 className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                  <span>已通关</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>开打</span>
+                                  <ChevronRight className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
+                                </>
                               )}
+                            </button>
+                          ) : null}
+                        </div>
+                        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                          <TruncatedText as="div" className="dashboard-flow-metric-value min-w-0 tabular-nums text-primary" tooltip={activityMetric.value}>{activityMetric.value}</TruncatedText>
+                          <TruncatedText as="div" className="shrink-0 text-xs tabular-nums text-secondary" tooltip={activityMetric.sub}>{activityMetric.sub}</TruncatedText>
+                        </div>
+                        {activityMetric.progress && (
+                          <div className="dashboard-flow-metric-progress">
+                            {activityMetric.progress.value && <span className="dashboard-flow-metric-progress-value">{activityMetric.progress.value}</span>}
+                            <div className="dashboard-flow-metric-progress-track" role="progressbar" aria-label={activityMetric.progress.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(activityMetric.progress.percent)} aria-valuetext={activityMetric.progress.valueText}>
+                              <span style={{ width: `${activityMetric.progress.percent}%` }} />
                             </div>
-                            <TruncatedText as="div" className="dashboard-flow-metric-value mt-2 tabular-nums text-primary" tooltip={value}>{value}</TruncatedText>
-                            <TruncatedText as="div" className="mt-1 text-xs text-secondary" tooltip={sub}>{sub}</TruncatedText>
-                            {progress && (
-                              <div className="dashboard-flow-metric-progress">
-                                {progress.value && <span className="dashboard-flow-metric-progress-value">{progress.value}</span>}
-                                <div className="dashboard-flow-metric-progress-track" role="progressbar" aria-label={progress.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.percent)} aria-valuetext={progress.valueText}>
-                                  <span style={{ width: `${progress.percent}%` }} />
-                                </div>
-                              </div>
-                            )}
-                          </>
-                        )
-                        if (id === 'drops') {
-                          return (
-                            <SpringPresence key={label} show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-metric min-w-0" presenceKey="dashboard-metric-drops">
-                              {metricBody}
-                            </SpringPresence>
-                          )
-                        }
-                        return (
-                          <SpringReflow key={label} className="dashboard-flow-metric" data-flow-metric={id} layoutDependency={reflowKey}>
-                            {metricBody}
-                          </SpringReflow>
-                        )
-                      })}
+                          </div>
+                        )}
+                      </SpringReflow>
+
+                      <SpringPresence show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-metric min-w-0" presenceKey="dashboard-metric-stages">
+                        <div className="dashboard-flow-metric-head">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="dashboard-flow-rail-dot" aria-hidden="true" />
+                            <span className="truncate text-[11.5px] font-medium text-secondary">今日开放</span>
+                          </div>
+                          {openStageSummary.open.length > 0 && (
+                            <span className="text-[11px] font-medium tabular-nums text-tertiary">{openStageSummary.open.length}</span>
+                          )}
+                        </div>
+                        <div className="dashboard-flow-stage-pills">
+                          {openStageSummary.open.length > 0
+                            ? openStageSummary.open.map(item => (
+                              <span
+                                key={item.stage}
+                                className="dashboard-flow-stage-pill"
+                                title={`${item.stage} · ${item.name}`}
+                              >
+                                <strong className="tabular-nums">{item.stage}</strong>
+                                <span className="dashboard-flow-stage-name">{item.name}</span>
+                              </span>
+                            ))
+                            : <span className="text-xs text-tertiary">暂无开放关卡</span>}
+                        </div>
+                      </SpringPresence>
                     </div>
 
-                    <SpringPresence show={isWideViewport} preset="collapse" spring="collapse" presenceKey="dashboard-flow-stages">
-                      <div className="dashboard-flow-stages">
-                        <div className="flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-2"><span className="dashboard-flow-rail-dot" /><span className="text-xs font-semibold text-primary">今日开放关卡</span></div>
-                          <span className="text-[11px] text-secondary">{keepNumberWithUnit(`${openStageSummary.open.length} 个日常本`)}</span>
+                    <div className="dashboard-flow-footer mt-auto shrink-0">
+                      <SpringPresence show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-dock-links" presenceKey="dashboard-flow-shortcuts">
+                        <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
+                          {([{ label: '自动化', tab: 'automation', Icon: Bot }, { label: '作业', tab: 'combat', Icon: Swords }, { label: '养成', tab: 'training', Icon: Target }] as const).map(({ label, tab, Icon }) => (
+                            <button key={tab} type="button" onClick={() => setActiveTab(tab)} className="dashboard-flow-shortcut" aria-label={`打开${label}`}>
+                              <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                              <span className="truncate">{label}</span>
+                            </button>
+                          ))}
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {openStageSummary.open.length > 0
-                            ? openStageSummary.open.map(item => <span key={item.stage} className="surface-soft rounded-lg px-2.5 py-1 text-xs font-medium text-primary">{item.stage} · {item.name}</span>)
-                            : <span className="rounded-lg px-2.5 py-1 surface-soft text-secondary text-xs">等待开放关卡数据</span>}
-                        </div>
-                      </div>
-                    </SpringPresence>
+                      </SpringPresence>
 
-                    <SpringPresence show={isWideViewport} preset="collapse" spring="collapse" className="mt-auto shrink-0" presenceKey="dashboard-flow-shortcuts">
-                      <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
-                        {([{ label: '自动化', tab: 'automation', Icon: Bot }, { label: '作业', tab: 'combat', Icon: Swords }, { label: '养成', tab: 'training', Icon: Target }] as const).map(({ label, tab, Icon }) => (
-                          <button key={tab} type="button" onClick={() => setActiveTab(tab)} className="dashboard-flow-shortcut" aria-label={`打开${label}`}>
-                            <span className="dashboard-flow-shortcut-icon" aria-hidden="true"><Icon className="h-3.5 w-3.5" strokeWidth={1.8} /></span>
-                            <span className="truncate">{label}</span>
-                            <ChevronRight className="dashboard-flow-shortcut-arrow" aria-hidden="true" />
-                          </button>
-                        ))}
+                      <div className="dashboard-flow-actions">
+                        <SpringPresence show={activitySummary.available && isWideViewport} preset="scaleFade" spring="snappy" className="flex min-w-0" presenceKey="dashboard-activity-action">
+                          <GlassButton
+                            ref={activityBtnRef}
+                            onClick={prepareCurrentActivity} size="md" material="tinted" style={{ height: 42 }}
+                            disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                            aria-busy={activityPreflightLoading || undefined} data-status-key={activityPreflightLoading ? 'running' : 'ready'}
+                            className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button justify-center whitespace-nowrap bg-[var(--app-surface-muted)] text-[var(--app-text)] ${activityCompleted ? 'is-completed' : ''}`}
+                            title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
+                            aria-label={activityCompleted ? '重新执行当前活动' : '打当前活动'} iconPosition="start"
+                            icon={activityPreflightLoading ? undefined : activityCompleted ? <CheckCircle2 className="h-4 w-4" strokeWidth={2} /> : <Target className="h-4 w-4" strokeWidth={2} />}
+                          >
+                            {activityPreflightLoading ? (
+                              <span className="inline-flex items-center justify-center"><ActivityIndicator size="sm" /><span className="sr-only">准备中</span></span>
+                            ) : activityCompleted ? (<><span className="dashboard-flow-activity-completed-label">活动已通关</span><span className="dashboard-flow-activity-run-label">打当前活动</span></>) : '打当前活动'}
+                          </GlassButton>
+                        </SpringPresence>
+                        <GlassActionButton
+                          onAction={async () => { if (!await runTodayFlow()) throw new Error('今日流程未启动') }}
+                          onActionError={() => {}} material="tinted" size="md"
+                          style={{ height: 42, paddingLeft: 10, paddingRight: 65, backgroundColor: 'var(--app-accent-action)', color: 'var(--app-on-accent)' }}
+                          disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
+                          data-status-key={quickStartLoading ? 'starting' : flowIsRunning ? 'running' : 'ready'}
+                          className="dashboard-flow-primary-action dashboard-flow-action-button justify-center whitespace-nowrap"
+                          title={flowIsRunning ? '今日流程正在运行' : '立即执行今日流程'} pendingLabel="启动中" successLabel="已启动" resetAfter={2400}
+                        >
+                          {flowIsRunning ? '正在运行' : '开始今日流程'}
+                        </GlassActionButton>
                       </div>
-                    </SpringPresence>
+                    </div>
                   </Card>
                 </div>
               </SpringCard>
