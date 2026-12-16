@@ -658,11 +658,17 @@ export default function Dashboard() {
                           )}
                           <div className="dashboard-bento-tile-inner">
                             <div className="dashboard-bento-tile-head">
-                              <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <span className="inline-flex shrink-0 items-center gap-1.5">
                                 <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent-strong)]" strokeWidth={1.9} aria-hidden="true" />
-                                <span className="dashboard-bento-activity-label truncate text-xs font-medium text-secondary">{activityMetric.label}</span>
+                                <span className="dashboard-bento-activity-label whitespace-nowrap text-xs font-medium text-secondary">{activityMetric.label}</span>
                               </span>
-                              <TruncatedText as="span" className="dashboard-bento-tile-meta tabular-nums" tooltip={activityMetric.sub}>{activityMetric.sub}</TruncatedText>
+                              <TruncatedText
+                                as="span"
+                                className="dashboard-bento-tile-meta min-w-0 truncate tabular-nums"
+                                tooltip={activityMetric.sub}
+                              >
+                                {!activitySummary.available && activitySummary.status === 'none' ? '休整期' : activityMetric.sub}
+                              </TruncatedText>
                             </div>
 
                             <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-tertiary'}`} tooltip={activityMetric.value}>

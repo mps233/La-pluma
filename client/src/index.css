@@ -2138,18 +2138,22 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
   .la-pluma-content .dashboard-preview-surface .dashboard-preview-device-shell { width: 100%; margin: 0; }
   .la-pluma-content .dashboard-preview-surface .scrcpy-device-layout.is-compact .scrcpy-video-frame { width: 100%; margin-right: 0; margin-left: 0; border-radius: 0; }
   .la-pluma-content .dashboard-preview-surface .scrcpy-preview-toolbar { padding-bottom: 0.75rem; }
-  .la-pluma-app .dashboard-page .dashboard-flow-layout { flex: 0.35 1 auto; min-height: 0; align-items: stretch; }
-  .la-pluma-app .dashboard-page .dashboard-device-slot { flex: 0.75 0 auto; max-height: 9.5rem; }
+  .la-pluma-app .dashboard-page .dashboard-flow-layout { flex: 1.85 1 auto; min-height: 0; align-items: stretch; }
+  .la-pluma-app .dashboard-page .dashboard-device-slot { flex: 0.25 0 auto; max-height: 7.75rem; }
   .la-pluma-app .dashboard-page .dashboard-device-slot :is(.dashboard-device-section, .dashboard-device-grid) { height: 100%; }
   .la-pluma-app .dashboard-page .dashboard-flow-layout > * { min-height: 0; height: 100%; }
   .la-pluma-app .dashboard-page .dashboard-flow-glow-shell,
   .la-pluma-app .dashboard-page .dashboard-flow-bento { box-sizing: border-box; height: 100%; min-height: 0; }
+  .la-pluma-app .dashboard-page .dashboard-bento-hero-tile { flex: 1.18 1 auto; min-height: 9.25rem; }
+  .la-pluma-app .dashboard-page .dashboard-bento-bottom-row { flex: 1 1 auto; min-height: 8.5rem; }
+  .la-pluma-app .dashboard-page .dashboard-bento-hero-content { padding: 1.0625rem 1.25rem 1.125rem; }
+  .la-pluma-app .dashboard-page .dashboard-bento-tile-inner { padding: 0.9375rem 1.125rem; }
   .la-pluma-app .dashboard-page .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header { min-height: 3.125rem; height: auto; padding: 0.5625rem 1.25rem; }
   .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title { font-size: clamp(1.25rem, 1rem + 0.5vw, 1.5625rem); line-height: 1.18; letter-spacing: -0.035em; }
   .la-pluma-app .dashboard-page .dashboard-device-section { flex: none; }
   .la-pluma-app .dashboard-page .dashboard-device-grid { gap: var(--app-workspace-gap); }
-  .la-pluma-app .dashboard-page .dashboard-device-card { gap: 0.625rem; padding: 0.875rem 1rem; }
-  .la-pluma-app .dashboard-page .dashboard-device-number { font-size: clamp(1.375rem, 1.1rem + 0.45vw, 1.6875rem); }
+  .la-pluma-app .dashboard-page .dashboard-device-card { gap: 0.5rem; padding: 0.75rem 0.9375rem; }
+  .la-pluma-app .dashboard-page .dashboard-device-number { font-size: clamp(1.25rem, 1rem + 0.4vw, 1.5rem); }
   .la-pluma-app .dashboard-page .dashboard-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 1 auto; min-height: 0; gap: var(--app-workspace-gap); }
   .la-pluma-app .dashboard-page .dashboard-summary-grid > * { min-height: 0; }
   .la-pluma-app .dashboard-page .dashboard-summary-card > .app-card-smooth-surface { box-sizing: border-box; display: flex; height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
@@ -2429,6 +2433,7 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-sidebar-footer { padding-top: 0.5rem; padding-bottom: 0.75rem; }
     .la-pluma-app .la-pluma-sidebar-item { min-height: 2.375rem; }
     .la-pluma-app .dashboard-page .dashboard-bento-hero-tile { min-height: 7.75rem; }
+    .la-pluma-app .dashboard-page .dashboard-bento-bottom-row { min-height: 0; }
     .la-pluma-app .dashboard-page .dashboard-bento-hero-content { padding: 0.8125rem 1rem 0.875rem; gap: 0.5rem; }
     .la-pluma-app .dashboard-page .dashboard-bento-tile-inner { padding: 0.75rem 0.9375rem; gap: 0.4375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-value { font-size: 2.5rem; }
