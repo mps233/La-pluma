@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDashboardStore, useMasteryStore, useSklandStore } from '@/state'
 import { useStatusStore } from '@/state'
 import type { MasteryQueueItem, MasteryQueueStatus } from '@/types/components'
+import { IDLE_RUN_STATUS } from '@/types/run'
 import Dashboard, { DASHBOARD_REFRESH_INTERVAL_MS } from './Dashboard'
 
 const apiMocks = vi.hoisted(() => ({
@@ -727,6 +728,26 @@ describe('Dashboard connectivity state', () => {
     expect(statusBodyText).toContain('理智作战')
     expect(statusBodyText).toContain('第 2 / 6 步')
     expect(statusBodyText).not.toContain('正在执行:')
+  })
+
+  it('strips verbose prefix from fallback runStatus label when running', async () => {
+    useStatusStore.getState().applyRunStatus({
+      phase: 'running',
+      isRunning: true,
+      runId: 'run-fallback',
+      label: '正在执行: 自动公招',
+      detail: null,
+    })
+
+    try {
+      mountDashboard()
+      await waitFor(() => expect(view.container.querySelector('.dashboard-bento-status-body')?.textContent).toContain('自动公招'))
+
+      const statusBodyText = view.container.querySelector('.dashboard-bento-status-body')?.textContent ?? ''
+      expect(statusBodyText).not.toContain('正在执行:')
+    } finally {
+      useStatusStore.getState().applyRunStatus(IDLE_RUN_STATUS)
+    }
   })
 })
 

@@ -59,6 +59,13 @@ const formatRunningProgress = (step?: number | null, total?: number | null, mess
   return ''
 }
 
+const normalizeFlowTaskTitle = (raw: string, compact: boolean): string => {
+  let title = raw.trim().replace(/^正在执行[:：]\s*/, '')
+  if (/^(?:今日流程|定时任务)\s+\S+/.test(title)) title = '今日流程'
+  if (compact && title === '自动战斗作业') return '自动战斗'
+  return title
+}
+
 const extractDropItems = (list: unknown): DropSummaryItem[] | null => {
   if (!Array.isArray(list) || list.length === 0) return null
   return list.slice(0, 4).map(item => {
@@ -450,19 +457,58 @@ export default function Dashboard() {
 
   const liveRun = activeRun && isActiveRunState(activeRun.state) ? activeRun : null
   const flowIsRunning = scheduleSummary.isRunning || runStatus.isRunning
-  const liveTaskName = (typeof liveRun?.progress?.currentTask === 'string' && liveRun.progress.currentTask.trim()) || scheduleSummary.currentTask || runStatus.label || ''
+  const rawTaskName = (typeof liveRun?.progress?.currentTask === 'string' && liveRun.progress.currentTask.trim()) || scheduleSummary.currentTask || runStatus.label || ''
+  const liveTaskName = normalizeFlowTaskTitle(rawTaskName, isNarrowViewport)
   const liveStep = typeof liveRun?.progress?.currentStep === 'number' && liveRun.progress.currentStep > 0 ? Math.trunc(liveRun.progress.currentStep) : scheduleSummary.currentStep
   const liveTotal = typeof liveRun?.progress?.totalSteps === 'number' && liveRun.progress.totalSteps > 0 ? Math.trunc(liveRun.progress.totalSteps) : scheduleSummary.totalSteps
   const liveProgressText = formatRunningProgress(liveStep, liveTotal, liveRun?.progress?.message || scheduleSummary.message)
   const masteryRunning = automationAvailable && masteryStatus?.campaign.status === 'running'
   const masteryItem = masteryRunning ? masteryActiveItem(masteryStatus) : null
-  const masteryDesc = masteryRunning ? (masteryItem ? [masteryItem.operatorName, masteryItem.skillName, masteryStateText(masteryStatus)].filter(Boolean).join(' · ') : masteryStateText(masteryStatus)) : ''
-  const connTitle = serviceStatus === 'offline' ? '当前网络离线' : serviceStatus === 'unavailable' ? '后端服务不可用' : '正在检查服务'
-  const connDesc = serviceStatus === 'offline' ? '恢复网络连接后会自动重新检查服务' : serviceStatus === 'unavailable' ? (backendMessage || '确认 La Pluma 服务已启动后重试') : '正在确认自动化服务状态'
-  const flowTitle = !automationAvailable ? connTitle : activityPreflightLoading ? (activityRunStatus || '正在准备当前活动') : flowIsRunning ? (liveTaskName || '流程执行中') : quickStartLoading ? '正在启动今日流程' : masteryRunning ? '自动专精中' : '准备就绪'
+  const masteryDesc = masteryRunning
+    ? (masteryItem
+      ? (isNarrowViewport
+        ? [masteryItem.operatorName, `M${masteryItem.startedLevel ?? (masteryItem.confirmedLevel + 1)}`].filter(Boolean).join(' · ')
+        : [masteryItem.operatorName, masteryItem.skillName, masteryStateText(masteryStatus)].filter(Boolean).join(' · '))
+      : masteryStateText(masteryStatus))
+    : ''
+  const connTitle = serviceStatus === 'offline'
+    ? (isNarrowViewport ? '网络离线' : '当前网络离线')
+    : serviceStatus === 'unavailable'
+      ? (isNarrowViewport ? '服务离线' : '后端服务不可用')
+      : (isNarrowViewport ? '检查服务' : '正在检查服务')
+  const connDesc = serviceStatus === 'offline'
+    ? (isNarrowViewport ? '等待网络恢复' : '恢复网络连接后会自动重新检查服务')
+    : serviceStatus === 'unavailable'
+      ? (isNarrowViewport ? '请检查服务' : (backendMessage || '确认 La Pluma 服务已启动后重试'))
+      : (isNarrowViewport ? '确认状态中' : '正在确认自动化服务状态')
+  const flowTitle = !automationAvailable
+    ? connTitle
+    : activityPreflightLoading
+      ? (isNarrowViewport ? '获取作业中' : (activityRunStatus || '正在准备当前活动'))
+      : flowIsRunning
+        ? (liveTaskName || '流程执行中')
+        : quickStartLoading
+          ? (isNarrowViewport ? '启动流程中' : '正在启动今日流程')
+          : masteryRunning
+            ? '自动专精中'
+            : '准备就绪'
   const flowDescRaw = !automationAvailable ? connDesc : (activityPreflightLoading || quickStartLoading) ? '' : flowIsRunning ? liveProgressText : masteryRunning ? masteryDesc : ''
   const flowDesc = flowDescRaw ? keepNumberWithUnit(flowDescRaw) : ''
-  const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
+  const flowStatusLabel = serviceStatus === 'offline'
+    ? (isNarrowViewport ? '离线' : '网络离线')
+    : serviceStatus === 'unavailable'
+      ? (isNarrowViewport ? '不可用' : '服务不可用')
+      : (serviceStatus === 'checking' || serviceStatus === 'unknown')
+        ? '检查中'
+        : activityPreflightLoading
+          ? '准备中'
+          : flowIsRunning
+            ? '执行中'
+            : quickStartLoading
+              ? '启动中'
+              : masteryRunning
+                ? '专精中'
+                : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
   const showSanityWave = sklandConfigured && liveSanity !== null
   const sanityTileTone = liveSanity?.isFull ? 'is-danger' : liveSanity?.isHigh ? 'is-warning' : ''
