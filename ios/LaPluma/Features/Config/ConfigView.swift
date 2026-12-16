@@ -159,6 +159,7 @@ struct ConfigView: View {
                     }
                     .pickerStyle(.segmented)
 
+                    LabeledContent("客户端版本", value: Self.appVersionLabel)
                     LabeledContent("服务器地址", value: appState.serverURLString)
                     if let user = appState.currentUser {
                         LabeledContent("当前账号", value: "\(user.displayName) (@\(user.username))")
@@ -199,6 +200,12 @@ struct ConfigView: View {
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
+    }
+
+    private static var appVersionLabel: String {
+        let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        return "v\(ver) (\(build))"
     }
 
     private func loadAll() async {

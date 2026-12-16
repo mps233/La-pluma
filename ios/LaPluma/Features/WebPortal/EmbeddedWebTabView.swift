@@ -99,6 +99,10 @@ struct MorePortalView: View {
                 }
 
                 Section("客户端与安全") {
+                    LabeledContent(
+                        "客户端版本",
+                        value: "v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"))"
+                    )
                     LabeledContent("服务器", value: appState.serverURLString)
                     if let user = appState.currentUser {
                         LabeledContent("当前账号", value: "\(user.displayName) (@\(user.username))")
