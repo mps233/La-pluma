@@ -115,7 +115,14 @@ function restoreCache() {
     const now = Date.now()
     if (payload.savedAt > now + DASHBOARD_CACHE_MAX_FUTURE_SKEW_MS) return null
     const restoredAt = Math.min(payload.savedAt, now)
-    return { ...payload.snapshot, lastUpdate: restoredAt, hasLoaded: true, lastRefreshAttemptAt: restoredAt }
+    const { isRunning: _wasRunning, currentTask: _staleTask, ...restoredSchedule } = payload.snapshot.scheduleSummary
+    return {
+      ...payload.snapshot,
+      scheduleSummary: { ...restoredSchedule, isRunning: false },
+      lastUpdate: restoredAt,
+      hasLoaded: true,
+      lastRefreshAttemptAt: restoredAt,
+    }
   } catch { return null }
 }
 

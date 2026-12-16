@@ -336,4 +336,28 @@ describe('dashboardStore persistence', () => {
       expect(useDashboardStore.getState().hasLoaded).toBe(false)
     }
   })
+
+  it('clears stale transient running flags when restoring a persisted snapshot', async () => {
+    const savedAt = Date.now()
+    const payload = {
+      version: 3,
+      savedAt,
+      snapshot: {
+        ...snapshotFixture,
+        scheduleSummary: {
+          ...snapshotFixture.scheduleSummary,
+          isRunning: true,
+          currentTask: '理智作战',
+        },
+      },
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+    vi.resetModules()
+    const { useDashboardStore } = await import('./dashboardStore')
+    const restored = useDashboardStore.getState()
+    expect(restored.hasLoaded).toBe(true)
+    expect(restored.scheduleSummary.isRunning).toBe(false)
+    expect(restored.scheduleSummary.currentTask).toBeUndefined()
+    expect(restored.scheduleSummary.lastTask).toBe('日常流程')
+  })
 })

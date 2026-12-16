@@ -342,6 +342,9 @@ type Executor interface {
 	RunCommand(ctx context.Context, command string, args []string, taskName, taskType string, wait bool) (domainrun.DTO, error)
 	Stop(ctx context.Context) error
 }
+type UntrackedExecutor interface {
+	RunCommandUntracked(ctx context.Context, command string, args []string) (domainrun.DTO, error)
+}
 type UserResourceExecutor interface {
 	RunUserTask(ctx context.Context, taskConfig map[string]any, wait bool) (domainrun.DTO, error)
 }

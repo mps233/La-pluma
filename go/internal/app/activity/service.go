@@ -302,7 +302,7 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 		}
 	}
 	if s.executor != nil {
-		if run, err := s.executor.RunCommand(ctx, "activity", []string{clientType}, "", "", true); err != nil {
+		if run, err := runQueryCommand(ctx, s.executor, "activity", clientType); err != nil {
 			failMsg = err.Error()
 		} else {
 			sourceSucceeded = true
@@ -346,6 +346,13 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 func activityHasEnded(entry Info, now time.Time) bool {
 	end, ok := timeValueMillis(entry.EndTime)
 	return ok && end > 0 && now.UnixMilli() >= end
+}
+
+func runQueryCommand(ctx context.Context, executor Executor, command string, args ...string) (domainrun.DTO, error) {
+	if u, ok := executor.(UntrackedExecutor); ok {
+		return u.RunCommandUntracked(ctx, command, args)
+	}
+	return executor.RunCommand(ctx, command, args, "", "", true)
 }
 
 func validCachedActivity(entry Info, now time.Time) (Info, bool) {

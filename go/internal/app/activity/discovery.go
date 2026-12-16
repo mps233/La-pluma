@@ -141,7 +141,7 @@ func (s *Service) ResourceDir(ctx context.Context) (string, error) {
 		return staticDir, nil
 	}
 	if s.executor != nil {
-		run, err := s.executor.RunCommand(ctx, "dir", []string{"resource"}, "", "", true)
+		run, err := runQueryCommand(ctx, s.executor, "dir", "resource")
 		if err != nil {
 			if info, statErr := os.Stat(staticDir); statErr == nil && info.IsDir() {
 				return staticDir, nil
@@ -167,7 +167,7 @@ func (l *defaultNavigationLog) Checkpoint(ctx context.Context) string {
 	if l.executor == nil {
 		return ""
 	}
-	run, err := l.executor.RunCommand(ctx, "dir", []string{"log"}, "", "", true)
+	run, err := runQueryCommand(ctx, l.executor, "dir", "log")
 	if err != nil {
 		return ""
 	}

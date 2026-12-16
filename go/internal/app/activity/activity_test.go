@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/config"
+	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
@@ -541,5 +542,55 @@ func TestFallbackServiceFetchesAndCaches(t *testing.T) {
 	}
 	if unsupported, err := service.GetFallbackActivity(context.Background(), "txwy"); err != nil || unsupported != nil {
 		t.Fatalf("unsupported = %#v, %v", unsupported, err)
+	}
+}
+
+type untrackedProbeExecutor struct {
+	trackedCalls   int
+	untrackedCalls int
+}
+
+func (e *untrackedProbeExecutor) RunTask(context.Context, map[string]any, bool) (domainrun.DTO, error) {
+	return domainrun.DTO{}, nil
+}
+
+func (e *untrackedProbeExecutor) RunCommand(context.Context, string, []string, string, string, bool) (domainrun.DTO, error) {
+	e.trackedCalls++
+	return domainrun.DTO{}, nil
+}
+
+func (e *untrackedProbeExecutor) RunCommandUntracked(context.Context, string, []string) (domainrun.DTO, error) {
+	e.untrackedCalls++
+	return domainrun.DTO{Result: map[string]any{"stdout": ""}}, nil
+}
+
+func (e *untrackedProbeExecutor) Stop(context.Context) error { return nil }
+
+func TestCurrentActivityUsesUntrackedExecutorForProbe(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+	paths := testPaths(t)
+	writeStageActivity(t, paths, map[string]any{"Official": map[string]any{}})
+	exec := &untrackedProbeExecutor{}
+	service := NewWithOptions(Options{
+		Paths:          paths,
+		Now:            testNow,
+		Executor:       exec,
+		PenguinBaseURL: server.URL,
+		HTTPClient:     server.Client(),
+	})
+
+	info, err := service.CurrentActivity(context.Background(), "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Status != "none" {
+		t.Fatalf("status = %q, want none", info.Status)
+	}
+	if exec.untrackedCalls != 1 || exec.trackedCalls != 0 {
+		t.Fatalf("untracked=%d tracked=%d, want 1 and 0", exec.untrackedCalls, exec.trackedCalls)
 	}
 }
