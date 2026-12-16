@@ -603,26 +603,30 @@ export default function Dashboard() {
                             <SanityHeroDial sanity={liveSanity} status={sklandStatus} />
                           ) : (
                             <div className="dashboard-flow-copy min-w-0">
-                              {flowContextLabel && (
-                                <div className="dashboard-flow-context-slot">
-                                  <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
-                                </div>
-                              )}
-                              <div className="app-hero-title truncate text-[1.5rem] font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
-                              {flowDesc && (
-                                <div className="dashboard-flow-description mt-1.5 flex min-w-0 items-center gap-1.5">
-                                  <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
-                                    {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
-                                  </span>
-                                  <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
-                                </div>
-                              )}
-                              {sklandConfigured && liveSanity && (
-                                <div className="dashboard-flow-inline-sanity">
-                                  <FlaskConical className={`h-3.5 w-3.5 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
-                                  <span className="tabular-nums font-semibold text-primary">{liveSanity.current}/{liveSanity.max}</span>
-                                  <span className="text-tertiary" aria-hidden="true">·</span>
-                                  <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
+                              <div className="dashboard-flow-copy-main min-w-0">
+                                <div className="app-hero-title truncate text-[1.5rem] font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
+                                {flowDesc && (
+                                  <div className="dashboard-flow-description flex min-w-0 items-center gap-1.5">
+                                    <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
+                                      {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
+                                    </span>
+                                    <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                                  </div>
+                                )}
+                              </div>
+                              {(flowContextLabel || (sklandConfigured && liveSanity)) && (
+                                <div className="dashboard-flow-copy-aside">
+                                  {flowContextLabel && (
+                                    <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
+                                  )}
+                                  {sklandConfigured && liveSanity && (
+                                    <div className="dashboard-flow-inline-sanity">
+                                      <FlaskConical className={`h-3.5 w-3.5 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
+                                      <span className="tabular-nums font-semibold text-primary">{liveSanity.current}/{liveSanity.max}</span>
+                                      <span className="text-tertiary" aria-hidden="true">·</span>
+                                      <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
