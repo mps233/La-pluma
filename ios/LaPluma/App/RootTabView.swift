@@ -12,16 +12,16 @@ struct RootTabView: View {
                     DashboardView()
                 }
 
-                Tab("控屏", systemImage: "display", value: AppTab.preview) {
-                    PreviewTabView()
-                }
-
                 Tab("自动化", systemImage: "infinity", value: AppTab.automation) {
                     EmbeddedWebTabView(title: "自动化", path: "/app/automation")
                 }
 
                 Tab("作业", systemImage: "shield.lefthalf.filled", value: AppTab.combat) {
                     EmbeddedWebTabView(title: "作业", path: "/app/combat")
+                }
+
+                Tab("配置", systemImage: "gearshape.fill", value: AppTab.config) {
+                    EmbeddedWebTabView(title: "配置", path: "/app/config")
                 }
 
                 Tab("更多", systemImage: "ellipsis.circle.fill", value: AppTab.more) {

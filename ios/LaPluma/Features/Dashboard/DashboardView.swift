@@ -17,7 +17,7 @@ struct DashboardView: View {
                 VStack(spacing: 14) {
                     interlockingBentoSection
 
-                    previewLauncherCard
+                    EmulatorPreviewCard()
 
                     if let stats = appState.snapshot.deviceStats {
                         DeviceTelemetryGrid(stats: stats)
@@ -95,7 +95,7 @@ struct DashboardView: View {
                         Task { await appState.syncSkland() }
                     },
                     onBindTap: {
-                        appState.openWebRoute("/app/config", tab: .more)
+                        appState.selectedTab = .config
                     }
                 )
                 .frame(width: sanityW, height: topHeight)
@@ -380,44 +380,6 @@ struct DashboardView: View {
             radius: 12,
             y: 5
         )
-    }
-
-    // MARK: - Emulator Preview Entry Card
-
-    private var previewLauncherCard: some View {
-        Button {
-            appState.selectedTab = .preview
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "play.rectangle.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("模拟器实时画面")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.primary)
-                    Text("原生 Metal WebRTC · 支持锁定横屏全屏控屏")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.03), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Training & Drops Summaries

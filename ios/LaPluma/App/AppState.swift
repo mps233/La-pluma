@@ -27,9 +27,9 @@ public enum AppThemePreference: String, CaseIterable, Identifiable, Sendable {
 
 public enum AppTab: String, Hashable, Sendable {
     case dashboard
-    case preview
     case automation
     case combat
+    case config
     case more
 }
 

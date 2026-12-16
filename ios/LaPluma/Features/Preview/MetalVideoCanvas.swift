@@ -100,7 +100,36 @@ final class VideoTouchContainerView: UIView {
     }
     #endif
 
+    private var pausedScrollView: UIScrollView?
+
+    private func setEnclosingScrollEnabled(_ enabled: Bool) {
+        if !enabled {
+            if pausedScrollView == nil {
+                var current = superview
+                while let view = current {
+                    if let sv = view as? UIScrollView, sv.isScrollEnabled {
+                        sv.isScrollEnabled = false
+                        pausedScrollView = sv
+                        break
+                    }
+                    current = view.superview
+                }
+            }
+        } else if let sv = pausedScrollView {
+            sv.isScrollEnabled = true
+            pausedScrollView = nil
+        }
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil {
+            setEnclosingScrollEnabled(true)
+        }
+        super.willMove(toWindow: newWindow)
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        setEnclosingScrollEnabled(false)
         for touch in touches {
             let key = ObjectIdentifier(touch)
             let pid = nextPointerID
@@ -124,6 +153,9 @@ final class VideoTouchContainerView: UIView {
             guard let pid = pointerIDs.removeValue(forKey: key) else { continue }
             onTouch?(1, pid, touch.location(in: self), bounds.size)
         }
+        if pointerIDs.isEmpty {
+            setEnclosingScrollEnabled(true)
+        }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -131,6 +163,9 @@ final class VideoTouchContainerView: UIView {
             let key = ObjectIdentifier(touch)
             guard let pid = pointerIDs.removeValue(forKey: key) else { continue }
             onTouch?(3, pid, touch.location(in: self), bounds.size)
+        }
+        if pointerIDs.isEmpty {
+            setEnclosingScrollEnabled(true)
         }
     }
 }
