@@ -51,6 +51,12 @@ struct MorePortalView: View {
     @State private var detailReloadTrigger = 0
     @State private var detailLoading = false
 
+    private enum NativeDestination: Hashable {
+        case training
+        case logs
+        case statistics
+    }
+
     private struct WebDestination: Hashable {
         let title: String
         let path: String
@@ -59,15 +65,21 @@ struct MorePortalView: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             List {
-                Section("功能工作区") {
-                    linkRow("肉鸽", icon: "sparkles.rectangle.stack", path: "/app/roguelike")
-                    linkRow("养成", icon: "target", path: "/app/training")
-                    linkRow("小工具", icon: "wrench.and.screwdriver", path: "/app/tools")
+                Section("原生模块") {
+                    NavigationLink(value: NativeDestination.training) {
+                        Label("干员养成与专精", systemImage: "target")
+                    }
+                    NavigationLink(value: NativeDestination.statistics) {
+                        Label("掉落数据统计", systemImage: "chart.bar.xaxis")
+                    }
+                    NavigationLink(value: NativeDestination.logs) {
+                        Label("实时运行日志", systemImage: "doc.text.magnifyingglass")
+                    }
                 }
 
-                Section("记录与统计") {
-                    linkRow("运行日志", icon: "doc.text.magnifyingglass", path: "/app/logs")
-                    linkRow("数据统计", icon: "chart.bar.xaxis", path: "/app/statistics")
+                Section("扩展工作区 (Web)") {
+                    linkRow("集成战略（肉鸽）", icon: "sparkles.rectangle.stack", path: "/app/roguelike")
+                    linkRow("小工具", icon: "wrench.and.screwdriver", path: "/app/tools")
                 }
 
                 Section("外观") {
@@ -90,6 +102,13 @@ struct MorePortalView: View {
                 }
             }
             .navigationTitle("更多")
+            .navigationDestination(for: NativeDestination.self) { dest in
+                switch dest {
+                case .training: TrainingView()
+                case .logs: LogsView()
+                case .statistics: StatisticsView()
+                }
+            }
             .navigationDestination(for: WebDestination.self) { dest in
                 ZStack(alignment: .top) {
                     LaPlumaWebView(
@@ -123,14 +142,20 @@ struct MorePortalView: View {
             .onAppear {
                 if let pending = appState.pendingWebPath {
                     appState.pendingWebPath = nil
-                    let titleMap: [String: String] = [
-                        "/app/roguelike": "肉鸽",
-                        "/app/training": "养成",
-                        "/app/tools": "小工具",
-                        "/app/logs": "运行日志",
-                        "/app/statistics": "数据统计",
-                    ]
-                    navPath.append(WebDestination(title: titleMap[pending] ?? "详情", path: pending))
+                    switch pending {
+                    case "/app/training":
+                        navPath.append(NativeDestination.training)
+                    case "/app/logs":
+                        navPath.append(NativeDestination.logs)
+                    case "/app/statistics":
+                        navPath.append(NativeDestination.statistics)
+                    default:
+                        let titleMap: [String: String] = [
+                            "/app/roguelike": "集成战略（肉鸽）",
+                            "/app/tools": "小工具",
+                        ]
+                        navPath.append(WebDestination(title: titleMap[pending] ?? "详情", path: pending))
+                    }
                 }
             }
         }

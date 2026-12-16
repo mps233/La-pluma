@@ -246,6 +246,229 @@ public actor LaPlumaClient {
         }
     }
 
+    // MARK: - Automation & Schedules
+
+    public func loadAutomationConfig() async throws -> AutomationConfigPayload {
+        try await requestJSON(method: "GET", path: "/api/agent/config/user/automation-tasks")
+    }
+
+    public func saveAutomationConfig(_ config: AutomationConfigPayload) async throws {
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/config/user/automation-tasks",
+            body: config
+        )
+    }
+
+    public func executeAutomationFlow(_ taskFlow: [AutomationTaskItem], scheduleId: String = "default") async throws {
+        struct ExecuteBody: Encodable {
+            let taskFlow: [AutomationTaskItem]
+            let waitForCompletion: Bool
+        }
+        let encoded = scheduleId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "default"
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/schedules/\(encoded)/execute",
+            body: ExecuteBody(taskFlow: taskFlow, waitForCompletion: false)
+        )
+    }
+
+    public func setupSchedule(times: [String], taskFlow: [AutomationTaskItem], scheduleId: String = "default") async throws {
+        struct ScheduleBody: Encodable {
+            let scheduleId: String
+            let times: [String]
+            let taskFlow: [AutomationTaskItem]
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/schedules",
+            body: ScheduleBody(scheduleId: scheduleId, times: times, taskFlow: taskFlow)
+        )
+    }
+
+    public func stopSchedule(scheduleId: String = "default") async throws {
+        let encoded = scheduleId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "default"
+        let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/agent/schedules/\(encoded)")
+    }
+
+    // MARK: - Combat, Copilot & Paradox
+
+    public func searchCopilot(stage: String) async throws -> CopilotSearchResponse {
+        let encoded = stage.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? stage
+        return try await requestJSON(method: "GET", path: "/api/agent/copilot/search?stage=\(encoded)")
+    }
+
+    public func searchParadox(operatorName: String) async throws -> ParadoxSearchResponse {
+        let encoded = operatorName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? operatorName
+        return try await requestJSON(method: "GET", path: "/api/agent/paradox/search?name=\(encoded)")
+    }
+
+    public func fetchActivityCopilotCandidates() async throws -> [ActivityCopilotCandidate] {
+        let resp: ActivityCopilotCandidatesResponse = try await requestJSON(
+            method: "GET",
+            path: "/api/agent/activity/copilot-candidates"
+        )
+        return resp.candidates
+    }
+
+    public func runPredefinedTask(
+        command: String,
+        args: [String],
+        taskName: String? = nil,
+        taskType: String? = nil
+    ) async throws {
+        struct RunBody: Encodable {
+            let command: String
+            let args: [String]
+            let waitForCompletion: Bool
+            let taskName: String?
+            let taskType: String?
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/run-task",
+            body: RunBody(
+                command: command,
+                args: args,
+                waitForCompletion: false,
+                taskName: taskName,
+                taskType: taskType
+            )
+        )
+    }
+
+    public func runActivityBattle(setId: String? = nil, raid: String = "normal") async throws {
+        struct ActivityRunBody: Encodable {
+            let setId: String?
+            let raid: String
+            let selectedIndexes: [Int]
+            let waitForCompletion: Bool
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/activity/run",
+            body: ActivityRunBody(setId: setId, raid: raid, selectedIndexes: [], waitForCompletion: false)
+        )
+    }
+
+    // MARK: - Logs
+
+    public func fetchRecentLogs(lines: Int = 150, afterSequence: Int = 0) async throws -> [RealtimeLogEntry] {
+        let suffix = afterSequence > 0 ? "&afterSequence=\(afterSequence)" : ""
+        let resp: RealtimeLogsResponse = try await requestJSON(
+            method: "GET",
+            path: "/api/agent/logs/recent?lines=\(lines)\(suffix)"
+        )
+        return resp.logs.map { LogLineParser.parse($0) }
+    }
+
+    public func fetchLogFiles() async throws -> [LogFileInfo] {
+        try await requestJSON(method: "GET", path: "/api/agent/logs/files")
+    }
+
+    public func readLogFile(path filePath: String, lines: Int = 400) async throws -> LogFileContent {
+        let encoded = filePath.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filePath
+        return try await requestJSON(method: "GET", path: "/api/agent/logs/files/\(encoded)?lines=\(lines)")
+    }
+
+    // MARK: - Training, Mastery & Statistics
+
+    public func fetchTrainingQueueFull() async throws -> TrainingQueueFullResponse {
+        try await requestJSON(method: "GET", path: "/api/agent/training/queue")
+    }
+
+    public func removeTrainingOperator(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/agent/training/queue/\(encoded)")
+    }
+
+    public func fetchMasteryStatus() async throws -> MasteryQueueStatus {
+        try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/status")
+    }
+
+    public func startMastery() async throws -> MasteryQueueStatus {
+        struct Body: Encodable { let dryRun: Bool }
+        return try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/start", body: Body(dryRun: false))
+    }
+
+    public func pauseMastery() async throws -> MasteryQueueStatus {
+        try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/pause", body: EmptyPayload())
+    }
+
+    public func resumeMastery() async throws -> MasteryQueueStatus {
+        try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/resume", body: EmptyPayload())
+    }
+
+    public func stopMastery() async throws -> MasteryQueueStatus {
+        try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/stop", body: EmptyPayload())
+    }
+
+    public func fetchDropStatistics(days: Int = 7) async throws -> DropStatisticsResponse {
+        try await requestJSON(method: "GET", path: "/api/agent/drops/statistics?days=\(days)")
+    }
+
+    // MARK: - Config, Version, Notifications & Skland
+
+    public func fetchMaaVersion() async throws -> MaaVersionInfo {
+        try await requestJSON(method: "GET", path: "/api/agent/version")
+    }
+
+    public func fetchMaaConfig(profile: String = "default") async throws -> MaaConnectionSettings {
+        try await requestJSON(method: "GET", path: "/api/agent/config/maa/\(profile)")
+    }
+
+    public func saveMaaConfig(_ config: MaaConnectionSettings, profile: String = "default") async throws {
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/config/maa/\(profile)", body: config)
+    }
+
+    public func testMaaConnection(adbPath: String?, address: String?) async throws -> ConnectionTestResult {
+        struct Body: Encodable {
+            let adbPath: String?
+            let address: String?
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/test-connection",
+            body: Body(adbPath: adbPath?.isEmpty == false ? adbPath : nil, address: address?.isEmpty == false ? address : nil)
+        )
+    }
+
+    public func fetchNotificationConfig() async throws -> NotificationSettingsModel {
+        try await requestJSON(method: "GET", path: "/api/agent/notifications/config")
+    }
+
+    public func saveNotificationConfig(_ config: NotificationSettingsModel) async throws {
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/notifications/config", body: config)
+    }
+
+    public func loginSkland(account: String, password: String, uid: String = "") async throws -> SklandStatus {
+        struct Body: Encodable {
+            let account: String
+            let password: String
+            let uid: String
+            let accountId: String
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/skland/login",
+            body: Body(account: account, password: password, uid: uid, accountId: "")
+        )
+    }
+
+    public func saveSklandCredentials(cred: String, token: String, uid: String = "") async throws -> SklandStatus {
+        struct Body: Encodable {
+            let cred: String
+            let token: String
+            let uid: String
+            let accountId: String
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/skland/credentials",
+            body: Body(cred: cred, token: token, uid: uid, accountId: "")
+        )
+    }
+
     // MARK: - Internal Transport
 
     private func requestJSON<Response: Decodable & Sendable>(

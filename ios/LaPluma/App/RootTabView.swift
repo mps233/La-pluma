@@ -13,15 +13,15 @@ struct RootTabView: View {
                 }
 
                 Tab("自动化", systemImage: "infinity", value: AppTab.automation) {
-                    EmbeddedWebTabView(title: "自动化", path: "/app/automation")
+                    AutomationView()
                 }
 
                 Tab("作业", systemImage: "shield.lefthalf.filled", value: AppTab.combat) {
-                    EmbeddedWebTabView(title: "作业", path: "/app/combat")
+                    CombatView()
                 }
 
                 Tab("配置", systemImage: "gearshape.fill", value: AppTab.config) {
-                    EmbeddedWebTabView(title: "配置", path: "/app/config")
+                    ConfigView()
                 }
 
                 Tab("更多", systemImage: "ellipsis.circle.fill", value: AppTab.more) {

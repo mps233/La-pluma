@@ -101,4 +101,68 @@ struct LaPlumaCoreTests {
         )
         #expect(ws?.absoluteString == "ws://mps.sgponte:32123/webrtc-signaling/connect_client?token=abc")
     }
+
+    @Test("LogLineParser parses bracketed logs and summarizes MAA callbacks")
+    func logLineParsing() {
+        let plain = LogLineParser.parseLine("[2026-12-16 23:05:12.123][WARN] Low sanity remaining")
+        #expect(plain.time == "23:05:12")
+        #expect(plain.level == .warn)
+        #expect(plain.message == "Low sanity remaining")
+
+        let callback = LogLineParser.parseLine(
+            "[2026-12-16 23:05:14][INFO] Assistant::append_callback | TaskChainStart {\"taskchain\":\"Fight\"}"
+        )
+        #expect(callback.level == .info)
+        #expect(callback.message == "任务开始：作战")
+
+        let errCallback = LogLineParser.parseLine(
+            "[2026-12-16 23:06:01][INFO] Assistant::append_callback | TaskChainError {\"taskchain\":\"Copilot\"}"
+        )
+        #expect(errCallback.level == .error)
+        #expect(errCallback.message == "任务失败：作业执行")
+    }
+
+    @Test("AutomationConfigPayload decodes task flow and produces concise param summaries")
+    func automationConfigDecoding() throws {
+        let json = """
+        {
+          "taskFlow": [
+            {
+              "id": "fight-1",
+              "commandId": "fight",
+              "enabled": true,
+              "params": {
+                "stages": [{"stage": "1-7"}, {"stage": "CE-6"}],
+                "medicine": 2
+              }
+            }
+          ],
+          "schedule": {
+            "enabled": true,
+            "times": ["04:00", "16:30"]
+          }
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AutomationConfigPayload.self, from: json)
+        #expect(decoded.taskFlow.count == 1)
+        #expect(decoded.taskFlow[0].displayName == "理智作战")
+        #expect(decoded.taskFlow[0].paramSummary == "1-7 → CE-6 · 吃药 ×2")
+        #expect(decoded.schedule?.normalizedEntries.count == 2)
+    }
+
+    @Test("DropStatisticsResponse decodes totals, items, stages, and daily trend")
+    func dropStatisticsDecoding() throws {
+        let json = """
+        {
+          "total": {"sanity": 360, "battles": 18, "medicine": 1, "stone": 0},
+          "items": {"固源岩": {"count": 24, "iconId": "MTL_SL_G2"}},
+          "stages": {"1-7": {"battles": 18, "sanity": 108, "items": {"固源岩": 24}}},
+          "dailyTrend": [{"date": "2026-12-16", "sanity": 360, "battles": 18}]
+        }
+        """.data(using: .utf8)!
+        let stats = try JSONDecoder().decode(DropStatisticsResponse.self, from: json)
+        #expect(stats.total.battles == 18)
+        #expect(stats.items["固源岩"]?.count == 24)
+        #expect(stats.dailyTrend?.first?.date == "2026-12-16")
+    }
 }

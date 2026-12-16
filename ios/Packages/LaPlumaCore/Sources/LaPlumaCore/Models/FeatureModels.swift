@@ -1,0 +1,711 @@
+import Foundation
+
+// MARK: - Automation Tasks & Schedule
+
+public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var commandId: String?
+    public var name: String?
+    public var enabled: Bool
+    public var params: [String: JSONValue]
+
+    public var resolvedCommandID: String {
+        if let cid = commandId, !cid.isEmpty { return cid }
+        return id.split(separator: "-").first.map(String.init) ?? id
+    }
+
+    public var displayName: String {
+        if let name, !name.isEmpty { return name }
+        return Self.defaultName(for: resolvedCommandID)
+    }
+
+    public static func defaultName(for commandID: String) -> String {
+        switch commandID {
+        case "startup": return "启动游戏"
+        case "fight": return "理智作战"
+        case "infrast": return "基建换班"
+        case "recruit": return "自动公招"
+        case "mall": return "信用商店"
+        case "award": return "领取奖励"
+        case "closedown": return "关闭游戏"
+        default: return commandID
+        }
+    }
+
+    public static func systemImage(for commandID: String) -> String {
+        switch commandID {
+        case "startup": return "power.circle.fill"
+        case "fight": return "flame.fill"
+        case "infrast": return "building.2.fill"
+        case "recruit": return "person.badge.plus"
+        case "mall": return "bag.fill"
+        case "award": return "gift.fill"
+        case "closedown": return "moon.zzz.fill"
+        default: return "gearshape.fill"
+        }
+    }
+
+    public var paramSummary: String {
+        switch resolvedCommandID {
+        case "fight":
+            var parts: [String] = []
+            if case .array(let stages) = params["stages"], !stages.isEmpty {
+                let names = stages.compactMap { item -> String? in
+                    switch item {
+                    case .string(let s): return s.isEmpty ? nil : s
+                    case .object(let o):
+                        if case .string(let s) = o["stage"], !s.isEmpty { return s }
+                        return nil
+                    default: return nil
+                    }
+                }
+                if !names.isEmpty { parts.append(names.prefix(3).joined(separator: " → ")) }
+            } else if case .string(let stage) = params["stage"], !stage.isEmpty {
+                parts.append(stage)
+            }
+            if let med = params["medicine"]?.intValue, med > 0 { parts.append("吃药 ×\(med)") }
+            if let stone = params["stone"]?.intValue, stone > 0 { parts.append("碎石 ×\(stone)") }
+            return parts.isEmpty ? "当前活动 / 默认关卡" : parts.joined(separator: " · ")
+        case "infrast":
+            if case .string(let drones) = params["drones"], !drones.isEmpty, drones != "_NotUse" {
+                return "无人机：\(drones)"
+            }
+            return "自动基建换班"
+        case "recruit":
+            if case .bool(true) = params["expedite"] { return "自动招募 · 加急" }
+            return "自动刷新与招募"
+        case "mall":
+            if case .bool(true) = params["shopping"] { return "收取信用并购物" }
+            return "访问好友并收信用"
+        case "startup":
+            if case .string(let ct) = params["clientType"], !ct.isEmpty { return ct }
+            return "启动客户端"
+        case "award":
+            return "日常/周常/邮件奖励"
+        case "closedown":
+            return "任务结束后关闭游戏"
+        default:
+            return ""
+        }
+    }
+
+    public init(
+        id: String,
+        commandId: String? = nil,
+        name: String? = nil,
+        enabled: Bool = true,
+        params: [String: JSONValue] = [:]
+    ) {
+        self.id = id
+        self.commandId = commandId
+        self.name = name
+        self.enabled = enabled
+        self.params = params
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, commandId, name, enabled, params
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.commandId = try? c.decode(String.self, forKey: .commandId)
+        self.name = try? c.decode(String.self, forKey: .name)
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? true
+        self.params = (try? c.decode([String: JSONValue].self, forKey: .params)) ?? [:]
+    }
+}
+
+public struct AutomationScheduleEntry: Codable, Sendable, Equatable, Identifiable {
+    public var time: String
+    public var enabled: Bool
+
+    public var id: String { time }
+
+    public init(time: String, enabled: Bool = true) {
+        self.time = time
+        self.enabled = enabled
+    }
+}
+
+public struct AutomationScheduleConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool?
+    public var times: [String]?
+    public var entries: [AutomationScheduleEntry]?
+
+    public var normalizedEntries: [AutomationScheduleEntry] {
+        if let entries, !entries.isEmpty { return entries }
+        return (times ?? []).map { AutomationScheduleEntry(time: $0, enabled: true) }
+    }
+
+    public init(enabled: Bool? = false, times: [String]? = nil, entries: [AutomationScheduleEntry]? = nil) {
+        self.enabled = enabled
+        self.times = times
+        self.entries = entries
+    }
+}
+
+public struct AutomationConfigPayload: Codable, Sendable, Equatable {
+    public var taskFlow: [AutomationTaskItem]
+    public var schedule: AutomationScheduleConfig?
+
+    public init(taskFlow: [AutomationTaskItem] = [], schedule: AutomationScheduleConfig? = nil) {
+        self.taskFlow = taskFlow
+        self.schedule = schedule
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case taskFlow, schedule
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.taskFlow = (try? c.decode([AutomationTaskItem].self, forKey: .taskFlow)) ?? []
+        self.schedule = try? c.decode(AutomationScheduleConfig.self, forKey: .schedule)
+    }
+}
+
+// MARK: - Copilot & Combat
+
+public struct CopilotSearchEntry: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let uri: String
+    public let views: Int?
+    public let hotScore: Double?
+    public let stageName: String?
+    public let title: String?
+    public let difficulty: Int?
+    public let difficultyMode: String?
+
+    public var displayTitle: String {
+        if let title, !title.isEmpty { return title }
+        if let stageName, !stageName.isEmpty { return "\(stageName) 作业 #\(id)" }
+        return "作业 #\(id)"
+    }
+
+    public var difficultyLabel: String {
+        switch difficultyMode {
+        case "raid": return "突袭"
+        case "both": return "普通/突袭"
+        case "normal": return "普通"
+        default: return difficulty == 2 ? "突袭" : "普通"
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, uri, views, hotScore, stageName, title, difficulty, difficultyMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let str = try? c.decode(String.self, forKey: .id) {
+            self.id = str
+        } else if let num = try? c.decode(Int.self, forKey: .id) {
+            self.id = String(num)
+        } else {
+            self.id = UUID().uuidString
+        }
+        self.uri = (try? c.decode(String.self, forKey: .uri)) ?? "maa://\(self.id)"
+        self.views = try? c.decode(Int.self, forKey: .views)
+        self.hotScore = try? c.decode(Double.self, forKey: .hotScore)
+        self.stageName = try? c.decode(String.self, forKey: .stageName)
+        self.title = try? c.decode(String.self, forKey: .title)
+        self.difficulty = try? c.decode(Int.self, forKey: .difficulty)
+        self.difficultyMode = try? c.decode(String.self, forKey: .difficultyMode)
+    }
+}
+
+public struct CopilotRecommendedRef: Codable, Sendable, Equatable {
+    public let uri: String
+}
+
+public struct CopilotSearchResponse: Codable, Sendable, Equatable {
+    public let stage: String?
+    public let copilots: [CopilotSearchEntry]
+    public let recommended: CopilotRecommendedRef?
+
+    private enum CodingKeys: String, CodingKey {
+        case stage, copilots, recommended
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.stage = try? c.decode(String.self, forKey: .stage)
+        self.copilots = (try? c.decode([CopilotSearchEntry].self, forKey: .copilots)) ?? []
+        self.recommended = try? c.decode(CopilotRecommendedRef.self, forKey: .recommended)
+    }
+}
+
+public struct ParadoxSearchResponse: Codable, Sendable, Equatable {
+    public let `operator`: String?
+    public let copilots: [CopilotSearchEntry]
+    public let recommended: CopilotRecommendedRef?
+
+    private enum CodingKeys: String, CodingKey {
+        case `operator`, copilots, recommended
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.operator = try? c.decode(String.self, forKey: .operator)
+        self.copilots = (try? c.decode([CopilotSearchEntry].self, forKey: .copilots)) ?? []
+        self.recommended = try? c.decode(CopilotRecommendedRef.self, forKey: .recommended)
+    }
+}
+
+public struct ActivityCopilotCandidate: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String?
+    public let stageCount: Int?
+    public let views: Int?
+    public let recommended: Bool?
+
+    public var displayName: String { name?.isEmpty == false ? name! : "作业集 #\(id)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, setId, name, title, stageCount, views, recommended
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let s = try? c.decode(String.self, forKey: .id) {
+            self.id = s
+        } else if let s = try? c.decode(String.self, forKey: .setId) {
+            self.id = s
+        } else if let n = try? c.decode(Int.self, forKey: .id) {
+            self.id = String(n)
+        } else {
+            self.id = UUID().uuidString
+        }
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? (try? c.decode(String.self, forKey: .title))
+        self.stageCount = try? c.decode(Int.self, forKey: .stageCount)
+        self.views = try? c.decode(Int.self, forKey: .views)
+        self.recommended = try? c.decode(Bool.self, forKey: .recommended)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(stageCount, forKey: .stageCount)
+        try c.encodeIfPresent(views, forKey: .views)
+        try c.encodeIfPresent(recommended, forKey: .recommended)
+    }
+}
+
+public struct ActivityCopilotCandidatesResponse: Codable, Sendable, Equatable {
+    public let candidates: [ActivityCopilotCandidate]
+
+    private enum CodingKeys: String, CodingKey {
+        case candidates, sets, items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let list = try? c.decode([ActivityCopilotCandidate].self, forKey: .candidates) {
+            self.candidates = list
+        } else if let list = try? c.decode([ActivityCopilotCandidate].self, forKey: .sets) {
+            self.candidates = list
+        } else if let list = try? c.decode([ActivityCopilotCandidate].self, forKey: .items) {
+            self.candidates = list
+        } else {
+            self.candidates = []
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(candidates, forKey: .candidates)
+    }
+}
+
+// MARK: - Logs
+
+public enum LogLevel: String, Codable, Sendable, CaseIterable, Identifiable {
+    case error = "ERROR"
+    case warn = "WARN"
+    case info = "INFO"
+    case debug = "DEBUG"
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .error: return "错误"
+        case .warn: return "警告"
+        case .info: return "信息"
+        case .debug: return "调试"
+        }
+    }
+
+    public static func normalize(_ raw: String?) -> LogLevel {
+        switch (raw ?? "").uppercased() {
+        case "ERR", "ERROR": return .error
+        case "WRN", "WARN", "WARNING": return .warn
+        case "DBG", "DEBUG", "TRC", "TRACE": return .debug
+        default: return .info
+        }
+    }
+}
+
+public struct RealtimeLogEntry: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let sequence: Int?
+    public let time: String
+    public let level: LogLevel
+    public let message: String
+    public let rawMessage: String
+
+    public init(
+        id: String = UUID().uuidString,
+        sequence: Int? = nil,
+        time: String,
+        level: LogLevel,
+        message: String,
+        rawMessage: String? = nil
+    ) {
+        self.id = sequence.map { "seq-\($0)" } ?? id
+        self.sequence = sequence
+        self.time = time
+        self.level = level
+        self.message = message
+        self.rawMessage = rawMessage ?? message
+    }
+}
+
+public struct RawRealtimeLogItem: Decodable, Sendable {
+    public let sequence: Int?
+    public let time: String?
+    public let level: String?
+    public let message: String?
+}
+
+public struct RealtimeLogsResponse: Decodable, Sendable {
+    public let logs: [RawRealtimeLogItem]
+
+    private enum CodingKeys: String, CodingKey { case logs, lines, entries }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let arr = try? single.decode([RawRealtimeLogItem].self) {
+            self.logs = arr
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.logs = (try? c.decode([RawRealtimeLogItem].self, forKey: .logs))
+            ?? (try? c.decode([RawRealtimeLogItem].self, forKey: .entries))
+            ?? []
+    }
+}
+
+public struct LogFileInfo: Codable, Sendable, Equatable, Identifiable {
+    public let name: String
+    public let path: String
+    public let size: Int?
+    public let modified: String?
+
+    public var id: String { path }
+}
+
+public struct LogFileContent: Codable, Sendable, Equatable {
+    public let content: String
+    public let totalLines: Int?
+    public let returnedLines: Int?
+}
+
+public enum LogLineParser {
+    private static let taskNameMap: [String: String] = [
+        "StartUp": "启动游戏",
+        "CloseDown": "关闭游戏",
+        "Fight": "作战",
+        "Award": "领取奖励",
+        "Mall": "信用商店",
+        "Recruit": "自动公招",
+        "Infrast": "基建换班",
+        "Depot": "仓库识别",
+        "Roguelike": "集成战略",
+        "Copilot": "作业执行",
+        "SSSCopilot": "保全作业",
+    ]
+
+    public static func parse(_ raw: RawRealtimeLogItem) -> RealtimeLogEntry {
+        let msg = raw.message ?? ""
+        let parsed = parseLine(msg, fallbackTime: raw.time, fallbackLevel: raw.level)
+        return RealtimeLogEntry(
+            sequence: raw.sequence,
+            time: parsed.time,
+            level: parsed.level,
+            message: parsed.message,
+            rawMessage: msg
+        )
+    }
+
+    public static func parseLine(
+        _ line: String,
+        fallbackTime: String? = nil,
+        fallbackLevel: String? = nil
+    ) -> RealtimeLogEntry {
+        var time = ""
+        var level = LogLevel.normalize(fallbackLevel)
+        var body = line
+
+        // Format: [2026-12-16 23:05:12.123][INFO] message
+        if let match = line.firstMatch(of: /^\[(\d{4}-\d{2}-\d{2}\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?)\]\[([A-Za-z]+)\](?:\[[^\]]*\])*\s*(.*)$/) {
+            time = String(match.output.2)
+            level = LogLevel.normalize(String(match.output.3))
+            body = String(match.output.4)
+        } else if let match = line.firstMatch(of: /^\[(\d{4}-\d{2}-\d{2}\s+(\d{2}:\d{2}:\d{2}))\s+([A-Za-z]+)\]\s*(.*)$/) {
+            time = String(match.output.2)
+            level = LogLevel.normalize(String(match.output.3))
+            body = String(match.output.4)
+        } else if let fallbackTime, !fallbackTime.isEmpty {
+            if let tMatch = fallbackTime.firstMatch(of: /(\d{2}:\d{2}:\d{2})/) {
+                time = String(tMatch.output.1)
+            } else {
+                time = String(fallbackTime.prefix(8))
+            }
+        }
+
+        let summary = summarizeIfCallback(body, level: &level) ?? body
+        return RealtimeLogEntry(time: time, level: level, message: summary, rawMessage: line)
+    }
+
+    private static func summarizeIfCallback(_ body: String, level: inout LogLevel) -> String? {
+        guard let match = body.firstMatch(of: /^Assistant::append_callback \| (\w+)\s+(\{.*\})$/),
+              let data = String(match.output.2).data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+
+        let event = String(match.output.1)
+        let rawTask = (json["taskchain"] as? String) ?? (json["subtask"] as? String) ?? (json["class"] as? String) ?? ""
+        let taskName = taskNameMap[rawTask] ?? (rawTask.isEmpty ? "任务" : rawTask)
+
+        switch event {
+        case "TaskChainStart": return "任务开始：\(taskName)"
+        case "TaskChainCompleted": return "任务完成：\(taskName)"
+        case "TaskChainError":
+            level = .error
+            return "任务失败：\(taskName)"
+        case "SubTaskError":
+            level = .error
+            return "执行步骤失败：\(taskName)"
+        case "SubTaskExtraInfo":
+            let what = json["what"] as? String ?? ""
+            if what == "StageDrops", let details = json["details"] as? [String: Any],
+               let drops = details["drops"] as? [[String: Any]] {
+                let items = drops.compactMap { d -> String? in
+                    guard let name = (d["itemName"] as? String) ?? (d["item_name"] as? String) else { return nil }
+                    let qty = (d["quantity"] as? Int) ?? (d["count"] as? Int)
+                    return qty.map { "\(name) ×\($0)" } ?? name
+                }
+                if !items.isEmpty { return "掉落：\(items.joined(separator: "、"))" }
+            }
+            if what == "DepotInfo" { return "仓库识别数据已生成" }
+            return nil
+        default:
+            return nil
+        }
+    }
+}
+
+// MARK: - Training Detailed & Drop Statistics
+
+public struct TrainingMaterialNode: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let iconId: String?
+    public let count: Int?
+    public let have: Int?
+    public let needed: Int?
+    public let stillNeeded: Int?
+}
+
+public struct TrainingOperatorMeta: Codable, Sendable, Equatable {
+    public let name: String
+    public let rarity: Int?
+    public let profession: String?
+}
+
+public struct TrainingQueueDetailedItem: Codable, Sendable, Equatable, Identifiable {
+    public let operatorId: String
+    public let `operator`: TrainingOperatorMeta?
+    public let operatorName: String?
+    public let currentElite: Int?
+    public let targetElite: Int?
+    public let progress: Double?
+    public let isComplete: Bool?
+    public let materials: [TrainingMaterialNode]?
+
+    public var id: String { operatorId }
+    public var displayName: String { `operator`?.name ?? operatorName ?? operatorId }
+    public var rarity: Int { `operator`?.rarity ?? 6 }
+}
+
+public struct TrainingQueueFullResponse: Codable, Sendable, Equatable {
+    public let queue: [TrainingQueueDetailedItem]
+    public let lastUpdated: String?
+}
+
+public struct DropStatTotal: Codable, Sendable, Equatable {
+    public let sanity: Int
+    public let battles: Int
+    public let medicine: Int
+    public let stone: Int
+}
+
+public struct DropStatItemEntry: Codable, Sendable, Equatable {
+    public let count: Int
+    public let iconId: String?
+}
+
+public struct DropStatStageEntry: Codable, Sendable, Equatable {
+    public let battles: Int
+    public let sanity: Int
+    public let items: [String: Int]?
+}
+
+public struct DropDailyTrendPoint: Codable, Sendable, Equatable, Identifiable {
+    public let date: String
+    public let sanity: Int
+    public let medicine: Int?
+    public let stone: Int?
+    public let battles: Int
+
+    public var id: String { date }
+}
+
+public struct DropStatisticsResponse: Codable, Sendable, Equatable {
+    public let total: DropStatTotal
+    public let items: [String: DropStatItemEntry]
+    public let stages: [String: DropStatStageEntry]
+    public let dailyTrend: [DropDailyTrendPoint]?
+}
+
+// MARK: - System Config, Version & Notifications
+
+public struct MaaResourceStatus: Codable, Sendable, Equatable {
+    public let lastUpdated: String?
+    public let status: String?
+    public let message: String?
+}
+
+public struct MaaVersionInfo: Codable, Sendable, Equatable {
+    public let cli: String?
+    public let core: String?
+    public let raw: String?
+    public let resource: MaaResourceStatus?
+}
+
+public struct MaaConnectionSettings: Codable, Sendable, Equatable {
+    public var adb_path: String
+    public var address: String
+    public var config: String
+    public var client_type: String?
+    public var touch_mode: String?
+    public var auto_reconnect: Bool?
+
+    public init(
+        adb_path: String = "",
+        address: String = "",
+        config: String = "General",
+        client_type: String? = "Official",
+        touch_mode: String? = nil,
+        auto_reconnect: Bool? = true
+    ) {
+        self.adb_path = adb_path
+        self.address = address
+        self.config = config
+        self.client_type = client_type
+        self.touch_mode = touch_mode
+        self.auto_reconnect = auto_reconnect
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case adb_path, address, config, client_type, touch_mode, auto_reconnect
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.adb_path = (try? c.decode(String.self, forKey: .adb_path)) ?? ""
+        self.address = (try? c.decode(String.self, forKey: .address)) ?? ""
+        self.config = (try? c.decode(String.self, forKey: .config)) ?? "General"
+        self.client_type = try? c.decode(String.self, forKey: .client_type)
+        self.touch_mode = try? c.decode(String.self, forKey: .touch_mode)
+        self.auto_reconnect = try? c.decode(Bool.self, forKey: .auto_reconnect)
+    }
+}
+
+public struct ConnectionTestResult: Codable, Sendable, Equatable {
+    public let connected: Bool?
+    public let message: String?
+}
+
+public struct TelegramChannelConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var botToken: String
+    public var chatId: String
+
+    public init(enabled: Bool = false, botToken: String = "", chatId: String = "") {
+        self.enabled = enabled
+        self.botToken = botToken
+        self.chatId = chatId
+    }
+}
+
+public struct WebhookChannelConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var url: String
+    public var header: String
+    public var secret: String
+
+    public init(enabled: Bool = false, url: String = "", header: String = "", secret: String = "") {
+        self.enabled = enabled
+        self.url = url
+        self.header = header
+        self.secret = secret
+    }
+}
+
+public struct NotificationChannelsConfig: Codable, Sendable, Equatable {
+    public var telegram: TelegramChannelConfig
+    public var webhook: WebhookChannelConfig
+
+    public init(
+        telegram: TelegramChannelConfig = TelegramChannelConfig(),
+        webhook: WebhookChannelConfig = WebhookChannelConfig()
+    ) {
+        self.telegram = telegram
+        self.webhook = webhook
+    }
+}
+
+public struct NotificationSettingsModel: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var channels: NotificationChannelsConfig
+
+    public init(enabled: Bool = false, channels: NotificationChannelsConfig = NotificationChannelsConfig()) {
+        self.enabled = enabled
+        self.channels = channels
+    }
+}
+
+// MARK: - JSONValue Convenience
+
+extension JSONValue {
+    public var stringValue: String? {
+        if case .string(let s) = self { return s }
+        if case .number(let n) = self { return String(Int(n)) }
+        return nil
+    }
+
+    public var intValue: Int? {
+        if case .number(let n) = self { return Int(n) }
+        if case .string(let s) = self { return Int(s) }
+        return nil
+    }
+
+    public var boolValue: Bool? {
+        if case .bool(let b) = self { return b }
+        return nil
+    }
+}
