@@ -31,6 +31,7 @@ import (
 const (
 	defaultDeviceID         = "mumu-la-pluma"
 	defaultTURNPort         = 3478
+	turnFallbackPortSpan    = 32
 	turnRealm               = "la-pluma"
 	mumuSoftEncoderMaxBits  = 12_000_000
 	backendScreenCaptureKit = "screencapturekit"
@@ -48,6 +49,7 @@ type turnCredentials struct {
 	port               int
 	publicIP           net.IP
 	username, password string
+	hasUDP, hasTCP     bool
 }
 
 type activeRuntime struct {
@@ -460,22 +462,20 @@ func (s *Service) ensureTURN() {
 		pubIP = localIPv4()
 	}
 	if pubIP == nil {
+		s.logger.Warn("embedded TURN disabled: unable to resolve local IPv4")
 		return
 	}
-	ln, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
+	ln, tcpLn, boundPort, err := bindTURNListeners(port)
 	if err != nil {
-		ln, err = net.ListenPacket("udp4", fmt.Sprintf("0.0.0.0:%d", port))
-		if err != nil {
-			return
-		}
+		s.logger.Warn("embedded TURN bind failed", "requested_port", port, "error", err)
+		return
+	}
+	if boundPort != port {
+		s.logger.Warn("embedded TURN preferred port unavailable, fell back to alternate port", "requested_port", port, "port", boundPort)
 	}
 	if uc, ok := ln.(*net.UDPConn); ok {
 		_ = uc.SetReadBuffer(2 << 20)
 		_ = uc.SetWriteBuffer(2 << 20)
-	}
-	tcpLn, tcpErr := net.Listen("tcp", fmt.Sprintf(":%d", port))
-	if tcpErr != nil {
-		tcpLn, tcpErr = net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
 	}
 	relayGen := &turn.RelayAddressGeneratorStatic{RelayAddress: pubIP, Address: "0.0.0.0"}
 	authKey := turn.GenerateAuthKey(user, turnRealm, pass)
@@ -487,12 +487,14 @@ func (s *Service) ensureTURN() {
 			}
 			return user, authKey, true
 		},
-		PacketConnConfigs: []turn.PacketConnConfig{{
+	}
+	if ln != nil {
+		srvCfg.PacketConnConfigs = []turn.PacketConnConfig{{
 			PacketConn:            ln,
 			RelayAddressGenerator: relayGen,
-		}},
+		}}
 	}
-	if tcpErr == nil && tcpLn != nil {
+	if tcpLn != nil {
 		srvCfg.ListenerConfigs = []turn.ListenerConfig{{
 			Listener:              tcpLn,
 			RelayAddressGenerator: relayGen,
@@ -500,13 +502,86 @@ func (s *Service) ensureTURN() {
 	}
 	srv, err := turn.NewServer(srvCfg)
 	if err != nil {
-		_ = ln.Close()
+		if ln != nil {
+			_ = ln.Close()
+		}
 		if tcpLn != nil {
 			_ = tcpLn.Close()
 		}
+		s.logger.Warn("embedded TURN server start failed", "port", boundPort, "error", err)
 		return
 	}
-	s.turnServer, s.turnCredentials = srv, &turnCredentials{port, pubIP, user, pass}
+	s.turnServer = srv
+	s.turnCredentials = &turnCredentials{
+		port: boundPort, publicIP: pubIP, username: user, password: pass,
+		hasUDP: ln != nil, hasTCP: tcpLn != nil,
+	}
+	s.logger.Info("embedded TURN started", "port", boundPort, "public_ip", pubIP.String(), "udp", ln != nil, "tcp", tcpLn != nil)
+}
+
+func listenTURNUDP(port int) (net.PacketConn, error) {
+	ln, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		ln, err = net.ListenPacket("udp4", fmt.Sprintf("0.0.0.0:%d", port))
+	}
+	return ln, err
+}
+
+func listenTURNTCP(port int) (net.Listener, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		ln, err = net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
+	}
+	return ln, err
+}
+
+func bindTURNListeners(preferredPort int) (net.PacketConn, net.Listener, int, error) {
+	var lastErr error
+	// First pass: find a port where both UDP and TCP bind cleanly so clients get
+	// both low-latency UDP relay and firewall/tunnel-friendly TCP relay on one port.
+	for offset := 0; offset <= turnFallbackPortSpan; offset++ {
+		p := preferredPort + offset
+		if p <= 0 || p > 65535 {
+			break
+		}
+		udpLn, udpErr := listenTURNUDP(p)
+		if udpErr != nil {
+			lastErr = udpErr
+			continue
+		}
+		tcpLn, tcpErr := listenTURNTCP(p)
+		if tcpErr == nil {
+			return udpLn, tcpLn, p, nil
+		}
+		lastErr = tcpErr
+		_ = udpLn.Close()
+	}
+
+	// Second pass: OS-assigned ephemeral UDP port + matching TCP port if free.
+	if udpLn, err := listenTURNUDP(0); err == nil {
+		if addr, ok := udpLn.LocalAddr().(*net.UDPAddr); ok && addr.Port > 0 {
+			tcpLn, _ := listenTURNTCP(addr.Port)
+			return udpLn, tcpLn, addr.Port, nil
+		}
+		_ = udpLn.Close()
+	} else {
+		lastErr = err
+	}
+
+	// Last resort: TCP-only TURN on preferred port or ephemeral port.
+	if tcpLn, err := listenTURNTCP(preferredPort); err == nil {
+		return nil, tcpLn, preferredPort, nil
+	}
+	if tcpLn, err := listenTURNTCP(0); err == nil {
+		if addr, ok := tcpLn.Addr().(*net.TCPAddr); ok && addr.Port > 0 {
+			return nil, tcpLn, addr.Port, nil
+		}
+		_ = tcpLn.Close()
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("unable to bind TURN port starting at %d", preferredPort)
+	}
+	return nil, nil, 0, lastErr
 }
 
 func (s *Service) ICEServers() []any {
@@ -531,7 +606,19 @@ func (s *Service) ICEServersForHost(requestHost string) []any {
 		host = reqHost
 	}
 	hp := net.JoinHostPort(host, strconv.Itoa(creds.port))
-	urls := []string{"turn:" + hp + "?transport=udp", "turn:" + hp + "?transport=tcp", "stun:" + hp}
+	urls := make([]string, 0, 3)
+	if creds.hasUDP {
+		urls = append(urls, "turn:"+hp+"?transport=udp")
+	}
+	if creds.hasTCP {
+		urls = append(urls, "turn:"+hp+"?transport=tcp")
+	}
+	if creds.hasUDP {
+		urls = append(urls, "stun:"+hp)
+	}
+	if len(urls) == 0 {
+		return []any{}
+	}
 	return []any{map[string]any{"urls": urls, "username": creds.username, "credential": creds.password}}
 }
 

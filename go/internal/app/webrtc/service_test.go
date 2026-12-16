@@ -289,3 +289,45 @@ func TestParseWMSize(t *testing.T) {
 		t.Fatalf("invalid size = %dx%d, want 0x0", w, h)
 	}
 }
+
+func TestEmbeddedTURNFallsBackWhenPreferredPortOccupied(t *testing.T) {
+	blocker, err := net.ListenPacket("udp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Close()
+	occupiedPort := blocker.LocalAddr().(*net.UDPAddr).Port
+
+	t.Setenv("LA_PLUMA_WEBRTC_TURN_PORT", strconv.Itoa(occupiedPort))
+	service := &Service{
+		cfg:    config.Config{Tuning: config.LoadTuning(os.Getenv)},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	service.ensureTURN()
+	t.Cleanup(service.stopTURN)
+
+	if service.turnCredentials == nil {
+		t.Fatal("expected TURN to fall back to an alternate port when preferred port is occupied")
+	}
+	if service.turnCredentials.port == occupiedPort {
+		t.Fatalf("expected fallback port different from occupied port %d", occupiedPort)
+	}
+	if !service.turnCredentials.hasUDP || !service.turnCredentials.hasTCP {
+		t.Fatalf("expected both UDP and TCP TURN transports, got udp=%v tcp=%v", service.turnCredentials.hasUDP, service.turnCredentials.hasTCP)
+	}
+	servers := service.ICEServersForHost("mps.sgponte:32123")
+	if len(servers) != 1 {
+		t.Fatalf("ice servers = %#v, want 1", servers)
+	}
+	entry, _ := servers[0].(map[string]any)
+	urls, _ := entry["urls"].([]string)
+	fallback := strconv.Itoa(service.turnCredentials.port)
+	want := []string{
+		"turn:mps.sgponte:" + fallback + "?transport=udp",
+		"turn:mps.sgponte:" + fallback + "?transport=tcp",
+		"stun:mps.sgponte:" + fallback,
+	}
+	if len(urls) != len(want) || urls[0] != want[0] || urls[1] != want[1] || urls[2] != want[2] {
+		t.Fatalf("urls = %#v, want %#v", urls, want)
+	}
+}
