@@ -43,6 +43,9 @@ struct MetalVideoCanvas: UIViewRepresentable {
                 session.videoHeight = height
             }
         }
+        #if canImport(WebRTC)
+        view.attach(track: session.remoteVideoTrack)
+        #endif
         return view
     }
 

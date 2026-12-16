@@ -61,6 +61,7 @@ final class AppState {
     var sanityClock = Date()
 
     let client: LaPlumaClient
+    let previewSession = WebRTCPreviewSession()
     private var pollTask: Task<Void, Never>?
     private var clockTask: Task<Void, Never>?
 
@@ -217,6 +218,7 @@ final class AppState {
 
     func logout() async {
         stopBackgroundLoops()
+        previewSession.stop(alsoStopServer: false)
         await client.logout()
         KeychainHelper.delete(account: Self.patAccount)
         isAuthenticated = false

@@ -199,4 +199,43 @@ struct LaPlumaCoreTests {
         #expect(tools.tools.count == 1)
         #expect(tools.tools[0].id == "auto-raise-potential")
     }
+
+    @Test("WebRTCSignalingHelper normalizes ICE servers and filters loopback/IPv6 candidates")
+    func webrtcSignalingHelper() {
+        let servers = WebRTCSignalingHelper.normalizeICEServers([
+            [
+                "urls": [" turn:@mps.sgponte:3478?transport=tcp ", "stun:mps.sgponte:3478", ""],
+                "username": "u",
+                "credential": "p",
+            ]
+        ])
+        #expect(servers.count == 1)
+        #expect(servers[0].urls == ["turn:mps.sgponte:3478?transport=tcp", "stun:mps.sgponte:3478"])
+        #expect(servers[0].username == "u")
+
+        let sdp = [
+            "v=0",
+            "m=video 9 UDP/TLS/RTP/SAVPF 102",
+            "c=IN IP4 0.0.0.0",
+            "a=candidate:1 1 udp 2122260223 127.0.0.1 50000 typ host",
+            "a=candidate:2 1 udp 2122260223 192.168.1.10 50001 typ host",
+            "a=candidate:3 1 udp 2122260223 fe80::1 50002 typ host",
+            "a=candidate:4 1 udp 16777215 203.0.113.5 50003 typ relay",
+        ].joined(separator: "\r\n")
+
+        let filteredAuto = WebRTCSignalingHelper.filterSDPCandidates(sdp, path: .auto, ipPreference: .ipv4)
+        #expect(!filteredAuto.contains("127.0.0.1"))
+        #expect(!filteredAuto.contains("fe80::1"))
+        #expect(filteredAuto.contains("192.168.1.10"))
+        #expect(filteredAuto.contains("203.0.113.5"))
+
+        let filteredRelay = WebRTCSignalingHelper.filterSDPCandidates(sdp, path: .relay, ipPreference: .ipv4)
+        #expect(!filteredRelay.contains("192.168.1.10"))
+        #expect(filteredRelay.contains("203.0.113.5"))
+
+        let hinted = WebRTCSignalingHelper.applyVideoBitrateHint(to: sdp, bitrateBps: 8_000_000)
+        #expect(hinted.contains("b=AS:8000"))
+        #expect(!WebRTCSignalingHelper.isVideoRejected(sdp: sdp))
+        #expect(WebRTCSignalingHelper.isVideoRejected(sdp: "v=0\r\nm=video 0 UDP/TLS/RTP/SAVPF 102"))
+    }
 }

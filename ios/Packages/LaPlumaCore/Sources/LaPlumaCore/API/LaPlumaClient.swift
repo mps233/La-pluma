@@ -200,17 +200,18 @@ public actor LaPlumaClient {
 
     public func startWebRTC(maxSize: Int = 1280, maxFPS: Int = 60, bitrate: Int = 8_000_000) async throws -> WebRTCStatus {
         struct StartBody: Encodable {
-            let profile: String
+            let profileId: String
             let deviceId: String
             let maxSize: Int
             let maxFps: Int
-            let bitrate: Int
+            let bitRate: Int
         }
-        return try await requestJSON(
-            method: "POST",
-            path: "/api/agent/webrtc/start",
-            body: StartBody(profile: "default", deviceId: "mumu-la-pluma", maxSize: maxSize, maxFps: maxFPS, bitrate: bitrate)
+        let data = try encoder.encode(
+            StartBody(profileId: "default", deviceId: "mumu-la-pluma", maxSize: maxSize, maxFps: maxFPS, bitRate: bitrate)
         )
+        var req = try buildRequest(method: "POST", path: "/api/agent/webrtc/start", bodyData: data)
+        req.timeoutInterval = 60
+        return try await executeAndDecode(req)
     }
 
     public func stopWebRTC() async throws {

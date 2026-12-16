@@ -8,10 +8,11 @@ struct EmulatorPreviewCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var session = WebRTCPreviewSession()
     @State private var isFullscreen = false
     @State private var wasConnectedBeforeBackground = false
     @State private var navHaptic = false
+
+    private var session: WebRTCPreviewSession { appState.previewSession }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -88,19 +89,41 @@ struct EmulatorPreviewCard: View {
             Spacer(minLength: 4)
 
             Menu {
-                ForEach(PreviewQualityPreset.allCases) { preset in
-                    Button {
-                        if session.quality != preset {
-                            session.quality = preset
-                            if session.state == .connected {
-                                Task { await session.start(using: appState.client) }
+                Section("画质预设") {
+                    ForEach(PreviewQualityPreset.allCases) { preset in
+                        Button {
+                            if session.quality != preset {
+                                session.quality = preset
+                                if session.state == .connected || session.state.isBusy {
+                                    Task { await session.start(using: appState.client) }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text(preset.rawValue)
+                                if session.quality == preset {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
-                    } label: {
-                        HStack {
-                            Text(preset.rawValue)
-                            if session.quality == preset {
-                                Image(systemName: "checkmark")
+                    }
+                }
+
+                Section("连接线路") {
+                    ForEach([WebRTCConnectionPath.auto, WebRTCConnectionPath.relay]) { path in
+                        Button {
+                            if session.connectionPath != path {
+                                session.connectionPath = path
+                                if session.state == .connected || session.state.isBusy || session.state == .error {
+                                    Task { await session.start(using: appState.client) }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text(path.rawValue)
+                                if session.connectionPath == path {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
                     }
@@ -143,14 +166,19 @@ struct EmulatorPreviewCard: View {
         ZStack {
             Color(red: 0.06, green: 0.08, blue: 0.11)
 
-            if session.state == .connected {
+            #if canImport(WebRTC)
+            if session.remoteVideoTrack != nil {
                 MetalVideoCanvas(session: session)
-            } else {
+                    .opacity(session.state == .connected ? 1 : 0.01)
+            }
+            #endif
+
+            if session.state != .connected {
                 VStack(spacing: 11) {
                     if session.state.isBusy {
                         ProgressView()
                             .tint(.white)
-                        Text(session.state.rawValue)
+                        Text(session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white.opacity(0.88))
                     } else {
@@ -165,7 +193,7 @@ struct EmulatorPreviewCard: View {
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.82))
                                 .multilineTextAlignment(.center)
-                                .lineLimit(2)
+                                .lineLimit(3)
                                 .padding(.horizontal, 20)
                         } else {
                             Text("预览已关闭")
@@ -197,15 +225,15 @@ struct EmulatorPreviewCard: View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 10) {
                 HStack(spacing: 0) {
-                    navButton(icon: "arrowtriangle.left", label: "返回", keycode: 4)
+                    navButton(kind: .back, label: "返回", keycode: 4)
                     Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(width: 0.75, height: 15)
-                    navButton(icon: "circle", label: "主页", keycode: 3)
+                        .fill(Color.primary.opacity(0.10))
+                        .frame(width: 0.65, height: 14)
+                    navButton(kind: .home, label: "主页", keycode: 3)
                     Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(width: 0.75, height: 15)
-                    navButton(icon: "square", label: "多任务", keycode: 187)
+                        .fill(Color.primary.opacity(0.10))
+                        .frame(width: 0.65, height: 14)
+                    navButton(kind: .recents, label: "多任务", keycode: 187)
                 }
                 .glassEffect(.regular.interactive(), in: Capsule())
 
@@ -233,14 +261,13 @@ struct EmulatorPreviewCard: View {
         .padding(.vertical, 10)
     }
 
-    private func navButton(icon: String, label: String, keycode: Int) -> some View {
+    private func navButton(kind: AndroidNavGlyphKind, label: String, keycode: Int) -> some View {
         Button {
             navHaptic.toggle()
             session.sendNavKey(keycode)
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary.opacity(0.9))
+            AndroidNavGlyph(kind: kind, size: 15, lineWidth: 1.75)
+                .foregroundStyle(.primary.opacity(0.88))
                 .frame(width: 48, height: 36)
                 .contentShape(Rectangle())
         }
@@ -273,7 +300,63 @@ struct EmulatorPreviewCard: View {
     }
 }
 
-/// Hardware-locked landscape fullscreen controller.
+// MARK: - Refined Android 3-Button Geometric Glyphs
+
+enum AndroidNavGlyphKind {
+    case back
+    case home
+    case recents
+}
+
+/// Optically balanced, modern minimal vector icons for Android's Back / Home / Recents keys,
+/// drawn with uniform stroke weight and iOS-native continuous curves so they sit naturally inside Liquid Glass.
+struct AndroidNavGlyph: View {
+    let kind: AndroidNavGlyphKind
+    var size: CGFloat = 15
+    var lineWidth: CGFloat = 1.75
+
+    private var strokeStyle: StrokeStyle {
+        StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+    }
+
+    var body: some View {
+        ZStack {
+            switch kind {
+            case .back:
+                AndroidBackChevronShape()
+                    .stroke(style: strokeStyle)
+                    .frame(width: size, height: size)
+            case .home:
+                Circle()
+                    .stroke(style: strokeStyle)
+                    .frame(width: size * 0.72, height: size * 0.72)
+            case .recents:
+                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                    .stroke(style: strokeStyle)
+                    .frame(width: size * 0.68, height: size * 0.68)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+private struct AndroidBackChevronShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let midY = rect.midY
+        let leftX = rect.minX + rect.width * 0.28
+        let rightX = rect.maxX - rect.width * 0.26
+        let topY = rect.minY + rect.height * 0.14
+        let bottomY = rect.maxY - rect.height * 0.14
+        path.move(to: CGPoint(x: rightX, y: topY))
+        path.addLine(to: CGPoint(x: leftX, y: midY))
+        path.addLine(to: CGPoint(x: rightX, y: bottomY))
+        return path
+    }
+}
+
+// MARK: - Hardware-Locked Landscape Fullscreen Controller
+
 struct FullscreenPreviewView: View {
     @Environment(AppState.self) private var appState
     let session: WebRTCPreviewSession
@@ -286,14 +369,33 @@ struct FullscreenPreviewView: View {
 
             HStack(spacing: 0) {
                 ZStack {
-                    if session.state == .connected {
+                    #if canImport(WebRTC)
+                    if session.remoteVideoTrack != nil {
                         MetalVideoCanvas(session: session)
-                    } else {
+                            .opacity(session.state == .connected ? 1 : 0.01)
+                    }
+                    #endif
+
+                    if session.state != .connected {
                         VStack(spacing: 10) {
-                            ProgressView().tint(.white)
-                            Text(session.errorMessage ?? session.state.rawValue)
+                            if session.state.isBusy {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 24))
+                                    .foregroundStyle(.orange)
+                            }
+                            Text(session.errorMessage ?? (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.85))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            if !session.state.isBusy {
+                                Button("重新连接") {
+                                    Task { await session.start(using: appState.client) }
+                                }
+                                .buttonStyle(.glassProminent)
+                            }
                         }
                     }
                 }
@@ -304,28 +406,28 @@ struct FullscreenPreviewView: View {
                 GlassEffectContainer(spacing: 12) {
                     VStack(spacing: 12) {
                         VStack(spacing: 2) {
-                            dockButton("arrowtriangle.left") { session.sendNavKey(4) }
+                            dockNavButton(.back) { session.sendNavKey(4) }
                             Rectangle()
-                                .fill(Color.white.opacity(0.16))
-                                .frame(width: 18, height: 0.75)
-                            dockButton("circle") { session.sendNavKey(3) }
+                                .fill(Color.white.opacity(0.14))
+                                .frame(width: 18, height: 0.65)
+                            dockNavButton(.home) { session.sendNavKey(3) }
                             Rectangle()
-                                .fill(Color.white.opacity(0.16))
-                                .frame(width: 18, height: 0.75)
-                            dockButton("square") { session.sendNavKey(187) }
+                                .fill(Color.white.opacity(0.14))
+                                .frame(width: 18, height: 0.65)
+                            dockNavButton(.recents) { session.sendNavKey(187) }
                         }
                         .padding(.vertical, 8)
                         .padding(.horizontal, 6)
                         .glassEffect(.regular.interactive(), in: Capsule())
 
                         VStack(spacing: 4) {
-                            dockButton("arrow.clockwise") {
+                            dockSymbolButton("arrow.clockwise") {
                                 Task { await session.start(using: appState.client) }
                             }
                             Rectangle()
-                                .fill(Color.white.opacity(0.16))
-                                .frame(width: 18, height: 0.75)
-                            dockButton("arrow.down.right.and.arrow.up.left") {
+                                .fill(Color.white.opacity(0.14))
+                                .frame(width: 18, height: 0.65)
+                            dockSymbolButton("arrow.down.right.and.arrow.up.left") {
                                 isPresented = false
                             }
                         }
@@ -349,7 +451,20 @@ struct FullscreenPreviewView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: navHaptic)
     }
 
-    private func dockButton(_ icon: String, action: @escaping () -> Void) -> some View {
+    private func dockNavButton(_ kind: AndroidNavGlyphKind, action: @escaping () -> Void) -> some View {
+        Button {
+            navHaptic.toggle()
+            action()
+        } label: {
+            AndroidNavGlyph(kind: kind, size: 16.5, lineWidth: 1.85)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(GlassKeyPressStyle())
+    }
+
+    private func dockSymbolButton(_ icon: String, action: @escaping () -> Void) -> some View {
         Button {
             navHaptic.toggle()
             action()
