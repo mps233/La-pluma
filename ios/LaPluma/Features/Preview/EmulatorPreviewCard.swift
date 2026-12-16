@@ -194,47 +194,58 @@ struct EmulatorPreviewCard: View {
     // MARK: - Bottom Android Nav Bar + Landscape Fullscreen
 
     private var controlBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                navButton(icon: "arrowtriangle.left", keycode: 4)
-                Divider().frame(height: 14)
-                navButton(icon: "circle", keycode: 3)
-                Divider().frame(height: 14)
-                navButton(icon: "square", keycode: 187)
-            }
-            .background(Color(.tertiarySystemFill), in: Capsule())
-
-            Spacer(minLength: 4)
-
-            Button {
-                navHaptic.toggle()
-                if session.state != .connected && !session.state.isBusy {
-                    Task { await session.start(using: appState.client) }
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 10) {
+                HStack(spacing: 0) {
+                    navButton(icon: "arrowtriangle.left", label: "返回", keycode: 4)
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 0.75, height: 15)
+                    navButton(icon: "circle", label: "主页", keycode: 3)
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 0.75, height: 15)
+                    navButton(icon: "square", label: "多任务", keycode: 187)
                 }
-                isFullscreen = true
-            } label: {
-                Label("横屏全屏", systemImage: "rectangle.landscape.rotate")
-                    .font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
+                .glassEffect(.regular.interactive(), in: Capsule())
+
+                Spacer(minLength: 4)
+
+                Button {
+                    navHaptic.toggle()
+                    if session.state != .connected && !session.state.isBusy {
+                        Task { await session.start(using: appState.client) }
+                    }
+                    isFullscreen = true
+                } label: {
+                    Label("横屏全屏", systemImage: "rectangle.landscape.rotate")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(GlassKeyPressStyle())
+                .glassEffect(.regular.interactive(), in: Capsule())
             }
-            .buttonStyle(.glass)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }
 
-    private func navButton(icon: String, keycode: Int) -> some View {
+    private func navButton(icon: String, label: String, keycode: Int) -> some View {
         Button {
             navHaptic.toggle()
             session.sendNavKey(keycode)
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.primary.opacity(0.85))
-                .frame(width: 42, height: 30)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.9))
+                .frame(width: 48, height: 36)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassKeyPressStyle())
+        .accessibilityLabel(label)
     }
 
     private var statusPillTitle: String {
@@ -289,22 +300,40 @@ struct FullscreenPreviewView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                // Sleek right-side floating glass dock for Android nav + exit
-                VStack(spacing: 18) {
-                    dockButton("arrowtriangle.left") { session.sendNavKey(4) }
-                    dockButton("circle") { session.sendNavKey(3) }
-                    dockButton("square") { session.sendNavKey(187) }
-                    Divider().frame(width: 20).overlay(.white.opacity(0.25))
-                    dockButton("arrow.clockwise") {
-                        Task { await session.start(using: appState.client) }
-                    }
-                    dockButton("arrow.down.right.and.arrow.up.left") {
-                        isPresented = false
+                // Native iOS 26/27 grouped Liquid Glass dock for Android nav + utility actions
+                GlassEffectContainer(spacing: 12) {
+                    VStack(spacing: 12) {
+                        VStack(spacing: 2) {
+                            dockButton("arrowtriangle.left") { session.sendNavKey(4) }
+                            Rectangle()
+                                .fill(Color.white.opacity(0.16))
+                                .frame(width: 18, height: 0.75)
+                            dockButton("circle") { session.sendNavKey(3) }
+                            Rectangle()
+                                .fill(Color.white.opacity(0.16))
+                                .frame(width: 18, height: 0.75)
+                            dockButton("square") { session.sendNavKey(187) }
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+
+                        VStack(spacing: 4) {
+                            dockButton("arrow.clockwise") {
+                                Task { await session.start(using: appState.client) }
+                            }
+                            Rectangle()
+                                .fill(Color.white.opacity(0.16))
+                                .frame(width: 18, height: 0.75)
+                            dockButton("arrow.down.right.and.arrow.up.left") {
+                                isPresented = false
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                        .glassEffect(.regular.interactive(), in: Capsule())
                     }
                 }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 8)
-                .glassEffect(.regular, in: Capsule())
                 .padding(.horizontal, 10)
             }
             .padding(.vertical, 6)
@@ -328,8 +357,18 @@ struct FullscreenPreviewView: View {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassKeyPressStyle())
+    }
+}
+
+private struct GlassKeyPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1.0)
+            .opacity(configuration.isPressed ? 0.72 : 1.0)
+            .animation(.spring(duration: 0.2, bounce: 0.25), value: configuration.isPressed)
     }
 }
