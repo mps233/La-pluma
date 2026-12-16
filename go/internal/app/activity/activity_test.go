@@ -328,6 +328,115 @@ func TestCurrentActivityUnavailable(t *testing.T) {
 	}
 }
 
+func TestCurrentActivityClearsEndedCacheWhenNoActiveEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+	paths := testPaths(t)
+	writeStageActivity(t, paths, map[string]any{"Official": map[string]any{}})
+	cachePath := filepath.Join(paths.DataDir, "user-configs", "activity-cache.json")
+	writeJSON(t, cachePath, map[string]any{
+		"Official": map[string]any{
+			"code":      "DS",
+			"name":      "星星不愿入睡",
+			"source":    "stage-activity",
+			"startTime": testNow().Add(-14 * 24 * time.Hour).UnixMilli(),
+			"endTime":   testNow().Add(-2 * time.Hour).UnixMilli(),
+			"stages":    []any{"DS-7"},
+			"timestamp": testNow().Add(-6 * time.Hour).UnixMilli(),
+			"ttl":       int64(activityCacheTTL),
+		},
+	})
+	service := NewWithOptions(Options{
+		Paths:          paths,
+		Now:            testNow,
+		PenguinBaseURL: server.URL,
+		HTTPClient:     server.Client(),
+	})
+
+	info, err := service.CurrentActivity(context.Background(), "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Status != "none" || info.Code != nil {
+		t.Fatalf("expected status=none without ended event, got %#v", info)
+	}
+	stored, err := jsonstore.Read(cachePath, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := jsval.Record(stored); rec["Official"] != nil {
+		t.Fatalf("expected ended cache entry evicted, got %#v", rec)
+	}
+}
+
+func TestCurrentActivityReturnsStaleOnlyWhenSourcesFailBeforeEndTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream down", http.StatusBadGateway)
+	}))
+	defer server.Close()
+	paths := testPaths(t)
+	cachePath := filepath.Join(paths.DataDir, "user-configs", "activity-cache.json")
+
+	// TTL expired but event endTime is still in the future -> stale fallback is valid when all sources fail.
+	writeJSON(t, cachePath, map[string]any{
+		"Official": map[string]any{
+			"code":      "EA",
+			"name":      "进行中活动",
+			"source":    "stage-activity",
+			"startTime": testNow().Add(-3 * 24 * time.Hour).UnixMilli(),
+			"endTime":   testNow().Add(48 * time.Hour).UnixMilli(),
+			"stages":    []any{"EA-6"},
+			"timestamp": testNow().Add(-30 * time.Hour).UnixMilli(),
+			"ttl":       int64(activityCacheTTL),
+		},
+	})
+	service := NewWithOptions(Options{
+		Paths:             paths,
+		StageActivityPath: filepath.Join(t.TempDir(), "missing.json"),
+		Now:               testNow,
+		PenguinBaseURL:    server.URL,
+		HTTPClient:        server.Client(),
+	})
+	info, err := service.CurrentActivity(context.Background(), "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Status != "stale" || info.Code == nil || *info.Code != "EA" || info.Failure == nil {
+		t.Fatalf("expected stale active event on source failure, got %#v", info)
+	}
+
+	// Event endTime already passed and all sources fail -> unavailable, never stale ended event.
+	writeJSON(t, cachePath, map[string]any{
+		"Official": map[string]any{
+			"code":      "DS",
+			"name":      "已结束活动",
+			"source":    "stage-activity",
+			"startTime": testNow().Add(-14 * 24 * time.Hour).UnixMilli(),
+			"endTime":   testNow().Add(-2 * time.Hour).UnixMilli(),
+			"stages":    []any{"DS-7"},
+			"timestamp": testNow().Add(-6 * time.Hour).UnixMilli(),
+			"ttl":       int64(activityCacheTTL),
+		},
+	})
+	service2 := NewWithOptions(Options{
+		Paths:             paths,
+		StageActivityPath: filepath.Join(t.TempDir(), "missing.json"),
+		Now:               testNow,
+		PenguinBaseURL:    server.URL,
+		HTTPClient:        server.Client(),
+	})
+	info2, err := service2.CurrentActivity(context.Background(), "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info2.Status != "unavailable" || info2.Code != nil {
+		t.Fatalf("expected unavailable for ended cache when sources fail, got %#v", info2)
+	}
+}
+
 func TestParseMAAActivityOutput(t *testing.T) {
 	name, code := parseMAAActivityOutput("当前活动：「测试活动」 (EA-6)\n")
 	if code != "EA" {

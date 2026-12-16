@@ -247,7 +247,7 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 	entry, exists := s.memoryCache[clientType]
 	s.cacheMu.Unlock()
 	var staleCandidate *Info
-	if exists && entry.Code != nil && *entry.Code != "" {
+	if exists && entry.Code != nil && *entry.Code != "" && !activityHasEnded(entry, now) {
 		cp := entry
 		staleCandidate = &cp
 	}
@@ -262,7 +262,9 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 	}
 
 	persisted, _ := s.activityCache.Load(ctx)
+	hadPersistedEntry := false
 	if pe := jsval.Record(persisted[clientType]); pe != nil {
+		hadPersistedEntry = true
 		info, ts, ttl := infoFromPersisted(pe)
 		info.Timestamp, info.TTL = &ts, &ttl
 		if cached, ok := validCachedActivity(info, now); ok {
@@ -277,7 +279,7 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 			full := s.withFullActivityStages(activeActivity(cached, upd, upd))
 			return &full, nil
 		}
-		if code, ok := pe["code"].(string); ok && code != "" && staleCandidate == nil {
+		if code, ok := pe["code"].(string); ok && code != "" && staleCandidate == nil && !activityHasEnded(info, now) {
 			staleCandidate = &info
 		}
 	}
@@ -290,22 +292,39 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 	}
 
 	failMsg := ""
+	sourceSucceeded := false
 	if sa, err := s.GetStageActivityInfo(ctx, clientType, now); err != nil {
 		failMsg = err.Error()
-	} else if sa != nil && sa.Code != "" {
-		return finish(infoFromWindow(sa.Code, sa.Name, sa.Source, sa.StartTime, sa.EndTime, sa.Stages))
+	} else {
+		sourceSucceeded = true
+		if sa != nil && sa.Code != "" {
+			return finish(infoFromWindow(sa.Code, sa.Name, sa.Source, sa.StartTime, sa.EndTime, sa.Stages))
+		}
 	}
 	if s.executor != nil {
 		if run, err := s.executor.RunCommand(ctx, "activity", []string{clientType}, "", "", true); err != nil {
 			failMsg = err.Error()
-		} else if name, code := parseMAAActivityOutput(commandStdout(run)); code != "" {
-			return finish(Info{Code: &code, Name: name, Source: stringPtr("maa"), Stages: []string{}})
+		} else {
+			sourceSucceeded = true
+			if name, code := parseMAAActivityOutput(commandStdout(run)); code != "" {
+				return finish(Info{Code: &code, Name: name, Source: stringPtr("maa"), Stages: []string{}})
+			}
 		}
 	}
 	if fb, err := s.fallback.GetFallbackActivity(ctx, clientType); err != nil {
 		failMsg = err.Error()
-	} else if fb != nil && fb.Code != "" {
-		return finish(infoFromWindow(fb.Code, fb.Name, fb.Source, fb.StartTime, fb.EndTime, fb.Stages))
+	} else {
+		sourceSucceeded = true
+		if fb != nil && fb.Code != "" {
+			return finish(infoFromWindow(fb.Code, fb.Name, fb.Source, fb.StartTime, fb.EndTime, fb.Stages))
+		}
+	}
+	if sourceSucceeded {
+		if hadPersistedEntry {
+			delete(persisted, clientType)
+			_ = s.activityCache.Save(ctx, persisted)
+		}
+		return &Info{Stages: []string{}, Status: "none"}, nil
 	}
 	if staleCandidate != nil {
 		st := *staleCandidate
@@ -322,6 +341,11 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 		status, failure = "unavailable", &Failure{Source: "maa", Message: failMsg}
 	}
 	return &Info{Stages: []string{}, Status: status, Failure: failure}, nil
+}
+
+func activityHasEnded(entry Info, now time.Time) bool {
+	end, ok := timeValueMillis(entry.EndTime)
+	return ok && end > 0 && now.UnixMilli() >= end
 }
 
 func validCachedActivity(entry Info, now time.Time) (Info, bool) {
