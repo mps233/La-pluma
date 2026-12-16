@@ -825,8 +825,8 @@ export default function Dashboard() {
                                 size="md"
                                 style={{
                                   height: isNarrowViewport ? 36 : 38,
-                                  paddingLeft: isNarrowViewport ? 10 : 12,
-                                  paddingRight: isNarrowViewport ? 44 : 56,
+                                  paddingLeft: 0,
+                                  paddingRight: isNarrowViewport ? 45 : 48,
                                   backgroundColor: 'var(--app-accent-action)',
                                   color: 'var(--app-on-accent)',
                                 }}
