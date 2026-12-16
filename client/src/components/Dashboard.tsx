@@ -640,22 +640,6 @@ export default function Dashboard() {
                     <div className="dashboard-bento-bottom-row">
                       <SpringReflow className="dashboard-flow-metric min-w-0 h-full" data-flow-metric="activity" layoutDependency={reflowKey}>
                         <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-activity-tile h-full">
-                          {activityMetric.progress && (
-                            <div
-                              className="dashboard-bento-activity-edge"
-                              role="progressbar"
-                              aria-label={activityMetric.progress.label}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-valuenow={Math.round(activityMetric.progress.percent)}
-                              aria-valuetext={activityMetric.progress.valueText}
-                            >
-                              <div
-                                className="dashboard-bento-activity-edge-fill"
-                                style={{ width: `${Math.max(0, Math.min(100, activityMetric.progress.percent)).toFixed(1)}%` }}
-                              />
-                            </div>
-                          )}
                           <div className="dashboard-bento-tile-inner">
                             <div className="dashboard-bento-tile-head">
                               <span className="inline-flex shrink-0 items-center gap-1.5">
@@ -671,9 +655,27 @@ export default function Dashboard() {
                               </TruncatedText>
                             </div>
 
-                            <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-tertiary'}`} tooltip={activityMetric.value}>
-                              {activityMetric.value}
-                            </TruncatedText>
+                            <div className="dashboard-bento-activity-body">
+                              <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-tertiary'}`} tooltip={activityMetric.value}>
+                                {activityMetric.value}
+                              </TruncatedText>
+                              {activityMetric.progress && (
+                                <div
+                                  className="dashboard-bento-activity-edge"
+                                  role="progressbar"
+                                  aria-label={activityMetric.progress.label}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={Math.round(activityMetric.progress.percent)}
+                                  aria-valuetext={activityMetric.progress.valueText}
+                                >
+                                  <div
+                                    className="dashboard-bento-activity-edge-fill"
+                                    style={{ width: `${Math.max(0, Math.min(100, activityMetric.progress.percent)).toFixed(1)}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
 
                             <div className="dashboard-bento-tile-foot">
                               {activitySummary.available ? (

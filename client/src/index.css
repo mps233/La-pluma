@@ -445,10 +445,12 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-hero-tile.is-running { --flow-hero-tint: var(--app-success); }
   .dashboard-bento-hero-tile.is-warning { --flow-hero-tint: var(--app-warning); }
   .dashboard-bento-hero-tile.is-danger { --flow-hero-tint: var(--app-danger); }
-  .dashboard-sanity-liquid { --liquid-tone: var(--app-accent); --liquid-top: color-mix(in srgb, var(--liquid-tone) 18%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 7%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 11%, transparent); position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-  .dark .dashboard-sanity-liquid { --liquid-top: color-mix(in srgb, var(--liquid-tone) 26%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 11%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 15%, transparent); }
+  .dashboard-sanity-liquid { --liquid-tone: var(--app-accent); --liquid-top: color-mix(in srgb, var(--liquid-tone) 18%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 6%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 11%, transparent); position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .dark .dashboard-sanity-liquid { --liquid-top: color-mix(in srgb, var(--liquid-tone) 24%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 10%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 14%, transparent); }
   .dashboard-sanity-liquid.is-high { --liquid-tone: var(--app-warning); }
   .dashboard-sanity-liquid.is-full { --liquid-tone: var(--app-danger); }
+  .dark .dashboard-sanity-liquid.is-high,
+  .dark .dashboard-sanity-liquid.is-full { --liquid-top: color-mix(in srgb, var(--liquid-tone) 20%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 7%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 11%, transparent); }
   .dashboard-sanity-liquid-fill { position: absolute; right: 0; bottom: 0; left: 0; background: linear-gradient(180deg, var(--liquid-top) 0%, var(--liquid-bottom) 100%); transition: height var(--app-duration-slow) var(--app-ease-emphasized), background var(--app-duration-base) var(--app-ease-standard); }
   .dashboard-sanity-wave { position: absolute; left: 0; display: block; pointer-events: none; will-change: transform; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M0 8 Q40 1 80 8 T160 8 V16 H0 Z' fill='black'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M0 8 Q40 1 80 8 T160 8 V16 H0 Z' fill='black'/%3E%3C/svg%3E"); -webkit-mask-repeat: repeat-x; mask-repeat: repeat-x; }
   .dashboard-sanity-wave-front { bottom: calc(100% - 1px); width: calc(100% + 180px); height: 0.75rem; background: var(--liquid-top); -webkit-mask-size: 180px 100%; mask-size: 180px 100%; animation: dashboard-sanity-wave-front 7.5s linear infinite; }
@@ -465,6 +467,7 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-hero-content { position: relative; z-index: 1; display: flex; flex: 1 1 auto; flex-direction: column; justify-content: space-between; gap: 0.75rem; min-width: 0; padding: 0.9375rem 1.125rem 1rem; }
   .dashboard-bento-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; }
   .dashboard-bento-hero-body { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; margin-top: auto; }
+  .dashboard-bento-hero-body:has(.dashboard-flow-copy) { margin-block: auto; }
   .dashboard-flow-mark { display: flex; width: 2.375rem; height: 2.375rem; flex: none; align-items: center; justify-content: center; border-radius: var(--app-radius-md); background: linear-gradient( 145deg, color-mix(in srgb, var(--app-accent) 24%, transparent) 0%, color-mix(in srgb, var(--app-accent) 8%, transparent) 100% ); color: var(--app-accent-strong); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 34%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 24%, transparent), 0 4px 14px color-mix(in srgb, var(--app-accent) 18%, transparent); transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard); }
   .dashboard-flow-mark.is-running { background: linear-gradient( 145deg, color-mix(in srgb, var(--app-success) 24%, transparent) 0%, color-mix(in srgb, var(--app-success) 10%, transparent) 100% ); color: var(--app-success-text); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 34%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-success) 28%, transparent), 0 4px 14px color-mix(in srgb, var(--app-success) 20%, transparent); }
   .dashboard-flow-mark.is-warning { background: linear-gradient( 145deg, color-mix(in srgb, var(--app-warning) 24%, transparent) 0%, color-mix(in srgb, var(--app-warning) 10%, transparent) 100% ); color: var(--app-warning-text); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 32%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--app-warning) 28%, transparent), 0 4px 14px color-mix(in srgb, var(--app-warning) 18%, transparent); }
@@ -505,9 +508,8 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-sanity-eta { font-size: 0.8125rem; font-weight: 600; color: var(--app-text-muted); white-space: nowrap; }
   .dashboard-bento-sanity-eta.is-high { color: var(--app-warning-text); }
   .dashboard-bento-sanity-eta.is-full { color: var(--app-danger-text); }
-  .dashboard-bento-micro-stats { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.25rem; font-size: 0.6875rem; line-height: 1.25; color: var(--app-text-soft); }
+  .dashboard-bento-micro-stats { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.125rem 0.5625rem; font-size: 0.6875rem; line-height: 1.25; color: var(--app-text-soft); }
   .dashboard-bento-micro-item { display: inline-flex; align-items: baseline; gap: 0.1875rem; white-space: nowrap; }
-  .dashboard-bento-micro-sep { margin-right: 0.0625rem; opacity: 0.42; }
   .dashboard-bento-micro-key { opacity: 0.72; font-weight: 500; }
   .dashboard-bento-micro-val { font-weight: 600; color: var(--app-text-muted); }
   .dashboard-bento-micro-val.is-done { color: var(--app-success-text); }
@@ -518,9 +520,10 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
   .dashboard-bento-tile-meta { font-size: var(--app-font-meta); font-weight: 500; color: var(--app-text-soft); white-space: nowrap; }
   .dashboard-bento-activity-tile > .app-card-smooth-surface { background-image: radial-gradient( ellipse 90% 90% at 0% 0%, color-mix(in srgb, var(--app-accent) 5.5%, transparent) 0%, transparent 72% ); }
-  .dashboard-bento-activity-edge { position: absolute; right: 0; bottom: 0; left: 0; z-index: 2; height: 2.5px; background: color-mix(in srgb, var(--app-text) 6%, transparent); pointer-events: none; }
-  .dark .dashboard-bento-activity-edge { background: color-mix(in srgb, var(--la-white) 7%, transparent); }
-  .dashboard-bento-activity-edge-fill { height: 100%; background: linear-gradient( 90deg, color-mix(in srgb, var(--app-accent) 52%, transparent) 0%, var(--app-accent) 100% ); transition: width var(--app-duration-slow) var(--app-ease-emphasized); }
+  .dashboard-bento-activity-body { display: flex; flex-direction: column; gap: 0.4375rem; min-width: 0; margin-block: auto; }
+  .dashboard-bento-activity-edge { width: 100%; height: 0.1875rem; overflow: hidden; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); }
+  .dark .dashboard-bento-activity-edge { background: color-mix(in srgb, var(--la-white) 9%, transparent); }
+  .dashboard-bento-activity-edge-fill { height: 100%; border-radius: var(--app-radius-pill); background: linear-gradient( 90deg, color-mix(in srgb, var(--app-accent) 52%, transparent) 0%, var(--app-accent) 100% ); transition: width var(--app-duration-slow) var(--app-ease-emphasized); }
   .dashboard-bento-activity-title { font-size: clamp(1rem, 0.9rem + 0.3vw, 1.1875rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.25; }
   .dashboard-bento-activity-idle { display: inline-flex; min-height: 2.25rem; align-items: center; font-size: 0.75rem; font-weight: 500; color: var(--app-text-soft); }
   .dashboard-bento-tile-foot { margin-top: auto; min-width: 0; }
@@ -2138,14 +2141,14 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
   .la-pluma-content .dashboard-preview-surface .dashboard-preview-device-shell { width: 100%; margin: 0; }
   .la-pluma-content .dashboard-preview-surface .scrcpy-device-layout.is-compact .scrcpy-video-frame { width: 100%; margin-right: 0; margin-left: 0; border-radius: 0; }
   .la-pluma-content .dashboard-preview-surface .scrcpy-preview-toolbar { padding-bottom: 0.75rem; }
-  .la-pluma-app .dashboard-page .dashboard-flow-layout { flex: 1.85 1 auto; min-height: 0; align-items: stretch; }
-  .la-pluma-app .dashboard-page .dashboard-device-slot { flex: 0.25 0 auto; max-height: 7.75rem; }
+  .la-pluma-app .dashboard-page .dashboard-flow-layout { flex: 1.35 1 auto; max-height: 25.5rem; min-height: 0; align-items: stretch; }
+  .la-pluma-app .dashboard-page .dashboard-device-slot { flex: 0.35 0 auto; max-height: 8rem; }
   .la-pluma-app .dashboard-page .dashboard-device-slot :is(.dashboard-device-section, .dashboard-device-grid) { height: 100%; }
   .la-pluma-app .dashboard-page .dashboard-flow-layout > * { min-height: 0; height: 100%; }
   .la-pluma-app .dashboard-page .dashboard-flow-glow-shell,
   .la-pluma-app .dashboard-page .dashboard-flow-bento { box-sizing: border-box; height: 100%; min-height: 0; }
-  .la-pluma-app .dashboard-page .dashboard-bento-hero-tile { flex: 1.18 1 auto; min-height: 9.25rem; }
-  .la-pluma-app .dashboard-page .dashboard-bento-bottom-row { flex: 1 1 auto; min-height: 8.5rem; }
+  .la-pluma-app .dashboard-page .dashboard-bento-hero-tile { flex: 1.12 1 auto; min-height: 8.75rem; }
+  .la-pluma-app .dashboard-page .dashboard-bento-bottom-row { flex: 1 1 auto; min-height: 8.25rem; }
   .la-pluma-app .dashboard-page .dashboard-bento-hero-content { padding: 1.0625rem 1.25rem 1.125rem; }
   .la-pluma-app .dashboard-page .dashboard-bento-tile-inner { padding: 0.9375rem 1.125rem; }
   .la-pluma-app .dashboard-page .dashboard-preview-surface .scrcpy-view-header.dashboard-preview-header { min-height: 3.125rem; height: auto; padding: 0.5625rem 1.25rem; }

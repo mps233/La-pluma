@@ -84,8 +84,8 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
 export function SanityLiquidBackdrop({ sanity }: { sanity: LiveSanityReading }) {
   const tone = sanity.isFull ? 'is-full' : sanity.isHigh ? 'is-high' : ''
   const clamped = Math.max(0, Math.min(100, sanity.percent))
-  // Keep a small visible water pool floor when sanity > 0 so the wave sits naturally above the bottom rim.
-  const visualHeight = clamped <= 0 ? 0 : clamped >= 100 ? 100 : Math.max(12, Math.min(92, clamped))
+  // Keep the animated wave crest visible below the top identity row even near/at cap.
+  const visualHeight = clamped <= 0 ? 0 : clamped >= 100 ? 78 : Math.max(16, Math.min(74, 14 + clamped * 0.6))
   const recoveryTooltip = sanity.isFull
     ? '理智已回满'
     : `${formatRemainingDuration(sanity.remainSecs)}后回满${sanity.fullAtLabel ? `（${sanity.fullAtLabel}）` : ''}`
@@ -102,7 +102,7 @@ export function SanityLiquidBackdrop({ sanity }: { sanity: LiveSanityReading }) 
     >
       {visualHeight > 0 && (
         <div
-          className={`dashboard-sanity-liquid-fill${clamped >= 99.5 ? ' is-capped' : ''}`}
+          className="dashboard-sanity-liquid-fill"
           style={{ height: `${visualHeight.toFixed(1)}%` }}
         >
           <span className="dashboard-sanity-wave dashboard-sanity-wave-back" aria-hidden="true" />
@@ -145,9 +145,8 @@ export function SanityHeroDial({
         </span>
         {microStats.length > 0 && (
           <div className="dashboard-bento-micro-stats tabular-nums" aria-label="罗德岛进度">
-            {microStats.map((item, idx) => (
+            {microStats.map(item => (
               <span key={item.key} className="dashboard-bento-micro-item" title={item.tooltip}>
-                {idx > 0 && <span className="dashboard-bento-micro-sep" aria-hidden="true">·</span>}
                 <span className="dashboard-bento-micro-key">{item.short}</span>
                 <span className={`dashboard-bento-micro-val${item.tone ? ` is-${item.tone}` : ''}`}>{item.value}</span>
               </span>
