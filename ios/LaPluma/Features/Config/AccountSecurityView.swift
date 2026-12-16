@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AccountSecurityView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
     @State private var sessions: [AuthSessionInfo] = []
     @State private var tokens: [AuthPATInfo] = []
     @State private var newTokenName = ""
@@ -12,130 +13,185 @@ struct AccountSecurityView: View {
     @State private var isLoading = false
 
     var body: some View {
-        List {
-            Section {
-                if isLoading && sessions.isEmpty {
-                    ProgressView()
-                } else if sessions.isEmpty {
-                    Text("暂无活跃会话")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(sessions) { session in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(shortAgent(session.userAgent))
-                                        .font(.subheadline.weight(.semibold))
-                                    if session.current == true {
-                                        Text("当前设备")
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.green.opacity(0.16), in: Capsule())
-                                            .foregroundStyle(.green)
+        ScrollView {
+            VStack(spacing: 14) {
+                // Sessions Card
+                LaPlumaSectionCard(
+                    icon: "iphone.and.arrow.forward",
+                    title: "活跃登录会话",
+                    subtitle: "查看并管理所有已登录设备",
+                    tint: .accentColor
+                ) {
+                    LaPlumaBadge(text: "\(sessions.count) 台设备", tint: .accentColor)
+                } bodyContent: {
+                    VStack(spacing: 10) {
+                        if isLoading && sessions.isEmpty {
+                            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+                        } else if sessions.isEmpty {
+                            Text("暂无活跃会话").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(sessions) { session in
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(shortAgent(session.userAgent))
+                                                .font(.system(size: 13.5, weight: .semibold))
+                                            if session.current == true {
+                                                LaPlumaBadge(text: "当前", dotColor: .green, tint: .green)
+                                            }
+                                        }
+                                        Text("\(session.ipAddress ?? "-") · \(session.lastUsedAt ?? session.createdAt ?? "")")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if session.current != true {
+                                        Button("注销") {
+                                            Task {
+                                                try? await appState.client.revokeAuthSession(id: session.id)
+                                                await loadAll()
+                                            }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.red)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.red.opacity(0.12), in: Capsule())
+                                        .buttonStyle(.plain)
                                     }
                                 }
-                                Text("\(session.ipAddress ?? "-") · \(session.lastUsedAt ?? session.createdAt ?? "")")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                .padding(11)
+                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
-                            Spacer()
                         }
-                        .swipeActions(edge: .trailing) {
-                            if session.current != true {
-                                Button("注销", role: .destructive) {
+
+                        if sessions.count > 1 {
+                            Button {
+                                Task {
+                                    try? await appState.client.revokeOtherSessions()
+                                    appState.showToast("已注销其他设备会话")
+                                    await loadAll()
+                                }
+                            } label: {
+                                Text("注销其他所有设备")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 28)
+                            }
+                            .buttonStyle(.glass)
+                            .tint(.red)
+                        }
+                    }
+                }
+
+                // PAT Tokens Card
+                LaPlumaSectionCard(
+                    icon: "key.fill",
+                    title: "个人访问令牌 (PAT)",
+                    subtitle: "用于自动化脚本与免 Cookie 快速登录",
+                    tint: .orange
+                ) {
+                    LaPlumaBadge(text: "\(tokens.count) 个", tint: .orange)
+                } bodyContent: {
+                    VStack(spacing: 12) {
+                        HStack(alignment: .bottom, spacing: 8) {
+                            LaPlumaTextField(label: "新令牌名称", placeholder: "如 iPhone 快捷登录", text: $newTokenName)
+                            Button {
+                                Task { await createToken() }
+                            } label: {
+                                Text("签发")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 36)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .disabled(newTokenName.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+
+                        if let issuedToken {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("新令牌仅展示一次，请立即复制：")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                                HStack {
+                                    Text(issuedToken)
+                                        .font(.caption.monospaced())
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Button("复制") {
+                                        UIPasteboard.general.string = issuedToken
+                                        appState.showToast("令牌已复制")
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(11)
+                            .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        ForEach(tokens) { tok in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tok.name).font(.system(size: 13.5, weight: .semibold))
+                                    Text("\(tok.prefix ?? "lp_***") · \(tok.createdAt ?? "-")")
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Button("吊销") {
                                     Task {
-                                        try? await appState.client.revokeAuthSession(id: session.id)
+                                        try? await appState.client.revokeAuthToken(id: tok.id)
+                                        appState.showToast("已吊销令牌")
                                         await loadAll()
                                     }
                                 }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.red)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.red.opacity(0.12), in: Capsule())
+                                .buttonStyle(.plain)
                             }
+                            .padding(11)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
                 }
 
-                if sessions.count > 1 {
-                    Button("注销其他所有设备", role: .destructive) {
-                        Task {
-                            try? await appState.client.revokeOtherSessions()
-                            appState.showToast("已注销其他设备会话")
-                            await loadAll()
+                // Change Password Card
+                LaPlumaSectionCard(
+                    icon: "lock.rotation",
+                    title: "修改登录密码",
+                    tint: .purple
+                ) {
+                    VStack(spacing: 12) {
+                        LaPlumaTextField(label: "当前密码", placeholder: "输入当前密码", text: $currentPassword, isSecure: true)
+                        LaPlumaTextField(label: "新密码（至少 8 位）", placeholder: "输入新密码", text: $newPassword, isSecure: true)
+                        Button {
+                            Task { await changePassword() }
+                        } label: {
+                            Text("更新登录密码")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 30)
                         }
-                    }
-                }
-            } header: {
-                Text("登录会话 (\(sessions.count))")
-            }
-
-            Section("个人访问令牌 (PAT)") {
-                HStack(spacing: 8) {
-                    TextField("新令牌名称（如 iPhone 快捷登录）", text: $newTokenName)
-                        .autocorrectionDisabled()
-                    Button("签发") {
-                        Task { await createToken() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(newTokenName.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-
-                if let issuedToken {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("新令牌仅展示一次，请立即复制保存：")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                        HStack {
-                            Text(issuedToken)
-                                .font(.caption.monospaced())
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer()
-                            Button("复制") {
-                                UIPasteboard.general.string = issuedToken
-                                appState.showToast("令牌已复制")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                ForEach(tokens) { tok in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tok.name)
-                                .font(.subheadline.weight(.semibold))
-                            Text("\(tok.prefix ?? "lp_***") · 创建于 \(tok.createdAt ?? "-")")
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button("吊销", role: .destructive) {
-                            Task {
-                                try? await appState.client.revokeAuthToken(id: tok.id)
-                                appState.showToast("已吊销令牌")
-                                await loadAll()
-                            }
-                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(currentPassword.isEmpty || newPassword.count < 8)
                     }
                 }
             }
-
-            Section("修改密码") {
-                SecureField("当前密码", text: $currentPassword)
-                SecureField("新密码（至少 8 位）", text: $newPassword)
-                Button("更新登录密码") {
-                    Task { await changePassword() }
-                }
-                .disabled(currentPassword.isEmpty || newPassword.count < 8)
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
         }
+        .background { LaPlumaBackdrop() }
         .refreshable { await loadAll() }
         .navigationTitle("账号与安全")
         .navigationBarTitleDisplayMode(.inline)

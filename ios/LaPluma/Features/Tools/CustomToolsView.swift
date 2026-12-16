@@ -3,56 +3,137 @@ import SwiftUI
 
 struct CustomToolsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
     @State private var tools: [CustomToolInfo] = []
+    @State private var selectedToolID: String?
     @State private var isLoading = false
     @State private var runningID: String?
     @State private var useNormalToken = false
     @State private var blacklistText = ""
     @State private var hapticTrigger = false
 
+    private var selectedTool: CustomToolInfo? {
+        tools.first(where: { $0.id == selectedToolID }) ?? tools.first
+    }
+
     var body: some View {
-        List {
-            Section("数据识别快捷工具") {
-                quickActionRow(
-                    id: "depot",
-                    title: "仓库材料识别",
-                    subtitle: "扫描游戏内仓库并更新养成材料库存",
-                    icon: "shippingbox.fill",
+        ScrollView {
+            VStack(spacing: 14) {
+                // Recognition Quick Cards
+                LaPlumaSectionCard(
+                    icon: "camera.viewfinder",
+                    title: "数据识别工具",
+                    subtitle: "扫描游戏仓库材料与干员练度供养成规划使用",
                     tint: .blue
                 ) {
-                    try await appState.client.runDepotRecognition()
+                    HStack(spacing: 10) {
+                        recognitionTile(id: "depot", title: "仓库识别", icon: "shippingbox.fill", tint: .blue) {
+                            try await appState.client.runDepotRecognition()
+                        }
+                        recognitionTile(id: "operbox", title: "干员识别", icon: "person.3.fill", tint: .purple) {
+                            try await appState.client.runOperBoxRecognition()
+                        }
+                    }
                 }
 
-                quickActionRow(
-                    id: "operbox",
-                    title: "干员练度识别",
-                    subtitle: "扫描已拥有干员精英化与专精等级",
-                    icon: "person.3.fill",
-                    tint: .purple
+                // Built-in Tools Selector Grid (matching Web CustomTools)
+                LaPlumaSectionCard(
+                    icon: "wrench.and.screwdriver.fill",
+                    title: "扩展小工具",
+                    subtitle: "选择工具后在下方调整参数并运行",
+                    tint: .accentColor
                 ) {
-                    try await appState.client.runOperBoxRecognition()
+                    if isLoading && tools.isEmpty {
+                        ProgressView("加载工具列表…").frame(maxWidth: .infinity).padding(.vertical, 20)
+                    } else if tools.isEmpty {
+                        Text("服务端暂无可用自定义工具").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(tools) { tool in
+                                let active = selectedTool?.id == tool.id
+                                Button {
+                                    withAnimation(.spring(duration: 0.25)) { selectedToolID = tool.id }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Image(systemName: iconName(for: tool.id))
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(active ? .white : Color.accentColor)
+                                            .frame(width: 32, height: 32)
+                                            .background(active ? Color.accentColor : Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                        Text(tool.name)
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .lineLimit(1)
+                                        Text(tool.description)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(11)
+                                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .strokeBorder(active ? Color.accentColor : LaPlumaPalette.cardBorder(colorScheme), lineWidth: active ? 1.5 : 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
-            }
 
-            Section("内置扩展工具") {
-                if isLoading && tools.isEmpty {
-                    HStack {
-                        Spacer()
-                        ProgressView("加载工具列表…")
-                        Spacer()
-                    }
-                    .padding(.vertical, 16)
-                } else if tools.isEmpty {
-                    Text("服务端暂无可用自定义工具")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(tools) { tool in
-                        toolRow(tool)
+                // Active Tool Detail & Execution Card
+                if let tool = selectedTool {
+                    LaPlumaSectionCard(
+                        icon: iconName(for: tool.id),
+                        title: tool.name,
+                        subtitle: tool.description,
+                        tint: .accentColor
+                    ) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if tool.id == "auto-raise-potential" {
+                                LaPlumaToggleRow(title: "同时使用通用信物", isOn: $useNormalToken)
+                            } else if tool.id == "event-shop-blacklist" {
+                                LaPlumaTextField(label: "商店黑名单物品（逗号或换行分隔）", placeholder: "家具零件, 芯片助剂", text: $blacklistText)
+                            }
+
+                            HStack(spacing: 10) {
+                                Button {
+                                    hapticTrigger.toggle()
+                                    Task { await run(tool: tool, dryRun: true) }
+                                } label: {
+                                    Text("干跑检查")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 30)
+                                }
+                                .buttonStyle(.glass)
+                                .disabled(runningID != nil)
+
+                                Button {
+                                    hapticTrigger.toggle()
+                                    Task { await run(tool: tool, dryRun: false) }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if runningID == tool.id { ProgressView().tint(.white).scaleEffect(0.75) }
+                                        Text(runningID == tool.id ? "运行中…" : "立即执行")
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 30)
+                                }
+                                .buttonStyle(.glassProminent)
+                                .disabled(runningID != nil || !appState.serviceOnline)
+                            }
+                        }
                     }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
         }
+        .background { LaPlumaBackdrop() }
         .refreshable { await loadTools() }
         .navigationTitle("小工具")
         .navigationBarTitleDisplayMode(.inline)
@@ -60,105 +141,39 @@ struct CustomToolsView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
     }
 
-    private func quickActionRow(
-        id: String,
-        title: String,
-        subtitle: String,
-        icon: String,
-        tint: Color,
-        action: @escaping () async throws -> Void
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 34, height: 34)
-                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button {
-                hapticTrigger.toggle()
-                Task {
-                    runningID = id
-                    defer { runningID = nil }
-                    do {
-                        try await action()
-                        appState.showToast("已启动\(title)")
-                    } catch {
-                        appState.showToast("启动失败：\(error.localizedDescription)", isError: true)
-                    }
+    private func recognitionTile(id: String, title: String, icon: String, tint: Color, action: @escaping () async throws -> Void) -> some View {
+        Button {
+            hapticTrigger.toggle()
+            Task {
+                runningID = id
+                defer { runningID = nil }
+                do {
+                    try await action()
+                    appState.showToast("已启动\(title)")
+                } catch {
+                    appState.showToast("启动失败：\(error.localizedDescription)", isError: true)
                 }
-            } label: {
+            }
+        } label: {
+            VStack(spacing: 8) {
                 if runningID == id {
-                    ProgressView().scaleEffect(0.75)
+                    ProgressView().frame(height: 28)
                 } else {
-                    Text("运行").font(.caption.weight(.semibold))
+                    Image(systemName: icon)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 40, height: 40)
+                        .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                Text(title).font(.system(size: 13.5, weight: .bold))
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(runningID != nil || !appState.serviceOnline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
         }
-        .padding(.vertical, 3)
-    }
-
-    private func toolRow(_ tool: CustomToolInfo) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: iconName(for: tool.id))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 34, height: 34)
-                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tool.name).font(.subheadline.weight(.semibold))
-                    Text(tool.description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                Spacer()
-            }
-
-            if tool.id == "auto-raise-potential" {
-                Toggle("同时使用通用信物", isOn: $useNormalToken)
-                    .font(.caption)
-            } else if tool.id == "event-shop-blacklist" {
-                TextField("黑名单物品（换行或逗号分隔）", text: $blacklistText)
-                    .font(.caption)
-                    .textFieldStyle(.roundedBorder)
-            }
-
-            HStack(spacing: 10) {
-                Button("干跑检查") {
-                    hapticTrigger.toggle()
-                    Task { await run(tool: tool, dryRun: true) }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(runningID != nil)
-
-                Button("立即执行") {
-                    hapticTrigger.toggle()
-                    Task { await run(tool: tool, dryRun: false) }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(runningID != nil || !appState.serviceOnline)
-
-                if runningID == tool.id {
-                    ProgressView().scaleEffect(0.75)
-                }
-            }
-        }
-        .padding(.vertical, 4)
+        .buttonStyle(.plain)
+        .disabled(runningID != nil || !appState.serviceOnline)
     }
 
     private func iconName(for id: String) -> String {
@@ -177,6 +192,7 @@ struct CustomToolsView: View {
         defer { isLoading = false }
         if let list = try? await appState.client.listCustomTools() {
             tools = list
+            if selectedToolID == nil { selectedToolID = list.first?.id }
         }
     }
 

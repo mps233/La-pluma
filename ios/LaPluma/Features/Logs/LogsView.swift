@@ -3,9 +3,17 @@ import SwiftUI
 
 struct LogsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    private enum ContentMode: String, CaseIterable, Identifiable {
+        case summary = "摘要"
+        case raw = "原始"
+        var id: String { rawValue }
+    }
+
     @State private var entries: [RealtimeLogEntry] = []
     @State private var filterLevel: LogLevel? = nil
-    @State private var showRaw = false
+    @State private var contentMode: ContentMode = .summary
     @State private var searchText = ""
     @State private var autoScroll = true
     @State private var logFiles: [LogFileInfo] = []
@@ -17,7 +25,7 @@ struct LogsView: View {
             if let filterLevel, entry.level != filterLevel { return false }
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !q.isEmpty {
-                let text = showRaw ? entry.rawMessage : entry.message
+                let text = contentMode == .raw ? entry.rawMessage : entry.message
                 return text.localizedCaseInsensitiveContains(q)
             }
             return true
@@ -25,14 +33,42 @@ struct LogsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            filterToolbar
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemGroupedBackground))
+        VStack(spacing: 10) {
+            // Top Controls Card
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    LaPlumaSegmentedBar(options: ContentMode.allCases, selection: $contentMode, label: { $0.rawValue })
+                        .frame(width: 150)
 
-            Divider()
+                    Spacer()
 
+                    Button {
+                        autoScroll.toggle()
+                    } label: {
+                        Label("自动跟随", systemImage: autoScroll ? "arrow.down.circle.fill" : "arrow.down.circle")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(autoScroll ? Color.accentColor.opacity(0.16) : LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                            .foregroundStyle(autoScroll ? Color.accentColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        levelChip(title: "全部", level: nil, color: .accentColor)
+                        levelChip(title: "错误", level: .error, color: .red)
+                        levelChip(title: "警告", level: .warn, color: .orange)
+                        levelChip(title: "信息", level: .info, color: .blue)
+                        levelChip(title: "调试", level: .debug, color: .secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+
+            // Log Console Panel
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
@@ -41,12 +77,18 @@ struct LogsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         } else if filteredEntries.isEmpty {
-                            ContentUnavailableView(
-                                "暂无匹配日志",
-                                systemImage: "doc.text.magnifyingglass",
-                                description: Text("任务运行时会在此实时刷新输出")
-                            )
-                            .padding(.top, 40)
+                            VStack(spacing: 8) {
+                                Image(systemName: "doc.text.magnifyingglass")
+                                    .font(.title2)
+                                    .foregroundStyle(.secondary)
+                                Text("暂无匹配日志")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("任务运行时会在此每 2 秒自动增量刷新")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 48)
                         } else {
                             ForEach(filteredEntries) { entry in
                                 logRow(entry)
@@ -54,10 +96,18 @@ struct LogsView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(12)
                 }
-                .background(Color(.systemGroupedBackground))
+                .background(
+                    LaPlumaPalette.cardFill(colorScheme),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
                 .onChange(of: filteredEntries.last?.id) { _, lastID in
                     if autoScroll, let lastID {
                         withAnimation(.easeOut(duration: 0.2)) {
@@ -67,22 +117,20 @@ struct LogsView: View {
                 }
             }
         }
+        .background { LaPlumaBackdrop() }
         .navigationTitle("运行日志")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "筛选日志关键词")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Toggle("自动滚到底部", isOn: $autoScroll)
-                    Toggle("显示原始文本", isOn: $showRaw)
-                    Divider()
                     Button {
                         showFilesSheet = true
                     } label: {
                         Label("历史日志文件", systemImage: "folder")
                     }
                     Button {
-                        let text = filteredEntries.map { "[\($0.time)][\($0.level.rawValue)] \(showRaw ? $0.rawMessage : $0.message)" }.joined(separator: "\n")
+                        let text = filteredEntries.map { "[\($0.time)][\($0.level.rawValue)] \(contentMode == .raw ? $0.rawMessage : $0.message)" }.joined(separator: "\n")
                         UIPasteboard.general.string = text
                         appState.showToast("已复制当前日志")
                     } label: {
@@ -106,28 +154,17 @@ struct LogsView: View {
         }
     }
 
-    private var filterToolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                levelChip(title: "全部", level: nil, color: .accentColor)
-                levelChip(title: "错误", level: .error, color: .red)
-                levelChip(title: "警告", level: .warn, color: .orange)
-                levelChip(title: "信息", level: .info, color: .blue)
-                levelChip(title: "调试", level: .debug, color: .secondary)
-            }
-        }
-    }
-
     private func levelChip(title: String, level: LogLevel?, color: Color) -> some View {
         let selected = filterLevel == level
         return Button {
             filterLevel = level
         } label: {
             Text(title)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 11)
                 .padding(.vertical, 5)
-                .background(selected ? color.opacity(0.18) : Color(.tertiarySystemFill), in: Capsule())
+                .background(selected ? color.opacity(0.20) : LaPlumaPalette.cardFill(colorScheme), in: Capsule())
+                .overlay(Capsule().strokeBorder(selected ? color.opacity(0.45) : LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
                 .foregroundStyle(selected ? color : .secondary)
         }
         .buttonStyle(.plain)
@@ -139,7 +176,7 @@ struct LogsView: View {
                 Text(entry.time)
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .frame(width: 56, alignment: .leading)
+                    .frame(width: 54, alignment: .leading)
             }
 
             Text(entry.level.rawValue)
@@ -147,17 +184,17 @@ struct LogsView: View {
                 .foregroundStyle(levelColor(entry.level))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1.5)
-                .background(levelColor(entry.level).opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .background(levelColor(entry.level).opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
 
-            Text(showRaw ? entry.rawMessage : entry.message)
-                .font(.system(size: 12, design: showRaw ? .monospaced : .default))
+            Text(contentMode == .raw ? entry.rawMessage : entry.message)
+                .font(.system(size: 12, design: contentMode == .raw ? .monospaced : .default))
                 .foregroundStyle(entry.level == .error ? .red : .primary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func levelColor(_ level: LogLevel) -> Color {
@@ -172,12 +209,8 @@ struct LogsView: View {
     private func loadInitial() async {
         isLoading = true
         defer { isLoading = false }
-        if let fetched = try? await appState.client.fetchRecentLogs(lines: 180) {
-            entries = fetched
-        }
-        if let files = try? await appState.client.fetchLogFiles() {
-            logFiles = files
-        }
+        if let fetched = try? await appState.client.fetchRecentLogs(lines: 180) { entries = fetched }
+        if let files = try? await appState.client.fetchLogFiles() { logFiles = files }
     }
 
     private func pollMore() async {
@@ -186,9 +219,7 @@ struct LogsView: View {
             if lastSeq > 0 {
                 let existing = Set(entries.map(\.id))
                 entries.append(contentsOf: fresh.filter { !existing.contains($0.id) })
-                if entries.count > 400 {
-                    entries.removeFirst(entries.count - 400)
-                }
+                if entries.count > 400 { entries.removeFirst(entries.count - 400) }
             } else {
                 entries = fresh
             }
@@ -212,41 +243,48 @@ private struct HistoryLogFilesSheet: View {
                             .font(.system(size: 11, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
+                            .padding(14)
                     }
+                    .background { LaPlumaBackdrop() }
                     .navigationTitle(selectedTitle ?? "日志内容")
                     .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("返回列表") { selectedContent = nil }
-                        }
+                        ToolbarItem(placement: .topBarLeading) { Button("返回列表") { selectedContent = nil } }
                     }
                 } else {
-                    List(files) { file in
-                        Button {
-                            Task {
-                                if let res = try? await appState.client.readLogFile(path: file.path) {
-                                    selectedTitle = file.name
-                                    selectedContent = res.content
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            ForEach(files) { file in
+                                Button {
+                                    Task {
+                                        if let res = try? await appState.client.readLogFile(path: file.path) {
+                                            selectedTitle = file.name
+                                            selectedContent = res.content
+                                        }
+                                    }
+                                } label: {
+                                    LaPlumaCard(cornerRadius: 14, padding: 12) {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(file.name).font(.subheadline.weight(.semibold))
+                                                if let mod = file.modified { Text(mod).font(.caption).foregroundStyle(.secondary) }
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                        }
+                                    }
                                 }
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(file.name).font(.subheadline.weight(.semibold))
-                                if let mod = file.modified {
-                                    Text(mod).font(.caption).foregroundStyle(.secondary)
-                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .foregroundStyle(.primary)
+                        .padding(16)
                     }
+                    .background { LaPlumaBackdrop() }
                     .navigationTitle("历史日志文件")
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
+                ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
             }
         }
     }

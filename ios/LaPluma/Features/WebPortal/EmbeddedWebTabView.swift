@@ -67,55 +67,94 @@ struct MorePortalView: View {
 
     var body: some View {
         NavigationStack(path: $navPath) {
-            List {
-                Section("功能工作区") {
-                    NavigationLink(value: NativeDestination.roguelike) {
-                        Label("集成战略（肉鸽）", systemImage: "sparkles.rectangle.stack")
+            ScrollView {
+                VStack(spacing: 14) {
+                    // 2-Column Bento Workspace Grid
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        bentoTile(
+                            dest: .roguelike,
+                            title: "集成战略",
+                            subtitle: "肉鸽与生息演算",
+                            icon: "sparkles.rectangle.stack",
+                            tint: .purple
+                        )
+                        bentoTile(
+                            dest: .training,
+                            title: "干员养成",
+                            subtitle: "精二规划与自动专精",
+                            icon: "target",
+                            tint: .accentColor
+                        )
+                        bentoTile(
+                            dest: .statistics,
+                            title: "数据统计",
+                            subtitle: "理智趋势与掉落汇总",
+                            icon: "chart.bar.xaxis",
+                            tint: .blue
+                        )
+                        bentoTile(
+                            dest: .logs,
+                            title: "运行日志",
+                            subtitle: "实时流与历史档案",
+                            icon: "doc.text.magnifyingglass",
+                            tint: .green
+                        )
+                        bentoTile(
+                            dest: .tools,
+                            title: "小工具",
+                            subtitle: "识别与扩展脚本",
+                            icon: "wrench.and.screwdriver",
+                            tint: .orange
+                        )
+                        bentoTile(
+                            dest: .security,
+                            title: "账号安全",
+                            subtitle: "设备会话与 PAT",
+                            icon: "key.shield.fill",
+                            tint: .red
+                        )
                     }
-                    NavigationLink(value: NativeDestination.training) {
-                        Label("干员养成与专精", systemImage: "target")
-                    }
-                    NavigationLink(value: NativeDestination.tools) {
-                        Label("小工具与识别", systemImage: "wrench.and.screwdriver")
-                    }
-                }
 
-                Section("记录与统计") {
-                    NavigationLink(value: NativeDestination.statistics) {
-                        Label("掉落数据统计", systemImage: "chart.bar.xaxis")
-                    }
-                    NavigationLink(value: NativeDestination.logs) {
-                        Label("实时运行日志", systemImage: "doc.text.magnifyingglass")
-                    }
-                }
+                    // Appearance & Client Summary Card
+                    LaPlumaSectionCard(
+                        icon: "paintbrush.fill",
+                        title: "外观与连接",
+                        subtitle: appState.serverURLString,
+                        tint: .accentColor
+                    ) {
+                        LaPlumaBadge(
+                            text: "v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"))",
+                            tint: .accentColor
+                        )
+                    } bodyContent: {
+                        VStack(spacing: 12) {
+                            LaPlumaSegmentedBar(
+                                options: AppThemePreference.allCases,
+                                selection: Bindable(appState).themePreference,
+                                label: { $0.label },
+                                icon: { $0.iconName }
+                            )
 
-                Section("外观") {
-                    Picker("主题模式", selection: Bindable(appState).themePreference) {
-                        ForEach(AppThemePreference.allCases) { pref in
-                            Label(pref.label, systemImage: pref.iconName).tag(pref)
+                            Button {
+                                Task { await appState.logout() }
+                            } label: {
+                                Label("退出登录并切换服务器", systemImage: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 30)
+                            }
+                            .buttonStyle(.glass)
+                            .tint(.red)
                         }
                     }
-                    .pickerStyle(.segmented)
                 }
-
-                Section("客户端与安全") {
-                    LabeledContent(
-                        "客户端版本",
-                        value: "v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"))"
-                    )
-                    LabeledContent("服务器", value: appState.serverURLString)
-                    if let user = appState.currentUser {
-                        LabeledContent("当前账号", value: "\(user.displayName) (@\(user.username))")
-                    }
-                    NavigationLink(value: NativeDestination.security) {
-                        Label("会话、PAT 令牌与密码", systemImage: "key.shield.fill")
-                    }
-                    Button("退出登录并切换服务器", role: .destructive) {
-                        Task { await appState.logout() }
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
+            .background { LaPlumaBackdrop() }
             .navigationTitle("更多")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: NativeDestination.self) { dest in
                 switch dest {
                 case .training: TrainingView()
@@ -178,10 +217,40 @@ struct MorePortalView: View {
         }
     }
 
-    private func linkRow(_ title: String, icon: String, path: String) -> some View {
-        NavigationLink(value: WebDestination(title: title, path: path)) {
-            Label(title, systemImage: icon)
+    private func bentoTile(
+        dest: NativeDestination,
+        title: String,
+        subtitle: String,
+        icon: String,
+        tint: Color
+    ) -> some View {
+        NavigationLink(value: dest) {
+            LaPlumaCard(cornerRadius: 18, padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Image(systemName: icon)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(tint)
+                            .frame(width: 34, height: 34)
+                            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.primary)
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
         }
+        .buttonStyle(.plain)
     }
 }
 

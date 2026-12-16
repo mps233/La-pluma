@@ -4,23 +4,35 @@ import SwiftUI
 
 struct StatisticsView: View {
     @Environment(AppState.self) private var appState
-    @State private var days = 7
+    @Environment(\.colorScheme) private var colorScheme
+
+    private enum Period: Int, CaseIterable, Identifiable {
+        case today = 1, week = 7, month = 30
+        var id: Int { rawValue }
+        var label: String {
+            switch self {
+            case .today: return "今日"
+            case .week: return "近 7 天"
+            case .month: return "近 30 天"
+            }
+        }
+    }
+
+    @State private var period: Period = .week
     @State private var stats: DropStatisticsResponse?
     @State private var isLoading = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker("时间范围", selection: $days) {
-                    Text("今日").tag(1)
-                    Text("近 7 天").tag(7)
-                    Text("近 30 天").tag(30)
-                }
-                .pickerStyle(.segmented)
+                LaPlumaSegmentedBar(options: Period.allCases, selection: $period, label: { $0.label })
 
                 if isLoading && stats == nil {
-                    ProgressView("统计掉落数据…")
-                        .padding(.top, 40)
+                    LaPlumaCard {
+                        ProgressView("统计掉落数据…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                    }
                 } else if let stats {
                     kpiGrid(stats.total)
 
@@ -32,28 +44,33 @@ struct StatisticsView: View {
 
                     stageBreakdownCard(stats.stages)
                 } else {
-                    ContentUnavailableView(
-                        "暂无掉落统计",
-                        systemImage: "chart.bar.xaxis",
-                        description: Text("完成作战后将自动记录理智消耗与材料掉落")
-                    )
-                    .padding(.top, 36)
+                    LaPlumaCard {
+                        VStack(spacing: 8) {
+                            Image(systemName: "chart.bar.xaxis").font(.title).foregroundStyle(.secondary)
+                            Text("暂无掉落统计").font(.headline)
+                            Text("完成作战后将自动记录理智消耗与材料掉落")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28)
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 28)
+            .padding(.bottom, 32)
         }
-        .background(Color(.systemGroupedBackground))
+        .background { LaPlumaBackdrop() }
         .refreshable { await loadStats() }
         .navigationTitle("数据统计")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: days) { await loadStats() }
+        .task(id: period) { await loadStats() }
     }
 
     private func kpiGrid(_ total: DropStatTotal) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            kpiTile(title: "总作战次数", value: "\(total.battles)", icon: "swords", tint: .accentColor)
+            kpiTile(title: "总作战次数", value: "\(total.battles)", icon: "shield.lefthalf.filled", tint: .accentColor)
             kpiTile(title: "消耗理智", value: "\(total.sanity)", icon: "brain.head.profile", tint: .blue)
             kpiTile(title: "使用理智药", value: "\(total.medicine)", icon: "cross.vial.fill", tint: .green)
             kpiTile(title: "消耗源石", value: "\(total.stone)", icon: "diamond.fill", tint: .orange)
@@ -61,25 +78,28 @@ struct StatisticsView: View {
     }
 
     private func kpiTile(title: String, value: String, icon: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 24, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(tint)
+        LaPlumaCard(cornerRadius: 18, padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 24, height: 24)
+                        .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Text(title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                Text(value)
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func trendChartCard(_ trend: [DropDailyTrendPoint]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("每日理智消耗趋势")
-                .font(.subheadline.weight(.semibold))
-
+        LaPlumaSectionCard(icon: "chart.bar.fill", title: "每日理智消耗趋势", tint: .accentColor) {
             Chart(trend) { point in
                 BarMark(
                     x: .value("日期", String(point.date.suffix(5))),
@@ -88,40 +108,32 @@ struct StatisticsView: View {
                 .foregroundStyle(Color.accentColor.gradient)
                 .cornerRadius(6)
             }
-            .frame(height: 160)
+            .frame(height: 165)
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func topItemsCard(_ items: [String: DropStatItemEntry]) -> some View {
         let sorted = items.sorted { $0.value.count > $1.value.count }
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("主要材料掉落 (\(sorted.count) 种)")
-                .font(.subheadline.weight(.semibold))
-
+        return LaPlumaSectionCard(icon: "shippingbox.fill", title: "主要材料掉落", tint: .blue) {
+            LaPlumaBadge(text: "\(sorted.count) 种", tint: .blue)
+        } bodyContent: {
             if sorted.isEmpty {
-                Text("当前时间段暂无掉落记录")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("当前时间段暂无掉落记录").font(.caption).foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 10)], spacing: 10) {
                     ForEach(Array(sorted.prefix(16)), id: \.key) { name, entry in
-                        VStack(spacing: 4) {
+                        VStack(spacing: 5) {
                             ZStack(alignment: .bottomTrailing) {
                                 if let iconId = entry.iconId,
                                    let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
                                     AsyncImage(url: url) { phase in
-                                        if let img = phase.image {
-                                            img.resizable().scaledToFit()
-                                        } else {
-                                            RoundedRectangle(cornerRadius: 10).fill(Color(.tertiarySystemFill))
-                                        }
+                                        if let img = phase.image { img.resizable().scaledToFit() }
+                                        else { RoundedRectangle(cornerRadius: 10).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
                                     }
                                     .frame(width: 44, height: 44)
                                 } else {
                                     RoundedRectangle(cornerRadius: 10)
-                                        .fill(Color(.tertiarySystemFill))
+                                        .fill(LaPlumaPalette.cardMutedFill(colorScheme))
                                         .frame(width: 44, height: 44)
                                 }
                                 Text("×\(entry.count)")
@@ -129,7 +141,7 @@ struct StatisticsView: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
-                                    .background(.black.opacity(0.75), in: Capsule())
+                                    .background(.black.opacity(0.78), in: Capsule())
                                     .offset(x: 3, y: 2)
                             }
                             Text(name)
@@ -141,44 +153,37 @@ struct StatisticsView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func stageBreakdownCard(_ stages: [String: DropStatStageEntry]) -> some View {
         let sorted = stages.sorted { $0.value.battles > $1.value.battles }
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("关卡明细")
-                .font(.subheadline.weight(.semibold))
-
+        return LaPlumaSectionCard(icon: "flag.checkered", title: "关卡明细", tint: .orange) {
             if sorted.isEmpty {
-                Text("暂无记录")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("暂无记录").font(.caption).foregroundStyle(.secondary)
             } else {
-                ForEach(sorted, id: \.key) { stage, info in
-                    HStack {
-                        Text(stage)
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color.accentColor)
-                        Spacer()
-                        Text("\(info.battles) 次 · \(info.sanity) 理智")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                VStack(spacing: 8) {
+                    ForEach(sorted, id: \.key) { stage, info in
+                        HStack {
+                            Text(stage)
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .foregroundStyle(Color.accentColor)
+                            Spacer()
+                            Text("\(info.battles) 次 · \(info.sanity) 理智")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
-                    .padding(.vertical, 4)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func loadStats() async {
         isLoading = true
         defer { isLoading = false }
-        stats = try? await appState.client.fetchDropStatistics(days: days)
+        stats = try? await appState.client.fetchDropStatistics(days: period.rawValue)
     }
 }
