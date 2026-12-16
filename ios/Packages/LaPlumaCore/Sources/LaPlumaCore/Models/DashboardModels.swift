@@ -1,0 +1,418 @@
+import Foundation
+
+// MARK: - Auth
+
+public struct AuthUser: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let username: String
+    public let displayName: String
+    public let role: String
+
+    public init(id: String, username: String, displayName: String, role: String = "admin") {
+        self.id = id
+        self.username = username
+        self.displayName = displayName
+        self.role = role
+    }
+}
+
+public struct AuthStatus: Codable, Sendable, Equatable {
+    public let initialized: Bool
+    public let authenticated: Bool
+    public let user: AuthUser?
+    public let username: String?
+    public let currentSessionId: String?
+    public let csrfToken: String?
+
+    public init(
+        initialized: Bool,
+        authenticated: Bool,
+        user: AuthUser? = nil,
+        username: String? = nil,
+        currentSessionId: String? = nil,
+        csrfToken: String? = nil
+    ) {
+        self.initialized = initialized
+        self.authenticated = authenticated
+        self.user = user
+        self.username = username
+        self.currentSessionId = currentSessionId
+        self.csrfToken = csrfToken
+    }
+}
+
+// MARK: - Skland
+
+public struct SklandSanity: Codable, Sendable, Equatable {
+    public let current: Double
+    public let max: Double
+    public let reportAt: String?
+    public let completeRecoveryTime: Double?
+
+    public init(current: Double, max: Double, reportAt: String? = nil, completeRecoveryTime: Double? = nil) {
+        self.current = current
+        self.max = max
+        self.reportAt = reportAt
+        self.completeRecoveryTime = completeRecoveryTime
+    }
+}
+
+public struct SklandProfile: Codable, Sendable, Equatable {
+    public let level: Int?
+    public let avatarType: String?
+    public let avatarId: String?
+    public let secretaryCharId: String?
+    public let mainStageProgress: String?
+
+    public init(
+        level: Int? = nil,
+        avatarType: String? = nil,
+        avatarId: String? = nil,
+        secretaryCharId: String? = nil,
+        mainStageProgress: String? = nil
+    ) {
+        self.level = level
+        self.avatarType = avatarType
+        self.avatarId = avatarId
+        self.secretaryCharId = secretaryCharId
+        self.mainStageProgress = mainStageProgress
+    }
+
+    public var resolvedAvatarCharID: String? {
+        if let sec = secretaryCharId, sec.hasPrefix("char_") { return sec }
+        if let av = avatarId, av.hasPrefix("char_") { return av }
+        if avatarType == "ASSISTANT", let av = avatarId, !av.isEmpty { return av }
+        return nil
+    }
+
+    public var cleanMainStageProgress: String? {
+        guard let raw = mainStageProgress, !raw.isEmpty else { return nil }
+        if raw.lowercased().hasPrefix("main_") {
+            return String(raw.dropFirst(5))
+        }
+        return raw
+    }
+}
+
+public struct SklandRoutine: Codable, Sendable, Equatable {
+    public let dailyCurrent: Int
+    public let dailyTotal: Int
+    public let weeklyCurrent: Int
+    public let weeklyTotal: Int
+}
+
+public struct SklandCampaign: Codable, Sendable, Equatable {
+    public let current: Int
+    public let total: Int
+}
+
+public struct SklandBuildingSummary: Codable, Sendable, Equatable {
+    public let laborCurrent: Int
+    public let laborMax: Int
+    public let tiredCount: Int?
+    public let recruitReady: Int?
+}
+
+public struct SklandStatus: Codable, Sendable, Equatable {
+    public let configured: Bool
+    public let uid: String?
+    public let channel: String?
+    public let nickname: String?
+    public let profile: SklandProfile?
+    public let routine: SklandRoutine?
+    public let campaign: SklandCampaign?
+    public let building: SklandBuildingSummary?
+    public let sanity: SklandSanity?
+
+    public init(
+        configured: Bool = false,
+        uid: String? = nil,
+        channel: String? = nil,
+        nickname: String? = nil,
+        profile: SklandProfile? = nil,
+        routine: SklandRoutine? = nil,
+        campaign: SklandCampaign? = nil,
+        building: SklandBuildingSummary? = nil,
+        sanity: SklandSanity? = nil
+    ) {
+        self.configured = configured
+        self.uid = uid
+        self.channel = channel
+        self.nickname = nickname
+        self.profile = profile
+        self.routine = routine
+        self.campaign = campaign
+        self.building = building
+        self.sanity = sanity
+    }
+}
+
+// MARK: - Activity
+
+public struct ActivityCompletion: Codable, Sendable, Equatable {
+    public let known: Bool?
+    public let complete: Bool?
+    public let completedStages: [String]?
+    public let totalStages: Int?
+}
+
+public struct ActivityData: Codable, Sendable, Equatable {
+    public let code: String?
+    public let name: String?
+    public let available: Bool?
+    public let isActive: Bool?
+    public let status: String?
+    public let startTime: Double?
+    public let endTime: Double?
+    public let completion: ActivityCompletion?
+
+    public var isAvailable: Bool {
+        isActive == true || available == true || !(code ?? "").isEmpty || !(name ?? "").isEmpty
+    }
+
+    public init(
+        code: String? = nil,
+        name: String? = nil,
+        available: Bool? = false,
+        isActive: Bool? = nil,
+        status: String? = "none",
+        startTime: Double? = nil,
+        endTime: Double? = nil,
+        completion: ActivityCompletion? = nil
+    ) {
+        self.code = code
+        self.name = name
+        self.available = available
+        self.isActive = isActive
+        self.status = status
+        self.startTime = startTime
+        self.endTime = endTime
+        self.completion = completion
+    }
+}
+
+// MARK: - Runs & Execution
+
+public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
+    public let isRunning: Bool
+    public let scheduleId: String?
+    public let currentStep: Int?
+    public let totalSteps: Int?
+    public let currentTask: String?
+    public let message: String?
+
+    public init(
+        isRunning: Bool = false,
+        scheduleId: String? = nil,
+        currentStep: Int? = nil,
+        totalSteps: Int? = nil,
+        currentTask: String? = nil,
+        message: String? = nil
+    ) {
+        self.isRunning = isRunning
+        self.scheduleId = scheduleId
+        self.currentStep = currentStep
+        self.totalSteps = totalSteps
+        self.currentTask = currentTask
+        self.message = message
+    }
+}
+
+public struct AgentRunProgress: Codable, Sendable, Equatable {
+    public let currentTask: String?
+    public let currentStage: String?
+    public let currentStep: Int?
+    public let totalSteps: Int?
+    public let message: String?
+}
+
+public struct AgentRun: Codable, Sendable, Equatable {
+    public let runId: String
+    public let state: String
+    public let progress: AgentRunProgress?
+
+    public var isActive: Bool {
+        ["accepted", "waiting", "running", "stopping"].contains(state)
+    }
+}
+
+public struct CurrentRunSnapshot: Codable, Sendable, Equatable {
+    public let run: AgentRun?
+    public let isRunning: Bool?
+    public let taskName: String?
+    public let currentTask: String?
+    public let schedule: ScheduleExecutionStatus?
+
+    public init(
+        run: AgentRun? = nil,
+        isRunning: Bool? = false,
+        taskName: String? = nil,
+        currentTask: String? = nil,
+        schedule: ScheduleExecutionStatus? = nil
+    ) {
+        self.run = run
+        self.isRunning = isRunning
+        self.taskName = taskName
+        self.currentTask = currentTask
+        self.schedule = schedule
+    }
+}
+
+// MARK: - Mastery
+
+public struct MasteryCampaign: Codable, Sendable, Equatable {
+    public let status: String
+}
+
+public struct MasteryQueueItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let operatorId: String
+    public let operatorName: String
+    public let skillName: String
+    public let confirmedLevel: Int
+    public let startedLevel: Int?
+    public let phase: String
+}
+
+public struct MasteryQueueStatus: Codable, Sendable, Equatable {
+    public let campaign: MasteryCampaign
+    public let activeItem: MasteryQueueItem?
+    public let items: [MasteryQueueItem]?
+
+    public var isRunning: Bool { campaign.status == "running" }
+}
+
+// MARK: - Device Stats & Open Stages
+
+public struct DeviceStats: Codable, Sendable, Equatable {
+    public let cpuPct: Double?
+    public let load1m: Double?
+    public let memPct: Double?
+    public let memUsed: String?
+    public let memTotal: String?
+    public let diskPct: Double?
+    public let diskUsed: String?
+    public let diskTotal: String?
+    public let temp: Double?
+}
+
+public struct OpenStageItem: Codable, Sendable, Equatable, Identifiable {
+    public let stage: String
+    public let name: String
+
+    public var id: String { stage }
+}
+
+public struct OpenTodayStages: Codable, Sendable, Equatable {
+    public let open: [OpenStageItem]
+    public let closed: [OpenStageItem]?
+}
+
+// MARK: - Training & Drops Summaries
+
+public struct TrainingOperatorRef: Codable, Sendable, Equatable {
+    public let id: String?
+    public let name: String
+}
+
+public struct TrainingQueueItemSummary: Codable, Sendable, Equatable, Identifiable {
+    public let operatorId: String?
+    public let operatorName: String?
+    public let name: String?
+    public let `operator`: TrainingOperatorRef?
+
+    public var id: String { operatorId ?? `operator`?.id ?? resolvedName }
+    public var resolvedName: String { operatorName ?? `operator`?.name ?? name ?? "未知干员" }
+    public var resolvedOperatorID: String? { operatorId ?? `operator`?.id }
+}
+
+public struct TrainingQueueResponse: Codable, Sendable, Equatable {
+    public let queue: [TrainingQueueItemSummary]
+}
+
+public struct DropItemSummary: Codable, Sendable, Equatable, Identifiable {
+    public let name: String
+    public let count: Int
+    public let iconId: String?
+
+    public var id: String { "\(iconId ?? name)-\(count)" }
+}
+
+public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
+    public let stageCode: String?
+    public let stageName: String?
+    public let stage: String?
+    public let drops: [DropItemSummary]?
+    public let items: [DropItemSummary]?
+
+    public var id: String { "\(resolvedStage)-\(resolvedItems.count)" }
+    public var resolvedStage: String { stageCode ?? stageName ?? stage ?? "未知关卡" }
+    public var resolvedItems: [DropItemSummary] { drops ?? items ?? [] }
+}
+
+public struct TodayDropsResponse: Codable, Sendable, Equatable {
+    public let records: [DropRecordSummary]?
+}
+
+// MARK: - WebRTC & Preview
+
+public struct WebRTCStatus: Codable, Sendable, Equatable {
+    public let installed: Bool?
+    public let serverRunning: Bool?
+    public let signalingUrl: String?
+    public let deviceId: String?
+    public let width: Int?
+    public let height: Int?
+    public let captureBackend: String?
+}
+
+public struct WebRTCSnapshot: Codable, Sendable, Equatable {
+    public let deviceId: String?
+    public let image: String
+    public let mediaType: String?
+    public let capturedAt: String?
+}
+
+public struct SignalingTicket: Codable, Sendable, Equatable {
+    public let token: String
+    public let expiresInMs: Int?
+}
+
+// MARK: - Dashboard Aggregate Snapshot
+
+public struct DashboardSnapshot: Sendable, Equatable {
+    public var skland: SklandStatus
+    public var activity: ActivityData
+    public var execution: ScheduleExecutionStatus
+    public var currentRun: CurrentRunSnapshot
+    public var mastery: MasteryQueueStatus?
+    public var deviceStats: DeviceStats?
+    public var openStages: [OpenStageItem]
+    public var trainingQueue: [TrainingQueueItemSummary]
+    public var todayDrops: [DropRecordSummary]
+    public var updatedAt: Date
+
+    public init(
+        skland: SklandStatus = SklandStatus(),
+        activity: ActivityData = ActivityData(),
+        execution: ScheduleExecutionStatus = ScheduleExecutionStatus(),
+        currentRun: CurrentRunSnapshot = CurrentRunSnapshot(),
+        mastery: MasteryQueueStatus? = nil,
+        deviceStats: DeviceStats? = nil,
+        openStages: [OpenStageItem] = [],
+        trainingQueue: [TrainingQueueItemSummary] = [],
+        todayDrops: [DropRecordSummary] = [],
+        updatedAt: Date = Date()
+    ) {
+        self.skland = skland
+        self.activity = activity
+        self.execution = execution
+        self.currentRun = currentRun
+        self.mastery = mastery
+        self.deviceStats = deviceStats
+        self.openStages = openStages
+        self.trainingQueue = trainingQueue
+        self.todayDrops = todayDrops
+        self.updatedAt = updatedAt
+    }
+}
