@@ -102,8 +102,8 @@ struct AccountSecurityView: View {
                             } label: {
                                 Text("签发")
                                     .font(.system(size: 13, weight: .semibold))
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 36)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 24)
                             }
                             .buttonStyle(.glassProminent)
                             .disabled(newTokenName.trimmingCharacters(in: .whitespaces).isEmpty)

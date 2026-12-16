@@ -169,10 +169,10 @@ struct TrainingView: View {
                                     if let iconId = mat.iconId,
                                        let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
                                         AsyncImage(url: url) { phase in
-                                            if let img = phase.image { img.resizable().scaledToFit() }
-                                            else { Color.clear }
+                                            if let img = phase.image {
+                                                img.resizable().scaledToFit().frame(width: 18, height: 18)
+                                            }
                                         }
-                                        .frame(width: 20, height: 20)
                                     }
                                     Text("\(mat.name) ×\(mat.stillNeeded ?? 0)")
                                         .font(.system(size: 11, weight: .semibold))

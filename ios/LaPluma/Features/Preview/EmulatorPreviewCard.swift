@@ -23,15 +23,12 @@ struct EmulatorPreviewCard: View {
             controlBar
         }
         .background(
-            Color(.secondarySystemGroupedBackground),
+            LaPlumaPalette.cardFill(colorScheme),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.03),
-                    lineWidth: 1
-                )
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
         )
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),

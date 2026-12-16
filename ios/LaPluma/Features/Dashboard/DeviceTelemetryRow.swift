@@ -81,10 +81,10 @@ struct DeviceTelemetryGrid: View {
             .frame(height: 4)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.03), lineWidth: 1)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
         )
     }
 

@@ -68,7 +68,7 @@ struct CustomToolsView: View {
                                             .foregroundStyle(.secondary)
                                             .lineLimit(2)
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                     .padding(11)
                                     .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .overlay(

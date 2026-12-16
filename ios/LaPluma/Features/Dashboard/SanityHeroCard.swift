@@ -19,7 +19,7 @@ struct SanityHeroCard: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(LaPlumaPalette.cardFill(colorScheme))
 
             if let sanity = liveSanity {
                 SanityLiquidWaveLayer(percent: sanity.percent, tone: toneColor, isFull: sanity.isFull)

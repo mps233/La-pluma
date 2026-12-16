@@ -209,6 +209,8 @@ struct MorePortalView: View {
                         navPath.append(NativeDestination.roguelike)
                     case "/app/tools":
                         navPath.append(NativeDestination.tools)
+                    case "/app/security":
+                        navPath.append(NativeDestination.security)
                     default:
                         navPath.append(WebDestination(title: "详情", path: pending))
                     }

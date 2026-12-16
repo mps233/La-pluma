@@ -140,6 +140,9 @@ final class AppState {
             if let tabRaw = env["LAPLUMA_DEMO_TAB"], let tab = AppTab(rawValue: tabRaw) {
                 selectedTab = tab
             }
+            if let route = env["LAPLUMA_DEMO_ROUTE"], !route.isEmpty {
+                pendingWebPath = route
+            }
             if let normalized = ServerURLNormalizer.normalize(demoURL) {
                 await client.configure(baseURL: normalized, bearerToken: env["LAPLUMA_DEMO_TOKEN"])
             }

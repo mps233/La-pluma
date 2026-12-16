@@ -128,7 +128,7 @@ struct DashboardView: View {
 
         return ZStack(alignment: .topLeading) {
             shape
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(LaPlumaPalette.cardFill(colorScheme))
                 .overlay(
                     shape.fill(
                         RadialGradient(
@@ -370,10 +370,10 @@ struct DashboardView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.03), lineWidth: 1)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
         )
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
@@ -481,10 +481,10 @@ struct DashboardView: View {
                 }
             }
             .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.03), lineWidth: 1)
+                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
