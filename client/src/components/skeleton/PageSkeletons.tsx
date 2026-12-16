@@ -49,24 +49,36 @@ export function DashboardPageSkeleton() {
           <div className="dashboard-flow-layout">
             <div className="dashboard-flow-glow-shell min-w-0">
               <div className="dashboard-flow-card dashboard-flow-bento">
-                <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-hero-tile">
-                  <div className="dashboard-bento-hero-content">
-                    <div className="dashboard-bento-hero-top">
-                      <div className="flex items-center gap-3">
-                        <SkelCircle size="2.5rem" />
-                        <div className="flex flex-col gap-1.5">
-                          <SkelBar width="6.5rem" height="0.9375rem" />
-                          <SkelBar width="4.5rem" height="0.6875rem" />
+                <div className="dashboard-bento-top-row">
+                  <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-hero-tile dashboard-bento-sanity-tile">
+                    <div className="dashboard-bento-hero-content">
+                      <div className="dashboard-bento-hero-top">
+                        <div className="flex items-center gap-2.5">
+                          <SkelCircle size="2.25rem" />
+                          <div className="flex flex-col gap-1.5">
+                            <SkelBar width="5.5rem" height="0.875rem" />
+                            <SkelBar width="3.75rem" height="0.625rem" />
+                          </div>
                         </div>
                       </div>
-                      <SkelPill width="3.75rem" height="1.5rem" />
+                      <div className="dashboard-bento-hero-body">
+                        <SkelBar width="6.5rem" height="2rem" />
+                      </div>
                     </div>
-                    <div className="dashboard-bento-hero-body">
-                      <SkelBar width="7rem" height="2.25rem" />
-                      <SkelBar width="5rem" height="0.8125rem" />
+                  </Card>
+                  <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-hero-tile dashboard-bento-status-tile">
+                    <div className="dashboard-bento-hero-content">
+                      <div className="dashboard-bento-hero-top">
+                        <SkelBar width="3.75rem" height="0.75rem" />
+                        <SkelPill width="3.25rem" height="1.375rem" />
+                      </div>
+                      <div className="dashboard-bento-status-body">
+                        <SkelBar width="65%" height="1.375rem" />
+                        <SkelBar width="50%" height="0.75rem" />
+                      </div>
                     </div>
-                  </div>
-                </Card>
+                  </Card>
+                </div>
                 <div className="dashboard-bento-bottom-row">
                   <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-activity-tile">
                     <div className="dashboard-bento-tile-inner">

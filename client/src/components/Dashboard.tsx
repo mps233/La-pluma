@@ -22,7 +22,6 @@ import { SanityHeroDial, SanityLiquidBackdrop } from './DashboardSanityHero'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivitySubtitle } from '../utils/activitySummary'
-import { formatRemainingDuration } from '../utils/format'
 import { keepNumberWithUnit } from '../utils/typography'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
@@ -444,17 +443,11 @@ export default function Dashboard() {
   const flowDesc = flowDescRaw ? keepNumberWithUnit(flowDescRaw) : ''
   const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
-  const showSanityHero = sklandConfigured && automationAvailable && !flowIsRunning && !masteryRunning && !quickStartLoading && !activityPreflightLoading && liveSanity !== null
-  const sanityTone = liveSanity?.isFull ? 'is-full' : liveSanity?.isHigh ? 'is-high' : ''
-  const sanityRecoveryText = !liveSanity
-    ? ''
-    : liveSanity.isFull
-      ? '理智已回满'
-      : `${formatRemainingDuration(liveSanity.remainSecs)}后回满${liveSanity.fullAtLabel ? ` · ${liveSanity.fullAtLabel}` : ''}`
-  const heroTone = [
+  const showSanityWave = sklandConfigured && liveSanity !== null
+  const sanityTileTone = liveSanity?.isFull ? 'is-danger' : liveSanity?.isHigh ? 'is-warning' : ''
+  const statusTileTone = [
     automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : '',
     serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : '',
-    showSanityHero && liveSanity?.isFull ? 'is-danger' : showSanityHero && liveSanity?.isHigh ? 'is-warning' : '',
   ].filter(Boolean).join(' ')
 
   const comp = activitySummary.completion
@@ -508,74 +501,61 @@ export default function Dashboard() {
               <SpringCard ref={flowCardRef} className="min-w-0" layoutDependency={reflowKey}>
                 <div className={`dashboard-flow-glow-shell status-border-beam ${quickStartLoading || activityPreflightLoading || flowIsRunning ? 'is-active' : ''}`} aria-busy={quickStartLoading || activityPreflightLoading || flowIsRunning}>
                   <div className="dashboard-flow-card dashboard-flow-bento">
-                    <Card smoothCorners padding="none" className={`dashboard-bento-tile dashboard-bento-hero-tile ${heroTone}`}>
-                      {showSanityHero && liveSanity && (
-                        <SanityLiquidBackdrop sanity={liveSanity} />
-                      )}
-                      <div className="dashboard-bento-hero-content">
-                        <div className="dashboard-bento-hero-top">
-                          {sklandConfigured ? (
-                            <button
-                              type="button"
-                              className="dashboard-flow-doctor-trigger"
-                              onClick={() => setSklandModalOpen(true)}
-                              title={doctorTitleTooltip}
-                            >
-                              <span className="dashboard-flow-doctor-avatar" aria-hidden="true">
-                                {showDoctorAvatar && doctorAvatarCharId ? (
-                                  <img
-                                    src={getOperatorAvatarUrl(doctorAvatarCharId)}
-                                    alt=""
-                                    width={44}
-                                    height={44}
-                                    decoding="async"
-                                    className="h-full w-full object-cover"
-                                    onError={() => setFailedDoctorAvatarId(doctorAvatarCharId)}
-                                  />
-                                ) : (
-                                  <span className="dashboard-flow-doctor-initial">{doctorName.slice(0, 1)}</span>
-                                )}
-                              </span>
-                              <span className="min-w-0 flex-1 text-left">
-                                <span className="flex items-baseline gap-1.5">
-                                  <h2 className="dashboard-flow-title truncate text-primary">{doctorName}</h2>
-                                  {doctorLevel ? (
-                                    <span className="dashboard-flow-doctor-lv tabular-nums">Lv.{doctorLevel}</span>
-                                  ) : null}
-                                  {sklandAccountCount > 1 ? (
-                                    <span className="dashboard-flow-doctor-multi tabular-nums">×{sklandAccountCount}</span>
-                                  ) : null}
-                                </span>
-                                {doctorSubMeta && (
-                                  <div className="dashboard-flow-subtitle truncate tabular-nums">
-                                    {doctorSubMeta}
-                                  </div>
-                                )}
-                              </span>
-                            </button>
-                          ) : (
-                            <div className="flex min-w-0 items-center gap-3">
-                              <div className={`dashboard-flow-mark ${heroTone}`} aria-hidden="true"><Activity className="h-5 w-5" strokeWidth={2} /></div>
-                              <div className="min-w-0">
-                                <h2 className="dashboard-flow-title truncate text-primary">今日流程</h2>
-                                <div className="dashboard-flow-subtitle flex items-center gap-1.5 truncate tabular-nums">
-                                  {lastUpdateDate && (
-                                    <span>{lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                    <div className="dashboard-bento-top-row">
+                      <Card smoothCorners padding="none" className={`dashboard-bento-tile dashboard-bento-hero-tile dashboard-bento-sanity-tile ${sanityTileTone}`}>
+                        {showSanityWave && liveSanity && (
+                          <SanityLiquidBackdrop sanity={liveSanity} />
+                        )}
+                        <div className="dashboard-bento-hero-content">
+                          <div className="dashboard-bento-hero-top">
+                            {sklandConfigured ? (
+                              <button
+                                type="button"
+                                className="dashboard-flow-doctor-trigger"
+                                onClick={() => setSklandModalOpen(true)}
+                                title={doctorTitleTooltip}
+                              >
+                                <span className="dashboard-flow-doctor-avatar" aria-hidden="true">
+                                  {showDoctorAvatar && doctorAvatarCharId ? (
+                                    <img
+                                      src={getOperatorAvatarUrl(doctorAvatarCharId)}
+                                      alt=""
+                                      width={44}
+                                      height={44}
+                                      decoding="async"
+                                      className="h-full w-full object-cover"
+                                      onError={() => setFailedDoctorAvatarId(doctorAvatarCharId)}
+                                    />
+                                  ) : (
+                                    <span className="dashboard-flow-doctor-initial">{doctorName.slice(0, 1)}</span>
                                   )}
-                                  {lastUpdateDate && <span aria-hidden="true">·</span>}
-                                  <button
-                                    type="button"
-                                    className="dashboard-flow-bind-link"
-                                    onClick={() => setSklandModalOpen(true)}
-                                  >
-                                    <span>森空岛</span>
-                                    <ChevronRight className="h-3 w-3" aria-hidden="true" />
-                                  </button>
+                                </span>
+                                <span className="min-w-0 flex-1 text-left">
+                                  <span className="flex items-baseline gap-1.5">
+                                    <h2 className="dashboard-flow-title truncate text-primary">{doctorName}</h2>
+                                    {doctorLevel ? (
+                                      <span className="dashboard-flow-doctor-lv tabular-nums">Lv.{doctorLevel}</span>
+                                    ) : null}
+                                    {sklandAccountCount > 1 ? (
+                                      <span className="dashboard-flow-doctor-multi tabular-nums">×{sklandAccountCount}</span>
+                                    ) : null}
+                                  </span>
+                                  {doctorSubMeta && (
+                                    <div className="dashboard-flow-subtitle truncate tabular-nums">
+                                      {doctorSubMeta}
+                                    </div>
+                                  )}
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <div className="dashboard-flow-mark" aria-hidden="true"><FlaskConical className="h-4 w-4" strokeWidth={2} /></div>
+                                <div className="min-w-0">
+                                  <h2 className="dashboard-flow-title truncate text-primary">森空岛</h2>
+                                  <div className="dashboard-flow-subtitle truncate">未绑定账号</div>
                                 </div>
                               </div>
-                            </div>
-                          )}
-                          <div className="dashboard-flow-meta flex shrink-0 items-center gap-1.5">
+                            )}
                             {sklandConfigured && (
                               <button
                                 type="button"
@@ -592,48 +572,58 @@ export default function Dashboard() {
                                 />
                               </button>
                             )}
+                          </div>
+
+                          <div className="dashboard-bento-hero-body">
+                            {showSanityWave && liveSanity ? (
+                              <SanityHeroDial sanity={liveSanity} status={sklandStatus} />
+                            ) : (
+                              <div className="dashboard-bento-skland-empty">
+                                <button
+                                  type="button"
+                                  className="dashboard-flow-bind-link"
+                                  onClick={() => setSklandModalOpen(true)}
+                                >
+                                  <span>绑定森空岛</span>
+                                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+
+                      <Card smoothCorners padding="none" className={`dashboard-bento-tile dashboard-bento-hero-tile dashboard-bento-status-tile ${statusTileTone}`}>
+                        <div className={`dashboard-bento-hero-content dashboard-flow-command ${statusTileTone}`}>
+                          <div className="dashboard-bento-hero-top">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className={`dashboard-flow-command-icon ${statusTileTone}`} aria-hidden="true">
+                                {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
+                              </span>
+                              {flowContextLabel ? (
+                                <span className="dashboard-flow-context-badge dashboard-bento-status-label text-xs font-medium">{flowContextLabel}</span>
+                              ) : (
+                                <span className="dashboard-bento-status-label truncate text-xs font-medium text-secondary">今日流程</span>
+                              )}
+                            </div>
                             <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
                               <span className="dashboard-flow-status-dot" />{flowStatusLabel}
                             </div>
                           </div>
-                        </div>
 
-                        <div className={`dashboard-bento-hero-body dashboard-flow-command ${heroTone}`}>
-                          {showSanityHero && liveSanity ? (
-                            <SanityHeroDial sanity={liveSanity} status={sklandStatus} />
-                          ) : (
-                            <div className="dashboard-flow-copy min-w-0">
-                              <div className="dashboard-flow-copy-main min-w-0">
-                                <div className="app-hero-title truncate text-[1.5rem] font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
-                                {flowDesc && (
-                                  <div className="dashboard-flow-description flex min-w-0 items-center gap-1.5">
-                                    <span className={`dashboard-flow-command-icon ${heroTone}`} aria-hidden="true">
-                                      {serviceStatus === 'offline' ? <WifiOff className="h-3.5 w-3.5" strokeWidth={2} /> : serviceStatus === 'unavailable' ? <ServerOff className="h-3.5 w-3.5" strokeWidth={2} /> : flowIsRunning ? <Activity className="h-3.5 w-3.5" strokeWidth={2.1} /> : masteryRunning ? <Sparkles className="h-3.5 w-3.5" strokeWidth={2} /> : <Play className="h-3 w-3" strokeWidth={2.2} />}
-                                    </span>
-                                    <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 flex-1 text-[13px] text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
-                                  </div>
-                                )}
+                          <div className="dashboard-bento-status-body">
+                            <div className="app-hero-title truncate font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
+                            {flowDesc ? (
+                              <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 truncate text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                            ) : lastUpdateDate ? (
+                              <div className="dashboard-bento-status-meta tabular-nums">
+                                更新于 {lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                               </div>
-                              {(flowContextLabel || (sklandConfigured && liveSanity)) && (
-                                <div className="dashboard-flow-copy-aside">
-                                  {flowContextLabel && (
-                                    <div className="dashboard-flow-context-badge text-xs font-medium">{flowContextLabel}</div>
-                                  )}
-                                  {sklandConfigured && liveSanity && (
-                                    <div className="dashboard-flow-inline-sanity">
-                                      <FlaskConical className={`h-3.5 w-3.5 shrink-0 ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : sanityTone === 'is-high' ? 'text-[var(--app-warning-text)]' : 'text-[var(--app-accent-strong)]'}`} aria-hidden="true" />
-                                      <span className="tabular-nums font-semibold text-primary">{liveSanity.current}/{liveSanity.max}</span>
-                                      <span className="text-tertiary" aria-hidden="true">·</span>
-                                      <span className={`truncate tabular-nums ${sanityTone === 'is-full' ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`}>{liveSanity.isFull ? '已满' : liveSanity.fullAtLabel || sanityRecoveryText}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    </Card>
+                      </Card>
+                    </div>
 
                     <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
                       <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>

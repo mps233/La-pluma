@@ -131,29 +131,29 @@ export function SanityHeroDial({
 
   return (
     <div className={`dashboard-bento-sanity ${tone}`} title={recoveryTooltip}>
-      <div className="dashboard-bento-sanity-primary">
-        <FlaskConical className={`dashboard-flow-sanity-glyph ${tone}`} strokeWidth={1.85} aria-hidden="true" />
-        <div className="dashboard-flow-sanity-reading">
-          <span className={`dashboard-flow-sanity-value ${tone}`}>{sanity.current}</span>
-          <span className="dashboard-flow-sanity-max">/{sanity.max}</span>
+      <div className="dashboard-bento-sanity-row">
+        <div className="dashboard-bento-sanity-primary">
+          <FlaskConical className={`dashboard-flow-sanity-glyph ${tone}`} strokeWidth={1.85} aria-hidden="true" />
+          <div className="dashboard-flow-sanity-reading">
+            <span className={`dashboard-flow-sanity-value ${tone}`}>{sanity.current}</span>
+            <span className="dashboard-flow-sanity-max">/{sanity.max}</span>
+          </div>
         </div>
-      </div>
-
-      <div className="dashboard-bento-sanity-aside">
         <span className={`dashboard-bento-sanity-eta tabular-nums ${tone}`}>
           {clockLabel}
         </span>
-        {microStats.length > 0 && (
-          <div className="dashboard-bento-micro-stats tabular-nums" aria-label="罗德岛进度">
-            {microStats.map(item => (
-              <span key={item.key} className="dashboard-bento-micro-item" title={item.tooltip}>
-                <span className="dashboard-bento-micro-key">{item.short}</span>
-                <span className={`dashboard-bento-micro-val${item.tone ? ` is-${item.tone}` : ''}`}>{item.value}</span>
-              </span>
-            ))}
-          </div>
-        )}
       </div>
+
+      {microStats.length > 0 && (
+        <div className="dashboard-bento-micro-stats tabular-nums" aria-label="罗德岛进度">
+          {microStats.map(item => (
+            <span key={item.key} className="dashboard-bento-micro-item" title={item.tooltip}>
+              <span className="dashboard-bento-micro-key">{item.short}</span>
+              <span className={`dashboard-bento-micro-val${item.tone ? ` is-${item.tone}` : ''}`}>{item.value}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
