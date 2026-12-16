@@ -31,7 +31,6 @@ import { useShallow } from 'zustand/react/shallow'
 import { useDashboardStore, useMasteryStore, useSklandStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
-import type { StatusMessageType } from '../utils/statusMessage'
 import { asRecordArray, asStageSummaryArray, firstString, isRecord, isValidActivityCompletion, normalizeActivityCompletion, toOptionalTimestamp } from '../utils/dashboardData'
 
 const OnboardingDialog = lazy(() => import('./OnboardingDialog'))
@@ -262,8 +261,6 @@ export default function Dashboard() {
   const [quickStartLoading, setQuickStartLoading] = useState(false)
   const [activityPreflightLoading, setActivityPreflightLoading] = useState(false)
   const [activityRunStatus, setActivityRunStatus] = useState('')
-  const [quickStartMessage, setQuickStartMessage] = useState('')
-  const [quickStartMessageType, setQuickStartMessageType] = useState<StatusMessageType>('default')
   const [deviceStatsSettled, setDeviceStatsSettled] = useState(() => deviceStats !== null)
   const activityBtnRef = useRef<HTMLButtonElement>(null)
   const activityBtnWidthRef = useRef<number | null>(null)
@@ -287,10 +284,6 @@ export default function Dashboard() {
 
   const serviceStatus = isOnline ? backendStatus : 'offline'
   const automationAvailable = serviceStatus === 'available'
-  const setFeedback = (msg: string, type: StatusMessageType, alsoGlobal = false) => {
-    setQuickStartMessage(msg); setQuickStartMessageType(type)
-    if (alsoGlobal) setStatusMessage(msg, type)
-  }
 
   useEffect(() => {
     let disposed = false, inFlight = false
@@ -355,35 +348,35 @@ export default function Dashboard() {
   const unavailableText = serviceStatus === 'offline' ? '当前网络已断开，恢复连接后再试。' : '后端服务暂不可用，请重试连接。'
 
   const runTodayFlow = async (): Promise<boolean> => {
-    if (!automationAvailable) { setFeedback(unavailableText, 'warning'); return false }
-    setQuickStartLoading(true); setFeedback('', 'info')
+    if (!automationAvailable) { setStatusMessage(unavailableText, 'warning'); return false }
+    setQuickStartLoading(true)
     try {
       const cfg = await maaApi.loadUserConfig<{ taskFlow?: unknown[] }>('automation-tasks')
       const flow = Array.isArray(cfg?.data?.taskFlow) ? cfg.data.taskFlow : []
-      if (!cfg.success || !flow.length) { setFeedback('还没有配置今日流程，先去自动化页保存任务流。', 'warning'); setActiveTab('automation'); return false }
+      if (!cfg.success || !flow.length) { setStatusMessage('还没有配置今日流程，先去自动化页保存任务流。', 'warning'); setActiveTab('automation'); return false }
       const res = await maaApi.executeScheduleNow('dashboard-quick-start', flow, false)
-      if (res.success) { setFeedback(res.message || '今日流程已开始执行', 'success'); await loadDashboardData(); return true }
-      setFeedback(res.message || '今日流程启动失败', 'error')
+      if (res.success) { await loadDashboardData(); return true }
+      setStatusMessage(res.message || '今日流程启动失败', 'error')
       return false
-    } catch (e) { setFeedback(getErrorMessage(e) || '今日流程启动失败', 'error'); return false } finally { setQuickStartLoading(false) }
+    } catch (e) { setStatusMessage(getErrorMessage(e) || '今日流程启动失败', 'error'); return false } finally { setQuickStartLoading(false) }
   }
 
   const prepareCurrentActivity = async () => {
-    if (!automationAvailable) { setFeedback(unavailableText, 'warning', true); return }
+    if (!automationAvailable) { setStatusMessage(unavailableText, 'warning'); return }
     setActivityPreflightLoading(true); setActivityRunStatus('正在获取当前活动作业集'); setStatusActive(true)
-    setFeedback('正在获取当前活动作业集…', 'info', true)
+    setStatusMessage('正在获取当前活动作业集…', 'info')
     try {
       const res = await maaApi.getActivityCopilotCandidates()
       const data = res.data as { reason?: string; matchingSet?: { id?: unknown; name?: unknown } | null; matchingSets?: Array<{ id?: unknown; name?: unknown }>; stages?: Array<{ candidates?: unknown[] }> } | undefined
       const match = data?.matchingSet || data?.matchingSets?.[0]
       const setId = match?.id == null ? '' : String(match.id).trim()
       const hasStage = Array.isArray(data?.stages) && data.stages.some(s => Array.isArray(s?.candidates) && s.candidates.length > 0)
-      if (!res.success || (!setId && !hasStage)) { setFeedback(data?.reason || maaApi.getErrorMessage(res) || '当前活动没有可用的作业集。', 'warning', true); return }
+      if (!res.success || (!setId && !hasStage)) { setStatusMessage(data?.reason || maaApi.getErrorMessage(res) || '当前活动没有可用的作业集。', 'warning'); return }
       const setName = typeof match?.name === 'string' && match.name ? match.name : null
       setCombatCopilotPrefill({ setId, name: setName, activityName: activitySummary.name || null, fallback: !setId })
       setActiveTab('combat')
-      setFeedback(setId ? (setName ? `已将「${setName}」填入自动战斗，请点击立即执行。` : '已将当前活动作业集填入自动战斗，请点击立即执行。') : '当前活动没有可用作业集，已准备逐关作业，请点击立即执行。', 'success', true)
-    } catch (e) { setFeedback(getErrorMessage(e) || '获取当前活动作业集失败', 'error', true) } finally {
+      setStatusMessage(setId ? (setName ? `已将「${setName}」填入自动战斗，请点击立即执行。` : '已将当前活动作业集填入自动战斗，请点击立即执行。') : '当前活动没有可用作业集，已准备逐关作业，请点击立即执行。', 'success')
+    } catch (e) { setStatusMessage(getErrorMessage(e) || '获取当前活动作业集失败', 'error') } finally {
       setActivityRunStatus(''); setActivityPreflightLoading(false); setStatusActive(false)
     }
   }
@@ -439,7 +432,7 @@ export default function Dashboard() {
   const connTitle = serviceStatus === 'offline' ? '当前网络离线' : serviceStatus === 'unavailable' ? '后端服务不可用' : '正在检查服务'
   const connDesc = serviceStatus === 'offline' ? '恢复网络连接后会自动重新检查服务' : serviceStatus === 'unavailable' ? (backendMessage || '确认 La Pluma 服务已启动后重试') : '正在确认自动化服务状态'
   const flowTitle = !automationAvailable ? connTitle : activityPreflightLoading ? (activityRunStatus || '正在准备当前活动') : flowIsRunning ? (scheduleSummary.currentTask || '流程执行中') : quickStartLoading ? '正在启动今日流程' : masteryRunning ? '自动专精中' : '准备就绪'
-  const flowDescRaw = !automationAvailable ? connDesc : (activityPreflightLoading || quickStartLoading) ? '' : flowIsRunning ? (scheduleSummary.message || '') : masteryRunning ? masteryDesc : (scheduleSummary.message || '')
+  const flowDescRaw = !automationAvailable ? connDesc : (activityPreflightLoading || quickStartLoading || flowIsRunning) ? '' : masteryRunning ? masteryDesc : ''
   const flowDesc = flowDescRaw ? keepNumberWithUnit(flowDescRaw) : ''
   const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
@@ -615,7 +608,7 @@ export default function Dashboard() {
                             <div className="app-hero-title truncate font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
                             {flowDesc ? (
                               <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 truncate text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
-                            ) : lastUpdateDate ? (
+                            ) : !flowIsRunning && lastUpdateDate ? (
                               <div className="dashboard-bento-status-meta tabular-nums">
                                 更新于 {lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                               </div>
@@ -778,12 +771,6 @@ export default function Dashboard() {
                         </Card>
                       </div>
                     </div>
-
-                    <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
-                      <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>
-                        <span className="dashboard-flow-message-dot" aria-hidden="true" /><span className="min-w-0 flex-1">{quickStartMessage}</span>
-                      </div>
-                    </SpringPresence>
                   </div>
                 </div>
               </SpringCard>

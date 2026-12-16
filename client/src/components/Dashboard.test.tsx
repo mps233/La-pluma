@@ -674,19 +674,38 @@ describe('Dashboard connectivity state', () => {
     await userEvent.setup().click(
       view.container.querySelector<HTMLButtonElement>('button[aria-label="打当前活动"]')!,
     )
-    await waitFor(() => expect(
-      view.container.querySelector('[data-dashboard-flow-feedback]')?.textContent,
-    ).toBe(blocker))
+    await waitFor(() => expect(useStatusStore.getState().message).toBe(blocker))
 
     const flow = view.container.querySelector('.dashboard-flow-glow-shell')
-    const feedback = view.container.querySelector('[data-dashboard-flow-feedback]')
     const status = useStatusStore.getState()
-    expect(feedback?.textContent).toBe(blocker)
+    expect(view.container.querySelector('[data-dashboard-flow-feedback]')).toBeNull()
     expect(status.message).toBe(blocker)
     expect(status.messageType).toBe('warning')
     expect(status.isActive).toBe(false)
     expect(flow?.classList.contains('is-active')).toBe(false)
     expect(flow?.getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('starts today flow without rendering an inline task-accepted banner', async () => {
+    apiMocks.loadUserConfig.mockResolvedValueOnce({
+      success: true,
+      data: { taskFlow: [{ id: '1', name: '启动游戏', enabled: true }] },
+    })
+    apiMocks.executeScheduleNow.mockResolvedValueOnce({
+      success: true,
+      message: '任务已接受',
+      data: { runId: 'run-1', state: 'running' },
+    })
+
+    mountDashboard()
+    await waitForDashboardReady()
+    await userEvent.setup().click(
+      view.container.querySelector<HTMLButtonElement>('.dashboard-flow-primary-action')!,
+    )
+    await waitFor(() => expect(apiMocks.executeScheduleNow).toHaveBeenCalledTimes(1))
+
+    expect(view.container.querySelector('[data-dashboard-flow-feedback]')).toBeNull()
+    expect(useStatusStore.getState().message).toBe('')
   })
 })
 
