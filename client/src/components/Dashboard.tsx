@@ -625,12 +625,6 @@ export default function Dashboard() {
                       </Card>
                     </div>
 
-                    <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
-                      <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>
-                        <span className="dashboard-flow-message-dot" aria-hidden="true" /><span className="min-w-0 flex-1">{quickStartMessage}</span>
-                      </div>
-                    </SpringPresence>
-
                     <div className="dashboard-bento-bottom-row">
                       <SpringReflow className="dashboard-flow-metric min-w-0 h-full" data-flow-metric="activity" layoutDependency={reflowKey}>
                         <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-activity-tile h-full">
@@ -784,6 +778,12 @@ export default function Dashboard() {
                         </Card>
                       </div>
                     </div>
+
+                    <SpringPresence show={Boolean(quickStartMessage)} preset="collapse" spring="collapse" presenceKey="dashboard-flow-feedback">
+                      <div className={`dashboard-flow-message is-${quickStartMessageType} text-xs`} data-dashboard-flow-feedback>
+                        <span className="dashboard-flow-message-dot" aria-hidden="true" /><span className="min-w-0 flex-1">{quickStartMessage}</span>
+                      </div>
+                    </SpringPresence>
                   </div>
                 </div>
               </SpringCard>
