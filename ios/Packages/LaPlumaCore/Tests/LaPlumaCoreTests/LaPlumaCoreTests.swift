@@ -165,4 +165,38 @@ struct LaPlumaCoreTests {
         #expect(stats.items["固源岩"]?.count == 24)
         #expect(stats.dailyTrend?.first?.date == "2026-12-16")
     }
+
+    @Test("RoguelikeProgressInfo and CustomToolsListResponse decode cleanly")
+    func roguelikeAndToolsDecoding() throws {
+        let statusJSON = """
+        {
+          "isRunning": true,
+          "taskName": "集成战略",
+          "taskType": "roguelike",
+          "roguelikeProgress": {
+            "status": "running",
+            "theme": "Sarkaz",
+            "floor": 3,
+            "step": 7,
+            "investmentCount": 42,
+            "investmentTotal": 999
+          }
+        }
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(TaskStatusSnapshot.self, from: statusJSON)
+        #expect(snap.isRunning == true)
+        #expect(snap.roguelikeProgress?.theme == "Sarkaz")
+        #expect(snap.roguelikeProgress?.floor == 3)
+
+        let toolsJSON = """
+        {
+          "tools": [
+            {"id": "auto-raise-potential", "name": "自动提升潜能", "description": "自动使用信物提升干员潜能", "requiresParams": true}
+          ]
+        }
+        """.data(using: .utf8)!
+        let tools = try JSONDecoder().decode(CustomToolsListResponse.self, from: toolsJSON)
+        #expect(tools.tools.count == 1)
+        #expect(tools.tools[0].id == "auto-raise-potential")
+    }
 }

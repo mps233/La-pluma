@@ -164,6 +164,12 @@ struct ConfigView: View {
                         LabeledContent("当前账号", value: "\(user.displayName) (@\(user.username))")
                     }
 
+                    NavigationLink {
+                        AccountSecurityView()
+                    } label: {
+                        Label("会话、PAT 令牌与修改密码", systemImage: "key.shield.fill")
+                    }
+
                     Button("退出登录并切换服务器", role: .destructive) {
                         Task { await appState.logout() }
                     }

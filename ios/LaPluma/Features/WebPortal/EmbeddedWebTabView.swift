@@ -55,6 +55,9 @@ struct MorePortalView: View {
         case training
         case logs
         case statistics
+        case roguelike
+        case tools
+        case security
     }
 
     private struct WebDestination: Hashable {
@@ -65,21 +68,25 @@ struct MorePortalView: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             List {
-                Section("原生模块") {
+                Section("功能工作区") {
+                    NavigationLink(value: NativeDestination.roguelike) {
+                        Label("集成战略（肉鸽）", systemImage: "sparkles.rectangle.stack")
+                    }
                     NavigationLink(value: NativeDestination.training) {
                         Label("干员养成与专精", systemImage: "target")
                     }
+                    NavigationLink(value: NativeDestination.tools) {
+                        Label("小工具与识别", systemImage: "wrench.and.screwdriver")
+                    }
+                }
+
+                Section("记录与统计") {
                     NavigationLink(value: NativeDestination.statistics) {
                         Label("掉落数据统计", systemImage: "chart.bar.xaxis")
                     }
                     NavigationLink(value: NativeDestination.logs) {
                         Label("实时运行日志", systemImage: "doc.text.magnifyingglass")
                     }
-                }
-
-                Section("扩展工作区 (Web)") {
-                    linkRow("集成战略（肉鸽）", icon: "sparkles.rectangle.stack", path: "/app/roguelike")
-                    linkRow("小工具", icon: "wrench.and.screwdriver", path: "/app/tools")
                 }
 
                 Section("外观") {
@@ -91,10 +98,13 @@ struct MorePortalView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("客户端连接") {
+                Section("客户端与安全") {
                     LabeledContent("服务器", value: appState.serverURLString)
                     if let user = appState.currentUser {
                         LabeledContent("当前账号", value: "\(user.displayName) (@\(user.username))")
+                    }
+                    NavigationLink(value: NativeDestination.security) {
+                        Label("会话、PAT 令牌与密码", systemImage: "key.shield.fill")
                     }
                     Button("退出登录并切换服务器", role: .destructive) {
                         Task { await appState.logout() }
@@ -107,6 +117,9 @@ struct MorePortalView: View {
                 case .training: TrainingView()
                 case .logs: LogsView()
                 case .statistics: StatisticsView()
+                case .roguelike: RoguelikeView()
+                case .tools: CustomToolsView()
+                case .security: AccountSecurityView()
                 }
             }
             .navigationDestination(for: WebDestination.self) { dest in
@@ -149,12 +162,12 @@ struct MorePortalView: View {
                         navPath.append(NativeDestination.logs)
                     case "/app/statistics":
                         navPath.append(NativeDestination.statistics)
+                    case "/app/roguelike":
+                        navPath.append(NativeDestination.roguelike)
+                    case "/app/tools":
+                        navPath.append(NativeDestination.tools)
                     default:
-                        let titleMap: [String: String] = [
-                            "/app/roguelike": "集成战略（肉鸽）",
-                            "/app/tools": "小工具",
-                        ]
-                        navPath.append(WebDestination(title: titleMap[pending] ?? "详情", path: pending))
+                        navPath.append(WebDestination(title: "详情", path: pending))
                     }
                 }
             }

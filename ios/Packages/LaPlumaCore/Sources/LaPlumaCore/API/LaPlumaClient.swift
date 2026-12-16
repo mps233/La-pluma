@@ -469,6 +469,158 @@ public actor LaPlumaClient {
         )
     }
 
+    // MARK: - Roguelike, Custom Tools, Training Planner & Auth Security
+
+    public func fetchTaskStatus() async throws -> TaskStatusSnapshot {
+        try await requestJSON(method: "GET", path: "/api/agent/tasks/status")
+    }
+
+    public func loadRoguelikeConfig() async throws -> RoguelikeUserConfigPayload {
+        try await requestJSON(method: "GET", path: "/api/agent/config/user/roguelike-tasks")
+    }
+
+    public func saveRoguelikeConfig(_ config: RoguelikeUserConfigPayload) async throws {
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/config/user/roguelike-tasks",
+            body: config
+        )
+    }
+
+    public func runRoguelikeTask(
+        command: String,
+        name: String,
+        type: String,
+        params: [String: JSONValue]
+    ) async throws {
+        struct TaskConfigBody: Encodable {
+            let name: String
+            let type: String
+            let params: [String: JSONValue]
+        }
+        struct RunBody: Encodable {
+            let command: String
+            let args: [String]
+            let taskConfig: TaskConfigBody
+            let taskName: String
+            let taskType: String
+            let waitForCompletion: Bool
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/run-task",
+            body: RunBody(
+                command: command,
+                args: [],
+                taskConfig: TaskConfigBody(name: name, type: type, params: params),
+                taskName: name,
+                taskType: command,
+                waitForCompletion: false
+            )
+        )
+    }
+
+    public func listCustomTools() async throws -> [CustomToolInfo] {
+        let resp: CustomToolsListResponse = try await requestJSON(method: "GET", path: "/api/agent/custom-tools")
+        return resp.tools
+    }
+
+    public func runCustomTool(toolId: String, params: [String: JSONValue] = [:], dryRun: Bool = false) async throws {
+        struct ToolBody: Encodable {
+            let toolId: String
+            let params: [String: JSONValue]
+            let dryRun: Bool
+            let waitForCompletion: Bool
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/run-custom-tool",
+            body: ToolBody(toolId: toolId, params: params, dryRun: dryRun, waitForCompletion: false)
+        )
+    }
+
+    public func runDepotRecognition() async throws {
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/actions/depot-recognition", body: EmptyPayload())
+    }
+
+    public func runOperBoxRecognition() async throws {
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/actions/operbox-recognition", body: EmptyPayload())
+    }
+
+    public func fetchTrainingOperators(status: String = "trainable", rarity: Int? = nil) async throws -> [TrainingOperatorCandidate] {
+        var qs = "status=\(status)"
+        if let rarity { qs += "&rarity=\(rarity)" }
+        let resp: TrainingOperatorsListResponse = try await requestJSON(method: "GET", path: "/api/agent/training/operators?\(qs)")
+        return resp.operators
+    }
+
+    public func addToTrainingQueue(operatorId: String, currentElite: Int = 0, targetElite: Int = 2) async throws {
+        struct AddBody: Encodable {
+            let operatorId: String
+            let currentElite: Int
+            let targetElite: Int
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/training/queue",
+            body: AddBody(operatorId: operatorId, currentElite: currentElite, targetElite: targetElite)
+        )
+    }
+
+    public func generateTrainingPlan(mode: String = "current") async throws -> TrainingPlanResponse {
+        struct PlanBody: Encodable { let mode: String }
+        return try await requestJSON(method: "POST", path: "/api/agent/training/plan", body: PlanBody(mode: mode))
+    }
+
+    public func applyTrainingPlan(_ plan: TrainingPlanResponse) async throws -> ApplyTrainingPlanResponse {
+        struct ApplyBody: Encodable { let plan: TrainingPlanResponse }
+        return try await requestJSON(method: "POST", path: "/api/agent/actions/apply-training-plan", body: ApplyBody(plan: plan))
+    }
+
+    public func fetchAuthSessions() async throws -> [AuthSessionInfo] {
+        let resp: AuthSessionsResponse = try await requestJSON(method: "GET", path: "/api/auth/sessions")
+        return resp.sessions
+    }
+
+    public func revokeAuthSession(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/auth/sessions/\(encoded)")
+    }
+
+    public func revokeOtherSessions() async throws {
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/auth/sessions/revoke-others", body: EmptyPayload())
+    }
+
+    public func fetchAuthTokens() async throws -> [AuthPATInfo] {
+        let resp: AuthTokensResponse = try await requestJSON(method: "GET", path: "/api/auth/tokens")
+        return resp.tokens
+    }
+
+    public func createAuthToken(name: String, expiresInDays: Int? = 90) async throws -> AuthPATIssued {
+        struct Body: Encodable {
+            let name: String
+            let expiresInDays: Int?
+        }
+        return try await requestJSON(method: "POST", path: "/api/auth/tokens", body: Body(name: name, expiresInDays: expiresInDays))
+    }
+
+    public func revokeAuthToken(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/auth/tokens/\(encoded)")
+    }
+
+    public func changeAuthPassword(currentPassword: String, newPassword: String) async throws {
+        struct Body: Encodable {
+            let currentPassword: String
+            let newPassword: String
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/auth/password",
+            body: Body(currentPassword: currentPassword, newPassword: newPassword)
+        )
+    }
+
     // MARK: - Internal Transport
 
     private func requestJSON<Response: Decodable & Sendable>(

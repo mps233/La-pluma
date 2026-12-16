@@ -14,7 +14,8 @@ struct TrainingView: View {
     @State private var trainingQueue: [TrainingQueueDetailedItem] = []
     @State private var masteryStatus: MasteryQueueStatus?
     @State private var isLoading = false
-    @State private var showWebTraining = false
+    @State private var showAddOperatorSheet = false
+    @State private var showPlanSheet = false
 
     var body: some View {
         ScrollView {
@@ -25,6 +26,18 @@ struct TrainingView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                if mode == .elite && !trainingQueue.isEmpty {
+                    Button {
+                        showPlanSheet = true
+                    } label: {
+                        Label("生成刷图规划并应用到今日流程", systemImage: "wand.and.stars")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 30)
+                    }
+                    .buttonStyle(.glassProminent)
+                }
 
                 if isLoading && trainingQueue.isEmpty && masteryStatus == nil {
                     ProgressView("加载养成数据…")
@@ -46,16 +59,21 @@ struct TrainingView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    showWebTraining = true
+                    showAddOperatorSheet = true
                 } label: {
                     Image(systemName: "plus.circle")
                 }
-                .accessibilityLabel("添加或规划养成")
+                .accessibilityLabel("添加待培养干员")
             }
         }
         .task { await loadAll() }
-        .sheet(isPresented: $showWebTraining) {
-            EmbeddedWebTabView(title: "干员养成（规划）", path: "/app/training")
+        .sheet(isPresented: $showAddOperatorSheet) {
+            AddTrainingOperatorSheet {
+                Task { await loadAll() }
+            }
+        }
+        .sheet(isPresented: $showPlanSheet) {
+            TrainingPlanSheet()
         }
     }
 
@@ -285,5 +303,207 @@ struct TrainingView: View {
         let (qRes, mRes) = await (q, m)
         if let qRes { trainingQueue = qRes.queue }
         if let mRes { masteryStatus = mRes }
+    }
+}
+
+private struct AddTrainingOperatorSheet: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+    let onAdded: () -> Void
+
+    @State private var operators: [TrainingOperatorCandidate] = []
+    @State private var searchText = ""
+    @State private var rarityFilter: Int? = nil
+    @State private var isLoading = false
+
+    private var filtered: [TrainingOperatorCandidate] {
+        operators.filter { op in
+            if let rarityFilter, op.rarity != rarityFilter { return false }
+            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !q.isEmpty { return op.name.localizedCaseInsensitiveContains(q) }
+            return true
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("星级", selection: $rarityFilter) {
+                    Text("全部").tag(Int?.none)
+                    Text("6★").tag(Int?.some(6))
+                    Text("5★").tag(Int?.some(5))
+                    Text("4★").tag(Int?.some(4))
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
+                List(filtered) { op in
+                    HStack(spacing: 12) {
+                        if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: op.id) {
+                            AsyncImage(url: url) { phase in
+                                if let img = phase.image {
+                                    img.resizable().scaledToFill()
+                                } else {
+                                    RoundedRectangle(cornerRadius: 8).fill(Color(.tertiarySystemFill))
+                                }
+                            }
+                            .frame(width: 38, height: 38)
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(op.name).font(.subheadline.weight(.semibold))
+                                Text("\(op.rarity)★").font(.caption2).foregroundStyle(.orange)
+                            }
+                            Text("当前精\(op.currentElite ?? 0) · Lv.\(op.currentLevel ?? 1)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("加入队列") {
+                            Task {
+                                do {
+                                    try await appState.client.addToTrainingQueue(
+                                        operatorId: op.id,
+                                        currentElite: op.currentElite ?? 0,
+                                        targetElite: op.targetElite ?? 2
+                                    )
+                                    appState.showToast("已将「\(op.name)」加入养成队列")
+                                    onAdded()
+                                    dismiss()
+                                } catch {
+                                    appState.showToast("添加失败：\(error.localizedDescription)", isError: true)
+                                }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                .overlay {
+                    if isLoading && operators.isEmpty {
+                        ProgressView("加载干员列表…")
+                    }
+                }
+            }
+            .searchable(text: $searchText, prompt: "搜索干员名称")
+            .navigationTitle("添加培养干员")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .task {
+                isLoading = true
+                defer { isLoading = false }
+                if let list = try? await appState.client.fetchTrainingOperators(status: "trainable") {
+                    operators = list
+                }
+            }
+        }
+    }
+}
+
+private struct TrainingPlanSheet: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+    @State private var planMode = "current"
+    @State private var plan: TrainingPlanResponse?
+    @State private var isLoading = false
+    @State private var isApplying = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("规划范围", selection: $planMode) {
+                        Text("当前首位干员").tag("current")
+                        Text("全部队列干员").tag("all")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if isLoading {
+                    Section {
+                        HStack {
+                            Spacer()
+                            ProgressView("正在计算最优刷图路线…")
+                            Spacer()
+                        }
+                        .padding(.vertical, 20)
+                    }
+                } else if let plan {
+                    Section("预计消耗") {
+                        LabeledContent("总理智需求", value: "\(plan.totalSanity ?? plan.summary?.totalSanity ?? 0)")
+                        if let est = plan.estimatedTime, !est.isEmpty {
+                            LabeledContent("预计恢复耗时", value: est)
+                        }
+                    }
+
+                    let openList = plan.openStages ?? (plan.stages ?? []).filter { $0.isOpen != false }
+                    if !openList.isEmpty {
+                        Section("今日开放推荐关卡 (\(openList.count))") {
+                            ForEach(openList) { st in
+                                HStack {
+                                    Text(st.stage)
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(Color.accentColor)
+                                    if let name = st.stageName {
+                                        Text(name).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if let times = st.totalTimes {
+                                        Text("约 \(times) 次").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Section {
+                        Button {
+                            Task { await apply(plan) }
+                        } label: {
+                            HStack {
+                                Spacer()
+                                if isApplying { ProgressView().padding(.trailing, 6) }
+                                Text(isApplying ? "应用中…" : "应用到今日自动化流程")
+                                    .font(.headline)
+                                Spacer()
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .disabled(isApplying)
+                    }
+                }
+            }
+            .navigationTitle("刷图规划")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .task(id: planMode) {
+                isLoading = true
+                defer { isLoading = false }
+                plan = try? await appState.client.generateTrainingPlan(mode: planMode)
+            }
+        }
+    }
+
+    private func apply(_ plan: TrainingPlanResponse) async {
+        isApplying = true
+        defer { isApplying = false }
+        do {
+            let res = try await appState.client.applyTrainingPlan(plan)
+            appState.showToast("已写入 \(res.stageCount ?? 0) 个刷图关卡到今日流程")
+            dismiss()
+        } catch {
+            appState.showToast("应用失败：\(error.localizedDescription)", isError: true)
+        }
     }
 }

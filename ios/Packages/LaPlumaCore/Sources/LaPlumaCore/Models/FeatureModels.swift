@@ -689,6 +689,187 @@ public struct NotificationSettingsModel: Codable, Sendable, Equatable {
     }
 }
 
+// MARK: - Roguelike & Task Status
+
+public struct RoguelikeSettlement: Codable, Sendable, Equatable {
+    public let gamePass: Bool?
+    public let floor: Int?
+    public let step: Int?
+    public let score: Int?
+    public let exp: Int?
+    public let recruit: Int?
+}
+
+public struct RoguelikeProgressInfo: Codable, Sendable, Equatable {
+    public let status: String?
+    public let theme: String?
+    public let floor: Int?
+    public let step: Int?
+    public let currentTask: String?
+    public let currentNode: String?
+    public let lastEvent: String?
+    public let investmentCount: Int?
+    public let investmentTotal: Int?
+    public let investmentFull: Bool?
+    public let completedNodes: Int?
+    public let runsCompleted: Int?
+    public let recentEvents: [String]?
+    public let settlement: RoguelikeSettlement?
+}
+
+public struct TaskStatusSnapshot: Codable, Sendable, Equatable {
+    public let isRunning: Bool
+    public let taskName: String?
+    public let taskType: String?
+    public let currentStage: String?
+    public let currentStep: Int?
+    public let totalSteps: Int?
+    public let roguelikeProgress: RoguelikeProgressInfo?
+
+    private enum CodingKeys: String, CodingKey {
+        case isRunning, taskName, taskType, currentStage, currentStep, totalSteps, roguelikeProgress
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.isRunning = (try? c.decode(Bool.self, forKey: .isRunning)) ?? false
+        self.taskName = try? c.decode(String.self, forKey: .taskName)
+        self.taskType = try? c.decode(String.self, forKey: .taskType)
+        self.currentStage = try? c.decode(String.self, forKey: .currentStage)
+        self.currentStep = try? c.decode(Int.self, forKey: .currentStep)
+        self.totalSteps = try? c.decode(Int.self, forKey: .totalSteps)
+        self.roguelikeProgress = try? c.decode(RoguelikeProgressInfo.self, forKey: .roguelikeProgress)
+    }
+}
+
+public struct RoguelikeUserConfigPayload: Codable, Sendable, Equatable {
+    public var taskInputs: [String: String]?
+    public var advancedParams: [String: [String: JSONValue]]?
+
+    public init(taskInputs: [String: String]? = nil, advancedParams: [String: [String: JSONValue]]? = nil) {
+        self.taskInputs = taskInputs
+        self.advancedParams = advancedParams
+    }
+}
+
+// MARK: - Custom Tools
+
+public struct CustomToolInfo: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let description: String
+    public let requiresParams: Bool?
+    public let paramsKey: String?
+}
+
+public struct CustomToolsListResponse: Codable, Sendable, Equatable {
+    public let tools: [CustomToolInfo]
+
+    private enum CodingKeys: String, CodingKey { case tools }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.tools = (try? c.decode([CustomToolInfo].self, forKey: .tools)) ?? []
+    }
+}
+
+// MARK: - Training Operators & Planner
+
+public struct TrainingOperatorCandidate: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let rarity: Int
+    public let profession: String?
+    public let currentElite: Int?
+    public let currentLevel: Int?
+    public let targetElite: Int?
+    public let owned: Bool?
+    public let canTrain: Bool?
+}
+
+public struct TrainingOperatorsListResponse: Decodable, Sendable {
+    public let operators: [TrainingOperatorCandidate]
+
+    private enum CodingKeys: String, CodingKey { case operators }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let arr = try? single.decode([TrainingOperatorCandidate].self) {
+            self.operators = arr
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.operators = (try? c.decode([TrainingOperatorCandidate].self, forKey: .operators)) ?? []
+    }
+}
+
+public struct TrainingPlanStage: Codable, Sendable, Equatable, Identifiable {
+    public let stage: String
+    public let stageName: String?
+    public let totalTimes: Int?
+    public let sanityPerRun: Int?
+    public let isOpen: Bool?
+
+    public var id: String { stage }
+}
+
+public struct TrainingPlanSummary: Codable, Sendable, Equatable {
+    public let totalStages: Int?
+    public let totalTimes: Int?
+    public let totalSanity: Int?
+    public let openStageCount: Int?
+    public let closedStageCount: Int?
+}
+
+public struct TrainingPlanResponse: Codable, Sendable, Equatable {
+    public let mode: String?
+    public let stages: [TrainingPlanStage]?
+    public let openStages: [TrainingPlanStage]?
+    public let closedStages: [TrainingPlanStage]?
+    public let totalSanity: Int?
+    public let estimatedTime: String?
+    public let warnings: [String]?
+    public let summary: TrainingPlanSummary?
+}
+
+public struct ApplyTrainingPlanResponse: Codable, Sendable, Equatable {
+    public let stageCount: Int?
+    public let totalStages: Int?
+}
+
+// MARK: - Auth Sessions & PATs
+
+public struct AuthSessionInfo: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let userAgent: String?
+    public let ipAddress: String?
+    public let createdAt: String?
+    public let lastUsedAt: String?
+    public let current: Bool?
+}
+
+public struct AuthSessionsResponse: Codable, Sendable, Equatable {
+    public let sessions: [AuthSessionInfo]
+}
+
+public struct AuthPATInfo: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let prefix: String?
+    public let createdAt: String?
+    public let lastUsedAt: String?
+    public let expiresAt: String?
+}
+
+public struct AuthTokensResponse: Codable, Sendable, Equatable {
+    public let tokens: [AuthPATInfo]
+}
+
+public struct AuthPATIssued: Codable, Sendable, Equatable {
+    public let token: String
+    public let info: AuthPATInfo?
+}
+
 // MARK: - JSONValue Convenience
 
 extension JSONValue {
