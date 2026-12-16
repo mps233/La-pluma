@@ -9,7 +9,7 @@ export interface ActivitySummary {
   code?: string; name?: string; tip?: string; startTime?: number; endTime?: number
   completion?: { known?: boolean; complete?: boolean; completedStages?: string[]; totalStages?: number }
 }
-interface ScheduleSummary { isRunning: boolean; currentTask?: string; message?: string; lastTask?: string; lastResult?: string }
+interface ScheduleSummary { isRunning: boolean; currentTask?: string; currentStep?: number; totalSteps?: number; message?: string; lastTask?: string; lastResult?: string }
 export interface TrainingSummaryOperator { id?: string; name: string }
 interface TrainingSummary { count: number; topNames: string[]; topOperators?: TrainingSummaryOperator[] }
 export interface DropSummaryItem { name: string; count: number; iconId?: string }
@@ -56,7 +56,10 @@ function isActivitySummary(v: unknown): v is ActivitySummary {
 }
 
 const isScheduleSummary = (v: unknown): v is ScheduleSummary =>
-  isRec(v) && typeof v.isRunning === 'boolean' && isOptStr(v.currentTask) && isOptStr(v.message) && isOptStr(v.lastTask) && isOptStr(v.lastResult)
+  isRec(v) && typeof v.isRunning === 'boolean' && isOptStr(v.currentTask)
+  && (v.currentStep === undefined || isNonNegInt(v.currentStep))
+  && (v.totalSteps === undefined || isNonNegInt(v.totalSteps))
+  && isOptStr(v.message) && isOptStr(v.lastTask) && isOptStr(v.lastResult)
 
 const isTrainingOperators = (v: unknown): v is TrainingSummaryOperator[] =>
   Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isOptStr(i.id))
@@ -115,7 +118,7 @@ function restoreCache() {
     const now = Date.now()
     if (payload.savedAt > now + DASHBOARD_CACHE_MAX_FUTURE_SKEW_MS) return null
     const restoredAt = Math.min(payload.savedAt, now)
-    const { isRunning: _wasRunning, currentTask: _staleTask, ...restoredSchedule } = payload.snapshot.scheduleSummary
+    const { isRunning: _wasRunning, currentTask: _staleTask, currentStep: _staleStep, totalSteps: _staleTotal, ...restoredSchedule } = payload.snapshot.scheduleSummary
     return {
       ...payload.snapshot,
       scheduleSummary: { ...restoredSchedule, isRunning: false },

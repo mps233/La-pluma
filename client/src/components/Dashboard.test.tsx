@@ -707,6 +707,27 @@ describe('Dashboard connectivity state', () => {
     expect(view.container.querySelector('[data-dashboard-flow-feedback]')).toBeNull()
     expect(useStatusStore.getState().message).toBe('')
   })
+
+  it('displays concise step progress instead of verbose executing prefix when flow is running', async () => {
+    apiMocks.getScheduleExecutionStatus.mockResolvedValueOnce({
+      success: true,
+      data: {
+        isRunning: true,
+        currentTask: '理智作战',
+        currentStep: 1,
+        totalSteps: 6,
+        message: '正在执行: 理智作战 (2/6)',
+      },
+    })
+
+    mountDashboard()
+    await waitFor(() => expect(view.container.querySelector('.dashboard-bento-status-body')?.textContent).toContain('理智作战'))
+
+    const statusBodyText = (view.container.querySelector('.dashboard-bento-status-body')?.textContent ?? '').replace(/\u00A0/g, ' ')
+    expect(statusBodyText).toContain('理智作战')
+    expect(statusBodyText).toContain('第 2 / 6 步')
+    expect(statusBodyText).not.toContain('正在执行:')
+  })
 })
 
 

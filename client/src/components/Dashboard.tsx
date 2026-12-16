@@ -28,7 +28,8 @@ import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
 import { computeLiveSanity } from '../utils/sklandSanity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useShallow } from 'zustand/react/shallow'
-import { useDashboardStore, useMasteryStore, useSklandStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
+import { useDashboardStore, useMasteryStore, useRunStore, useSklandStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
+import { isActiveRunState } from '@/types/run'
 import { probeBackendAvailability } from '../hooks/useBackendStatusMonitor'
 import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboarding'
 import { asRecordArray, asStageSummaryArray, firstString, isRecord, isValidActivityCompletion, normalizeActivityCompletion, toOptionalTimestamp } from '../utils/dashboardData'
@@ -45,6 +46,17 @@ const resolveDoctorAvatarCharId = (avatarType?: string, avatarId?: string, secre
   if (avatarId && avatarId.startsWith('char_')) return avatarId
   if (avatarType === 'ASSISTANT' && avatarId) return avatarId
   return null
+}
+
+const formatRunningProgress = (step?: number | null, total?: number | null, message?: string | null): string => {
+  if (typeof step === 'number' && Number.isFinite(step) && step > 0 && typeof total === 'number' && Number.isFinite(total) && total > 0) {
+    return `第 ${Math.trunc(step)} / ${Math.trunc(total)} 步`
+  }
+  if (typeof message === 'string') {
+    const match = message.match(/[（(]\s*(\d+)\s*\/\s*(\d+)\s*[）)]/)
+    if (match) return `第 ${match[1]} / ${match[2]} 步`
+  }
+  return ''
 }
 
 const extractDropItems = (list: unknown): DropSummaryItem[] | null => {
@@ -183,13 +195,23 @@ function refreshDashboardData(force = false): Promise<void> {
             startTime: toOptionalTimestamp(activity.startTime), endTime: toOptionalTimestamp(activity.endTime),
             completion: normalizeActivityCompletion(activity.completion),
           },
-          scheduleSummary: {
-            isRunning: execution.isRunning === true || execution.running === true || execution.executing === true,
-            currentTask: firstString(execution.taskName, execution.currentTask, isRecord(execution.task) ? execution.task.name : undefined),
-            message: firstString(execution.message, execution.status),
-            lastTask: firstString(execution.lastTaskName, execution.lastTask, execution.completedTask) || getExecutionLastTask(rawLastResult),
-            lastResult: formatExecutionSummary(rawLastResult),
-          },
+          scheduleSummary: (() => {
+            const execStep = typeof execution.currentStep === 'number' && Number.isSafeInteger(execution.currentStep) && execution.currentStep >= 0
+              ? execution.currentStep + 1
+              : undefined
+            const execTotal = typeof execution.totalSteps === 'number' && Number.isSafeInteger(execution.totalSteps) && execution.totalSteps > 0
+              ? execution.totalSteps
+              : undefined
+            return {
+              isRunning: execution.isRunning === true || execution.running === true || execution.executing === true,
+              currentTask: firstString(execution.taskName, execution.currentTask, isRecord(execution.task) ? execution.task.name : undefined),
+              ...(execStep !== undefined ? { currentStep: execStep } : {}),
+              ...(execTotal !== undefined ? { totalSteps: execTotal } : {}),
+              message: firstString(execution.message, execution.status),
+              lastTask: firstString(execution.lastTaskName, execution.lastTask, execution.completedTask) || getExecutionLastTask(rawLastResult),
+              lastResult: formatExecutionSummary(rawLastResult),
+            }
+          })(),
           trainingSummary: (() => {
             const topOperators = queue
               .map(i => {
@@ -247,6 +269,7 @@ export default function Dashboard() {
     deviceStats: s.deviceStats, temperatureHistory: s.temperatureHistory,
   })))
   const masteryStatus = useMasteryStore(s => s.status)
+  const activeRun = useRunStore(s => s.run)
   const sklandStatus = useSklandStore(s => s.status)
   const sklandPending = useSklandStore(s => s.pending)
   const syncSkland = useSklandStore(s => s.sync)
@@ -425,14 +448,19 @@ export default function Dashboard() {
     }
   }
 
+  const liveRun = activeRun && isActiveRunState(activeRun.state) ? activeRun : null
   const flowIsRunning = scheduleSummary.isRunning || runStatus.isRunning
+  const liveTaskName = (typeof liveRun?.progress?.currentTask === 'string' && liveRun.progress.currentTask.trim()) || scheduleSummary.currentTask || runStatus.label || ''
+  const liveStep = typeof liveRun?.progress?.currentStep === 'number' && liveRun.progress.currentStep > 0 ? Math.trunc(liveRun.progress.currentStep) : scheduleSummary.currentStep
+  const liveTotal = typeof liveRun?.progress?.totalSteps === 'number' && liveRun.progress.totalSteps > 0 ? Math.trunc(liveRun.progress.totalSteps) : scheduleSummary.totalSteps
+  const liveProgressText = formatRunningProgress(liveStep, liveTotal, liveRun?.progress?.message || scheduleSummary.message)
   const masteryRunning = automationAvailable && masteryStatus?.campaign.status === 'running'
   const masteryItem = masteryRunning ? masteryActiveItem(masteryStatus) : null
   const masteryDesc = masteryRunning ? (masteryItem ? [masteryItem.operatorName, masteryItem.skillName, masteryStateText(masteryStatus)].filter(Boolean).join(' · ') : masteryStateText(masteryStatus)) : ''
   const connTitle = serviceStatus === 'offline' ? '当前网络离线' : serviceStatus === 'unavailable' ? '后端服务不可用' : '正在检查服务'
   const connDesc = serviceStatus === 'offline' ? '恢复网络连接后会自动重新检查服务' : serviceStatus === 'unavailable' ? (backendMessage || '确认 La Pluma 服务已启动后重试') : '正在确认自动化服务状态'
-  const flowTitle = !automationAvailable ? connTitle : activityPreflightLoading ? (activityRunStatus || '正在准备当前活动') : flowIsRunning ? (scheduleSummary.currentTask || '流程执行中') : quickStartLoading ? '正在启动今日流程' : masteryRunning ? '自动专精中' : '准备就绪'
-  const flowDescRaw = !automationAvailable ? connDesc : (activityPreflightLoading || quickStartLoading || flowIsRunning) ? '' : masteryRunning ? masteryDesc : ''
+  const flowTitle = !automationAvailable ? connTitle : activityPreflightLoading ? (activityRunStatus || '正在准备当前活动') : flowIsRunning ? (liveTaskName || '流程执行中') : quickStartLoading ? '正在启动今日流程' : masteryRunning ? '自动专精中' : '准备就绪'
+  const flowDescRaw = !automationAvailable ? connDesc : (activityPreflightLoading || quickStartLoading) ? '' : flowIsRunning ? liveProgressText : masteryRunning ? masteryDesc : ''
   const flowDesc = flowDescRaw ? keepNumberWithUnit(flowDescRaw) : ''
   const flowStatusLabel = serviceStatus === 'offline' ? '网络离线' : serviceStatus === 'unavailable' ? '服务不可用' : (serviceStatus === 'checking' || serviceStatus === 'unknown') ? '检查中' : activityPreflightLoading ? '准备中' : flowIsRunning ? '执行中' : quickStartLoading ? '启动中' : masteryRunning ? '专精中' : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
@@ -607,7 +635,7 @@ export default function Dashboard() {
                           <div className="dashboard-bento-status-body">
                             <div className="app-hero-title truncate font-semibold tracking-[-0.035em] text-primary"><CjkText>{flowTitle}</CjkText></div>
                             {flowDesc ? (
-                              <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 truncate text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
+                              <TruncatedText as="div" className="dashboard-flow-command-desc min-w-0 truncate tabular-nums text-secondary" tooltip={flowDesc}>{flowDesc}</TruncatedText>
                             ) : !flowIsRunning && lastUpdateDate ? (
                               <div className="dashboard-bento-status-meta tabular-nums">
                                 更新于 {lastUpdateDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
