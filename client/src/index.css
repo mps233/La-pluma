@@ -500,7 +500,7 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-sanity { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
   .dashboard-bento-sanity-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; min-width: 0; }
   .dashboard-bento-sanity-primary { display: inline-flex; align-items: baseline; gap: 0.4375rem; min-width: 0; }
-  .dashboard-flow-sanity-glyph { width: 1.25rem; height: 1.25rem; flex: none; align-self: center; color: var(--app-accent-strong); }
+  .dashboard-flow-sanity-glyph { width: 1.75rem; height: 1.75rem; flex: none; align-self: center; color: var(--app-accent-strong); }
   .dashboard-flow-sanity-glyph.is-high { color: var(--app-warning-text); }
   .dashboard-flow-sanity-glyph.is-full { color: var(--app-danger-text); }
   .dashboard-flow-sanity-reading { display: inline-flex; align-items: baseline; gap: 0.1875rem; line-height: 0.92; }
@@ -807,7 +807,7 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
     .dashboard-flow-doctor-lv { display: none; }
     .dashboard-flow-subtitle { font-size: 0.625rem; }
     .dashboard-flow-sync-btn { width: 1.375rem; height: 1.375rem; }
-    .dashboard-flow-sanity-glyph { width: 1rem; height: 1rem; }
+    .dashboard-flow-sanity-glyph { width: 1.5rem; height: 1.5rem; }
     .dashboard-flow-sanity-value { font-size: 1.875rem; }
     .dashboard-flow-sanity-max { font-size: 0.8125rem; }
     .dashboard-bento-sanity-eta { font-size: 0.6875rem; }
@@ -2182,8 +2182,8 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
   .la-pluma-app .dashboard-page .dashboard-bento-hero-content { padding: 0.875rem 1.0625rem 0.9375rem; }
   .la-pluma-app .dashboard-page .dashboard-bento-status-tile .dashboard-bento-hero-content { padding-bottom: calc(0.9375rem + var(--bento-gap) + 2px); }
   .la-pluma-app .dashboard-page .dashboard-bento-sanity { gap: 0.4375rem; }
-  .la-pluma-app .dashboard-page .dashboard-bento-sanity-primary { gap: 0.625rem; }
-  .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 2.25rem; height: 2.25rem; }
+  .la-pluma-app .dashboard-page .dashboard-bento-sanity-primary { gap: 0.75rem; }
+  .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: clamp(2.5rem, 1.35rem + 1.9vw, 3.375rem); height: clamp(2.5rem, 1.35rem + 1.9vw, 3.375rem); }
   .la-pluma-app .dashboard-page .dashboard-flow-sanity-reading { line-height: 0.82; gap: 0.25rem; }
   .la-pluma-app .dashboard-page .dashboard-flow-sanity-value { font-size: clamp(3.75rem, 1.1rem + 4.3vw, 5.5rem); letter-spacing: -0.065em; }
   .la-pluma-app .dashboard-page .dashboard-flow-sanity-max { font-size: clamp(1.25rem, 0.9rem + 0.55vw, 1.6875rem); }
@@ -2477,7 +2477,7 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-app .dashboard-page .dashboard-bento-tile-inner { padding: 0.75rem 0.9375rem; gap: 0.4375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-value { font-size: 4.5rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-max { font-size: 1.4375rem; }
-    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 2rem; height: 2rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 2.75rem; height: 2.75rem; }
     .la-pluma-app .dashboard-page .dashboard-summary-header { min-height: 2.625rem; padding: 0.3125rem 1rem; }
     .la-pluma-app .dashboard-page .dashboard-summary-header .text-xs { display: none; }
     .la-pluma-app .dashboard-page .dashboard-summary-body { min-height: 0; }
@@ -2540,7 +2540,7 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-app .dashboard-page .dashboard-flow-doctor-avatar { width: 2.125rem; height: 2.125rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-value { font-size: 4rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-max { font-size: 1.3125rem; }
-    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 1.875rem; height: 1.875rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 2.5rem; height: 2.5rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title { font-size: 1.25rem; }
     .la-pluma-app .dashboard-page .dashboard-bento-activity-title { font-size: 1rem; }
     .la-pluma-app .dashboard-page .dashboard-summary-header { min-height: 2.25rem; padding: 0.25rem 0.875rem; }
@@ -2571,7 +2571,7 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-app .dashboard-page .dashboard-bento-tile-inner { padding: 0.5625rem 0.75rem; gap: 0.3125rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-value { font-size: 3.375rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-max { font-size: 1.1875rem; }
-    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 1.5rem; height: 1.5rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 2.125rem; height: 2.125rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title { font-size: 1.125rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-description { margin-top: 0.125rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-shortcut-btn { width: 1.875rem; height: 1.875rem; }
@@ -2611,7 +2611,7 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-app .dashboard-page .dashboard-preview-subtitle { display: none; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-value { font-size: 2.875rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-sanity-max { font-size: 1.0625rem; }
-    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 1.375rem; height: 1.375rem; }
+    .la-pluma-app .dashboard-page .dashboard-flow-sanity-glyph { width: 1.875rem; height: 1.875rem; }
     .la-pluma-app .dashboard-page .dashboard-flow-command .app-hero-title { font-size: 1.0625rem; }
     .la-pluma-app .dashboard-page .dashboard-device-card { gap: 0.3125rem; padding: 0.5rem 0.75rem; }
     .la-pluma-app .dashboard-page .dashboard-device-head { min-height: 1.25rem; gap: 0.375rem; }
