@@ -238,4 +238,58 @@ struct LaPlumaCoreTests {
         #expect(!WebRTCSignalingHelper.isVideoRejected(sdp: sdp))
         #expect(WebRTCSignalingHelper.isVideoRejected(sdp: "v=0\r\nm=video 0 UDP/TLS/RTP/SAVPF 102"))
     }
+
+    @Test("NotificationSettingsModel and MasteryOperatorDetail decode partial/full payloads safely")
+    func notificationsAndMasteryDecoding() throws {
+        let notifJSON = """
+        {
+          "enabled": true,
+          "channels": {
+            "telegram": {"enabled": true, "botToken": "123:abc", "chatId": -100123456},
+            "webhook": {"enabled": true, "url": "https://example.com/hook"}
+          }
+        }
+        """.data(using: .utf8)!
+        let notif = try JSONDecoder().decode(NotificationSettingsModel.self, from: notifJSON)
+        #expect(notif.enabled == true)
+        #expect(notif.channels.telegram.chatId == "-100123456")
+        #expect(notif.channels.webhook.header == "")
+        #expect(notif.channels.webhook.secret == "")
+
+        let masteryJSON = """
+        {
+          "campaign": {
+            "status": "running",
+            "settings": {
+              "probeIntervalMinutes": 45,
+              "onItemBlocked": "pause",
+              "autoStartGame": true,
+              "notifyOnComplete": true,
+              "notifyOnBlocked": false
+            }
+          },
+          "items": [
+            {
+              "id": "m-1",
+              "operatorId": "char_1035_wisdel",
+              "operatorName": "维什戴尔",
+              "skillIndex": 3,
+              "skillName": "爆裂黎明",
+              "targetLevel": 3,
+              "declaredLevel": 1,
+              "confirmedLevel": 1,
+              "phase": "training",
+              "enabled": true,
+              "order": 0,
+              "attempts": 2
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let mastery = try JSONDecoder().decode(MasteryQueueStatus.self, from: masteryJSON)
+        #expect(mastery.isRunning == true)
+        #expect(mastery.campaign.settings?.probeIntervalMinutes == 45)
+        #expect(mastery.items?.first?.targetLevel == 3)
+        #expect(mastery.items?.first?.skillIndex == 3)
+    }
 }

@@ -387,6 +387,64 @@ public actor LaPlumaClient {
         try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/status")
     }
 
+    public func fetchMasteryCatalog(
+        search: String = "",
+        rarity: Int? = nil,
+        status: String = "eligible"
+    ) async throws -> MasteryCandidateListResponse {
+        var params: [String] = ["status=\(status)", "limit=500"]
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty, let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            params.append("search=\(encoded)")
+        }
+        if let rarity {
+            params.append("rarity=\(rarity)")
+        }
+        return try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/catalog?\(params.joined(separator: "&"))")
+    }
+
+    public func fetchMasteryOperatorDetail(operatorId: String) async throws -> MasteryOperatorDetail {
+        let encoded = operatorId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? operatorId
+        return try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/operators/\(encoded)")
+    }
+
+    public func addMasteryItems(_ items: [MasteryAddItemInput]) async throws {
+        struct Body: Encodable { let items: [MasteryAddItemInput] }
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/items", body: Body(items: items))
+    }
+
+    public func updateMasteryItem(id: String, targetLevel: Int? = nil, enabled: Bool? = nil) async throws {
+        struct Body: Encodable {
+            let targetLevel: Int?
+            let enabled: Bool?
+        }
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyPayload = try await requestJSON(
+            method: "PATCH",
+            path: "/api/agent/operator-mastery/items/\(encoded)",
+            body: Body(targetLevel: targetLevel, enabled: enabled)
+        )
+    }
+
+    public func removeMasteryItem(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/agent/operator-mastery/items/\(encoded)")
+    }
+
+    public func reorderMasteryItems(_ order: [String]) async throws {
+        struct Body: Encodable { let order: [String] }
+        let _: EmptyPayload = try await requestJSON(method: "PUT", path: "/api/agent/operator-mastery/items/order", body: Body(order: order))
+    }
+
+    public func retryMasteryItem(id: String) async throws -> MasteryQueueStatus {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/items/\(encoded)/retry", body: EmptyPayload())
+    }
+
+    public func updateMasterySettings(_ settings: MasterySettings) async throws {
+        let _: EmptyPayload = try await requestJSON(method: "PUT", path: "/api/agent/operator-mastery/settings", body: settings)
+    }
+
     public func startMastery() async throws -> MasteryQueueStatus {
         struct Body: Encodable { let dryRun: Bool }
         return try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/start", body: Body(dryRun: false))
@@ -440,6 +498,19 @@ public actor LaPlumaClient {
 
     public func saveNotificationConfig(_ config: NotificationSettingsModel) async throws {
         let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/notifications/config", body: config)
+    }
+
+    public func testNotificationChannel(channel: String, config: [String: JSONValue]) async throws -> NotificationTestResult {
+        struct Body: Encodable {
+            let channel: String
+            let config: [String: JSONValue]
+        }
+        let resp: NotificationTestResponse = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/test-notification-channel",
+            body: Body(channel: channel, config: config)
+        )
+        return resp.result
     }
 
     public func loginSkland(account: String, password: String, uid: String = "") async throws -> SklandStatus {

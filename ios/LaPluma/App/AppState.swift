@@ -33,6 +33,27 @@ public enum AppTab: String, Hashable, Sendable {
     case more
 }
 
+public enum MoreDestination: String, Hashable, Sendable {
+    case training
+    case logs
+    case statistics
+    case roguelike
+    case tools
+    case security
+
+    public init?(routePath: String) {
+        switch routePath {
+        case "/app/training", "training": self = .training
+        case "/app/logs", "logs": self = .logs
+        case "/app/statistics", "statistics": self = .statistics
+        case "/app/roguelike", "roguelike": self = .roguelike
+        case "/app/tools", "tools": self = .tools
+        case "/app/security", "security": self = .security
+        default: return nil
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppState {
@@ -45,7 +66,7 @@ final class AppState {
         didSet { UserDefaults.standard.set(themePreference.rawValue, forKey: Self.themeKey) }
     }
     var selectedTab: AppTab = .dashboard
-    var pendingWebPath: String?
+    var pendingMoreDestination: MoreDestination?
 
     var isBootstrapping = true
     var isAuthenticated = false
@@ -141,8 +162,8 @@ final class AppState {
             if let tabRaw = env["LAPLUMA_DEMO_TAB"], let tab = AppTab(rawValue: tabRaw) {
                 selectedTab = tab
             }
-            if let route = env["LAPLUMA_DEMO_ROUTE"], !route.isEmpty {
-                pendingWebPath = route
+            if let route = env["LAPLUMA_DEMO_ROUTE"], let dest = MoreDestination(routePath: route) {
+                pendingMoreDestination = dest
             }
             if let normalized = ServerURLNormalizer.normalize(demoURL) {
                 await client.configure(baseURL: normalized, bearerToken: env["LAPLUMA_DEMO_TOKEN"])
@@ -284,9 +305,9 @@ final class AppState {
         }
     }
 
-    func openWebRoute(_ path: String, tab: AppTab = .more) {
-        pendingWebPath = path
-        selectedTab = tab
+    func openMore(_ destination: MoreDestination) {
+        pendingMoreDestination = destination
+        selectedTab = .more
     }
 
     func showToast(_ message: String, isError: Bool = false) {

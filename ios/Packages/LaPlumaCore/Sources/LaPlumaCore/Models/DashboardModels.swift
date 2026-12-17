@@ -260,18 +260,128 @@ public struct CurrentRunSnapshot: Codable, Sendable, Equatable {
 
 // MARK: - Mastery
 
+public struct MasterySettings: Codable, Sendable, Equatable {
+    public var probeIntervalMinutes: Int
+    public var onItemBlocked: String
+    public var autoStartGame: Bool
+    public var notifyOnComplete: Bool
+    public var notifyOnBlocked: Bool
+
+    public init(
+        probeIntervalMinutes: Int = 30,
+        onItemBlocked: String = "skip",
+        autoStartGame: Bool = true,
+        notifyOnComplete: Bool = true,
+        notifyOnBlocked: Bool = true
+    ) {
+        self.probeIntervalMinutes = probeIntervalMinutes
+        self.onItemBlocked = onItemBlocked
+        self.autoStartGame = autoStartGame
+        self.notifyOnComplete = notifyOnComplete
+        self.notifyOnBlocked = notifyOnBlocked
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case probeIntervalMinutes, onItemBlocked, autoStartGame, notifyOnComplete, notifyOnBlocked
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.probeIntervalMinutes = (try? c.decode(Int.self, forKey: .probeIntervalMinutes)) ?? 30
+        self.onItemBlocked = (try? c.decode(String.self, forKey: .onItemBlocked)) ?? "skip"
+        self.autoStartGame = (try? c.decode(Bool.self, forKey: .autoStartGame)) ?? true
+        self.notifyOnComplete = (try? c.decode(Bool.self, forKey: .notifyOnComplete)) ?? true
+        self.notifyOnBlocked = (try? c.decode(Bool.self, forKey: .notifyOnBlocked)) ?? true
+    }
+}
+
+public struct MasteryBlockedInfo: Codable, Sendable, Equatable {
+    public let code: String
+    public let message: String
+    public let retryable: Bool?
+    public let at: String?
+}
+
 public struct MasteryCampaign: Codable, Sendable, Equatable {
     public let status: String
+    public let activeItemId: String?
+    public let settings: MasterySettings?
+    public let pausedReason: String?
+    public let startedAt: String?
+    public let updatedAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case status, activeItemId, settings, pausedReason, startedAt, updatedAt
+    }
+
+    public init(
+        status: String,
+        activeItemId: String? = nil,
+        settings: MasterySettings? = nil,
+        pausedReason: String? = nil,
+        startedAt: String? = nil,
+        updatedAt: String? = nil
+    ) {
+        self.status = status
+        self.activeItemId = activeItemId
+        self.settings = settings
+        self.pausedReason = pausedReason
+        self.startedAt = startedAt
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.status = (try? c.decode(String.self, forKey: .status)) ?? "idle"
+        self.activeItemId = try? c.decode(String.self, forKey: .activeItemId)
+        self.settings = try? c.decode(MasterySettings.self, forKey: .settings)
+        self.pausedReason = try? c.decode(String.self, forKey: .pausedReason)
+        self.startedAt = try? c.decode(String.self, forKey: .startedAt)
+        self.updatedAt = try? c.decode(String.self, forKey: .updatedAt)
+    }
 }
 
 public struct MasteryQueueItem: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let operatorId: String
     public let operatorName: String
+    public let skillIndex: Int
     public let skillName: String
+    public let targetLevel: Int
+    public let declaredLevel: Int
     public let confirmedLevel: Int
     public let startedLevel: Int?
     public let phase: String
+    public let enabled: Bool
+    public let order: Int
+    public let attempts: Int
+    public let nextProbeAt: String?
+    public let blocked: MasteryBlockedInfo?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, operatorId, operatorName, skillIndex, skillName
+        case targetLevel, declaredLevel, confirmedLevel, startedLevel
+        case phase, enabled, order, attempts, nextProbeAt, blocked
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.operatorId = (try? c.decode(String.self, forKey: .operatorId)) ?? ""
+        self.operatorName = (try? c.decode(String.self, forKey: .operatorName)) ?? ""
+        self.skillIndex = (try? c.decode(Int.self, forKey: .skillIndex)) ?? 1
+        self.skillName = (try? c.decode(String.self, forKey: .skillName)) ?? ""
+        self.targetLevel = (try? c.decode(Int.self, forKey: .targetLevel)) ?? 3
+        self.declaredLevel = (try? c.decode(Int.self, forKey: .declaredLevel)) ?? 0
+        self.confirmedLevel = (try? c.decode(Int.self, forKey: .confirmedLevel)) ?? 0
+        self.startedLevel = try? c.decode(Int.self, forKey: .startedLevel)
+        self.phase = (try? c.decode(String.self, forKey: .phase)) ?? "queued"
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? true
+        self.order = (try? c.decode(Int.self, forKey: .order)) ?? 0
+        self.attempts = (try? c.decode(Int.self, forKey: .attempts)) ?? 0
+        self.nextProbeAt = try? c.decode(String.self, forKey: .nextProbeAt)
+        self.blocked = try? c.decode(MasteryBlockedInfo.self, forKey: .blocked)
+    }
 }
 
 public struct MasteryQueueStatus: Codable, Sendable, Equatable {

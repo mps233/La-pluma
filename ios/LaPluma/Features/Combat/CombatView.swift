@@ -38,7 +38,6 @@ struct CombatView: View {
     @State private var formationChoice: FormationChoice = .auto
     @State private var runTimes = 1
     @State private var isLaunching = false
-    @State private var showWebCombat = false
     @State private var hapticTrigger = false
 
     var body: some View {
@@ -72,20 +71,7 @@ struct CombatView: View {
             .background { LaPlumaBackdrop() }
             .navigationTitle("作业")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showWebCombat = true
-                    } label: {
-                        Image(systemName: "safari")
-                    }
-                    .accessibilityLabel("打开 Web 作业页")
-                }
-            }
             .task { await loadActivityCandidates() }
-            .sheet(isPresented: $showWebCombat) {
-                EmbeddedWebTabView(title: "作业（Web）", path: "/app/combat")
-            }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
     }

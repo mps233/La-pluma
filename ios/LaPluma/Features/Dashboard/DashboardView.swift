@@ -353,7 +353,7 @@ struct DashboardView: View {
 
             if activity.isAvailable {
                 Button {
-                    appState.openWebRoute("/app/combat", tab: .combat)
+                    appState.selectedTab = .combat
                 } label: {
                     Label(completed ? "活动已通关" : "打当前活动", systemImage: completed ? "checkmark.circle" : "scope")
                         .font(.system(size: 12, weight: .semibold))
@@ -392,7 +392,7 @@ struct DashboardView: View {
                 tint: .accentColor,
                 count: appState.snapshot.trainingQueue.count,
                 unit: "培养目标",
-                onTap: { appState.openWebRoute("/app/training", tab: .more) }
+                onTap: { appState.openMore(.training) }
             ) {
                 if appState.snapshot.trainingQueue.isEmpty {
                     Text("暂无目标")
@@ -420,7 +420,7 @@ struct DashboardView: View {
                 tint: .blue,
                 count: appState.snapshot.todayDrops.count,
                 unit: "掉落记录",
-                onTap: { appState.openWebRoute("/app/statistics", tab: .more) }
+                onTap: { appState.openMore(.statistics) }
             ) {
                 if let latest = appState.snapshot.todayDrops.last, !latest.resolvedItems.isEmpty {
                     HStack(spacing: 8) {

@@ -650,6 +650,21 @@ public struct TelegramChannelConfig: Codable, Sendable, Equatable {
         self.botToken = botToken
         self.chatId = chatId
     }
+
+    private enum CodingKeys: String, CodingKey { case enabled, botToken, chatId }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+        self.botToken = (try? c.decode(String.self, forKey: .botToken)) ?? ""
+        if let s = try? c.decode(String.self, forKey: .chatId) {
+            self.chatId = s
+        } else if let n = try? c.decode(Int64.self, forKey: .chatId) {
+            self.chatId = String(n)
+        } else {
+            self.chatId = ""
+        }
+    }
 }
 
 public struct WebhookChannelConfig: Codable, Sendable, Equatable {
@@ -664,6 +679,16 @@ public struct WebhookChannelConfig: Codable, Sendable, Equatable {
         self.header = header
         self.secret = secret
     }
+
+    private enum CodingKeys: String, CodingKey { case enabled, url, header, secret }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+        self.url = (try? c.decode(String.self, forKey: .url)) ?? ""
+        self.header = (try? c.decode(String.self, forKey: .header)) ?? ""
+        self.secret = (try? c.decode(String.self, forKey: .secret)) ?? ""
+    }
 }
 
 public struct NotificationChannelsConfig: Codable, Sendable, Equatable {
@@ -677,6 +702,14 @@ public struct NotificationChannelsConfig: Codable, Sendable, Equatable {
         self.telegram = telegram
         self.webhook = webhook
     }
+
+    private enum CodingKeys: String, CodingKey { case telegram, webhook }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.telegram = (try? c.decode(TelegramChannelConfig.self, forKey: .telegram)) ?? TelegramChannelConfig()
+        self.webhook = (try? c.decode(WebhookChannelConfig.self, forKey: .webhook)) ?? WebhookChannelConfig()
+    }
 }
 
 public struct NotificationSettingsModel: Codable, Sendable, Equatable {
@@ -686,6 +719,160 @@ public struct NotificationSettingsModel: Codable, Sendable, Equatable {
     public init(enabled: Bool = false, channels: NotificationChannelsConfig = NotificationChannelsConfig()) {
         self.enabled = enabled
         self.channels = channels
+    }
+
+    private enum CodingKeys: String, CodingKey { case enabled, channels }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+        self.channels = (try? c.decode(NotificationChannelsConfig.self, forKey: .channels)) ?? NotificationChannelsConfig()
+    }
+}
+
+public struct NotificationTestResult: Codable, Sendable, Equatable {
+    public let success: Bool
+    public let message: String
+}
+
+public struct NotificationTestResponse: Decodable, Sendable {
+    public let channel: String?
+    public let result: NotificationTestResult
+}
+
+// MARK: - Operator Mastery Catalog & Detail
+
+public struct MasteryCandidate: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let rarity: Int
+    public let profession: String
+    public let currentElite: Int
+    public let currentLevel: Int
+    public let owned: Bool
+    public let skillCount: Int
+    public let eligible: Bool
+    public let disabledReason: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, rarity, profession, currentElite, currentLevel
+        case owned, skillCount, eligible, disabledReason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.rarity = Int((try? c.decode(Double.self, forKey: .rarity)) ?? 6)
+        self.profession = (try? c.decode(String.self, forKey: .profession)) ?? ""
+        self.currentElite = Int((try? c.decode(Double.self, forKey: .currentElite)) ?? 0)
+        self.currentLevel = Int((try? c.decode(Double.self, forKey: .currentLevel)) ?? 1)
+        self.owned = (try? c.decode(Bool.self, forKey: .owned)) ?? false
+        self.skillCount = (try? c.decode(Int.self, forKey: .skillCount)) ?? 0
+        self.eligible = (try? c.decode(Bool.self, forKey: .eligible)) ?? false
+        self.disabledReason = try? c.decode(String.self, forKey: .disabledReason)
+    }
+}
+
+public struct MasteryCandidateListResponse: Decodable, Sendable {
+    public let operators: [MasteryCandidate]
+    public let total: Int
+
+    private enum CodingKeys: String, CodingKey { case operators, total }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.operators = (try? c.decode([MasteryCandidate].self, forKey: .operators)) ?? []
+        self.total = (try? c.decode(Int.self, forKey: .total)) ?? self.operators.count
+    }
+}
+
+public struct MasteryMaterialNode: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let iconId: String?
+    public let count: Int
+    public let have: Int
+    public let needed: Int
+    public let stillNeeded: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, iconId, count, have, needed, stillNeeded
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.iconId = try? c.decode(String.self, forKey: .iconId)
+        self.count = Int((try? c.decode(Double.self, forKey: .count)) ?? 0)
+        self.have = Int((try? c.decode(Double.self, forKey: .have)) ?? 0)
+        self.needed = Int((try? c.decode(Double.self, forKey: .needed)) ?? 0)
+        self.stillNeeded = Int((try? c.decode(Double.self, forKey: .stillNeeded)) ?? 0)
+    }
+}
+
+public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
+    public let index: Int
+    public let skillId: String
+    public let name: String
+    public let iconId: String?
+    public let nextMaterialNodes: [MasteryMaterialNode]
+
+    public var id: String { "\(index)-\(skillId)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case index, skillId, name, iconId, nextMaterialNodes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.index = Int((try? c.decode(Double.self, forKey: .index)) ?? 1)
+        self.skillId = (try? c.decode(String.self, forKey: .skillId)) ?? ""
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? "技能 \(self.index)"
+        self.iconId = try? c.decode(String.self, forKey: .iconId)
+        self.nextMaterialNodes = (try? c.decode([MasteryMaterialNode].self, forKey: .nextMaterialNodes)) ?? []
+    }
+}
+
+public struct MasteryOperatorDetail: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let rarity: Int
+    public let profession: String
+    public let currentElite: Int
+    public let currentLevel: Int
+    public let owned: Bool
+    public let skills: [MasterySkillDetail]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, rarity, profession, currentElite, currentLevel, owned, skills
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.rarity = Int((try? c.decode(Double.self, forKey: .rarity)) ?? 6)
+        self.profession = (try? c.decode(String.self, forKey: .profession)) ?? ""
+        self.currentElite = Int((try? c.decode(Double.self, forKey: .currentElite)) ?? 0)
+        self.currentLevel = Int((try? c.decode(Double.self, forKey: .currentLevel)) ?? 1)
+        self.owned = (try? c.decode(Bool.self, forKey: .owned)) ?? false
+        self.skills = (try? c.decode([MasterySkillDetail].self, forKey: .skills)) ?? []
+    }
+}
+
+public struct MasteryAddItemInput: Encodable, Sendable {
+    public let operatorId: String
+    public let skillIndex: Int
+    public let targetLevel: Int
+    public let declaredLevel: Int
+
+    public init(operatorId: String, skillIndex: Int, targetLevel: Int, declaredLevel: Int = 0) {
+        self.operatorId = operatorId
+        self.skillIndex = skillIndex
+        self.targetLevel = targetLevel
+        self.declaredLevel = declaredLevel
     }
 }
 
@@ -887,6 +1074,19 @@ extension JSONValue {
 
     public var boolValue: Bool? {
         if case .bool(let b) = self { return b }
+        return nil
+    }
+
+    public var doubleValue: Double? {
+        if case .number(let n) = self { return n }
+        if case .string(let s) = self { return Double(s) }
+        return nil
+    }
+
+    public var stringArrayValue: [String]? {
+        if case .array(let arr) = self {
+            return arr.compactMap(\.stringValue)
+        }
         return nil
     }
 }

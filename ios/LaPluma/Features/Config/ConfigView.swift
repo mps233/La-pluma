@@ -7,13 +7,13 @@ struct ConfigView: View {
 
     private enum SectionTab: String, CaseIterable, Identifiable {
         case connection = "连接"
-        case updates = "更新"
+        case notifications = "通知"
         case system = "系统"
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .connection: return "cable.connector"
-            case .updates: return "arrow.triangle.2.circlepath"
+            case .notifications: return "bell.badge.fill"
             case .system: return "gearshape.fill"
             }
         }
@@ -22,13 +22,13 @@ struct ConfigView: View {
     @State private var activeTab: SectionTab = .connection
     @State private var maaConfig = MaaConnectionSettings()
     @State private var notifications = NotificationSettingsModel()
+    @State private var isNotifDirty = false
     @State private var versionInfo: MaaVersionInfo?
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testStatusSuccess = false
     @State private var isSaving = false
     @State private var showSklandSheet = false
-    @State private var showWebConfig = false
     @State private var hapticTrigger = false
 
     private let clientTypes: [(String, String)] = [
@@ -60,8 +60,8 @@ struct ConfigView: View {
                     switch activeTab {
                     case .connection:
                         connectionTabContent
-                    case .updates:
-                        updatesTabContent
+                    case .notifications:
+                        NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty)
                     case .system:
                         systemTabContent
                     }
@@ -74,24 +74,11 @@ struct ConfigView: View {
             .refreshable { await loadAll() }
             .navigationTitle("配置")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showWebConfig = true
-                    } label: {
-                        Image(systemName: "safari")
-                    }
-                    .accessibilityLabel("打开完整 Web 配置")
-                }
-            }
             .task { await loadAll() }
             .sheet(isPresented: $showSklandSheet) {
                 SklandBindSheet {
                     Task { await appState.refreshDashboard() }
                 }
-            }
-            .sheet(isPresented: $showWebConfig) {
-                EmbeddedWebTabView(title: "完整配置（Web）", path: "/app/config")
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
@@ -262,9 +249,24 @@ struct ConfigView: View {
         }
     }
 
-    // MARK: - 2. Updates Tab
+    private func versionTile(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(11)
+        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
 
-    private var updatesTabContent: some View {
+    // MARK: - 3. System Tab
+
+    private var systemTabContent: some View {
         VStack(spacing: 14) {
             LaPlumaSectionCard(
                 icon: "shippingbox.fill",
@@ -285,68 +287,6 @@ struct ConfigView: View {
                     versionTile(label: "资源更新日", value: versionInfo?.resource?.lastUpdated ?? "-")
                 }
             }
-
-            LaPlumaSectionCard(
-                icon: "bell.badge.fill",
-                title: "通知通道状态",
-                subtitle: notifications.enabled ? "已开启推送通知" : "未开启推送通知",
-                tint: .purple
-            ) {
-                Toggle("", isOn: $notifications.enabled)
-                    .labelsHidden()
-                    .tint(Color.accentColor)
-            } bodyContent: {
-                VStack(alignment: .leading, spacing: 12) {
-                    if notifications.enabled {
-                        LaPlumaToggleRow(title: "Webhook 推送", isOn: $notifications.channels.webhook.enabled)
-                        if notifications.channels.webhook.enabled {
-                            LaPlumaTextField(label: "Webhook URL", placeholder: "https://...", text: $notifications.channels.webhook.url, keyboard: .URL)
-                            LaPlumaTextField(label: "请求标头", placeholder: "Authorization: Bearer ...", text: $notifications.channels.webhook.header)
-                            LaPlumaTextField(label: "签名密钥（可选）", placeholder: "Secret", text: $notifications.channels.webhook.secret, isSecure: true)
-                        }
-                        Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
-                        LaPlumaToggleRow(title: "Telegram 推送", isOn: $notifications.channels.telegram.enabled)
-                        if notifications.channels.telegram.enabled {
-                            LaPlumaTextField(label: "Bot Token", placeholder: "Token", text: $notifications.channels.telegram.botToken, isSecure: true)
-                            LaPlumaTextField(label: "Chat ID", placeholder: "Chat ID", text: $notifications.channels.telegram.chatId)
-                        }
-                    }
-
-                    Button {
-                        hapticTrigger.toggle()
-                        Task { await saveNotifications() }
-                    } label: {
-                        Text("保存通知配置")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 30)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .disabled(isSaving)
-                }
-            }
-        }
-    }
-
-    private func versionTile(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 14, weight: .bold, design: .monospaced))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(11)
-        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - 3. System Tab
-
-    private var systemTabContent: some View {
-        VStack(spacing: 14) {
             LaPlumaSectionCard(
                 icon: "paintbrush.fill",
                 title: "客户端与外观",
@@ -437,7 +377,10 @@ struct ConfigView: View {
         async let ver = try? appState.client.fetchMaaVersion()
         let (c, n, v) = await (cfg, notif, ver)
         if let c { maaConfig = c }
-        if let n { notifications = n }
+        if let n {
+            notifications = n
+            isNotifDirty = false
+        }
         if let v { versionInfo = v }
     }
 
@@ -460,17 +403,6 @@ struct ConfigView: View {
         do {
             try await appState.client.saveMaaConfig(maaConfig)
             appState.showToast("MAA 连接配置已保存")
-        } catch {
-            appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
-        }
-    }
-
-    private func saveNotifications() async {
-        isSaving = true
-        defer { isSaving = false }
-        do {
-            try await appState.client.saveNotificationConfig(notifications)
-            appState.showToast("通知配置已保存")
         } catch {
             appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
         }
