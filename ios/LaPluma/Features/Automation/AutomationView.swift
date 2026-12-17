@@ -5,8 +5,12 @@ struct AutomationView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
 
+    private struct EditingTaskSheetID: Identifiable, Hashable {
+        let id: String
+    }
+
     @State private var taskFlow: [AutomationTaskItem] = []
-    @State private var selectedTaskID: String?
+    @State private var editingTaskSheet: EditingTaskSheetID?
     @State private var scheduleEnabled = false
     @State private var scheduleTimes: [String] = []
     @State private var notifications = NotificationSettingsModel()
@@ -34,9 +38,8 @@ struct AutomationView: View {
         ("Training", "训练室"),
     ]
 
-    private var selectedIndex: Int? {
-        guard let id = selectedTaskID else { return taskFlow.isEmpty ? nil : 0 }
-        return taskFlow.firstIndex(where: { $0.id == id }) ?? (taskFlow.isEmpty ? nil : 0)
+    private func taskIndex(for id: String) -> Int? {
+        taskFlow.firstIndex(where: { $0.id == id })
     }
 
     var body: some View {
@@ -50,15 +53,10 @@ struct AutomationView: View {
                     // 1. Sequence Card
                     sequenceCard
 
-                    // 2. Inline Parameter Editor for Selected Step
-                    if let idx = selectedIndex, taskFlow.indices.contains(idx) {
-                        inlineEditorCard(index: idx)
-                    }
-
-                    // 3. Schedule Card
+                    // 2. Schedule Card
                     scheduleCard
 
-                    // 4. Full Native Notification & Webhook Card
+                    // 3. Full Native Notification & Webhook Card
                     NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty)
                 }
                 .padding(.horizontal, 16)
@@ -82,6 +80,9 @@ struct AutomationView: View {
                 }
             }
             .task { await loadAll() }
+            .sheet(item: $editingTaskSheet) { target in
+                taskEditorSheet(taskID: target.id)
+            }
             .sheet(isPresented: $showAddTimeSheet) {
                 addScheduleTimeSheet
             }
@@ -151,7 +152,7 @@ struct AutomationView: View {
         LaPlumaSectionCard(
             icon: PrtsGlyph.automation.assetName,
             title: "任务流程",
-            subtitle: "点按任意步骤在下方直接编辑参数",
+            subtitle: "点按任意步骤打开设置抽屉",
             tint: .accentColor
         ) {
             HStack(spacing: 8) {
@@ -260,38 +261,58 @@ struct AutomationView: View {
     }
 
     private func sequenceRow(index: Int, task: AutomationTaskItem) -> some View {
-        let isSelected = (selectedIndex == index)
+        let isEditing = (editingTaskSheet?.id == task.id)
         return HStack(spacing: 10) {
-            Text(String(format: "%02d", index + 1))
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(isSelected ? .white : (task.enabled ? Color.accentColor : .secondary))
-                .frame(width: 26, height: 26)
-                .background(
-                    isSelected
-                        ? Color.accentColor
-                        : (task.enabled ? Color.accentColor.opacity(0.14) : LaPlumaPalette.cardMutedFill(colorScheme)),
-                    in: Circle()
-                )
+            Button {
+                showAdvancedInfrast = false
+                editingTaskSheet = EditingTaskSheetID(id: task.id)
+            } label: {
+                HStack(spacing: 10) {
+                    Text(String(format: "%02d", index + 1))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(task.enabled ? Color.accentColor : .secondary)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            task.enabled ? Color.accentColor.opacity(0.14) : LaPlumaPalette.cardMutedFill(colorScheme),
+                            in: Circle()
+                        )
 
-            let stepIcon = taskIconName(for: task.resolvedCommandID)
-            LaPlumaGlyphView(stepIcon, size: stepIcon.hasPrefix("prts-") ? 16 : 13.5, weight: .semibold)
-                .foregroundStyle(task.enabled ? .primary : .secondary)
-                .frame(width: 20)
+                    let stepIcon = taskIconName(for: task.resolvedCommandID)
+                    LaPlumaGlyphView(stepIcon, size: stepIcon.hasPrefix("prts-") ? 16 : 13.5, weight: .semibold)
+                        .foregroundStyle(task.enabled ? .primary : .secondary)
+                        .frame(width: 20)
 
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(task.displayName)
-                    .font(.system(size: 14, weight: isSelected ? .bold : .semibold))
-                    .foregroundStyle(task.enabled ? .primary : .secondary)
-                if !task.paramSummary.isEmpty {
-                    Text(task.paramSummary)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(task.displayName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(task.enabled ? .primary : .secondary)
+                        if !task.paramSummary.isEmpty {
+                            Text(task.paramSummary)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
 
             Menu {
+                Button {
+                    showAdvancedInfrast = false
+                    editingTaskSheet = EditingTaskSheetID(id: task.id)
+                } label: {
+                    Label("编辑参数", systemImage: "slider.horizontal.3")
+                }
+
+                Divider()
+
                 Button {
                     moveTask(from: index, to: index - 1)
                 } label: {
@@ -336,60 +357,136 @@ struct AutomationView: View {
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(
-                    isSelected
+                    isEditing
                         ? (colorScheme == .dark ? Color.white.opacity(0.08) : Color.accentColor.opacity(0.08))
-                        : Color.clear
+                        : LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6)
                 )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    isSelected ? Color.accentColor.opacity(0.32) : Color.clear,
+                    isEditing ? Color.accentColor.opacity(0.35) : LaPlumaPalette.cardBorder(colorScheme),
                     lineWidth: 1
                 )
         )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.spring(duration: 0.28, bounce: 0.16)) {
-                selectedTaskID = task.id
-            }
+    }
+
+    // MARK: - 2. Native iOS Sheet Drawer Parameter Editor
+
+    private func sheetDetents(for commandID: String) -> Set<PresentationDetent> {
+        switch commandID.lowercased() {
+        case "fight", "infrast", "mall":
+            return [.fraction(0.72), .large]
+        default:
+            return [.medium, .large]
         }
     }
 
-    // MARK: - 2. Inline Parameter Editor Card
+    @ViewBuilder
+    private func taskEditorSheet(taskID: String) -> some View {
+        if let index = taskIndex(for: taskID), taskFlow.indices.contains(index) {
+            let task = taskFlow[index]
+            let stepIcon = taskIconName(for: task.resolvedCommandID)
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        // Drawer Step Summary & Enable Toggle
+                        LaPlumaCard(cornerRadius: 18, padding: 14) {
+                            HStack(spacing: 12) {
+                                LaPlumaGlyphView(stepIcon, size: stepIcon.hasPrefix("prts-") ? 18 : 15, weight: .semibold)
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-    private func inlineEditorCard(index: Int) -> some View {
-        let task = taskFlow[index]
-        return LaPlumaSectionCard(
-            icon: taskIconName(for: task.resolvedCommandID),
-            title: task.displayName,
-            subtitle: "参数修改后点「保存」同步至服务端",
-            tint: .accentColor
-        ) {
-            LaPlumaBadge(text: String(format: "#%02d", index + 1), tint: .accentColor)
-        } bodyContent: {
-            VStack(alignment: .leading, spacing: 14) {
-                switch task.resolvedCommandID {
-                case "fight":
-                    fightParamsEditor(index: index)
-                case "infrast":
-                    infrastParamsEditor(index: index)
-                case "recruit":
-                    recruitParamsEditor(index: index)
-                case "mall":
-                    mallParamsEditor(index: index)
-                case "startup":
-                    startupParamsEditor(index: index)
-                case "award":
-                    awardParamsEditor(index: index)
-                case "closedown":
-                    closedownParamsEditor(index: index)
-                default:
-                    Text("此步骤的进阶参数已完整保留。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(task.displayName)
+                                            .font(.system(size: 15, weight: .bold))
+                                        LaPlumaBadge(text: String(format: "#%02d", index + 1), tint: .accentColor)
+                                    }
+                                    Text(task.enabled ? "已纳入每日自动流程" : "当前已暂停，执行时跳过")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer(minLength: 6)
+
+                                Toggle("", isOn: Binding(
+                                    get: { taskFlow.indices.contains(index) ? taskFlow[index].enabled : false },
+                                    set: { newVal in
+                                        guard taskFlow.indices.contains(index) else { return }
+                                        taskFlow[index].enabled = newVal
+                                        isDirty = true
+                                    }
+                                ))
+                                .labelsHidden()
+                                .tint(Color.accentColor)
+                            }
+                        }
+
+                        // Step Parameters Card
+                        LaPlumaCard(cornerRadius: 18, padding: 14) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                switch task.resolvedCommandID {
+                                case "fight":
+                                    fightParamsEditor(index: index)
+                                case "infrast":
+                                    infrastParamsEditor(index: index)
+                                case "recruit":
+                                    recruitParamsEditor(index: index)
+                                case "mall":
+                                    mallParamsEditor(index: index)
+                                case "startup":
+                                    startupParamsEditor(index: index)
+                                case "award":
+                                    awardParamsEditor(index: index)
+                                case "closedown":
+                                    closedownParamsEditor(index: index)
+                                default:
+                                    Text("此步骤的进阶参数已完整保留。")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
+                }
+                .navigationTitle(task.displayName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") {
+                            editingTaskSheet = nil
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if isDirty {
+                            Button(isSaving ? "保存中…" : "保存") {
+                                hapticTrigger.toggle()
+                                Task {
+                                    await saveFlowAndSchedule()
+                                    if !isDirty {
+                                        editingTaskSheet = nil
+                                    }
+                                }
+                            }
+                            .fontWeight(.semibold)
+                            .tint(Color.accentColor)
+                            .disabled(isSaving)
+                        } else {
+                            Button("完成") {
+                                editingTaskSheet = nil
+                            }
+                        }
+                    }
                 }
             }
+            .presentationDetents(sheetDetents(for: task.resolvedCommandID))
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(28)
         }
     }
 
@@ -910,8 +1007,12 @@ struct AutomationView: View {
 
     private func boolParamBinding(index: Int, key: String, default fallback: Bool) -> Binding<Bool> {
         Binding(
-            get: { taskFlow[index].params[key]?.boolValue ?? fallback },
-            set: { taskFlow[index].params[key] = .bool($0); isDirty = true }
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.boolValue ?? fallback) : fallback },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .bool($0)
+                isDirty = true
+            }
         )
     }
 
@@ -930,7 +1031,8 @@ struct AutomationView: View {
         } else {
             taskFlow.append(item)
         }
-        selectedTaskID = item.id
+        showAdvancedInfrast = false
+        editingTaskSheet = EditingTaskSheetID(id: item.id)
         isDirty = true
     }
 
@@ -946,8 +1048,8 @@ struct AutomationView: View {
     private func removeTask(at index: Int) {
         guard taskFlow.indices.contains(index) else { return }
         let removed = taskFlow.remove(at: index)
-        if selectedTaskID == removed.id {
-            selectedTaskID = taskFlow.first?.id
+        if editingTaskSheet?.id == removed.id {
+            editingTaskSheet = nil
         }
         isDirty = true
     }
@@ -960,7 +1062,6 @@ struct AutomationView: View {
         let (a, n) = await (autoCfg, notifCfg)
         if let a {
             taskFlow = a.taskFlow
-            if selectedTaskID == nil { selectedTaskID = taskFlow.first?.id }
             scheduleEnabled = a.schedule?.enabled == true
             scheduleTimes = a.schedule?.normalizedEntries.filter(\.enabled).map(\.time) ?? []
             isDirty = false
