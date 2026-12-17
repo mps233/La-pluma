@@ -68,6 +68,15 @@ struct LaPlumaGlyphView: View {
 
 // MARK: - La Pluma Unified Design Tokens & Surfaces
 
+enum LaPlumaSurfaceStyle: Sendable {
+    case canvas
+    case sheet
+}
+
+extension EnvironmentValues {
+    @Entry var laPlumaSurfaceStyle: LaPlumaSurfaceStyle = .canvas
+}
+
 enum LaPlumaPalette {
     static func canvasBase(_ scheme: ColorScheme) -> Color {
         scheme == .dark
@@ -81,28 +90,60 @@ enum LaPlumaPalette {
             : Color(red: 0.25, green: 0.45, blue: 0.78).opacity(0.13)
     }
 
-    static func cardFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.095, green: 0.118, blue: 0.160).opacity(0.92) // #181e29
-            : Color.white.opacity(0.92)
+    static func cardFill(_ scheme: ColorScheme, style: LaPlumaSurfaceStyle = .canvas) -> Color {
+        switch style {
+        case .canvas:
+            return scheme == .dark
+                ? Color(red: 0.095, green: 0.118, blue: 0.160).opacity(0.92) // #181e29
+                : Color.white.opacity(0.92)
+        case .sheet:
+            return scheme == .dark
+                ? Color.white.opacity(0.085)
+                : Color.white.opacity(0.76)
+        }
     }
 
-    static func cardMutedFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.135, green: 0.165, blue: 0.220).opacity(0.75)
-            : Color(red: 0.945, green: 0.961, blue: 0.984)
+    static func cardMutedFill(_ scheme: ColorScheme, style: LaPlumaSurfaceStyle = .canvas) -> Color {
+        switch style {
+        case .canvas:
+            return scheme == .dark
+                ? Color(red: 0.135, green: 0.165, blue: 0.220).opacity(0.75)
+                : Color(red: 0.945, green: 0.961, blue: 0.984)
+        case .sheet:
+            return scheme == .dark
+                ? Color.black.opacity(0.22)
+                : Color.black.opacity(0.055)
+        }
     }
 
-    static func cardBorder(_ scheme: ColorScheme) -> Color {
+    static func sheetChipFill(_ scheme: ColorScheme) -> Color {
         scheme == .dark
-            ? Color.white.opacity(0.085)
-            : Color(red: 0.08, green: 0.15, blue: 0.28).opacity(0.065)
+            ? Color.white.opacity(0.10)
+            : Color.black.opacity(0.055)
     }
 
-    static func cardShadow(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color.black.opacity(0.32)
-            : Color(red: 0.07, green: 0.14, blue: 0.28).opacity(0.06)
+    static func cardBorder(_ scheme: ColorScheme, style: LaPlumaSurfaceStyle = .canvas) -> Color {
+        switch style {
+        case .canvas:
+            return scheme == .dark
+                ? Color.white.opacity(0.085)
+                : Color(red: 0.08, green: 0.15, blue: 0.28).opacity(0.065)
+        case .sheet:
+            return scheme == .dark
+                ? Color.white.opacity(0.11)
+                : Color.black.opacity(0.065)
+        }
+    }
+
+    static func cardShadow(_ scheme: ColorScheme, style: LaPlumaSurfaceStyle = .canvas) -> Color {
+        switch style {
+        case .canvas:
+            return scheme == .dark
+                ? Color.black.opacity(0.32)
+                : Color(red: 0.07, green: 0.14, blue: 0.28).opacity(0.06)
+        case .sheet:
+            return .clear
+        }
     }
 
     static func divider(_ scheme: ColorScheme) -> Color {
@@ -144,6 +185,7 @@ struct LaPlumaBackdrop: View {
 /// Unified elevated surface card with crisp rim border, continuous corners, and soft ambient shadow.
 struct LaPlumaCard<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.laPlumaSurfaceStyle) private var surfaceStyle
     var cornerRadius: CGFloat = 20
     var padding: CGFloat = 14
     @ViewBuilder var content: () -> Content
@@ -153,20 +195,21 @@ struct LaPlumaCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                LaPlumaPalette.cardFill(colorScheme),
+                LaPlumaPalette.cardFill(colorScheme, style: surfaceStyle),
                 in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: surfaceStyle), lineWidth: 1)
             )
-            .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+            .shadow(color: LaPlumaPalette.cardShadow(colorScheme, style: surfaceStyle), radius: 14, y: 6)
     }
 }
 
 /// Structured card with a dedicated Web-style header bar + subtle hairline divider + body.
 struct LaPlumaSectionCard<HeaderTrailing: View, BodyContent: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.laPlumaSurfaceStyle) private var surfaceStyle
     let icon: String
     let title: String
     var subtitle: String? = nil
@@ -210,14 +253,14 @@ struct LaPlumaSectionCard<HeaderTrailing: View, BodyContent: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            LaPlumaPalette.cardFill(colorScheme),
+            LaPlumaPalette.cardFill(colorScheme, style: surfaceStyle),
             in: RoundedRectangle(cornerRadius: 20, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: surfaceStyle), lineWidth: 1)
         )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+        .shadow(color: LaPlumaPalette.cardShadow(colorScheme, style: surfaceStyle), radius: 14, y: 6)
     }
 }
 
@@ -320,6 +363,7 @@ struct LaPlumaBadge: View {
 /// Styled recessed input field matching Web `.app-input`.
 struct LaPlumaTextField: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.laPlumaSurfaceStyle) private var surfaceStyle
     let label: String
     let placeholder: String
     @Binding var text: String
@@ -346,12 +390,12 @@ struct LaPlumaTextField: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
-                LaPlumaPalette.cardMutedFill(colorScheme),
+                LaPlumaPalette.cardMutedFill(colorScheme, style: surfaceStyle),
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: surfaceStyle), lineWidth: 1)
             )
         }
     }
@@ -360,6 +404,7 @@ struct LaPlumaTextField: View {
 /// Sleek horizontal pill stepper matching Web `.number-input-controls`.
 struct LaPlumaPillStepper: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.laPlumaSurfaceStyle) private var surfaceStyle
     let title: String
     @Binding var value: Int
     let range: ClosedRange<Int>
@@ -394,8 +439,8 @@ struct LaPlumaPillStepper: View {
                 .disabled(value >= range.upperBound)
             }
             .foregroundStyle(.primary)
-            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-            .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+            .background(LaPlumaPalette.cardMutedFill(colorScheme, style: surfaceStyle), in: Capsule())
+            .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: surfaceStyle), lineWidth: 1))
             .buttonStyle(.plain)
         }
     }

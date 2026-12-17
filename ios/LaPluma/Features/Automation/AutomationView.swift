@@ -484,6 +484,7 @@ struct AutomationView: View {
                     }
                 }
             }
+            .environment(\.laPlumaSurfaceStyle, .sheet)
             .presentationDetents(sheetDetents(for: task.resolvedCommandID))
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
@@ -551,7 +552,7 @@ struct AutomationView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                        .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: Capsule())
                         .foregroundStyle(active ? .white : .primary)
                         .buttonStyle(.plain)
                     }
@@ -579,7 +580,7 @@ struct AutomationView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
-                        .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .foregroundStyle(active ? .white : .secondary)
                         .buttonStyle(.plain)
                     }
@@ -664,7 +665,7 @@ struct AutomationView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .foregroundStyle(active ? .white : .secondary)
                         .buttonStyle(.plain)
                     }
@@ -695,7 +696,7 @@ struct AutomationView: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                                .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: Capsule())
                                 .foregroundStyle(active ? .white : .primary)
                                 .buttonStyle(.plain)
                             }
@@ -746,7 +747,7 @@ struct AutomationView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
                             .background(
-                                selected ? Color.accentColor.opacity(0.16) : LaPlumaPalette.cardMutedFill(colorScheme),
+                                selected ? Color.accentColor.opacity(0.20) : LaPlumaPalette.sheetChipFill(colorScheme),
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                             )
                             .overlay(
