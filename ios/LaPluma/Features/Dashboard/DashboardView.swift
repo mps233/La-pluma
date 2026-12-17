@@ -36,6 +36,13 @@ struct DashboardView: View {
             .navigationTitle("控制台")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Image("BrandMark")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 28, height: 28)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         appState.cycleTheme()
@@ -47,8 +54,7 @@ struct DashboardView: View {
                     Button {
                         showAccountSheet = true
                     } label: {
-                        Image(systemName: "person.crop.circle.fill")
-                            .foregroundStyle(appState.serviceOnline ? Color.accentColor : Color.orange)
+                        toolbarAccountAvatar
                     }
                 }
             }
@@ -422,7 +428,7 @@ struct DashboardView: View {
                 unit: "掉落记录",
                 onTap: { appState.openMore(.statistics) }
             ) {
-                if let latest = appState.snapshot.todayDrops.last, !latest.resolvedItems.isEmpty {
+                if let latest = appState.snapshot.todayDrops.last(where: { !$0.resolvedItems.isEmpty }) {
                     HStack(spacing: 8) {
                         Text(latest.resolvedStage)
                             .font(.caption.weight(.bold))
@@ -491,23 +497,51 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
+    private var toolbarAccountAvatar: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if let charID = appState.snapshot.skland.profile?.resolvedAvatarCharID,
+               let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: charID) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img.resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "person.crop.circle.fill")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(appState.serviceOnline ? Color.accentColor : Color.orange)
+            }
+            Circle()
+                .fill(appState.serviceOnline ? Color.green : Color.orange)
+                .frame(width: 8, height: 8)
+                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                .offset(x: 1, y: 1)
+        }
+    }
+
+    @ViewBuilder
     private func operatorAvatar(_ id: String?, fallback: String) -> some View {
         if let id, let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
             AsyncImage(url: url) { phase in
                 if let img = phase.image {
                     img.resizable().scaledToFill()
                 } else {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(Color(.tertiarySystemFill))
                         .overlay(Text(String(fallback.prefix(1))).font(.caption.bold()))
                 }
             }
-            .frame(width: 38, height: 38)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color(.tertiarySystemFill))
-                .frame(width: 38, height: 38)
+                .frame(width: 44, height: 44)
                 .overlay(Text(String(fallback.prefix(1))).font(.caption.bold()))
         }
     }
@@ -519,22 +553,25 @@ struct DashboardView: View {
                     if let img = phase.image {
                         img.resizable().scaledToFit()
                     } else {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(.tertiarySystemFill))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color(.tertiarySystemFill))
+                            .overlay(Text(String(drop.name.prefix(2))).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))
                     }
                 }
-                .frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .frame(width: 38, height: 38)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(.tertiarySystemFill))
-                    .frame(width: 34, height: 34)
+                    .frame(width: 38, height: 38)
+                    .overlay(Text(String(drop.name.prefix(2))).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))
             }
             Text("×\(drop.count)")
                 .font(.system(size: 9, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
-                .background(.black.opacity(0.72), in: Capsule())
+                .background(.black.opacity(0.75), in: Capsule())
                 .offset(x: 3, y: 2)
         }
     }

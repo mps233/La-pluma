@@ -62,13 +62,28 @@ public actor LaPlumaClient {
 
     // MARK: - Asset URLs
 
+    public nonisolated static func normalizedAvatarID(_ raw: String) -> String {
+        var id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let hashIdx = id.firstIndex(of: "#") {
+            id = String(id[..<hashIdx])
+        }
+        if let atIdx = id.firstIndex(of: "@") {
+            id = String(id[..<atIdx])
+        }
+        return id
+    }
+
     public nonisolated static func operatorAvatarURL(baseURL: URL, charID: String) -> URL? {
-        let encoded = charID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? charID
-        return URL(string: "\(baseURL.absoluteString)/api/maa-assets/operator/\(encoded)")
+        let clean = normalizedAvatarID(charID)
+        guard !clean.isEmpty else { return nil }
+        let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? clean
+        return URL(string: "\(baseURL.absoluteString)/api/maa-assets/avatar/\(encoded)")
     }
 
     public nonisolated static func itemIconURL(baseURL: URL, iconID: String) -> URL? {
-        let encoded = iconID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? iconID
+        let clean = iconID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? clean
         return URL(string: "\(baseURL.absoluteString)/api/maa-assets/item/\(encoded)")
     }
 

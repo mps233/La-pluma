@@ -79,10 +79,19 @@ public struct SklandProfile: Codable, Sendable, Equatable {
     }
 
     public var resolvedAvatarCharID: String? {
-        if let sec = secretaryCharId, sec.hasPrefix("char_") { return sec }
-        if let av = avatarId, av.hasPrefix("char_") { return av }
-        if avatarType == "ASSISTANT", let av = avatarId, !av.isEmpty { return av }
-        return nil
+        let raw: String?
+        if let sec = secretaryCharId, sec.hasPrefix("char_") {
+            raw = sec
+        } else if let av = avatarId, av.hasPrefix("char_") {
+            raw = av
+        } else if avatarType == "ASSISTANT", let av = avatarId, !av.isEmpty {
+            raw = av
+        } else {
+            raw = nil
+        }
+        guard let raw else { return nil }
+        let clean = LaPlumaClient.normalizedAvatarID(raw)
+        return clean.isEmpty ? nil : clean
     }
 
     public var cleanMainStageProgress: String? {
@@ -446,6 +455,48 @@ public struct DropItemSummary: Codable, Sendable, Equatable, Identifiable {
     public let iconId: String?
 
     public var id: String { "\(iconId ?? name)-\(count)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, itemName, count, iconId, itemId
+    }
+
+    public init(name: String, count: Int, iconId: String? = nil) {
+        self.name = name
+        self.count = count
+        self.iconId = iconId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = (try? c.decode(String.self, forKey: .name))
+            ?? (try? c.decode(String.self, forKey: .itemName))
+            ?? "材料"
+        if let intCount = try? c.decode(Int.self, forKey: .count) {
+            self.count = max(1, intCount)
+        } else if let dblCount = try? c.decode(Double.self, forKey: .count) {
+            self.count = max(1, Int(dblCount.rounded()))
+        } else {
+            self.count = 1
+        }
+        if let s = try? c.decode(String.self, forKey: .iconId), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.iconId = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let n = try? c.decode(Int.self, forKey: .iconId) {
+            self.iconId = String(n)
+        } else if let s = try? c.decode(String.self, forKey: .itemId), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.iconId = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let n = try? c.decode(Int.self, forKey: .itemId) {
+            self.iconId = String(n)
+        } else {
+            self.iconId = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(count, forKey: .count)
+        try c.encodeIfPresent(iconId, forKey: .iconId)
+    }
 }
 
 public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {

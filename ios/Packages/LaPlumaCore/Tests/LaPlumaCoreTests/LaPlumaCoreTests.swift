@@ -292,4 +292,21 @@ struct LaPlumaCoreTests {
         #expect(mastery.items?.first?.targetLevel == 3)
         #expect(mastery.items?.first?.skillIndex == 3)
     }
+
+    @Test("Asset URLs use /api/maa-assets/avatar and strip skin suffixes, DropItemSummary handles numeric iconId")
+    func assetURLsAndDropSummary() throws {
+        let base = URL(string: "http://mps.sgponte:32123")!
+        let avatar = LaPlumaClient.operatorAvatarURL(baseURL: base, charID: "char_421_crow#2")
+        #expect(avatar?.absoluteString == "http://mps.sgponte:32123/api/maa-assets/avatar/char_421_crow")
+        let item = LaPlumaClient.itemIconURL(baseURL: base, iconID: "30012")
+        #expect(item?.absoluteString == "http://mps.sgponte:32123/api/maa-assets/item/30012")
+
+        let dropJSON = """
+        {"itemName": "固源岩", "count": 3, "itemId": 30012}
+        """.data(using: .utf8)!
+        let drop = try JSONDecoder().decode(DropItemSummary.self, from: dropJSON)
+        #expect(drop.name == "固源岩")
+        #expect(drop.count == 3)
+        #expect(drop.iconId == "30012")
+    }
 }

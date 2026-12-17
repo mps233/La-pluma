@@ -31,6 +31,14 @@ struct LaPlumaApp: App {
     @State private var appState = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        URLCache.shared = URLCache(
+            memoryCapacity: 50 * 1024 * 1024,
+            diskCapacity: 200 * 1024 * 1024,
+            diskPath: "la-pluma-assets-cache"
+        )
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
