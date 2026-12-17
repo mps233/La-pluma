@@ -324,78 +324,202 @@ struct DashboardView: View {
 
     // MARK: - Bottom-Left Activity Tile
 
+    private func activityTint(for tone: ActivityCardTone) -> Color {
+        switch tone {
+        case .active: return .accentColor
+        case .urgent, .stale: return .orange
+        case .completed: return .green
+        case .idle: return .secondary
+        }
+    }
+
+    private func activityWatermarkGlyph(for tone: ActivityCardTone) -> PrtsGlyph {
+        switch tone {
+        case .completed: return .shieldCheck
+        case .idle: return .compass
+        case .active, .urgent, .stale: return .target
+        }
+    }
+
     private var activityTile: some View {
         let activity = appState.snapshot.activity
-        let subtitle = DashboardFormatter.formatActivitySubtitle(activity)
+        let tone = DashboardFormatter.activityTone(activity)
+        let tint = activityTint(for: tone)
+        let badgeText = DashboardFormatter.formatActivityCompactBadge(activity)
         let progress = DashboardFormatter.activityProgressFraction(activity)
         let completed = activity.completion?.complete == true
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                Text(subtitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        let metaTag: String? = {
+            if activity.status == "stale" { return "待刷新" }
+            if let endDate = DashboardFormatter.formatActivityEndDate(activity) { return endDate }
+            if activity.isAvailable, let code = activity.code?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !code.isEmpty, code.count <= 6, code.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) {
+                return code.uppercased()
             }
+            return nil
+        }()
 
-            Spacer(minLength: 0)
+        return ZStack(alignment: .topTrailing) {
+            // Subtle PRTS geometric tactical watermark peeking from upper-right
+            LaPlumaGlyphView(activityWatermarkGlyph(for: tone), size: 74)
+                .foregroundStyle(tint)
+                .opacity(colorScheme == .dark ? (tone == .idle ? 0.08 : 0.11) : (tone == .idle ? 0.05 : 0.065))
+                .rotationEffect(.degrees(tone == .idle ? -8 : 10))
+                .offset(x: 16, y: -12)
+                .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(activity.isAvailable ? (activity.name ?? activity.code ?? "进行中") : "暂无活动")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(activity.isAvailable ? .primary : .secondary)
-                    .lineLimit(1)
-
-                if let progress {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color(.quaternarySystemFill))
-                            Capsule()
-                                .fill(Color.accentColor)
-                                .frame(width: max(4, geo.size.width * progress))
-                        }
-                    }
-                    .frame(height: 3.5)
-                }
-            }
-
-            Spacer(minLength: 0)
-
-            if activity.isAvailable {
-                Button {
-                    appState.selectedTab = .combat
-                } label: {
-                    HStack(spacing: 5) {
-                        if completed {
-                            Image(systemName: "checkmark.circle")
-                                .font(.system(size: 12.5, weight: .semibold))
-                        } else {
-                            LaPlumaGlyphView(.target, size: 14)
-                        }
-                        Text(completed ? "活动已通关" : "打当前活动")
+            VStack(alignment: .leading, spacing: 8) {
+                // Eyebrow Status Pill + Optional End Date
+                HStack(spacing: 5) {
+                    HStack(spacing: 4.5) {
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 5.5, height: 5.5)
+                            .shadow(color: tone == .idle ? .clear : tint.opacity(0.55), radius: 2.5)
+                        Text(badgeText)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .monospacedDigit()
                             .lineLimit(1)
                     }
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
+                    .foregroundStyle(tone == .idle ? Color.secondary : tint)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        (tone == .idle ? Color.secondary.opacity(colorScheme == .dark ? 0.16 : 0.1) : tint.opacity(colorScheme == .dark ? 0.18 : 0.12)),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                tone == .idle ? LaPlumaPalette.cardBorder(colorScheme) : tint.opacity(colorScheme == .dark ? 0.28 : 0.2),
+                                lineWidth: 0.75
+                            )
+                    )
+                    .layoutPriority(1)
+
+                    Spacer(minLength: 2)
+
+                    if let metaTag {
+                        Text(metaTag)
+                            .font(.system(size: 10, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                .buttonStyle(.glass)
-            } else {
-                Text("等待新活动")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(height: 34, alignment: .leading)
+
+                Spacer(minLength: 0)
+
+                // Hero Title + Luminous Edge-Lit Progress Rail
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(activity.isAvailable ? (activity.name ?? activity.code ?? "进行中") : "暂无活动")
+                        .font(.system(size: 16.5, weight: .bold))
+                        .tracking(-0.35)
+                        .foregroundStyle(activity.isAvailable ? .primary : .secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.84)
+
+                    if let progress {
+                        GeometryReader { geo in
+                            let fillWidth = max(10, geo.size.width * progress)
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.095) : Color.black.opacity(0.075))
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [tint.opacity(0.42), tint],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .frame(width: fillWidth)
+                                    .overlay(alignment: .trailing) {
+                                        Capsule()
+                                            .fill(Color.white.opacity(colorScheme == .dark ? 0.75 : 0.85))
+                                            .frame(width: 6, height: 4.5)
+                                            .shadow(color: tint.opacity(0.8), radius: 3)
+                                    }
+                            }
+                        }
+                        .frame(height: 5)
+                    } else if !activity.isAvailable {
+                        Text(activity.status == "unavailable" ? "请检查活动数据" : "长草期可刷取常规材料")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                // Bottom Action Anchor
+                if activity.isAvailable {
+                    Button {
+                        appState.selectedTab = .combat
+                    } label: {
+                        HStack(spacing: 5) {
+                            if completed {
+                                Image(systemName: "checkmark.circle")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                            } else {
+                                LaPlumaGlyphView(.target, size: 13.5)
+                            }
+                            Text(completed ? "活动已通关" : "打当前活动")
+                                .lineLimit(1)
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                    }
+                    .buttonStyle(.glass)
+                    .tint(tint)
+                } else {
+                    Button {
+                        appState.selectedTab = .combat
+                    } label: {
+                        HStack(spacing: 5) {
+                            LaPlumaGlyphView(.combat, size: 13)
+                            Text("前往作业")
+                                .lineLimit(1)
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                    }
+                    .buttonStyle(.glass)
+                }
+            }
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            ZStack {
+                LaPlumaPalette.cardFill(colorScheme)
+                if tone != .idle {
+                    RadialGradient(
+                        colors: [tint.opacity(colorScheme == .dark ? 0.16 : 0.10), .clear],
+                        center: .topLeading,
+                        startRadius: 2,
+                        endRadius: 150
+                    )
+                    RadialGradient(
+                        colors: [tint.opacity(colorScheme == .dark ? 0.08 : 0.05), .clear],
+                        center: .bottomTrailing,
+                        startRadius: 2,
+                        endRadius: 110
+                    )
+                }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                .strokeBorder(
+                    tone == .idle ? LaPlumaPalette.cardBorder(colorScheme) : tint.opacity(colorScheme == .dark ? 0.18 : 0.14),
+                    lineWidth: 1
+                )
         )
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),

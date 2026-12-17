@@ -526,13 +526,35 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-tile-inner { position: relative; z-index: 1; display: flex; flex: 1 1 auto; flex-direction: column; justify-content: space-between; gap: 0.5625rem; min-width: 0; padding: 0.875rem 1rem; }
   .dashboard-bento-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
   .dashboard-bento-tile-meta { font-size: var(--app-font-meta); font-weight: 500; color: var(--app-text-soft); white-space: nowrap; }
-  .dashboard-bento-activity-tile > .app-card-smooth-surface { background-image: radial-gradient( ellipse 90% 90% at 0% 0%, color-mix(in srgb, var(--app-accent) 5.5%, transparent) 0%, transparent 72% ); }
-  .dashboard-bento-activity-body { display: flex; flex-direction: column; gap: 0.4375rem; min-width: 0; margin-block: auto; }
-  .dashboard-bento-activity-edge { width: 100%; height: 0.1875rem; overflow: hidden; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); }
-  .dark .dashboard-bento-activity-edge { background: color-mix(in srgb, var(--la-white) 9%, transparent); }
-  .dashboard-bento-activity-edge-fill { height: 100%; border-radius: var(--app-radius-pill); background: linear-gradient( 90deg, color-mix(in srgb, var(--app-accent) 52%, transparent) 0%, var(--app-accent) 100% ); transition: width var(--app-duration-slow) var(--app-ease-emphasized); }
-  .dashboard-bento-activity-title { font-size: clamp(1rem, 0.9rem + 0.3vw, 1.1875rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.25; }
-  .dashboard-bento-activity-idle { display: inline-flex; min-height: 2.25rem; align-items: center; font-size: 0.75rem; font-weight: 500; color: var(--app-text-soft); }
+  .dashboard-bento-activity-tile { --activity-tint: var(--app-accent); --activity-tint-text: var(--app-accent-strong); position: relative; }
+  .dashboard-bento-activity-tile.is-urgent { --activity-tint: var(--app-warning); --activity-tint-text: var(--app-warning-text); }
+  .dashboard-bento-activity-tile.is-stale { --activity-tint: var(--app-warning); --activity-tint-text: var(--app-warning-text); }
+  .dashboard-bento-activity-tile.is-completed { --activity-tint: var(--app-success); --activity-tint-text: var(--app-success-text); }
+  .dashboard-bento-activity-tile.is-idle { --activity-tint: var(--app-text-soft); --activity-tint-text: var(--app-text-muted); }
+  .dashboard-bento-activity-tile > .app-card-smooth-surface { position: relative; overflow: hidden; background-image: radial-gradient( ellipse 95% 85% at 0% 0%, color-mix(in srgb, var(--activity-tint) 9.5%, transparent) 0%, transparent 72% ), radial-gradient( ellipse 70% 60% at 100% 100%, color-mix(in srgb, var(--activity-tint) 5%, transparent) 0%, transparent 70% ); }
+  .dark .dashboard-bento-activity-tile > .app-card-smooth-surface { background-image: radial-gradient( ellipse 95% 85% at 0% 0%, color-mix(in srgb, var(--activity-tint) 14%, transparent) 0%, transparent 72% ), radial-gradient( ellipse 70% 60% at 100% 100%, color-mix(in srgb, var(--activity-tint) 7.5%, transparent) 0%, transparent 70% ); }
+  .dashboard-bento-activity-tile.is-idle > .app-card-smooth-surface { background-image: radial-gradient( ellipse 85% 80% at 100% 0%, color-mix(in srgb, var(--app-text) 3.5%, transparent) 0%, transparent 70% ); }
+  .dashboard-bento-activity-watermark { position: absolute; right: -0.95rem; top: -0.65rem; width: 5.5rem; height: 5.5rem; pointer-events: none; z-index: 0; color: var(--activity-tint); opacity: 0.055; transform: rotate(10deg); }
+  .dark .dashboard-bento-activity-watermark { opacity: 0.09; }
+  .dashboard-bento-activity-tile.is-idle .dashboard-bento-activity-watermark { opacity: 0.045; transform: rotate(-8deg); }
+  .dark .dashboard-bento-activity-tile.is-idle .dashboard-bento-activity-watermark { opacity: 0.075; }
+  .dashboard-bento-activity-pill { display: inline-flex; min-width: 0; align-items: center; gap: 0.3125rem; padding: 0.1875rem 0.5625rem 0.1875rem 0.4375rem; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--activity-tint) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--activity-tint) 18%, transparent); font-size: 0.6875rem; font-weight: 600; line-height: 1.2; color: var(--activity-tint-text); }
+  .dark .dashboard-bento-activity-pill { background: color-mix(in srgb, var(--activity-tint) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--activity-tint) 24%, transparent); }
+  .dashboard-bento-activity-pill.is-idle { background: color-mix(in srgb, var(--app-text) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-border) 90%, transparent); color: var(--app-text-muted); }
+  .dark .dashboard-bento-activity-pill.is-idle { background: color-mix(in srgb, var(--la-white) 7%, transparent); }
+  .dashboard-bento-activity-dot { width: 0.375rem; height: 0.375rem; flex: none; border-radius: 50%; background: var(--activity-tint); box-shadow: 0 0 0 2px color-mix(in srgb, var(--activity-tint) 22%, transparent); }
+  .dashboard-bento-activity-pill.is-idle .dashboard-bento-activity-dot { opacity: 0.55; box-shadow: none; }
+  .dashboard-bento-activity-meta { font-size: 0.6875rem; font-weight: 600; color: var(--app-text-soft); letter-spacing: -0.01em; }
+  .dashboard-bento-activity-body { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; margin-block: auto; }
+  .dashboard-bento-activity-edge { position: relative; width: 100%; height: 0.3125rem; overflow: hidden; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); box-shadow: inset 0 1px 1.5px color-mix(in srgb, var(--la-navy-950) 8%, transparent); }
+  .dark .dashboard-bento-activity-edge { background: color-mix(in srgb, var(--la-white) 9.5%, transparent); box-shadow: inset 0 1px 1.5px color-mix(in srgb, var(--la-shadow-dark) 45%, transparent); }
+  .dashboard-bento-activity-edge-fill { position: relative; height: 100%; border-radius: var(--app-radius-pill); background: linear-gradient( 90deg, color-mix(in srgb, var(--activity-tint) 42%, transparent) 0%, var(--activity-tint) 100% ); transition: width var(--app-duration-slow) var(--app-ease-emphasized); }
+  .dashboard-bento-activity-edge-spark { position: absolute; right: 0; top: 50%; width: 0.5rem; height: 100%; transform: translateY(-50%); border-radius: var(--app-radius-pill); background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--la-white) 82%, var(--activity-tint)) 100%); box-shadow: 0 0 8px color-mix(in srgb, var(--activity-tint) 65%, transparent); }
+  .dashboard-bento-activity-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: clamp(1.0625rem, 0.94rem + 0.32vw, 1.25rem); font-weight: 700; letter-spacing: -0.032em; line-height: 1.22; }
+  .dashboard-bento-activity-subcopy { font-size: 0.72rem; font-weight: 500; color: var(--app-text-soft); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dashboard-flow-activity-action { background: color-mix(in srgb, var(--activity-tint) 10%, var(--app-surface-muted)); color: var(--activity-tint-text); }
+  .dark .dashboard-flow-activity-action { background: color-mix(in srgb, var(--activity-tint) 15%, var(--app-surface-muted)); }
+  .dashboard-flow-activity-action.is-idle { background: var(--app-surface-muted); color: var(--app-text-muted); }
   .dashboard-bento-tile-foot { margin-top: auto; min-width: 0; }
   .dashboard-bento-launch-shell { position: relative; border-radius: var(--app-radius-lg); }
   .dashboard-bento-launch-top { display: flex; align-items: center; min-height: 1.5rem; min-width: 0; }
@@ -824,8 +846,9 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
     .dashboard-bento-bottom-row { grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr); height: 8.125rem; min-height: 8.125rem; }
     .dashboard-bento-tile-inner { padding: 0.75rem 0.8125rem; gap: 0.5rem; }
     .dashboard-bento-launch-tile .dashboard-bento-tile-inner { padding: 0.5625rem 0.8125rem 0.75rem; gap: 0.4375rem; }
-    .dashboard-bento-activity-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .dashboard-bento-activity-title { font-size: 0.9375rem; }
+    .dashboard-bento-activity-title { font-size: 0.96875rem; }
+    .dashboard-bento-activity-meta { display: none; }
+    .dashboard-bento-activity-watermark { width: 4.5rem; height: 4.5rem; right: -0.75rem; top: -0.5rem; }
     .dashboard-bento-stage-pills { gap: 0.375rem; }
     .dashboard-bento-stage-pill { padding: 0.1875rem 0.5rem; font-size: 0.6875rem; }
     .dashboard-flow-dock-links { display: none; }
@@ -2213,7 +2236,7 @@ html.dark .lg-tabs-highlight, #app-root.dark .lg-tabs-highlight { background: co
     .la-pluma-app .dashboard-page .dashboard-flow-dock-links { display: none; }
   }
   @container dashboard-flow (max-width: 27rem) {
-    .la-pluma-app .dashboard-page .dashboard-bento-activity-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .la-pluma-app .dashboard-page .dashboard-bento-activity-meta { display: none; }
   }
 
   /* On portrait desktops let the flow span the full row. Use the height

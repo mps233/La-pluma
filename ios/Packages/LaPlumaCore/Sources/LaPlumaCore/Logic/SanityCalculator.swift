@@ -101,8 +101,56 @@ public enum SanityCalculator {
     }
 }
 
+public enum ActivityCardTone: String, Sendable, Equatable {
+    case active
+    case urgent
+    case completed
+    case stale
+    case idle
+}
+
 public enum DashboardFormatter {
     private static let dayMs: Double = 24 * 60 * 60 * 1000
+
+    public static func activityTone(_ activity: ActivityData, now: Date = Date()) -> ActivityCardTone {
+        guard activity.isAvailable else { return .idle }
+        if activity.completion?.complete == true { return .completed }
+        if activity.status == "stale" { return .stale }
+        if let endMs = activity.endTime, endMs.isFinite {
+            let rem = endMs - now.timeIntervalSince1970 * 1000
+            if rem <= 0 { return .stale }
+            if rem < dayMs { return .urgent }
+        }
+        return .active
+    }
+
+    public static func formatActivityCompactBadge(_ activity: ActivityData, now: Date = Date()) -> String {
+        if activity.status == "unavailable" { return "暂不可用" }
+        if !activity.isAvailable { return activity.status == "none" ? "休整期" : "等待数据" }
+        let nowMs = now.timeIntervalSince1970 * 1000
+        if let endMs = activity.endTime, endMs.isFinite {
+            let rem = endMs - nowMs
+            if rem <= 0 { return "已结束" }
+            if rem < dayMs { return "不足 1 天" }
+            return "剩余 \(Int(ceil(rem / dayMs))) 天"
+        }
+        if let comp = activity.completion, comp.known == true, let total = comp.totalStages, total > 0 {
+            let done = Swift.min(Swift.max(comp.complete == true ? total : (comp.completedStages?.count ?? 0), 0), total)
+            return "已通关 \(done)/\(total) 关"
+        }
+        return "活动进行中"
+    }
+
+    public static func formatActivityEndDate(_ activity: ActivityData, now: Date = Date()) -> String? {
+        guard activity.isAvailable, let endMs = activity.endTime, endMs.isFinite else { return nil }
+        let nowMs = now.timeIntervalSince1970 * 1000
+        guard endMs > nowMs else { return nil }
+        let date = Date(timeIntervalSince1970: endMs / 1000)
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.month, .day], from: date)
+        guard let m = comps.month, let d = comps.day else { return nil }
+        return "至 \(m)/\(d)"
+    }
 
     public static func formatActivitySubtitle(_ activity: ActivityData, now: Date = Date()) -> String {
         if activity.status == "unavailable" { return "活动暂不可用" }

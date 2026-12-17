@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Bot, CalendarDays, CheckCircle2, ChevronRight, FlaskConical, PackageOpen, Play, RefreshCw, ServerOff, Sparkles, Swords, Target, WifiOff } from '@/icons'
+import { Activity, Bot, CheckCircle2, ChevronRight, Compass, FlaskConical, PackageOpen, Play, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
 import { getItemIconUrl, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
@@ -21,7 +21,7 @@ import { useDashboardFlowLayout } from '../hooks/useDashboardFlowLayout'
 import { SanityHeroDial, SanityLiquidBackdrop } from './DashboardSanityHero'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
-import { formatActivitySubtitle } from '../utils/activitySummary'
+import { formatActivityCompactBadge, formatActivityEndDate, formatActivitySubtitle, getActivityCardTone } from '../utils/activitySummary'
 import { keepNumberWithUnit } from '../utils/typography'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
@@ -531,6 +531,16 @@ export default function Dashboard() {
     percent: (stageProg.completed / stageProg.total) * 100, value: stageProg.completed < stageProg.total ? `${stageProg.completed}/${stageProg.total}` : undefined,
   } : undefined)
 
+  const activityTone = getActivityCardTone(activitySummary)
+  const activityBadgeText = keepNumberWithUnit(formatActivityCompactBadge(activitySummary))
+  const activityEndDate = activitySummary.available ? formatActivityEndDate(activitySummary.endTime) : null
+  const activityCleanCode = activitySummary.available && activitySummary.code && /^[A-Z0-9-]{1,6}$/i.test(activitySummary.code.trim())
+    ? activitySummary.code.trim().toUpperCase()
+    : null
+  const activityMetaTag = activitySummary.status === 'stale'
+    ? '待刷新'
+    : (activityEndDate ?? activityCleanCode)
+
   const activityMetric = {
     label: '当前活动',
     value: activitySummary.available ? (activitySummary.name || activitySummary.code || '进行中') : '暂无活动',
@@ -694,29 +704,40 @@ export default function Dashboard() {
 
                     <div className="dashboard-bento-bottom-row">
                       <SpringReflow className="dashboard-flow-metric min-w-0 h-full" data-flow-metric="activity" layoutDependency={reflowKey}>
-                        <Card smoothCorners padding="none" className="dashboard-bento-tile dashboard-bento-activity-tile h-full">
+                        <Card smoothCorners padding="none" className={`dashboard-bento-tile dashboard-bento-activity-tile is-${activityTone} h-full`}>
+                          <div className="dashboard-bento-activity-watermark" aria-hidden="true">
+                            {activityTone === 'completed' ? (
+                              <ShieldCheck className="h-full w-full" />
+                            ) : activityTone === 'idle' ? (
+                              <Compass className="h-full w-full" />
+                            ) : (
+                              <Target className="h-full w-full" />
+                            )}
+                          </div>
                           <div className="dashboard-bento-tile-inner">
+                            <span className="sr-only">{activityMetric.label}</span>
                             <div className="dashboard-bento-tile-head">
-                              <span className="inline-flex shrink-0 items-center gap-1.5">
-                                <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent-strong)]" strokeWidth={1.9} aria-hidden="true" />
-                                <span className="dashboard-bento-activity-label whitespace-nowrap text-xs font-medium text-secondary">{activityMetric.label}</span>
-                              </span>
-                              <TruncatedText
-                                as="span"
-                                className="dashboard-bento-tile-meta min-w-0 truncate tabular-nums"
-                                tooltip={activityMetric.sub}
+                              <span
+                                className={`dashboard-bento-activity-pill is-${activityTone}`}
+                                title={activityMetric.sub}
                               >
-                                {!activitySummary.available && activitySummary.status === 'none' ? '休整期' : activityMetric.sub}
-                              </TruncatedText>
+                                <span className="dashboard-bento-activity-dot" aria-hidden="true" />
+                                <span className="truncate tabular-nums">{activityBadgeText}</span>
+                              </span>
+                              {activityMetaTag && (
+                                <span className="dashboard-bento-activity-meta shrink-0 tabular-nums">
+                                  {activityMetaTag}
+                                </span>
+                              )}
                             </div>
 
                             <div className="dashboard-bento-activity-body">
-                              <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-tertiary'}`} tooltip={activityMetric.value}>
+                              <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-secondary'}`} tooltip={activityMetric.value}>
                                 {activityMetric.value}
                               </TruncatedText>
-                              {activityMetric.progress && (
+                              {activityMetric.progress ? (
                                 <div
-                                  className="dashboard-bento-activity-edge"
+                                  className={`dashboard-bento-activity-edge is-${activityTone}`}
                                   role="progressbar"
                                   aria-label={activityMetric.progress.label}
                                   aria-valuemin={0}
@@ -726,10 +747,16 @@ export default function Dashboard() {
                                 >
                                   <div
                                     className="dashboard-bento-activity-edge-fill"
-                                    style={{ width: `${Math.max(0, Math.min(100, activityMetric.progress.percent)).toFixed(1)}%` }}
-                                  />
+                                    style={{ width: `${Math.max(4, Math.min(100, activityMetric.progress.percent)).toFixed(1)}%` }}
+                                  >
+                                    <span className="dashboard-bento-activity-edge-spark" aria-hidden="true" />
+                                  </div>
                                 </div>
-                              )}
+                              ) : !activitySummary.available ? (
+                                <div className="dashboard-bento-activity-subcopy">
+                                  {activitySummary.status === 'unavailable' ? '请检查活动数据或网络' : '长草期可刷取常规材料'}
+                                </div>
+                              ) : null}
                             </div>
 
                             <div className="dashboard-bento-tile-foot">
@@ -743,7 +770,7 @@ export default function Dashboard() {
                                   disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
                                   aria-busy={activityPreflightLoading || undefined}
                                   data-status-key={activityPreflightLoading ? 'running' : 'ready'}
-                                  className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button w-full justify-center whitespace-nowrap bg-[var(--app-surface-muted)] text-[var(--app-text)] ${activityCompleted ? 'is-completed' : ''}`}
+                                  className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button is-${activityTone} w-full justify-center whitespace-nowrap ${activityCompleted ? 'is-completed' : ''}`}
                                   title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
                                   aria-label={activityCompleted ? '重新执行当前活动' : '打当前活动'}
                                   iconPosition="start"
@@ -754,7 +781,17 @@ export default function Dashboard() {
                                   ) : activityCompleted ? (<><span className="dashboard-flow-activity-completed-label">活动已通关</span><span className="dashboard-flow-activity-run-label">打当前活动</span></>) : '打当前活动'}
                                 </GlassButton>
                               ) : (
-                                <span className="dashboard-bento-activity-idle">等待新活动</span>
+                                <GlassButton
+                                  onClick={() => setActiveTab('combat')}
+                                  size="md"
+                                  material="tinted"
+                                  style={{ height: isNarrowViewport ? 36 : 38 }}
+                                  className="lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button is-idle w-full justify-center whitespace-nowrap"
+                                  iconPosition="start"
+                                  icon={<Swords className="h-3.5 w-3.5" strokeWidth={2} />}
+                                >
+                                  前往作业
+                                </GlassButton>
                               )}
                             </div>
                           </div>
