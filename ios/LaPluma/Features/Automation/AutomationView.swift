@@ -375,12 +375,12 @@ struct AutomationView: View {
         )
     }
 
-    // MARK: - 2. Native iOS Sheet Drawer Parameter Editor
+    // MARK: - 2. Native iOS Sheet Drawer Parameter Editor (Official SwiftUI Form)
 
     private func sheetDetents(for commandID: String) -> Set<PresentationDetent> {
         switch commandID.lowercased() {
         case "fight", "infrast", "mall":
-            return [.fraction(0.72), .large]
+            return [.fraction(0.76), .large]
         default:
             return [.medium, .large]
         }
@@ -392,71 +392,53 @@ struct AutomationView: View {
             let task = taskFlow[index]
             let stepIcon = taskIconName(for: task.resolvedCommandID)
             NavigationStack {
-                ScrollView {
-                    VStack(spacing: 14) {
-                        // Drawer Step Summary & Enable Toggle
-                        LaPlumaCard(cornerRadius: 18, padding: 14) {
-                            HStack(spacing: 12) {
+                Form {
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { taskFlow.indices.contains(index) ? taskFlow[index].enabled : false },
+                            set: { newVal in
+                                guard taskFlow.indices.contains(index) else { return }
+                                taskFlow[index].enabled = newVal
+                                isDirty = true
+                            }
+                        )) {
+                            HStack(spacing: 10) {
                                 LaPlumaGlyphView(stepIcon, size: stepIcon.hasPrefix("prts-") ? 18 : 15, weight: .semibold)
                                     .foregroundStyle(Color.accentColor)
-                                    .frame(width: 34, height: 34)
-                                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-
+                                    .frame(width: 28, height: 28)
+                                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(task.displayName)
-                                            .font(.system(size: 15, weight: .bold))
-                                        LaPlumaBadge(text: String(format: "#%02d", index + 1), tint: .accentColor)
-                                    }
-                                    Text(task.enabled ? "已纳入每日自动流程" : "当前已暂停，执行时跳过")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                Spacer(minLength: 6)
-
-                                Toggle("", isOn: Binding(
-                                    get: { taskFlow.indices.contains(index) ? taskFlow[index].enabled : false },
-                                    set: { newVal in
-                                        guard taskFlow.indices.contains(index) else { return }
-                                        taskFlow[index].enabled = newVal
-                                        isDirty = true
-                                    }
-                                ))
-                                .labelsHidden()
-                                .tint(Color.accentColor)
-                            }
-                        }
-
-                        // Step Parameters Card
-                        LaPlumaCard(cornerRadius: 18, padding: 14) {
-                            VStack(alignment: .leading, spacing: 14) {
-                                switch task.resolvedCommandID {
-                                case "fight":
-                                    fightParamsEditor(index: index)
-                                case "infrast":
-                                    infrastParamsEditor(index: index)
-                                case "recruit":
-                                    recruitParamsEditor(index: index)
-                                case "mall":
-                                    mallParamsEditor(index: index)
-                                case "startup":
-                                    startupParamsEditor(index: index)
-                                case "award":
-                                    awardParamsEditor(index: index)
-                                case "closedown":
-                                    closedownParamsEditor(index: index)
-                                default:
-                                    Text("此步骤的进阶参数已完整保留。")
+                                    Text("启用「\(task.displayName)」")
+                                        .font(.body.weight(.medium))
+                                    Text(task.enabled ? "第 \(index + 1) 步 · 已纳入每日自动流程" : "当前已暂停，执行时跳过")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
+
+                    switch task.resolvedCommandID {
+                    case "fight":
+                        fightParamsFormSections(index: index)
+                    case "infrast":
+                        infrastParamsFormSections(index: index)
+                    case "recruit":
+                        recruitParamsFormSections(index: index)
+                    case "mall":
+                        mallParamsFormSections(index: index)
+                    case "startup":
+                        startupParamsFormSections(index: index)
+                    case "award":
+                        awardParamsFormSections(index: index)
+                    case "closedown":
+                        closedownParamsFormSections(index: index)
+                    default:
+                        Section {
+                            Text("此步骤的进阶参数已完整保留。")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .navigationTitle(task.displayName)
                 .navigationBarTitleDisplayMode(.inline)
@@ -478,7 +460,6 @@ struct AutomationView: View {
                                 }
                             }
                             .fontWeight(.semibold)
-                            .tint(Color.accentColor)
                             .disabled(isSaving)
                         } else {
                             Button("完成") {
@@ -488,10 +469,8 @@ struct AutomationView: View {
                     }
                 }
             }
-            .environment(\.laPlumaSurfaceStyle, .sheet)
             .presentationDetents(sheetDetents(for: task.resolvedCommandID))
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(28)
         }
     }
 
@@ -631,7 +610,7 @@ struct AutomationView: View {
     }
 
     @ViewBuilder
-    private func fightParamsEditor(index: Int) -> some View {
+    private func fightParamsFormSections(index: Int) -> some View {
         let stages = fightStages(at: index)
         let validCount = stages.filter { !$0.stage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
         let smartStages = stages.filter(\.smart)
@@ -673,6 +652,16 @@ struct AutomationView: View {
             if (taskFlow[index].params["expiringMedicine"]?.intValue ?? 0) > 0 { return "bottles" }
             return "days"
         }()
+        let expiryUnitBinding = Binding<String>(
+            get: { expiryUnit },
+            set: { uVal in
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["expiryUnit"] = .string(uVal)
+                let resetKey = uVal == "bottles" ? "medicineExpireDays" : "expiringMedicine"
+                taskFlow[index].params[resetKey] = .number(0)
+                isDirty = true
+            }
+        )
         let activeExpiryKey = expiryUnit == "bottles" ? "expiringMedicine" : "medicineExpireDays"
         let expiryBinding = Binding<Int>(
             get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[activeExpiryKey]?.intValue ?? 0) : 0 },
@@ -682,20 +671,27 @@ struct AutomationView: View {
                 isDirty = true
             }
         )
-        let currentSeries = taskFlow.indices.contains(index) ? (taskFlow[index].params["series"]?.stringValue ?? "0") : "0"
+        let seriesBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["series"]?.stringValue ?? "0") : "0" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["series"] = .string($0)
+                isDirty = true
+            }
+        )
         let seriesOptions: [(String, String)] = [
             ("-1", "禁用"),
             ("0", "自动"),
-            ("1", "1次"),
-            ("2", "2次"),
-            ("3", "3次"),
-            ("4", "4次"),
-            ("5", "5次"),
-            ("6", "6次"),
-            ("7", "7次"),
-            ("8", "8次"),
-            ("9", "9次"),
-            ("10", "10次"),
+            ("1", "1 次"),
+            ("2", "2 次"),
+            ("3", "3 次"),
+            ("4", "4 次"),
+            ("5", "5 次"),
+            ("6", "6 次"),
+            ("7", "7 次"),
+            ("8", "8 次"),
+            ("9", "9 次"),
+            ("10", "10 次"),
         ]
         let penguinIdBinding = Binding<String>(
             get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["penguin_id"]?.stringValue ?? "") : "" },
@@ -714,279 +710,159 @@ struct AutomationView: View {
             }
         )
 
-        VStack(alignment: .leading, spacing: 14) {
-            // 1. Multi-Stage Queue (matching Web AutomationTasks)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("关卡计划")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(validCount > 0 ? "\(validCount) 个关卡 · 按顺序执行" : "尚未配置")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(spacing: 7) {
-                    ForEach(Array(stages.enumerated()), id: \.offset) { stageIdx, entry in
-                        fightStageRow(taskIndex: index, stageIndex: stageIdx, total: stages.count, entry: entry)
-                    }
-                }
-
-                // Add Stage Button
-                Button {
-                    var next = stages
-                    next.append(FightStageEntry(stage: "", times: "", pinned: false, smart: false, trainingOperators: [], extra: [:]))
-                    writeFightStages(next, at: index)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("添加关卡")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                // Quick-Insert Stage Chips (Open Today + Annihilation + 1-7)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        let openCodes = appState.snapshot.openStages.map(\.stage)
-                        let quickList = openCodes + ["Annihilation", "1-7", "CE-6", "LS-6", "AP-5"]
-                        let unique = Array(NSOrderedSet(array: quickList).compactMap { $0 as? String }.prefix(8))
-                        ForEach(unique, id: \.self) { st in
-                            Button {
-                                appendOrFillFightStage(st, at: index)
-                            } label: {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .opacity(0.65)
-                                    Text(st == "Annihilation" ? "剿灭" : st)
-                                }
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, 9.5)
-                                .padding(.vertical, 5)
-                                .background(LaPlumaPalette.sheetChipFill(colorScheme), in: Capsule())
-                                .foregroundStyle(.primary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                // Smart Training Stages Bar (1:1 with Web)
-                HStack(spacing: 10) {
-                    LaPlumaGlyphView(.training, size: 17)
-                        .foregroundStyle(hasSmart ? Color.accentColor : .secondary)
-                        .frame(width: 30, height: 30)
-                        .background(
-                            (hasSmart ? Color.accentColor.opacity(colorScheme == .dark ? 0.2 : 0.14) : LaPlumaPalette.sheetChipFill(colorScheme)),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        )
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        Text("智能养成关卡")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(smartDesc)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Button {
-                        hapticTrigger.toggle()
-                        Task { await toggleSmartTrainingStages(at: index) }
-                    } label: {
-                        HStack(spacing: 4) {
-                            if isLoadingSmartStages {
-                                ProgressView().scaleEffect(0.7)
-                            } else {
-                                Image(systemName: hasSmart ? "minus.circle" : "plus.circle")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            Text(hasSmart ? "移除" : "加入")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(hasSmart ? .red : Color.accentColor)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            (hasSmart ? Color.red.opacity(0.14) : Color.accentColor.opacity(0.14)),
-                            in: Capsule()
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isLoadingSmartStages)
-                }
-                .padding(10)
-                .background(
-                    LaPlumaPalette.cardMutedFill(colorScheme, style: .sheet),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(
-                            hasSmart ? Color.accentColor.opacity(0.32) : LaPlumaPalette.cardBorder(colorScheme, style: .sheet),
-                            lineWidth: 1
-                        )
-                )
-
-                Text("HD-数字代表活动关；主线可加 -NORMAL/-HARD；次数留空为刷完理智")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
+        // 1. Multi-Stage Queue Section
+        Section {
+            ForEach(Array(stages.enumerated()), id: \.offset) { stageIdx, entry in
+                fightStageFormRow(taskIndex: index, stageIndex: stageIdx, total: stages.count, entry: entry)
+            }
+            .onMove { source, destination in
+                var list = fightStages(at: index)
+                list.move(fromOffsets: source, toOffset: destination)
+                writeFightStages(list, at: index)
             }
 
-            Rectangle()
-                .fill(LaPlumaPalette.divider(colorScheme))
-                .frame(height: 1)
-
-            // 2. Series Mode (Horizontal Scrollable Chips: 禁用 / 自动 / 1次..10次)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("代理连战模式")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("7–10 次需新资源")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(seriesOptions, id: \.0) { val, title in
-                            let active = currentSeries == val
-                            Button(title) {
-                                guard taskFlow.indices.contains(index) else { return }
-                                taskFlow[index].params["series"] = .string(val)
-                                isDirty = true
-                            }
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .foregroundStyle(active ? .white : .secondary)
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-
-            // 3. Drops Target
-            LaPlumaTextField(
-                label: "掉落目标（可选，物品ID=数量，逗号分隔）",
-                placeholder: "如 30011=10,30062=5",
-                text: dropsBinding
-            )
-
-            // 4. Medicine / Expiring Medicine / Stone
-            LaPlumaPillStepper(title: "使用理智药上限", value: medBinding, range: 0...99)
-
-            // Expiring Medicine Row (days / bottles toggle + stepper)
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("临期理智药")
-                        .font(.system(size: 13.5, weight: .medium))
-                    Text(expiryUnit == "days" ? "按过期天数限用（0 关闭）" : "按瓶数限用（0 关闭）")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                HStack(spacing: 2) {
-                    ForEach([("days", "天"), ("bottles", "瓶")], id: \.0) { uVal, uLabel in
-                        let active = expiryUnit == uVal
-                        Button(uLabel) {
-                            guard taskFlow.indices.contains(index) else { return }
-                            taskFlow[index].params["expiryUnit"] = .string(uVal)
-                            let resetKey = uVal == "bottles" ? "medicineExpireDays" : "expiringMedicine"
-                            taskFlow[index].params[resetKey] = .number(0)
-                            isDirty = true
-                        }
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(active ? Color.accentColor : Color.clear, in: Capsule())
-                        .foregroundStyle(active ? .white : .secondary)
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(2)
-                .background(LaPlumaPalette.cardMutedFill(colorScheme, style: .sheet), in: Capsule())
-                .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: .sheet), lineWidth: 1))
-
-                HStack(spacing: 0) {
-                    Button {
-                        if expiryBinding.wrappedValue > 0 { expiryBinding.wrappedValue -= 1 }
-                    } label: {
-                        Image(systemName: "minus")
-                            .font(.system(size: 11, weight: .bold))
-                            .frame(width: 28, height: 30)
-                    }
-                    .disabled(expiryBinding.wrappedValue <= 0)
-
-                    Text("\(expiryBinding.wrappedValue)")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .frame(minWidth: 26)
-
-                    Button {
-                        if expiryBinding.wrappedValue < 99 { expiryBinding.wrappedValue += 1 }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .bold))
-                            .frame(width: 28, height: 30)
-                    }
-                    .disabled(expiryBinding.wrappedValue >= 99)
-                }
-                .foregroundStyle(.primary)
-                .background(LaPlumaPalette.cardMutedFill(colorScheme, style: .sheet), in: Capsule())
-                .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: .sheet), lineWidth: 1))
-                .buttonStyle(.plain)
-            }
-
-            LaPlumaPillStepper(title: "使用源石上限", value: stoneBinding, range: 0...20)
-
-            // 5. Advanced Fight Options
-            DisclosureGroup(isExpanded: $showAdvancedFight) {
-                VStack(alignment: .leading, spacing: 10) {
-                    LaPlumaToggleRow(
-                        title: "省理智模式（DrGrandet）",
-                        subtitle: "代理失误时不浪费理智，等待恢复再战",
-                        isOn: boolParamBinding(index: index, key: "DrGrandet", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "汇报掉落至企鹅物流",
-                        isOn: boolParamBinding(index: index, key: "report_to_penguin", default: false)
-                    )
-                    if taskFlow.indices.contains(index), taskFlow[index].params["report_to_penguin"]?.boolValue == true {
-                        LaPlumaTextField(label: "企鹅物流 ID（可选）", placeholder: "留空匿名汇报", text: penguinIdBinding)
-                    }
-                    LaPlumaToggleRow(
-                        title: "汇报掉落至一图流",
-                        isOn: boolParamBinding(index: index, key: "report_to_yituliu", default: false)
-                    )
-                    if taskFlow.indices.contains(index), taskFlow[index].params["report_to_yituliu"]?.boolValue == true {
-                        LaPlumaTextField(label: "一图流 ID（可选）", placeholder: "留空匿名汇报", text: yituliuIdBinding)
-                    }
-                }
-                .padding(.top, 10)
+            Button {
+                var next = stages
+                next.append(FightStageEntry(stage: "", times: "", pinned: false, smart: false, trainingOperators: [], extra: [:]))
+                writeFightStages(next, at: index)
             } label: {
-                Text("高级作战与掉落汇报选项")
-                    .font(.system(size: 12.5, weight: .semibold))
+                Label("添加空白关卡", systemImage: "plus.circle.fill")
+            }
+
+            Menu {
+                let openList = appState.snapshot.openStages
+                if !openList.isEmpty {
+                    Section("今日开放") {
+                        ForEach(openList, id: \.stage) { st in
+                            Button("\(st.stage) · \(st.name)") {
+                                appendOrFillFightStage(st.stage, at: index)
+                            }
+                        }
+                    }
+                }
+                Section("常用关卡") {
+                    ForEach(fightStagePresets, id: \.code) { preset in
+                        Button("\(preset.code) · \(preset.label)") {
+                            appendOrFillFightStage(preset.code, at: index)
+                        }
+                    }
+                }
+            } label: {
+                Label("从今日开放 / 常用关卡添加", systemImage: "list.bullet.rectangle.portrait")
+            }
+        } header: {
+            HStack {
+                Text("关卡计划")
+                Spacer()
+                Text(validCount > 0 ? "\(validCount) 个关卡" : "尚未配置")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .tint(Color.accentColor)
+        } footer: {
+            Text("左滑可删除、右滑可置顶；HD-数字代表活动关，次数留空为刷完理智。")
+        }
+
+        // 2. Smart Training Integration Section
+        Section {
+            HStack(spacing: 10) {
+                LaPlumaGlyphView(.training, size: 17)
+                    .foregroundStyle(hasSmart ? Color.accentColor : .secondary)
+                    .frame(width: 26, height: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("智能养成关卡")
+                        .font(.body)
+                    Text(smartDesc)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button(role: hasSmart ? .destructive : nil) {
+                    hapticTrigger.toggle()
+                    Task { await toggleSmartTrainingStages(at: index) }
+                } label: {
+                    if isLoadingSmartStages {
+                        ProgressView()
+                    } else {
+                        Text(hasSmart ? "移除" : "加入")
+                            .fontWeight(.medium)
+                    }
+                }
+                .disabled(isLoadingSmartStages)
+            }
+        }
+
+        // 3. Combat Parameters Section
+        Section("作战参数") {
+            Picker("代理连战模式", selection: seriesBinding) {
+                ForEach(seriesOptions, id: \.0) { val, title in
+                    Text(title).tag(val)
+                }
+            }
+
+            LabeledContent("掉落目标") {
+                TextField("如 30011=10,30062=5", text: dropsBinding)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        }
+
+        // 4. Sanity Consumption Section
+        Section {
+            Stepper(value: medBinding, in: 0...99) {
+                LabeledContent("使用理智药上限", value: medBinding.wrappedValue == 0 ? "不使用" : "\(medBinding.wrappedValue) 瓶")
+                    .monospacedDigit()
+            }
+
+            Picker("临期药计量方式", selection: expiryUnitBinding) {
+                Text("按过期天数").tag("days")
+                Text("按瓶数").tag("bottles")
+            }
+
+            Stepper(value: expiryBinding, in: 0...99) {
+                let unitStr = expiryUnit == "bottles" ? "瓶" : "天"
+                LabeledContent("临期理智药", value: expiryBinding.wrappedValue == 0 ? "不启用" : "\(expiryBinding.wrappedValue) \(unitStr)")
+                    .monospacedDigit()
+            }
+
+            Stepper(value: stoneBinding, in: 0...20) {
+                LabeledContent("使用源石上限", value: stoneBinding.wrappedValue == 0 ? "不使用" : "\(stoneBinding.wrappedValue) 颗")
+                    .monospacedDigit()
+            }
+        } header: {
+            Text("理智药与源石")
+        }
+
+        // 5. Advanced Fight Options Section
+        Section("高级选项") {
+            DisclosureGroup("省理智与掉落汇报", isExpanded: $showAdvancedFight) {
+                Toggle("省理智模式（DrGrandet）", isOn: boolParamBinding(index: index, key: "DrGrandet", default: false))
+
+                Toggle("汇报掉落至企鹅物流", isOn: boolParamBinding(index: index, key: "report_to_penguin", default: false))
+                if taskFlow.indices.contains(index), taskFlow[index].params["report_to_penguin"]?.boolValue == true {
+                    LabeledContent("企鹅物流 ID") {
+                        TextField("留空匿名", text: penguinIdBinding)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+
+                Toggle("汇报掉落至一图流", isOn: boolParamBinding(index: index, key: "report_to_yituliu", default: false))
+                if taskFlow.indices.contains(index), taskFlow[index].params["report_to_yituliu"]?.boolValue == true {
+                    LabeledContent("一图流 ID") {
+                        TextField("留空匿名", text: yituliuIdBinding)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+            }
         }
     }
 
-    private func fightStageRow(taskIndex: Int, stageIndex: Int, total: Int, entry: FightStageEntry) -> some View {
+    private func fightStageFormRow(taskIndex: Int, stageIndex: Int, total: Int, entry: FightStageEntry) -> some View {
         let nameBinding = Binding<String>(
             get: {
                 let list = fightStages(at: taskIndex)
@@ -1012,160 +888,156 @@ struct AutomationView: View {
             }
         )
 
-        return HStack(spacing: 6) {
-            // Pin / Smart Badge
+        return HStack(spacing: 8) {
             if entry.smart {
                 LaPlumaGlyphView(.training, size: 15)
                     .foregroundStyle(Color.accentColor)
-                    .frame(width: 30, height: 36)
-                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(width: 20)
+            } else if entry.pinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .frame(width: 20)
             } else {
+                Text("\(stageIndex + 1)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+            }
+
+            TextField("1-7 或 HD-7", text: nameBinding)
+                .font(.body.weight(.medium))
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .disabled(entry.smart)
+
+            if !entry.smart {
+                Menu {
+                    let openList = appState.snapshot.openStages
+                    if !openList.isEmpty {
+                        Section("今日开放") {
+                            ForEach(openList, id: \.stage) { st in
+                                Button("\(st.stage) · \(st.name)") {
+                                    nameBinding.wrappedValue = st.stage
+                                }
+                            }
+                        }
+                    }
+                    Section("常用关卡") {
+                        ForEach(fightStagePresets, id: \.code) { preset in
+                            Button("\(preset.code) · \(preset.label)") {
+                                nameBinding.wrappedValue = preset.code
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+            }
+
+            Divider()
+                .frame(height: 18)
+
+            HStack(spacing: 2) {
+                TextField("无限", text: timesBinding)
+                    .font(.callout)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .keyboardType(.numberPad)
+                    .frame(width: 44)
+                    .disabled(entry.smart)
+                Text("次")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if !entry.smart && total > 1 {
+                Button(role: .destructive) {
+                    var list = fightStages(at: taskIndex)
+                    guard list.indices.contains(stageIndex) else { return }
+                    list.remove(at: stageIndex)
+                    writeFightStages(list, at: taskIndex)
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+        }
+        .swipeActions(edge: .leading) {
+            if !entry.smart {
                 Button {
                     var list = fightStages(at: taskIndex)
                     guard list.indices.contains(stageIndex) else { return }
                     list[stageIndex].pinned.toggle()
                     writeFightStages(list, at: taskIndex)
                 } label: {
-                    Image(systemName: entry.pinned ? "pin.fill" : "pin")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(entry.pinned ? Color.accentColor : .secondary)
-                        .frame(width: 30, height: 36)
-                        .background(
-                            entry.pinned ? Color.accentColor.opacity(colorScheme == .dark ? 0.2 : 0.14) : LaPlumaPalette.sheetChipFill(colorScheme),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
+                    Label(entry.pinned ? "取消置顶" : "置顶", systemImage: entry.pinned ? "pin.slash" : "pin")
                 }
-                .buttonStyle(.plain)
+                .tint(.orange)
             }
-
-            // Stage Name Input + Quick Preset Picker Menu
-            HStack(spacing: 4) {
-                TextField("1-7 或 HD-7", text: nameBinding)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .disabled(entry.smart)
-
-                if !entry.smart {
-                    Menu {
-                        let openList = appState.snapshot.openStages
-                        if !openList.isEmpty {
-                            Section("今日开放") {
-                                ForEach(openList, id: \.stage) { st in
-                                    Button("\(st.stage) · \(st.name)") {
-                                        nameBinding.wrappedValue = st.stage
-                                    }
-                                }
-                            }
-                        }
-                        Section("常用关卡") {
-                            ForEach(fightStagePresets, id: \.code) { preset in
-                                Button("\(preset.code) · \(preset.label)") {
-                                    nameBinding.wrappedValue = preset.code
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 22, height: 26)
-                    }
-                }
-            }
-            .padding(.leading, 10)
-            .padding(.trailing, 6)
-            .frame(height: 36)
-            .background(
-                LaPlumaPalette.cardMutedFill(colorScheme, style: .sheet),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        entry.smart ? Color.accentColor.opacity(0.28) : LaPlumaPalette.cardBorder(colorScheme, style: .sheet),
-                        lineWidth: 1
-                    )
-            )
-
-            // Times Input
-            HStack(spacing: 2) {
-                TextField("无限", text: timesBinding)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .multilineTextAlignment(.center)
-                    .keyboardType(.numberPad)
-                    .disabled(entry.smart)
-                Text("次")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 7)
-            .frame(width: 68, height: 36)
-            .background(
-                LaPlumaPalette.cardMutedFill(colorScheme, style: .sheet),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme, style: .sheet), lineWidth: 1)
-            )
-
-            // Row Actions (Move Up / Move Down / Delete)
+        }
+        .contextMenu {
             if !entry.smart {
-                Menu {
+                Button {
+                    var list = fightStages(at: taskIndex)
+                    guard list.indices.contains(stageIndex) else { return }
+                    list[stageIndex].pinned.toggle()
+                    writeFightStages(list, at: taskIndex)
+                } label: {
+                    Label(entry.pinned ? "取消置顶" : "置顶关卡", systemImage: entry.pinned ? "pin.slash" : "pin")
+                }
+
+                if stageIndex > 0 {
                     Button {
                         var list = fightStages(at: taskIndex)
-                        guard stageIndex > 0, list.indices.contains(stageIndex) else { return }
                         let item = list.remove(at: stageIndex)
                         list.insert(item, at: stageIndex - 1)
                         writeFightStages(list, at: taskIndex)
                     } label: {
                         Label("上移关卡", systemImage: "arrow.up")
                     }
-                    .disabled(stageIndex == 0)
+                }
 
+                if stageIndex < total - 1 {
                     Button {
                         var list = fightStages(at: taskIndex)
-                        guard stageIndex < list.count - 1, list.indices.contains(stageIndex) else { return }
                         let item = list.remove(at: stageIndex)
                         list.insert(item, at: stageIndex + 1)
                         writeFightStages(list, at: taskIndex)
                     } label: {
                         Label("下移关卡", systemImage: "arrow.down")
                     }
-                    .disabled(stageIndex >= total - 1)
+                }
 
-                    if total > 1 {
-                        Divider()
-                        Button(role: .destructive) {
-                            var list = fightStages(at: taskIndex)
-                            guard list.indices.contains(stageIndex) else { return }
-                            list.remove(at: stageIndex)
-                            writeFightStages(list, at: taskIndex)
-                        } label: {
-                            Label("删除此关卡", systemImage: "trash")
-                        }
+                if total > 1 {
+                    Divider()
+                    Button(role: .destructive) {
+                        var list = fightStages(at: taskIndex)
+                        list.remove(at: stageIndex)
+                        writeFightStages(list, at: taskIndex)
+                    } label: {
+                        Label("删除此关卡", systemImage: "trash")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 36)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func infrastParamsEditor(index: Int) -> some View {
-        let modeOptions: [(String, String)] = [
-            ("0", "默认换班"),
-            ("10000", "自定义排班"),
-            ("20000", "一键轮换"),
-        ]
-        let currentMode = taskFlow[index].params["mode"]?.stringValue ?? "0"
-        let isCustomMode = (currentMode == "10000")
+    private func infrastParamsFormSections(index: Int) -> some View {
+        let modeBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["mode"]?.stringValue ?? "0") : "0" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["mode"] = .string($0)
+                isDirty = true
+            }
+        )
+        let isCustomMode = (modeBinding.wrappedValue == "10000")
 
         let droneOptions: [(String, String)] = [
             ("_NotUse", "不使用"),
@@ -1176,17 +1048,25 @@ struct AutomationView: View {
             ("OriginStone", "源石碎片"),
             ("Chip", "芯片"),
         ]
-        let currentDrone = taskFlow[index].params["drones"]?.stringValue ?? "_NotUse"
+        let droneBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["drones"]?.stringValue ?? "_NotUse") : "_NotUse" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["drones"] = .string($0)
+                isDirty = true
+            }
+        )
 
         let currentFacilities = Set(
-            taskFlow[index].params["facility"]?.stringArrayValue
+            (taskFlow.indices.contains(index) ? taskFlow[index].params["facility"]?.stringArrayValue : nil)
                 ?? ["Mfg", "Trade", "Power", "Control", "Reception", "Office", "Dorm"]
         )
 
-        let thresholdValue = taskFlow[index].params["threshold"]?.doubleValue ?? 0.3
+        let thresholdValue = taskFlow.indices.contains(index) ? (taskFlow[index].params["threshold"]?.doubleValue ?? 0.3) : 0.3
         let thresholdBinding = Binding<Double>(
             get: { max(0, min(1, thresholdValue)) },
             set: { newVal in
+                guard taskFlow.indices.contains(index) else { return }
                 let rounded = (newVal * 20).rounded() / 20
                 taskFlow[index].params["threshold"] = .string(String(format: "%.2f", rounded))
                 isDirty = true
@@ -1194,99 +1074,64 @@ struct AutomationView: View {
         )
 
         let filenameBinding = Binding<String>(
-            get: { taskFlow[index].params["filename"]?.stringValue ?? "" },
-            set: { taskFlow[index].params["filename"] = .string($0); isDirty = true }
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["filename"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["filename"] = .string($0)
+                isDirty = true
+            }
         )
 
         let planIndexBinding = Binding<Int>(
-            get: { taskFlow[index].params["plan_index"]?.intValue ?? 0 },
-            set: { taskFlow[index].params["plan_index"] = .number(Double($0)); isDirty = true }
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["plan_index"]?.intValue ?? 0) : 0 },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["plan_index"] = .number(Double($0))
+                isDirty = true
+            }
         )
 
         let fiammettaTargetsBinding = Binding<String>(
-            get: { taskFlow[index].params["fiammetta_targets"]?.stringValue ?? "" },
-            set: { taskFlow[index].params["fiammetta_targets"] = .string($0); isDirty = true }
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["fiammetta_targets"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["fiammetta_targets"] = .string($0)
+                isDirty = true
+            }
         )
 
-        VStack(alignment: .leading, spacing: 14) {
-            // Mode Picker
-            VStack(alignment: .leading, spacing: 6) {
-                Text("基建换班模式")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 6) {
-                    ForEach(modeOptions, id: \.0) { val, title in
-                        let active = currentMode == val
-                        Button(title) {
-                            taskFlow[index].params["mode"] = .string(val)
-                            isDirty = true
-                        }
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .foregroundStyle(active ? .white : .secondary)
-                        .buttonStyle(.plain)
-                    }
-                }
+        Section("换班与无人机") {
+            Picker("换班模式", selection: modeBinding) {
+                Text("默认换班").tag("0")
+                Text("自定义排班").tag("10000")
+                Text("一键轮换").tag("20000")
             }
 
             if isCustomMode {
-                LaPlumaTextField(
-                    label: "自定义排班 JSON 路径",
-                    placeholder: "schedules/base.json",
-                    text: filenameBinding
-                )
-                LaPlumaPillStepper(title: "排班方案序号（从 0 开始）", value: planIndexBinding, range: 0...16)
+                LabeledContent("排班文件") {
+                    TextField("schedules/base.json", text: filenameBinding)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                Stepper(value: planIndexBinding, in: 0...16) {
+                    LabeledContent("排班方案序号", value: "#\(planIndexBinding.wrappedValue)")
+                        .monospacedDigit()
+                }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("无人机加速目标")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(droneOptions, id: \.0) { val, title in
-                                let active = currentDrone == val
-                                Button(title) {
-                                    taskFlow[index].params["drones"] = .string(val)
-                                    isDirty = true
-                                }
-                                .font(.system(size: 12, weight: .semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(active ? Color.accentColor : LaPlumaPalette.sheetChipFill(colorScheme), in: Capsule())
-                                .foregroundStyle(active ? .white : .primary)
-                                .buttonStyle(.plain)
-                            }
-                        }
+                Picker("无人机加速目标", selection: droneBinding) {
+                    ForEach(droneOptions, id: \.0) { val, title in
+                        Text(title).tag(val)
                     }
                 }
             }
 
-            // Facilities Multi-Select Grid
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("启用设施（点击切换）")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("已选 \(currentFacilities.count) 项")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 6),
-                        GridItem(.flexible(), spacing: 6),
-                        GridItem(.flexible(), spacing: 6),
-                    ],
-                    spacing: 6
-                ) {
+            NavigationLink {
+                List {
                     ForEach(allFacilities, id: \.id) { fac in
                         let selected = currentFacilities.contains(fac.id)
                         Button {
+                            guard taskFlow.indices.contains(index) else { return }
                             var next = currentFacilities
                             if selected {
                                 next.remove(fac.id)
@@ -1297,169 +1142,174 @@ struct AutomationView: View {
                             taskFlow[index].params["facility"] = .array(ordered.map { .string($0) })
                             isDirty = true
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 11))
+                            HStack {
                                 Text(fac.label)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(Color.accentColor)
+                                }
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .background(
-                                selected ? Color.accentColor.opacity(0.20) : LaPlumaPalette.sheetChipFill(colorScheme),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(selected ? Color.accentColor.opacity(0.45) : .clear, lineWidth: 1)
-                            )
-                            .foregroundStyle(selected ? Color.accentColor : .secondary)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-            }
-
-            // Mood Threshold Slider
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("干员心情换班阈值")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(Int((thresholdBinding.wrappedValue * 100).rounded()))% (\(String(format: "%.2f", thresholdBinding.wrappedValue)))")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.accentColor)
-                }
-                Slider(value: thresholdBinding, in: 0...1, step: 0.05)
-                    .tint(Color.accentColor)
-            }
-
-            LaPlumaToggleRow(
-                title: "自动补货（贸易站 / 制造站）",
-                isOn: boolParamBinding(index: index, key: "replenish", default: false)
-            )
-            LaPlumaToggleRow(
-                title: "会客室线索交流",
-                isOn: boolParamBinding(index: index, key: "reception_clue_exchange", default: true)
-            )
-
-            // Expandable Advanced Base Options
-            DisclosureGroup(isExpanded: $showAdvancedInfrast) {
-                VStack(alignment: .leading, spacing: 10) {
-                    LaPlumaToggleRow(
-                        title: "宿舍优先未进驻干员",
-                        isOn: boolParamBinding(index: index, key: "dorm_notstationed_enabled", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "宿舍信赖优先",
-                        isOn: boolParamBinding(index: index, key: "dorm_trust_enabled", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "会客室信息板收集",
-                        isOn: boolParamBinding(index: index, key: "reception_message_board", default: true)
-                    )
-                    LaPlumaToggleRow(
-                        title: "自动向好友赠送线索",
-                        isOn: boolParamBinding(index: index, key: "reception_send_clue", default: true)
-                    )
-                    LaPlumaToggleRow(
-                        title: "训练室自动继续专精",
-                        isOn: boolParamBinding(index: index, key: "continue_training", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "启用菲亚梅塔恢复心情",
-                        isOn: boolParamBinding(index: index, key: "fiammetta_recovery_enabled", default: false)
-                    )
-                    if taskFlow[index].params["fiammetta_recovery_enabled"]?.boolValue == true {
-                        LaPlumaTextField(
-                            label: "菲亚梅塔目标干员（逗号分隔）",
-                            placeholder: "如 令,夕,阿米娅",
-                            text: fiammettaTargetsBinding
-                        )
-                    }
-                    Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
-                    Text("体系联动")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    LaPlumaToggleRow(
-                        title: "红松骑士团体系",
-                        isOn: boolParamBinding(index: index, key: "use_pinus_sylvestris", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "感知信息体系",
-                        isOn: boolParamBinding(index: index, key: "use_perception_information", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "人间烟火体系",
-                        isOn: boolParamBinding(index: index, key: "use_worldly_plight", default: false)
-                    )
-                    LaPlumaToggleRow(
-                        title: "深海猎人体系",
-                        isOn: boolParamBinding(index: index, key: "use_abyssal_hunter", default: false)
-                    )
-                }
-                .padding(.top, 10)
+                .navigationTitle("启用设施")
+                .navigationBarTitleDisplayMode(.inline)
             } label: {
-                Text("高级排班与体系联动选项")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                LabeledContent("启用设施", value: "\(currentFacilities.count)/\(allFacilities.count) 项")
             }
-            .tint(Color.accentColor)
+        }
+
+        Section("心情与基础设置") {
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent("干员心情换班阈值", value: "\(Int((thresholdBinding.wrappedValue * 100).rounded()))%")
+                    .monospacedDigit()
+                Slider(value: thresholdBinding, in: 0...1, step: 0.05)
+            }
+            Toggle("自动补货（贸易站 / 制造站）", isOn: boolParamBinding(index: index, key: "replenish", default: false))
+            Toggle("会客室线索交流", isOn: boolParamBinding(index: index, key: "reception_clue_exchange", default: true))
+        }
+
+        Section("高级排班与体系联动") {
+            DisclosureGroup("展开高级选项", isExpanded: $showAdvancedInfrast) {
+                Toggle("宿舍优先未进驻干员", isOn: boolParamBinding(index: index, key: "dorm_notstationed_enabled", default: false))
+                Toggle("宿舍信赖优先", isOn: boolParamBinding(index: index, key: "dorm_trust_enabled", default: false))
+                Toggle("会客室信息板收集", isOn: boolParamBinding(index: index, key: "reception_message_board", default: true))
+                Toggle("自动向好友赠送线索", isOn: boolParamBinding(index: index, key: "reception_send_clue", default: true))
+                Toggle("训练室自动继续专精", isOn: boolParamBinding(index: index, key: "continue_training", default: false))
+                Toggle("启用菲亚梅塔恢复心情", isOn: boolParamBinding(index: index, key: "fiammetta_recovery_enabled", default: false))
+                if taskFlow.indices.contains(index), taskFlow[index].params["fiammetta_recovery_enabled"]?.boolValue == true {
+                    LabeledContent("菲亚梅塔目标") {
+                        TextField("令,夕,阿米娅", text: fiammettaTargetsBinding)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                Toggle("红松骑士团体系", isOn: boolParamBinding(index: index, key: "use_pinus_sylvestris", default: false))
+                Toggle("感知信息体系", isOn: boolParamBinding(index: index, key: "use_perception_information", default: false))
+                Toggle("人间烟火体系", isOn: boolParamBinding(index: index, key: "use_worldly_plight", default: false))
+                Toggle("深海猎人体系", isOn: boolParamBinding(index: index, key: "use_abyssal_hunter", default: false))
+            }
         }
     }
 
     @ViewBuilder
-    private func recruitParamsEditor(index: Int) -> some View {
-        VStack(spacing: 12) {
-            LaPlumaToggleRow(title: "自动刷新 3 星词条", isOn: boolParamBinding(index: index, key: "refresh", default: true))
-            LaPlumaToggleRow(title: "使用加急许可", isOn: boolParamBinding(index: index, key: "expedite", default: false))
-            LaPlumaToggleRow(title: "保留支援机械词条", isOn: boolParamBinding(index: index, key: "skip_robot", default: true))
+    private func recruitParamsFormSections(index: Int) -> some View {
+        Section("公招设置") {
+            Toggle("自动刷新 3 星词条", isOn: boolParamBinding(index: index, key: "refresh", default: true))
+            Toggle("使用加急许可", isOn: boolParamBinding(index: index, key: "expedite", default: false))
+            Toggle("保留支援机械词条", isOn: boolParamBinding(index: index, key: "skip_robot", default: true))
         }
     }
 
     @ViewBuilder
-    private func mallParamsEditor(index: Int) -> some View {
+    private func mallParamsFormSections(index: Int) -> some View {
         let buyFirstBinding = Binding<String>(
-            get: { taskFlow[index].params["buy_first"]?.stringValue ?? "" },
-            set: { taskFlow[index].params["buy_first"] = .string($0); isDirty = true }
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["buy_first"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["buy_first"] = .string($0)
+                isDirty = true
+            }
         )
         let blacklistBinding = Binding<String>(
-            get: { taskFlow[index].params["blacklist"]?.stringValue ?? "" },
-            set: { taskFlow[index].params["blacklist"] = .string($0); isDirty = true }
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["blacklist"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["blacklist"] = .string($0)
+                isDirty = true
+            }
         )
-        VStack(spacing: 12) {
-            LaPlumaToggleRow(title: "访问好友基建收信用", isOn: boolParamBinding(index: index, key: "visit_friends", default: true))
-            LaPlumaToggleRow(title: "自动信用商店购物", isOn: boolParamBinding(index: index, key: "shopping", default: true))
-            LaPlumaToggleRow(title: "仅购买打折商品", isOn: boolParamBinding(index: index, key: "only_buy_discount", default: false))
-            LaPlumaToggleRow(title: "信用溢出时强制购买", isOn: boolParamBinding(index: index, key: "force_shopping_if_credit_full", default: false))
-            LaPlumaTextField(label: "优先购买（逗号分隔）", placeholder: "招聘许可,龙门币", text: buyFirstBinding)
-            LaPlumaTextField(label: "购物黑名单（逗号分隔）", placeholder: "加急许可,家具零件", text: blacklistBinding)
+        let formationBinding = Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["formation_index"]?.intValue ?? 0) : 0 },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["formation_index"] = .number(Double($0))
+                isDirty = true
+            }
+        )
+
+        Section("信用与购物") {
+            Toggle("访问好友基建收信用", isOn: boolParamBinding(index: index, key: "visit_friends", default: true))
+            Toggle("自动信用商店购物", isOn: boolParamBinding(index: index, key: "shopping", default: true))
+            Toggle("仅购买打折商品", isOn: boolParamBinding(index: index, key: "only_buy_discount", default: false))
+            Toggle("信用溢出时强制购买", isOn: boolParamBinding(index: index, key: "force_shopping_if_credit_full", default: false))
+            Toggle("信用助战（OF-1）", isOn: boolParamBinding(index: index, key: "credit_fight", default: false))
+            if taskFlow.indices.contains(index), taskFlow[index].params["credit_fight"]?.boolValue == true {
+                Picker("助战编队", selection: formationBinding) {
+                    Text("当前编队").tag(0)
+                    ForEach(1...4, id: \.self) { n in
+                        Text("编队 \(n)").tag(n)
+                    }
+                }
+            }
+        }
+
+        Section("购物清单（逗号分隔）") {
+            LabeledContent("优先购买") {
+                TextField("招聘许可,龙门币", text: buyFirstBinding)
+                    .multilineTextAlignment(.trailing)
+            }
+            LabeledContent("购物黑名单") {
+                TextField("加急许可,家具零件", text: blacklistBinding)
+                    .multilineTextAlignment(.trailing)
+            }
         }
     }
 
     @ViewBuilder
-    private func startupParamsEditor(index: Int) -> some View {
-        LaPlumaToggleRow(
-            title: "启动前自动拉起游戏客户端",
-            isOn: boolParamBinding(index: index, key: "startGameEnabled", default: true)
+    private func startupParamsFormSections(index: Int) -> some View {
+        let clientTypeBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["clientType"]?.stringValue ?? "Official") : "Official" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["clientType"] = .string($0)
+                isDirty = true
+            }
         )
-    }
+        let accountNameBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["accountName"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["accountName"] = .string($0)
+                isDirty = true
+            }
+        )
 
-    @ViewBuilder
-    private func awardParamsEditor(index: Int) -> some View {
-        VStack(spacing: 12) {
-            LaPlumaToggleRow(title: "领取日常 / 周常任务奖励", isOn: boolParamBinding(index: index, key: "award", default: true))
-            LaPlumaToggleRow(title: "领取邮件奖励", isOn: boolParamBinding(index: index, key: "mail", default: true))
-            LaPlumaToggleRow(title: "免费单抽 / 签到活动", isOn: boolParamBinding(index: index, key: "signinevent", default: true))
+        Section("启动设置") {
+            Toggle("启动前自动拉起游戏客户端", isOn: boolParamBinding(index: index, key: "startGameEnabled", default: true))
+            Picker("客户端类型", selection: clientTypeBinding) {
+                Text("官服").tag("Official")
+                Text("B 服").tag("Bilibili")
+                Text("繁中服").tag("Txwy")
+                Text("美服").tag("YostarEN")
+                Text("日服").tag("YostarJP")
+                Text("韩服").tag("YostarKR")
+            }
+            LabeledContent("切换账号") {
+                TextField("留空不切换", text: accountNameBinding)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
         }
     }
 
     @ViewBuilder
-    private func closedownParamsEditor(index: Int) -> some View {
-        VStack(spacing: 12) {
-            LaPlumaToggleRow(title: "关闭前识别仓库库存", isOn: boolParamBinding(index: index, key: "recognizeDepotBeforeClose", default: false))
-            LaPlumaToggleRow(title: "关闭前识别干员练度", isOn: boolParamBinding(index: index, key: "recognizeOperBoxBeforeClose", default: false))
+    private func awardParamsFormSections(index: Int) -> some View {
+        Section("奖励领取") {
+            Toggle("领取日常 / 周常任务奖励", isOn: boolParamBinding(index: index, key: "award", default: true))
+            Toggle("领取邮件奖励", isOn: boolParamBinding(index: index, key: "mail", default: true))
+            Toggle("免费单抽 / 签到活动", isOn: boolParamBinding(index: index, key: "signinevent", default: true))
+        }
+    }
+
+    @ViewBuilder
+    private func closedownParamsFormSections(index: Int) -> some View {
+        Section("结束前识别") {
+            Toggle("关闭前识别仓库库存", isOn: boolParamBinding(index: index, key: "recognizeDepotBeforeClose", default: false))
+            Toggle("关闭前识别干员练度", isOn: boolParamBinding(index: index, key: "recognizeOperBoxBeforeClose", default: false))
         }
     }
 
