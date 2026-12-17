@@ -39,10 +39,10 @@ struct DashboardView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Image("BrandMark")
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
                         .frame(width: 28, height: 28)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         appState.cycleTheme()

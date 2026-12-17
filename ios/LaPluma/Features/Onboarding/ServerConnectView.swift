@@ -38,8 +38,7 @@ struct ServerConnectView: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: 82, height: 82)
-                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .shadow(color: Color.black.opacity(0.18), radius: 16, y: 8)
+                            .shadow(color: Color.black.opacity(0.16), radius: 14, y: 6)
 
                         Text("La Pluma")
                             .font(.largeTitle.weight(.bold))
