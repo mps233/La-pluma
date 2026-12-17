@@ -259,12 +259,23 @@ struct DashboardView: View {
         let dotColor: Color = offline ? .red : (running ? .green : .secondary)
 
         HStack(spacing: 6) {
-            if running || offline {
-                Image(systemName: offline ? "wifi.slash" : (appState.isFlowRunning ? "waveform.path.ecg" : "sparkles"))
+            if offline {
+                Image(systemName: "wifi.slash")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(offline ? .red : .green)
-                Spacer(minLength: 0)
+                    .foregroundStyle(.red)
+            } else if appState.isFlowRunning {
+                LaPlumaGlyphView(.protocol, size: 15)
+                    .foregroundStyle(.green)
+            } else if appState.isMasteryRunning {
+                LaPlumaGlyphView(.mastery, size: 15)
+                    .foregroundStyle(.green)
+            } else {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
             }
+
+            Spacer(minLength: 0)
 
             HStack(spacing: 5) {
                 Circle()
@@ -281,10 +292,6 @@ struct DashboardView: View {
                     .opacity(running || offline ? 0.14 : 1),
                 in: Capsule()
             )
-
-            if !running && !offline {
-                Spacer(minLength: 0)
-            }
         }
     }
 
@@ -361,10 +368,19 @@ struct DashboardView: View {
                 Button {
                     appState.selectedTab = .combat
                 } label: {
-                    Label(completed ? "活动已通关" : "打当前活动", systemImage: completed ? "checkmark.circle" : "scope")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 26)
+                    HStack(spacing: 5) {
+                        if completed {
+                            Image(systemName: "checkmark.circle")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        } else {
+                            LaPlumaGlyphView(.target, size: 14)
+                        }
+                        Text(completed ? "活动已通关" : "打当前活动")
+                            .lineLimit(1)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
                 }
                 .buttonStyle(.glass)
             } else {
@@ -394,7 +410,7 @@ struct DashboardView: View {
         VStack(spacing: 12) {
             summaryCard(
                 title: "养成摘要",
-                icon: "target",
+                icon: PrtsGlyph.target.assetName,
                 tint: .accentColor,
                 count: appState.snapshot.trainingQueue.count,
                 unit: "培养目标",
@@ -422,7 +438,7 @@ struct DashboardView: View {
 
             summaryCard(
                 title: "今日掉落摘要",
-                icon: "shippingbox.fill",
+                icon: PrtsGlyph.packageOpen.assetName,
                 tint: .blue,
                 count: appState.snapshot.todayDrops.count,
                 unit: "掉落记录",
@@ -458,8 +474,7 @@ struct DashboardView: View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Image(systemName: icon)
-                        .font(.system(size: 13, weight: .semibold))
+                    LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 16 : 13, weight: .semibold)
                         .foregroundStyle(tint)
                         .frame(width: 28, height: 28)
                         .background(tint.opacity(0.14), in: Circle())

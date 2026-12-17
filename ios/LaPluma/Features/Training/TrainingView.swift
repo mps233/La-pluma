@@ -9,7 +9,7 @@ struct TrainingView: View {
         case elite = "精二养成"
         case mastery = "自动专精"
         var id: String { rawValue }
-        var icon: String { self == .elite ? "target" : "sparkles" }
+        var icon: String { self == .elite ? PrtsGlyph.training.assetName : PrtsGlyph.mastery.assetName }
     }
 
     @State private var mode: Mode = .elite
@@ -115,8 +115,7 @@ struct TrainingView: View {
         if trainingQueue.isEmpty {
             LaPlumaCard {
                 VStack(spacing: 10) {
-                    Image(systemName: "target")
-                        .font(.title)
+                    LaPlumaGlyphView(.training, size: 30)
                         .foregroundStyle(Color.accentColor)
                     Text("养成队列为空")
                         .font(.headline)
@@ -228,7 +227,7 @@ struct TrainingView: View {
 
         VStack(spacing: 12) {
             LaPlumaSectionCard(
-                icon: "sparkles",
+                icon: PrtsGlyph.mastery.assetName,
                 title: "自动专精调度",
                 subtitle: settings.map { "每 \($0.probeIntervalMinutes) 分钟巡检 · 阻塞时\($0.onItemBlocked == "pause" ? "暂停" : "跳过")" } ?? "自动轮询训练室并按队列接力专精",
                 tint: campaignStatus == "running" ? .green : (campaignStatus == "blocked" ? .orange : .purple)
@@ -336,8 +335,7 @@ struct TrainingView: View {
             if items.isEmpty {
                 LaPlumaCard {
                     VStack(spacing: 10) {
-                        Image(systemName: "sparkles")
-                            .font(.title)
+                        LaPlumaGlyphView(.mastery, size: 30)
                             .foregroundStyle(.purple)
                         Text("专精队列为空")
                             .font(.headline)
@@ -706,7 +704,7 @@ private struct AddMasteryTargetSheet: View {
                 }
             }
 
-            LaPlumaSectionCard(icon: "sparkles", title: "选择专精技能", tint: .purple) {
+            LaPlumaSectionCard(icon: PrtsGlyph.mastery.assetName, title: "选择专精技能", tint: .purple) {
                 VStack(spacing: 8) {
                     ForEach(detail.skills) { skill in
                         let selected = selectedSkillIndex == skill.index
@@ -752,7 +750,7 @@ private struct AddMasteryTargetSheet: View {
                 }
             }
 
-            LaPlumaSectionCard(icon: "flag.checkered", title: "目标等级", tint: .accentColor) {
+            LaPlumaSectionCard(icon: PrtsGlyph.target.assetName, title: "目标等级", tint: .accentColor) {
                 VStack(spacing: 12) {
                     HStack(spacing: 8) {
                         ForEach(1...3, id: \.self) { level in
@@ -1050,7 +1048,7 @@ private struct TrainingPlanSheet: View {
                         }
                     } else if let plan {
                         LaPlumaSectionCard(
-                            icon: "wand.and.stars",
+                            icon: PrtsGlyph.mastery.assetName,
                             title: "刷图规划摘要",
                             subtitle: plan.estimatedTime ?? "按当前开放关卡优化",
                             tint: .accentColor
@@ -1063,7 +1061,7 @@ private struct TrainingPlanSheet: View {
 
                         let stages = plan.openStages ?? plan.stages ?? []
                         if !stages.isEmpty {
-                            LaPlumaSectionCard(icon: "map.fill", title: "推荐刷取关卡", tint: .blue) {
+                            LaPlumaSectionCard(icon: PrtsGlyph.compass.assetName, title: "推荐刷取关卡", tint: .blue) {
                                 VStack(spacing: 8) {
                                     ForEach(stages) { st in
                                         HStack {

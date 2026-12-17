@@ -12,9 +12,9 @@ struct CombatView: View {
         var id: String { rawValue }
         var icon: String {
             switch self {
-            case .copilot: return "shield.lefthalf.filled"
-            case .sss: return "building.columns.fill"
-            case .paradox: return "person.fill.questionmark"
+            case .copilot: return PrtsGlyph.combat.assetName
+            case .sss: return PrtsGlyph.shieldCheck.assetName
+            case .paradox: return PrtsGlyph.operatorDossier.assetName
             }
         }
     }
@@ -81,8 +81,7 @@ struct CombatView: View {
     private var activeTaskBanner: some View {
         LaPlumaCard(cornerRadius: 18, padding: 14) {
             HStack(spacing: 12) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 16, weight: .bold))
+                LaPlumaGlyphView(.protocol, size: 17)
                     .foregroundStyle(.green)
                     .frame(width: 34, height: 34)
                     .background(Color.green.opacity(0.16), in: Circle())
@@ -240,7 +239,7 @@ struct CombatView: View {
     private var currentActivityCard: some View {
         let activity = appState.snapshot.activity
         return LaPlumaSectionCard(
-            icon: "scope",
+            icon: PrtsGlyph.target.assetName,
             title: activity.name ?? "当前活动",
             subtitle: DashboardFormatter.formatActivitySubtitle(activity),
             tint: .orange
@@ -313,7 +312,7 @@ struct CombatView: View {
 
     private var sssWorkspace: some View {
         LaPlumaSectionCard(
-            icon: "building.columns.fill",
+            icon: PrtsGlyph.shieldCheck.assetName,
             title: "保全派驻作业",
             subtitle: "输入保全派驻神秘代码或本地作业路径",
             tint: .purple
@@ -347,7 +346,7 @@ struct CombatView: View {
     private var paradoxWorkspace: some View {
         VStack(spacing: 14) {
             LaPlumaSectionCard(
-                icon: "person.fill.questionmark",
+                icon: PrtsGlyph.operatorDossier.assetName,
                 title: "悖论模拟作业",
                 subtitle: "按干员名称检索悖论模拟神秘代码",
                 tint: .blue

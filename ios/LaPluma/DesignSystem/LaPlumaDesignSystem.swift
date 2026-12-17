@@ -1,5 +1,71 @@
 import SwiftUI
 
+// MARK: - Arknights PRTS Vector Glyphs (Exact 1:1 with Web client/src/icons/prtsGlyphs.ts)
+
+enum PrtsGlyph: String, Sendable, CaseIterable {
+    case dashboard = "prts-dashboard"
+    case automation = "prts-automation"
+    case combat = "prts-combat"
+    case roguelike = "prts-roguelike"
+    case training = "prts-training"
+    case tools = "prts-tools"
+    case logs = "prts-logs"
+    case statistics = "prts-statistics"
+    case config = "prts-config"
+    case mastery = "prts-mastery"
+    case operatorDossier = "prts-operator_dossier"
+    case storeCart = "prts-store_cart"
+    case annihilation = "prts-annihilation"
+    case credit = "prts-credit"
+    case sanity = "prts-sanity"
+    case `protocol` = "prts-protocol"
+    case target = "prts-target"
+    case star = "prts-star"
+    case starFilled = "prts-star_filled"
+    case crown = "prts-crown"
+    case compass = "prts-compass"
+    case packageBox = "prts-package_box"
+    case packageOpen = "prts-package_open"
+    case gift = "prts-gift"
+    case users = "prts-users"
+    case building = "prts-building"
+    case shieldCheck = "prts-shield_check"
+
+    var assetName: String { rawValue }
+}
+
+/// Renders either an Arknights PRTS template vector asset (`prts-*`) or an SF Symbol seamlessly.
+struct LaPlumaGlyphView: View {
+    let name: String
+    var size: CGFloat = 15
+    var weight: Font.Weight = .semibold
+
+    init(_ name: String, size: CGFloat = 15, weight: Font.Weight = .semibold) {
+        self.name = name
+        self.size = size
+        self.weight = weight
+    }
+
+    init(_ glyph: PrtsGlyph, size: CGFloat = 15) {
+        self.name = glyph.assetName
+        self.size = size
+        self.weight = .semibold
+    }
+
+    var body: some View {
+        if name.hasPrefix("prts-") {
+            Image(name)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: name)
+                .font(.system(size: size, weight: weight))
+        }
+    }
+}
+
 // MARK: - La Pluma Unified Design Tokens & Surfaces
 
 enum LaPlumaPalette {
@@ -111,8 +177,7 @@ struct LaPlumaSectionCard<HeaderTrailing: View, BodyContent: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 13.5, weight: .semibold))
+                LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 16.5 : 13.5, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 30, height: 30)
                     .background(tint.opacity(colorScheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -193,8 +258,8 @@ struct LaPlumaSegmentedBar<Option: Hashable & Identifiable>: View {
                 } label: {
                     HStack(spacing: 5) {
                         if let icon {
-                            Image(systemName: icon(option))
-                                .font(.system(size: 11.5, weight: .semibold))
+                            let iconName = icon(option)
+                            LaPlumaGlyphView(iconName, size: iconName.hasPrefix("prts-") ? 14 : 11.5, weight: .semibold)
                         }
                         Text(label(option))
                             .font(.system(size: 13, weight: active ? .semibold : .medium))

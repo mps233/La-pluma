@@ -91,14 +91,31 @@ struct AutomationView: View {
 
     // MARK: - Running Banner
 
+    private func runningBannerCardIcon() -> some View {
+        LaPlumaGlyphView(.protocol, size: 17)
+            .foregroundStyle(.green)
+            .frame(width: 34, height: 34)
+            .background(Color.green.opacity(0.16), in: Circle())
+    }
+
+    private func taskIconName(for commandID: String) -> String {
+        switch commandID.lowercased() {
+        case "startup": return "play.fill"
+        case "fight": return PrtsGlyph.combat.assetName
+        case "infrast": return PrtsGlyph.building.assetName
+        case "recruit": return PrtsGlyph.users.assetName
+        case "mall": return PrtsGlyph.credit.assetName
+        case "award": return PrtsGlyph.gift.assetName
+        case "closedown": return "power"
+        case "annihilation": return PrtsGlyph.annihilation.assetName
+        default: return PrtsGlyph.automation.assetName
+        }
+    }
+
     private var runningBannerCard: some View {
         LaPlumaCard(cornerRadius: 18, padding: 14) {
             HStack(spacing: 12) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.green)
-                    .frame(width: 34, height: 34)
-                    .background(Color.green.opacity(0.16), in: Circle())
+                runningBannerCardIcon()
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(appState.runningTaskTitle)
@@ -132,7 +149,7 @@ struct AutomationView: View {
 
     private var sequenceCard: some View {
         LaPlumaSectionCard(
-            icon: "list.number",
+            icon: PrtsGlyph.automation.assetName,
             title: "任务流程",
             subtitle: "点按任意步骤在下方直接编辑参数",
             tint: .accentColor
@@ -145,13 +162,15 @@ struct AutomationView: View {
 
                 Menu {
                     ForEach(availableCommands, id: \.self) { cmd in
+                        let icon = taskIconName(for: cmd)
                         Button {
                             addTask(commandID: cmd)
                         } label: {
-                            Label(
-                                AutomationTaskItem.defaultName(for: cmd),
-                                systemImage: AutomationTaskItem.systemImage(for: cmd)
-                            )
+                            if icon.hasPrefix("prts-") {
+                                Label(AutomationTaskItem.defaultName(for: cmd), image: icon)
+                            } else {
+                                Label(AutomationTaskItem.defaultName(for: cmd), systemImage: icon)
+                            }
                         }
                     }
                 } label: {
@@ -171,8 +190,7 @@ struct AutomationView: View {
                         .padding(.vertical, 24)
                 } else if taskFlow.isEmpty {
                     VStack(spacing: 8) {
-                        Image(systemName: "infinity")
-                            .font(.title2)
+                        LaPlumaGlyphView(.automation, size: 28)
                             .foregroundStyle(.secondary)
                         Text("暂无自动化步骤，点右上角 + 添加")
                             .font(.caption)
@@ -255,8 +273,8 @@ struct AutomationView: View {
                     in: Circle()
                 )
 
-            Image(systemName: AutomationTaskItem.systemImage(for: task.resolvedCommandID))
-                .font(.system(size: 14, weight: .semibold))
+            let stepIcon = taskIconName(for: task.resolvedCommandID)
+            LaPlumaGlyphView(stepIcon, size: stepIcon.hasPrefix("prts-") ? 16 : 13.5, weight: .semibold)
                 .foregroundStyle(task.enabled ? .primary : .secondary)
                 .frame(width: 20)
 
@@ -343,7 +361,7 @@ struct AutomationView: View {
     private func inlineEditorCard(index: Int) -> some View {
         let task = taskFlow[index]
         return LaPlumaSectionCard(
-            icon: AutomationTaskItem.systemImage(for: task.resolvedCommandID),
+            icon: taskIconName(for: task.resolvedCommandID),
             title: task.displayName,
             subtitle: "参数修改后点「保存」同步至服务端",
             tint: .accentColor

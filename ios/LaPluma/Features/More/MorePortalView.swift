@@ -17,42 +17,42 @@ struct MorePortalView: View {
                             dest: .roguelike,
                             title: "集成战略",
                             subtitle: "肉鸽与生息演算",
-                            icon: "sparkles.rectangle.stack",
+                            icon: PrtsGlyph.roguelike.assetName,
                             tint: .purple
                         )
                         bentoTile(
                             dest: .training,
                             title: "干员养成",
                             subtitle: "精二规划与自动专精",
-                            icon: "target",
+                            icon: PrtsGlyph.training.assetName,
                             tint: .accentColor
                         )
                         bentoTile(
                             dest: .statistics,
                             title: "数据统计",
                             subtitle: "理智趋势与掉落汇总",
-                            icon: "chart.bar.xaxis",
+                            icon: PrtsGlyph.statistics.assetName,
                             tint: .blue
                         )
                         bentoTile(
                             dest: .logs,
                             title: "运行日志",
                             subtitle: "实时流与历史档案",
-                            icon: "doc.text.magnifyingglass",
+                            icon: PrtsGlyph.logs.assetName,
                             tint: .green
                         )
                         bentoTile(
                             dest: .tools,
                             title: "小工具",
                             subtitle: "识别与扩展脚本",
-                            icon: "wrench.and.screwdriver",
+                            icon: PrtsGlyph.tools.assetName,
                             tint: .orange
                         )
                         bentoTile(
                             dest: .security,
                             title: "账号安全",
                             subtitle: "设备会话与 PAT",
-                            icon: "key.shield.fill",
+                            icon: PrtsGlyph.shieldCheck.assetName,
                             tint: .red
                         )
                     }
@@ -131,8 +131,7 @@ struct MorePortalView: View {
             LaPlumaCard(cornerRadius: 18, padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Image(systemName: icon)
-                            .font(.system(size: 16, weight: .semibold))
+                        LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 19 : 16, weight: .semibold)
                             .foregroundStyle(tint)
                             .frame(width: 34, height: 34)
                             .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))

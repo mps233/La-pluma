@@ -46,7 +46,7 @@ struct StatisticsView: View {
                 } else {
                     LaPlumaCard {
                         VStack(spacing: 8) {
-                            Image(systemName: "chart.bar.xaxis").font(.title).foregroundStyle(.secondary)
+                            LaPlumaGlyphView(.statistics, size: 30).foregroundStyle(.secondary)
                             Text("暂无掉落统计").font(.headline)
                             Text("完成作战后将自动记录理智消耗与材料掉落")
                                 .font(.caption)
@@ -70,10 +70,10 @@ struct StatisticsView: View {
 
     private func kpiGrid(_ total: DropStatTotal) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            kpiTile(title: "总作战次数", value: "\(total.battles)", icon: "shield.lefthalf.filled", tint: .accentColor)
-            kpiTile(title: "消耗理智", value: "\(total.sanity)", icon: "brain.head.profile", tint: .blue)
-            kpiTile(title: "使用理智药", value: "\(total.medicine)", icon: "cross.vial.fill", tint: .green)
-            kpiTile(title: "消耗源石", value: "\(total.stone)", icon: "diamond.fill", tint: .orange)
+            kpiTile(title: "总作战次数", value: "\(total.battles)", icon: PrtsGlyph.combat.assetName, tint: .accentColor)
+            kpiTile(title: "消耗理智", value: "\(total.sanity)", icon: PrtsGlyph.sanity.assetName, tint: .blue)
+            kpiTile(title: "使用理智药", value: "\(total.medicine)", icon: PrtsGlyph.packageBox.assetName, tint: .green)
+            kpiTile(title: "消耗源石", value: "\(total.stone)", icon: PrtsGlyph.credit.assetName, tint: .orange)
         }
     }
 
@@ -81,8 +81,7 @@ struct StatisticsView: View {
         LaPlumaCard(cornerRadius: 18, padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .font(.system(size: 12, weight: .semibold))
+                    LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 14.5 : 12, weight: .semibold)
                         .foregroundStyle(tint)
                         .frame(width: 24, height: 24)
                         .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -99,7 +98,7 @@ struct StatisticsView: View {
     }
 
     private func trendChartCard(_ trend: [DropDailyTrendPoint]) -> some View {
-        LaPlumaSectionCard(icon: "chart.bar.fill", title: "每日理智消耗趋势", tint: .accentColor) {
+        LaPlumaSectionCard(icon: PrtsGlyph.statistics.assetName, title: "每日理智消耗趋势", tint: .accentColor) {
             Chart(trend) { point in
                 BarMark(
                     x: .value("日期", String(point.date.suffix(5))),
@@ -114,7 +113,7 @@ struct StatisticsView: View {
 
     private func topItemsCard(_ items: [String: DropStatItemEntry]) -> some View {
         let sorted = items.sorted { $0.value.count > $1.value.count }
-        return LaPlumaSectionCard(icon: "shippingbox.fill", title: "主要材料掉落", tint: .blue) {
+        return LaPlumaSectionCard(icon: PrtsGlyph.packageBox.assetName, title: "主要材料掉落", tint: .blue) {
             LaPlumaBadge(text: "\(sorted.count) 种", tint: .blue)
         } bodyContent: {
             if sorted.isEmpty {
@@ -157,7 +156,7 @@ struct StatisticsView: View {
 
     private func stageBreakdownCard(_ stages: [String: DropStatStageEntry]) -> some View {
         let sorted = stages.sorted { $0.value.battles > $1.value.battles }
-        return LaPlumaSectionCard(icon: "flag.checkered", title: "关卡明细", tint: .orange) {
+        return LaPlumaSectionCard(icon: PrtsGlyph.target.assetName, title: "关卡明细", tint: .orange) {
             if sorted.isEmpty {
                 Text("暂无记录").font(.caption).foregroundStyle(.secondary)
             } else {

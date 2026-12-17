@@ -21,16 +21,16 @@ struct CustomToolsView: View {
             VStack(spacing: 14) {
                 // Recognition Quick Cards
                 LaPlumaSectionCard(
-                    icon: "camera.viewfinder",
+                    icon: PrtsGlyph.operatorDossier.assetName,
                     title: "数据识别工具",
                     subtitle: "扫描游戏仓库材料与干员练度供养成规划使用",
                     tint: .blue
                 ) {
                     HStack(spacing: 10) {
-                        recognitionTile(id: "depot", title: "仓库识别", icon: "shippingbox.fill", tint: .blue) {
+                        recognitionTile(id: "depot", title: "仓库识别", icon: PrtsGlyph.packageBox.assetName, tint: .blue) {
                             try await appState.client.runDepotRecognition()
                         }
-                        recognitionTile(id: "operbox", title: "干员识别", icon: "person.3.fill", tint: .purple) {
+                        recognitionTile(id: "operbox", title: "干员识别", icon: PrtsGlyph.operatorDossier.assetName, tint: .purple) {
                             try await appState.client.runOperBoxRecognition()
                         }
                     }
@@ -38,7 +38,7 @@ struct CustomToolsView: View {
 
                 // Built-in Tools Selector Grid (matching Web CustomTools)
                 LaPlumaSectionCard(
-                    icon: "wrench.and.screwdriver.fill",
+                    icon: PrtsGlyph.tools.assetName,
                     title: "扩展小工具",
                     subtitle: "选择工具后在下方调整参数并运行",
                     tint: .accentColor
@@ -51,12 +51,12 @@ struct CustomToolsView: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                             ForEach(tools) { tool in
                                 let active = selectedTool?.id == tool.id
+                                let toolIcon = iconName(for: tool.id)
                                 Button {
                                     withAnimation(.spring(duration: 0.25)) { selectedToolID = tool.id }
                                 } label: {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Image(systemName: iconName(for: tool.id))
-                                            .font(.system(size: 16, weight: .semibold))
+                                        LaPlumaGlyphView(toolIcon, size: toolIcon.hasPrefix("prts-") ? 18 : 16, weight: .semibold)
                                             .foregroundStyle(active ? .white : Color.accentColor)
                                             .frame(width: 32, height: 32)
                                             .background(active ? Color.accentColor : Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -159,8 +159,7 @@ struct CustomToolsView: View {
                 if runningID == id {
                     ProgressView().frame(height: 28)
                 } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 20, weight: .semibold))
+                    LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 22 : 20, weight: .semibold)
                         .foregroundStyle(tint)
                         .frame(width: 40, height: 40)
                         .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -179,11 +178,11 @@ struct CustomToolsView: View {
     private func iconName(for id: String) -> String {
         switch id {
         case "pixel-paint": return "paintbrush.fill"
-        case "auto-raise-potential": return "sparkles"
-        case "material-synthesis": return "flask.fill"
-        case "cursed-relic": return "crown.fill"
-        case "event-shop-blacklist": return "bag.fill"
-        default: return "wrench.and.screwdriver.fill"
+        case "auto-raise-potential": return PrtsGlyph.mastery.assetName
+        case "material-synthesis": return PrtsGlyph.sanity.assetName
+        case "cursed-relic": return PrtsGlyph.crown.assetName
+        case "event-shop-blacklist": return PrtsGlyph.storeCart.assetName
+        default: return PrtsGlyph.tools.assetName
         }
     }
 

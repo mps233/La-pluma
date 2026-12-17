@@ -78,8 +78,7 @@ struct LogsView: View {
                                 .padding(.top, 40)
                         } else if filteredEntries.isEmpty {
                             VStack(spacing: 8) {
-                                Image(systemName: "doc.text.magnifyingglass")
-                                    .font(.title2)
+                                LaPlumaGlyphView(.logs, size: 28)
                                     .foregroundStyle(.secondary)
                                 Text("暂无匹配日志")
                                     .font(.subheadline.weight(.semibold))

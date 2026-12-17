@@ -9,7 +9,7 @@ struct RoguelikeView: View {
         case roguelike = "集成战略"
         case reclamation = "生息演算"
         var id: String { rawValue }
-        var icon: String { self == .roguelike ? "sparkles.rectangle.stack" : "leaf.fill" }
+        var icon: String { self == .roguelike ? PrtsGlyph.roguelike.assetName : PrtsGlyph.compass.assetName }
     }
 
     private struct ThemeOption: Identifiable {
@@ -95,7 +95,7 @@ struct RoguelikeView: View {
 
                 // Theme Grid Card
                 LaPlumaSectionCard(
-                    icon: "map.fill",
+                    icon: mode == .roguelike ? PrtsGlyph.roguelike.assetName : PrtsGlyph.compass.assetName,
                     title: "主题选择",
                     subtitle: mode == .roguelike ? "选择集成战略主题" : "选择生息演算剧本",
                     tint: .purple
@@ -233,7 +233,7 @@ struct RoguelikeView: View {
 
     private func liveProgressCard(_ prog: RoguelikeProgressInfo) -> some View {
         LaPlumaSectionCard(
-            icon: "waveform.path.ecg",
+            icon: PrtsGlyph.protocol.assetName,
             title: prog.theme ?? selectedTheme,
             subtitle: prog.lastEvent,
             tint: .green

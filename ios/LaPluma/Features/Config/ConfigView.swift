@@ -12,9 +12,9 @@ struct ConfigView: View {
         var id: String { rawValue }
         var icon: String {
             switch self {
-            case .connection: return "cable.connector"
-            case .notifications: return "bell.badge.fill"
-            case .system: return "gearshape.fill"
+            case .connection: return "link"
+            case .notifications: return "bell"
+            case .system: return PrtsGlyph.config.assetName
             }
         }
     }
@@ -90,7 +90,7 @@ struct ConfigView: View {
         VStack(spacing: 14) {
             // Skland Account Card
             LaPlumaSectionCard(
-                icon: "person.crop.circle.badge.checkmark",
+                icon: PrtsGlyph.users.assetName,
                 title: "森空岛账号",
                 subtitle: appState.snapshot.skland.configured ? "已连接实时理智与日常数据源" : "绑定后控制台自动显示实时理智",
                 tint: appState.snapshot.skland.configured ? .green : .accentColor
@@ -269,7 +269,7 @@ struct ConfigView: View {
     private var systemTabContent: some View {
         VStack(spacing: 14) {
             LaPlumaSectionCard(
-                icon: "shippingbox.fill",
+                icon: PrtsGlyph.packageBox.assetName,
                 title: "MAA 运行时版本",
                 subtitle: "服务端当前核心与资源包状态",
                 tint: .blue
@@ -311,7 +311,7 @@ struct ConfigView: View {
             }
 
             LaPlumaSectionCard(
-                icon: "key.shield.fill",
+                icon: PrtsGlyph.shieldCheck.assetName,
                 title: "账号与安全",
                 subtitle: "管理登录设备会话、PAT 令牌与密码",
                 tint: .orange

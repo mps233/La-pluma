@@ -81,8 +81,7 @@ struct SanityHeroCard: View {
                 .buttonStyle(.plain)
                 .disabled(isSyncing)
             } else {
-                Image(systemName: "brain.head.profile")
-                    .font(.system(size: 15, weight: .semibold))
+                LaPlumaGlyphView(.sanity, size: 17)
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 30, height: 30)
                     .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -131,8 +130,7 @@ struct SanityHeroCard: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 HStack(alignment: .center, spacing: 6) {
-                    Image(systemName: "brain.head.profile")
-                        .font(.system(size: 22, weight: .semibold))
+                    LaPlumaGlyphView(.sanity, size: 24)
                         .foregroundStyle(toneColor)
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text("\(sanity.current)")

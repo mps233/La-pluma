@@ -8,23 +8,23 @@ struct RootTabView: View {
 
         ZStack(alignment: .top) {
             TabView(selection: $state.selectedTab) {
-                Tab("控制台", systemImage: "square.grid.2x2.fill", value: AppTab.dashboard) {
+                Tab("控制台", image: PrtsGlyph.dashboard.assetName, value: AppTab.dashboard) {
                     DashboardView()
                 }
 
-                Tab("自动化", systemImage: "infinity", value: AppTab.automation) {
+                Tab("自动化", image: PrtsGlyph.automation.assetName, value: AppTab.automation) {
                     AutomationView()
                 }
 
-                Tab("作业", systemImage: "shield.lefthalf.filled", value: AppTab.combat) {
+                Tab("作业", image: PrtsGlyph.combat.assetName, value: AppTab.combat) {
                     CombatView()
                 }
 
-                Tab("配置", systemImage: "gearshape.fill", value: AppTab.config) {
+                Tab("配置", image: PrtsGlyph.config.assetName, value: AppTab.config) {
                     ConfigView()
                 }
 
-                Tab("更多", systemImage: "ellipsis.circle.fill", value: AppTab.more) {
+                Tab("更多", systemImage: "ellipsis", value: AppTab.more) {
                     MorePortalView()
                 }
             }
