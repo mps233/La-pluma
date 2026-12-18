@@ -37,6 +37,9 @@ struct LaPlumaApp: App {
             diskCapacity: 200 * 1024 * 1024,
             diskPath: "la-pluma-assets-cache"
         )
+        if let accent = UIColor(named: "AccentColor") {
+            UISwitch.appearance().onTintColor = accent
+        }
     }
 
     var body: some Scene {

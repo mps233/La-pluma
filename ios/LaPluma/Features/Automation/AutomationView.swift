@@ -440,6 +440,7 @@ struct AutomationView: View {
                         }
                     }
                 }
+                .tint(Color.accentColor)
                 .navigationTitle(task.displayName)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
