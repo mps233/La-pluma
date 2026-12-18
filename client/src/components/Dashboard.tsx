@@ -511,7 +511,7 @@ export default function Dashboard() {
                 : '待命'
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
   const showSanityWave = sklandConfigured && liveSanity !== null
-  const sanityTileTone = liveSanity?.isFull ? 'is-danger' : liveSanity?.isHigh ? 'is-warning' : ''
+  const sanityTileTone = ''
   const statusTileTone = [
     automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : '',
     serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : '',

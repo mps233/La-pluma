@@ -11,9 +11,7 @@ struct SanityHeroCard: View {
     let onBindTap: () -> Void
 
     private var toneColor: Color {
-        if liveSanity?.isFull == true { return .red }
-        if liveSanity?.isHigh == true { return .orange }
-        return .accentColor
+        .accentColor
     }
 
     var body: some View {
@@ -137,7 +135,7 @@ struct SanityHeroCard: View {
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .tracking(-1.2)
-                            .foregroundStyle(sanity.isFull ? .red : (sanity.isHigh ? .orange : .primary))
+                            .foregroundStyle(.primary)
                         Text("/\(sanity.max)")
                             .font(.system(size: 13, weight: .medium, design: .rounded))
                             .monospacedDigit()
@@ -145,11 +143,29 @@ struct SanityHeroCard: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Text(sanity.isFull ? "已满" : (sanity.fullAtLabel ?? ""))
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(sanity.isFull ? .red : (sanity.isHigh ? .orange : .secondary))
-                    .lineLimit(1)
+                if sanity.isFull {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 5, height: 5)
+                        Text("已满")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3)
+                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20), lineWidth: 0.75)
+                    )
+                } else if let label = sanity.fullAtLabel {
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(sanity.isHigh ? Color.accentColor : .secondary)
+                        .lineLimit(1)
+                }
             }
 
             microStatsRow
@@ -217,7 +233,8 @@ private struct SanityLiquidWaveLayer: View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                let fillFraction = max(0.08, min(0.96, percent / 100.0))
+                let clamped = max(0, min(100, percent))
+                let fillFraction: Double = clamped <= 0 ? 0 : (isFull ? 0.74 : max(0.16, min(0.72, 0.14 + clamped * 0.0058)))
                 let waterLineY = size.height * (1.0 - fillFraction)
 
                 let topOpacity = colorScheme == .dark ? 0.24 : 0.17
@@ -225,24 +242,22 @@ private struct SanityLiquidWaveLayer: View {
                 let backOpacity = colorScheme == .dark ? 0.13 : 0.10
 
                 // Back slower wave
-                if !isFull {
-                    var backPath = Path()
-                    let ampBack: CGFloat = 4.5
-                    let wavelengthBack = size.width * 1.15
-                    backPath.move(to: CGPoint(x: 0, y: size.height))
-                    for x in stride(from: 0, through: size.width, by: 4) {
-                        let phase = (Double(x) / Double(wavelengthBack)) * .pi * 2.0 - t * 0.65
-                        let y = waterLineY - 2 + CGFloat(sin(phase)) * ampBack
-                        backPath.addLine(to: CGPoint(x: x, y: y))
-                    }
-                    backPath.addLine(to: CGPoint(x: size.width, y: size.height))
-                    backPath.closeSubpath()
-                    context.fill(backPath, with: .color(tone.opacity(backOpacity)))
+                var backPath = Path()
+                let ampBack: CGFloat = isFull ? 3.2 : 4.5
+                let wavelengthBack = size.width * 1.15
+                backPath.move(to: CGPoint(x: 0, y: size.height))
+                for x in stride(from: 0, through: size.width, by: 4) {
+                    let phase = (Double(x) / Double(wavelengthBack)) * .pi * 2.0 - t * 0.65
+                    let y = waterLineY - 2 + CGFloat(sin(phase)) * ampBack
+                    backPath.addLine(to: CGPoint(x: x, y: y))
                 }
+                backPath.addLine(to: CGPoint(x: size.width, y: size.height))
+                backPath.closeSubpath()
+                context.fill(backPath, with: .color(tone.opacity(backOpacity)))
 
                 // Front primary wave
                 var frontPath = Path()
-                let ampFront: CGFloat = isFull ? 0 : 3.5
+                let ampFront: CGFloat = isFull ? 2.4 : 3.5
                 let wavelengthFront = size.width * 0.85
                 frontPath.move(to: CGPoint(x: 0, y: size.height))
                 for x in stride(from: 0, through: size.width, by: 4) {

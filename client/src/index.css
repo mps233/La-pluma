@@ -448,10 +448,8 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-hero-tile.is-danger { --flow-hero-tint: var(--app-danger); }
   .dashboard-sanity-liquid { --liquid-tone: var(--app-accent); --liquid-top: color-mix(in srgb, var(--liquid-tone) 18%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 6%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 11%, transparent); position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
   .dark .dashboard-sanity-liquid { --liquid-top: color-mix(in srgb, var(--liquid-tone) 24%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 10%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 14%, transparent); }
-  .dashboard-sanity-liquid.is-high { --liquid-tone: var(--app-warning); }
-  .dashboard-sanity-liquid.is-full { --liquid-tone: var(--app-danger); }
-  .dark .dashboard-sanity-liquid.is-high,
-  .dark .dashboard-sanity-liquid.is-full { --liquid-top: color-mix(in srgb, var(--liquid-tone) 20%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 7%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 11%, transparent); }
+  .dashboard-sanity-liquid.is-high,
+  .dashboard-sanity-liquid.is-full { --liquid-tone: var(--app-accent); }
   .dashboard-sanity-liquid-fill { position: absolute; right: 0; bottom: 0; left: 0; background: linear-gradient(180deg, var(--liquid-top) 0%, var(--liquid-bottom) 100%); transition: height var(--app-duration-slow) var(--app-ease-emphasized), background var(--app-duration-base) var(--app-ease-standard); }
   .dashboard-sanity-wave { position: absolute; left: 0; display: block; pointer-events: none; will-change: transform; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M0 8 Q40 1 80 8 T160 8 V16 H0 Z' fill='black'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M0 8 Q40 1 80 8 T160 8 V16 H0 Z' fill='black'/%3E%3C/svg%3E"); -webkit-mask-repeat: repeat-x; mask-repeat: repeat-x; }
   .dashboard-sanity-wave-front { bottom: calc(100% - 1px); width: calc(100% + 180px); height: 0.75rem; background: var(--liquid-top); -webkit-mask-size: 180px 100%; mask-size: 180px 100%; animation: dashboard-sanity-wave-front 7.5s linear infinite; }
@@ -501,16 +499,13 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-sanity-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; min-width: 0; }
   .dashboard-bento-sanity-primary { display: inline-flex; align-items: baseline; gap: 0.4375rem; min-width: 0; }
   .dashboard-flow-sanity-glyph { width: 1.75rem; height: 1.75rem; flex: none; align-self: center; color: var(--app-accent-strong); }
-  .dashboard-flow-sanity-glyph.is-high { color: var(--app-warning-text); }
-  .dashboard-flow-sanity-glyph.is-full { color: var(--app-danger-text); }
   .dashboard-flow-sanity-reading { display: inline-flex; align-items: baseline; gap: 0.1875rem; line-height: 0.92; }
   .dashboard-flow-sanity-value { font-size: clamp(2.125rem, 1.55rem + 1.35vw, 2.875rem); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.055em; color: var(--app-text); }
-  .dashboard-flow-sanity-value.is-high { color: var(--app-warning-text); }
-  .dashboard-flow-sanity-value.is-full { color: var(--app-danger-text); }
   .dashboard-flow-sanity-max { font-size: 0.9375rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--app-text-soft); opacity: 0.62; }
   .dashboard-bento-sanity-eta { font-size: 0.78125rem; font-weight: 600; color: var(--app-text-muted); white-space: nowrap; }
-  .dashboard-bento-sanity-eta.is-high { color: var(--app-warning-text); }
-  .dashboard-bento-sanity-eta.is-full { color: var(--app-danger-text); }
+  .dashboard-bento-sanity-eta.is-high { color: var(--app-accent-strong); }
+  .dashboard-bento-sanity-eta.is-full { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.5rem; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 20%, transparent); font-size: 0.6875rem; color: var(--app-accent-strong); }
+  .dark .dashboard-bento-sanity-eta.is-full { background: color-mix(in srgb, var(--app-accent) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 28%, transparent); }
   .dashboard-bento-micro-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.5625rem; font-size: 0.6875rem; line-height: 1.25; color: var(--app-text-soft); }
   .dashboard-bento-micro-item { display: inline-flex; align-items: baseline; gap: 0.1875rem; white-space: nowrap; }
   .dashboard-bento-micro-key { opacity: 0.72; font-weight: 500; }
