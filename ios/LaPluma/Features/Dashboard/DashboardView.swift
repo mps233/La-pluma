@@ -31,7 +31,7 @@ struct DashboardView: View {
             }
             .background { LaPlumaBackdrop() }
             .refreshable {
-                await appState.refreshDashboard()
+                await appState.refreshDashboard(forceSklandSync: true)
             }
             .navigationTitle("控制台")
             .navigationBarTitleDisplayMode(.inline)

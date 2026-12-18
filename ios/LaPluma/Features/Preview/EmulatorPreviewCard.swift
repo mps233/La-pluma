@@ -163,42 +163,68 @@ struct EmulatorPreviewCard: View {
     // MARK: - 16:9 Live Metal Viewport
 
     private var viewportArea: some View {
-        ZStack {
-            Color(red: 0.06, green: 0.08, blue: 0.11)
+        let isConnected = session.state == .connected
+        let isDark = colorScheme == .dark
+
+        return ZStack {
+            if isConnected {
+                Color.black
+            } else {
+                idleViewportBackground
+            }
 
             #if canImport(WebRTC)
             if session.remoteVideoTrack != nil {
                 MetalVideoCanvas(session: session)
-                    .opacity(session.state == .connected ? 1 : 0.01)
+                    .opacity(isConnected ? 1 : 0.01)
             }
             #endif
 
-            if session.state != .connected {
+            if !isConnected {
                 VStack(spacing: 11) {
                     if session.state.isBusy {
                         ProgressView()
-                            .tint(.white)
+                            .tint(isDark ? .white : .accentColor)
                         Text(session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue)
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(isDark ? Color.white.opacity(0.88) : Color.primary.opacity(0.82))
                     } else {
                         Image(systemName: session.state == .error ? "exclamationmark.triangle.fill" : "iphone.landscape")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(session.state == .error ? .orange : .white.opacity(0.7))
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(
+                                session.state == .error
+                                    ? Color.orange
+                                    : (isDark ? Color.white.opacity(0.76) : Color.accentColor.opacity(0.86))
+                            )
                             .frame(width: 46, height: 46)
-                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .background(
+                                isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.92),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(
+                                        isDark ? Color.white.opacity(0.10) : LaPlumaPalette.cardBorder(.light),
+                                        lineWidth: 1
+                                    )
+                            )
+                            .shadow(
+                                color: Color.black.opacity(isDark ? 0.18 : 0.05),
+                                radius: 6,
+                                y: 2
+                            )
 
                         if let err = session.errorMessage {
                             Text(err)
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.82))
+                                .foregroundStyle(isDark ? Color.white.opacity(0.82) : Color.secondary)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(3)
                                 .padding(.horizontal, 20)
                         } else {
                             Text("预览已关闭")
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(isDark ? Color.white.opacity(0.76) : Color.secondary)
                         }
 
                         Button {
@@ -217,6 +243,56 @@ struct EmulatorPreviewCard: View {
         }
         .aspectRatio(16 / 9, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(
+                    isConnected
+                        ? Color.clear
+                        : (isDark ? Color.white.opacity(0.07) : LaPlumaPalette.cardBorder(.light)),
+                    lineWidth: 1
+                )
+        )
+    }
+
+    private var idleViewportBackground: some View {
+        let isDark = colorScheme == .dark
+        return ZStack {
+            if isDark {
+                Color(red: 0.065, green: 0.088, blue: 0.130)
+            } else {
+                LaPlumaPalette.cardMutedFill(.light)
+            }
+
+            RadialGradient(
+                colors: [
+                    Color.accentColor.opacity(isDark ? 0.11 : 0.08),
+                    .clear,
+                ],
+                center: UnitPoint(x: 0.5, y: 0.42),
+                startRadius: 4,
+                endRadius: 165
+            )
+
+            Canvas { context, size in
+                let spacing: CGFloat = 20
+                let dotColor = isDark
+                    ? Color.white.opacity(0.055)
+                    : Color(red: 0.12, green: 0.24, blue: 0.42).opacity(0.075)
+                var y: CGFloat = 10
+                while y < size.height {
+                    var x: CGFloat = 10
+                    while x < size.width {
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: x - 0.9, y: y - 0.9, width: 1.8, height: 1.8)),
+                            with: .color(dotColor)
+                        )
+                        x += spacing
+                    }
+                    y += spacing
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Bottom Android Nav Bar + Landscape Fullscreen

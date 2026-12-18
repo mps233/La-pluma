@@ -118,6 +118,24 @@ func (s *Store) snapshotsDir() string {
 	return s.paths.UserConfigPath(filepath.Join("skland-users", s.userScope, "snapshots"))
 }
 
+func (s *Store) ListUserScopes() []string {
+	entries, err := os.ReadDir(s.paths.UserConfigPath("skland-users"))
+	if err != nil {
+		return nil
+	}
+	scopes := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := strings.TrimSpace(entry.Name())
+		if name != "" {
+			scopes = append(scopes, name)
+		}
+	}
+	return scopes
+}
+
 func (s *Store) accountSnapshotPath(accountID string) string {
 	return filepath.Join(s.snapshotsDir(), sanitizeAccountID(accountID)+".json")
 }

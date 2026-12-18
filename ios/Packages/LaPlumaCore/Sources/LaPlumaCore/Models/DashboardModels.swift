@@ -127,6 +127,7 @@ public struct SklandStatus: Codable, Sendable, Equatable {
     public let uid: String?
     public let channel: String?
     public let nickname: String?
+    public let lastSyncedAt: String?
     public let profile: SklandProfile?
     public let routine: SklandRoutine?
     public let campaign: SklandCampaign?
@@ -138,6 +139,7 @@ public struct SklandStatus: Codable, Sendable, Equatable {
         uid: String? = nil,
         channel: String? = nil,
         nickname: String? = nil,
+        lastSyncedAt: String? = nil,
         profile: SklandProfile? = nil,
         routine: SklandRoutine? = nil,
         campaign: SklandCampaign? = nil,
@@ -148,6 +150,7 @@ public struct SklandStatus: Codable, Sendable, Equatable {
         self.uid = uid
         self.channel = channel
         self.nickname = nickname
+        self.lastSyncedAt = lastSyncedAt
         self.profile = profile
         self.routine = routine
         self.campaign = campaign

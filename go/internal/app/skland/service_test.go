@@ -477,3 +477,120 @@ func TestPerUserSklandVaultIsolation(t *testing.T) {
 		t.Fatalf("unexpected isolated statuses: admin=%+v member=%+v", adminStatus, memberStatus)
 	}
 }
+
+func TestAutoSyncCoversAllUserScopesAndOnDemandRefreshesStaleFullSanity(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 18, 6, 0, 0, 0, time.UTC)
+	syncDone := make(chan string, 8)
+	memberAP := 34
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cred := r.Header.Get("cred")
+		write := func(data any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "message": "OK", "data": data})
+		}
+		switch r.URL.Path {
+		case "/api/v1/game/player/binding":
+			uid, name := "uid-admin", "管理员博士"
+			if cred == "cred-member" {
+				uid, name = "uid-member", "成员博士"
+			}
+			write(map[string]any{"list": []any{map[string]any{
+				"appCode": "arknights",
+				"bindingList": []any{
+					map[string]any{"uid": uid, "channelName": "官服", "nickName": name, "isOfficial": true, "isDefault": true},
+				},
+			}}})
+		case "/api/v1/game/cultivate/player":
+			write(map[string]any{"characters": []any{}, "items": []any{}})
+		case "/api/v1/game/player/info":
+			uid := r.URL.Query().Get("uid")
+			ap := 120
+			if uid == "uid-member" {
+				ap = memberAP
+			}
+			syncDone <- uid
+			write(map[string]any{
+				"status": map[string]any{
+					"uid": uid, "name": uid, "level": 120,
+					"ap": map[string]any{
+						"current":              ap,
+						"max":                  210,
+						"completeRecoveryTime": time.Now().Add(time.Duration(210-ap) * 6 * time.Minute).Unix(),
+					},
+				},
+				"chars":       []any{},
+				"charInfoMap": map[string]any{},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	clock := now
+	svc := NewService(Options{
+		Paths:         config.Paths{DataDir: dir},
+		BaseURL:       server.URL,
+		DefaultUserID: func() string { return "usr_admin" },
+		Now:           func() time.Time { return clock },
+	})
+
+	if _, err := svc.SaveAccountCredentialsForUser(context.Background(), "usr_admin", "cred-admin", "tok-1", "", ""); err != nil {
+		t.Fatalf("admin bind: %v", err)
+	}
+	if _, err := svc.SaveAccountCredentialsForUser(context.Background(), "usr_member", "cred-member", "tok-2", "", ""); err != nil {
+		t.Fatalf("member bind: %v", err)
+	}
+
+	// syncIfStale must sync BOTH the default admin scope AND secondary member scopes.
+	svc.syncIfStale(context.Background())
+
+	adminSt, err := svc.StatusForUser("usr_admin")
+	if err != nil || adminSt.Sanity == nil || adminSt.Sanity.Current != 120 {
+		t.Fatalf("expected admin auto-synced to 120, got %+v err=%v", adminSt, err)
+	}
+	memberSt, err := svc.StatusForUser("usr_member")
+	if err != nil || memberSt.Sanity == nil || memberSt.Sanity.Current != 34 {
+		t.Fatalf("expected member auto-synced to 34, got %+v err=%v", memberSt, err)
+	}
+	for len(syncDone) > 0 {
+		<-syncDone
+	}
+
+	// Simulate cached snapshot whose completeRecoveryTime already passed (>1m old, <2m stale threshold).
+	staleSnap, ok, err := svc.SnapshotForUser("usr_member")
+	if err != nil || !ok {
+		t.Fatalf("load member snapshot: %v %v", ok, err)
+	}
+	staleSnap.FetchedAt = clock.Add(-75 * time.Second).Format(time.RFC3339Nano)
+	staleSnap.Sanity = &Sanity{
+		Current:              210,
+		Max:                  210,
+		ReportAt:             staleSnap.FetchedAt,
+		CompleteRecoveryTime: clock.Add(-10 * time.Second).Unix(),
+	}
+	memberStore := svc.storeFor("usr_member")
+	vault, _ := memberStore.LoadVault()
+	active, _ := vault.Active()
+	if err := memberStore.SaveAccountSnapshot(active.ID, staleSnap); err != nil {
+		t.Fatalf("seed stale snapshot: %v", err)
+	}
+
+	if !svc.TriggerRefreshIfStaleForUser("usr_member") {
+		t.Fatal("expected stale full sanity snapshot to trigger background refresh")
+	}
+	// Immediate second call must respect cooldown.
+	if svc.TriggerRefreshIfStaleForUser("usr_member") {
+		t.Fatal("expected cooldown to throttle immediate duplicate refresh")
+	}
+	select {
+	case uid := <-syncDone:
+		if uid != "uid-member" {
+			t.Fatalf("unexpected refreshed uid %q", uid)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for background refresh")
+	}
+}

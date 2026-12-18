@@ -85,6 +85,7 @@ final class AppState {
     let previewSession = WebRTCPreviewSession()
     private var pollTask: Task<Void, Never>?
     private var clockTask: Task<Void, Never>?
+    private var lastAutoSklandSyncAt: Date?
 
     init() {
         let savedURL = UserDefaults.standard.string(forKey: Self.serverURLKey) ?? "http://mps.sgponte:32123"
@@ -249,7 +250,7 @@ final class AppState {
 
     // MARK: - Dashboard Operations
 
-    func refreshDashboard() async {
+    func refreshDashboard(forceSklandSync: Bool = false) async {
         guard !isRefreshingDashboard else { return }
         isRefreshingDashboard = true
         defer { isRefreshingDashboard = false }
@@ -257,6 +258,16 @@ final class AppState {
             snapshot = try await client.fetchDashboardSnapshot()
             sanityClock = Date()
             serviceOnline = true
+            if snapshot.skland.configured {
+                if forceSklandSync {
+                    await syncSkland(silent: true)
+                } else if shouldAutoSyncSkland(now: sanityClock) {
+                    lastAutoSklandSyncAt = sanityClock
+                    Task { [weak self] in
+                        await self?.syncSkland(silent: true)
+                    }
+                }
+            }
         } catch let err as LaPlumaError {
             if case .unauthorized = err {
                 isAuthenticated = false
@@ -269,7 +280,34 @@ final class AppState {
         }
     }
 
-    func syncSkland() async {
+    private func shouldAutoSyncSkland(now: Date) -> Bool {
+        if let lastAttempt = lastAutoSklandSyncAt, now.timeIntervalSince(lastAttempt) < 90 {
+            return false
+        }
+        let stamp = snapshot.skland.lastSyncedAt ?? snapshot.skland.sanity?.reportAt
+        guard let stamp, let syncedDate = Self.parseISO8601(stamp) else {
+            return true
+        }
+        let age = now.timeIntervalSince(syncedDate)
+        if age >= 180 {
+            return true
+        }
+        if liveSanity?.isFull == true && age >= 60 {
+            return true
+        }
+        return false
+    }
+
+    private static func parseISO8601(_ raw: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFrac.date(from: raw) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: raw)
+    }
+
+    func syncSkland(silent: Bool = false) async {
         guard !isSyncingSkland else { return }
         isSyncingSkland = true
         defer { isSyncingSkland = false }
@@ -277,9 +315,14 @@ final class AppState {
             let updated = try await client.syncSkland()
             snapshot.skland = updated
             sanityClock = Date()
-            showToast("森空岛理智已同步")
+            lastAutoSklandSyncAt = sanityClock
+            if !silent {
+                showToast("森空岛理智已同步")
+            }
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            if !silent {
+                showToast(error.localizedDescription, isError: true)
+            }
         }
     }
 
@@ -350,7 +393,7 @@ final class AppState {
                     self.snapshot.execution = exec
                     self.serviceOnline = true
                     if wasRunning && !self.isFlowRunning {
-                        await self.refreshDashboard()
+                        await self.refreshDashboard(forceSklandSync: true)
                     }
                 }
             }

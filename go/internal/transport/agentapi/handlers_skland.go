@@ -16,7 +16,11 @@ func sklandUserID(r *http.Request) string {
 }
 
 func (h *Handler) sklandStatus(w http.ResponseWriter, r *http.Request) {
-	v, err := h.app.Skland.StatusForUser(sklandUserID(r))
+	uid := sklandUserID(r)
+	v, err := h.app.Skland.StatusForUser(uid)
+	if err == nil && v.Configured {
+		h.app.Skland.TriggerRefreshIfStaleForUser(uid)
+	}
 	respond(w, v, err)
 }
 

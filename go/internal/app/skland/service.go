@@ -28,8 +28,10 @@ const (
 	hypergryphBaseURL       = "https://as.hypergryph.com"
 	sklandAppCode           = "4ca99fa6b56cc2ba"
 	sklandUserAgent         = "Skland/1.53.0 (com.hypergryph.skland; build:105300018; Android 31; ) Okhttp/4.11.0"
-	defaultAutoSyncInterval = 15 * time.Minute
-	defaultAutoSyncStaleAge = 10 * time.Minute
+	defaultAutoSyncInterval = 5 * time.Minute
+	defaultAutoSyncStaleAge = 3 * time.Minute
+	defaultOnDemandStaleAge = 2 * time.Minute
+	defaultOnDemandCooldown = 90 * time.Second
 )
 
 type Credentials struct {
@@ -465,6 +467,9 @@ type Service struct {
 	autoMu     sync.Mutex
 	autoCancel context.CancelFunc
 	autoDone   chan struct{}
+
+	bgRefreshMu sync.Mutex
+	bgRefreshAt map[string]time.Time
 }
 
 func NewService(o Options) *Service {
@@ -492,6 +497,7 @@ func NewService(o Options) *Service {
 		defaultUserIDFn:  o.DefaultUserID,
 		autoSyncInterval: interval,
 		autoSyncStaleAge: staleAge,
+		bgRefreshAt:      make(map[string]time.Time),
 	}
 }
 
@@ -572,8 +578,33 @@ func (s *Service) StopAutoSync() {
 	}
 }
 
-func (s *Service) syncIfStale(ctx context.Context) {
-	st := s.storeFor("")
+func (s *Service) needsRefresh(snap Snapshot, hasSnap bool, staleAge time.Duration) bool {
+	if !hasSnap || strings.TrimSpace(snap.FetchedAt) == "" {
+		return true
+	}
+	ts, err := time.Parse(time.RFC3339Nano, snap.FetchedAt)
+	if err != nil {
+		ts, err = time.Parse(time.RFC3339, snap.FetchedAt)
+		if err != nil {
+			return true
+		}
+	}
+	now := s.now()
+	age := now.Sub(ts)
+	if age >= staleAge {
+		return true
+	}
+	// If the cached snapshot says sanity should have already recovered to full,
+	// re-verify with Skland more aggressively so in-game spending doesn't stay stuck at "已满".
+	if snap.Sanity != nil && snap.Sanity.Max > 0 && snap.Sanity.CompleteRecoveryTime > 0 &&
+		now.Unix() >= snap.Sanity.CompleteRecoveryTime && age >= time.Minute {
+		return true
+	}
+	return false
+}
+
+func (s *Service) syncUserIfStale(ctx context.Context, userID string, staleAge time.Duration) {
+	st := s.storeFor(userID)
 	vault, err := st.LoadVault()
 	if err != nil {
 		return
@@ -582,18 +613,75 @@ func (s *Service) syncIfStale(ctx context.Context) {
 	if !configured {
 		return
 	}
-	if snap, ok, err := st.LoadAccountSnapshot(active.ID, active.Credentials.UID); err == nil && ok && snap.FetchedAt != "" {
-		if ts, parseErr := time.Parse(time.RFC3339Nano, snap.FetchedAt); parseErr == nil {
-			if s.now().Sub(ts) < s.autoSyncStaleAge {
-				return
-			}
-		}
+	snap, hasSnap, snapErr := st.LoadAccountSnapshot(active.ID, active.Credentials.UID)
+	if snapErr == nil && !s.needsRefresh(snap, hasSnap, staleAge) {
+		return
 	}
 	syncCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	if _, err := s.Sync(syncCtx); err != nil {
-		s.logger.Debug("森空岛后台自动同步跳过或失败", "error", err)
+	if _, err := s.SyncForUser(syncCtx, userID); err != nil {
+		s.logger.Debug("森空岛后台自动同步跳过或失败", "userScope", st.userScope, "error", err)
 	}
+}
+
+func (s *Service) syncIfStale(ctx context.Context) {
+	candidates := make([]string, 0, 1+len(s.store.ListUserScopes()))
+	candidates = append(candidates, "")
+	candidates = append(candidates, s.store.ListUserScopes()...)
+
+	seenScopes := make(map[string]struct{}, len(candidates))
+	for _, uid := range candidates {
+		if ctx.Err() != nil {
+			return
+		}
+		scopeKey := s.storeFor(uid).userScope
+		if _, dup := seenScopes[scopeKey]; dup {
+			continue
+		}
+		seenScopes[scopeKey] = struct{}{}
+		s.syncUserIfStale(ctx, uid, s.autoSyncStaleAge)
+	}
+}
+
+// TriggerRefreshIfStaleForUser schedules a non-blocking background Skland sync
+// for the given user scope when its cached snapshot is stale or its cached
+// full-recovery timestamp has passed. Calls are throttled per user scope.
+func (s *Service) TriggerRefreshIfStaleForUser(userID string) bool {
+	st := s.storeFor(userID)
+	vault, err := st.LoadVault()
+	if err != nil {
+		return false
+	}
+	active, configured := vault.Active()
+	if !configured {
+		return false
+	}
+	snap, hasSnap, snapErr := st.LoadAccountSnapshot(active.ID, active.Credentials.UID)
+	if snapErr == nil && !s.needsRefresh(snap, hasSnap, defaultOnDemandStaleAge) {
+		return false
+	}
+
+	now := s.now()
+	scopeKey := st.userScope
+	s.bgRefreshMu.Lock()
+	if s.bgRefreshAt == nil {
+		s.bgRefreshAt = make(map[string]time.Time)
+	}
+	if last, ok := s.bgRefreshAt[scopeKey]; ok && now.Sub(last) < defaultOnDemandCooldown {
+		s.bgRefreshMu.Unlock()
+		return false
+	}
+	s.bgRefreshAt[scopeKey] = now
+	s.bgRefreshMu.Unlock()
+
+	go func(uid string) {
+		syncCtx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+		defer cancel()
+		if _, err := s.SyncForUser(syncCtx, uid); err != nil {
+			s.logger.Debug("森空岛按需后台刷新跳过或失败", "userScope", scopeKey, "error", err)
+		}
+	}(userID)
+	return true
 }
 
 func (s *Service) Status() (Status, error) {
