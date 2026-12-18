@@ -14,6 +14,7 @@ public struct AuthCredentials: Sendable, Equatable {
 
 public actor LaPlumaClient {
     private let session: URLSession
+    private let longRunningSession: URLSession
     private let cookieStorage: HTTPCookieStorage
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
@@ -34,6 +35,14 @@ public actor LaPlumaClient {
         config.timeoutIntervalForResource = 30
         config.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 128 * 1024 * 1024)
         self.session = URLSession(configuration: config)
+
+        let longConfig = URLSessionConfiguration.default
+        longConfig.httpCookieStorage = cookieStorage
+        longConfig.httpShouldSetCookies = true
+        longConfig.timeoutIntervalForRequest = 7200
+        longConfig.timeoutIntervalForResource = 7200
+        self.longRunningSession = URLSession(configuration: longConfig)
+
         self.decoder = JSONDecoder()
         self.encoder = JSONEncoder()
     }
@@ -309,6 +318,18 @@ public actor LaPlumaClient {
 
     // MARK: - Combat, Copilot & Paradox
 
+    public func fetchCombatConfig() async throws -> CombatUserConfig {
+        try await requestJSON(method: "GET", path: "/api/agent/config/user/combat-tasks")
+    }
+
+    public func saveCombatConfig(_ config: CombatUserConfig) async throws {
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/config/user/combat-tasks",
+            body: config
+        )
+    }
+
     public func searchCopilot(stage: String) async throws -> CopilotSearchResponse {
         let encoded = stage.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? stage
         return try await requestJSON(method: "GET", path: "/api/agent/copilot/search?stage=\(encoded)")
@@ -317,6 +338,186 @@ public actor LaPlumaClient {
     public func searchParadox(operatorName: String) async throws -> ParadoxSearchResponse {
         let encoded = operatorName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? operatorName
         return try await requestJSON(method: "GET", path: "/api/agent/paradox/search?name=\(encoded)")
+    }
+
+    public func fetchSingleCopilotDetail(id: String) async throws -> SingleCopilotDetail {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let raw: JSONValue = try await requestJSON(method: "GET", path: "/api/agent/copilots/\(encoded)")
+        let contentStr: String? = {
+            if case .object(let root) = raw,
+               case .object(let inner) = root["data"],
+               case .string(let s) = inner["content"]
+            {
+                return s
+            }
+            if case .object(let root) = raw,
+               case .string(let s) = root["content"]
+            {
+                return s
+            }
+            return nil
+        }()
+        guard let contentStr,
+              let contentData = contentStr.data(using: .utf8),
+              let contentObj = try? JSONSerialization.jsonObject(with: contentData) as? [String: Any]
+        else {
+            throw LaPlumaError.serverError(statusCode: 404, message: "作业 #\(id) 不存在或内容无法解析")
+        }
+        let doc = contentObj["doc"] as? [String: Any]
+        let title = (doc?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let details = (doc?["details"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stageRaw = (contentObj["stage_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedStage: String? = {
+            if let title,
+               let range = title.range(of: #"(?:[A-Z]{1,4}-[A-Z]{1,3}-\d+|[A-Z]{1,4}-\d+|\d+-\d+)"#, options: [.regularExpression, .caseInsensitive])
+            {
+                return String(title[range]).uppercased()
+            }
+            return stageRaw?.isEmpty == false ? stageRaw : nil
+        }()
+        var ops: [String] = []
+        if let rawOpers = contentObj["opers"] as? [[String: Any]] {
+            for op in rawOpers {
+                if let n = (op["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+                    ops.append(n)
+                }
+            }
+        }
+        if let rawGroups = contentObj["groups"] as? [[String: Any]] {
+            for gp in rawGroups {
+                if let n = (gp["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+                    ops.append("[\(n)]")
+                }
+            }
+        }
+        let diff = contentObj["difficulty"] as? Int
+        let diffMode: String? = switch diff {
+        case 1: "normal"
+        case 2: "raid"
+        case 3: "both"
+        default: nil
+        }
+        return SingleCopilotDetail(
+            id: id,
+            uri: "prts://\(id)",
+            title: title?.isEmpty == false ? title! : (resolvedStage ?? "作业 #\(id)"),
+            stage: resolvedStage,
+            operators: ops,
+            difficulty: diff,
+            difficultyMode: diffMode,
+            details: details?.isEmpty == false ? details : nil
+        )
+    }
+
+    public func fetchCopilotSetPlan(setId: String, raid: String = "normal") async throws -> CopilotSetPlan {
+        struct RawPlanItem: Decodable {
+            let id: Int?
+            let stageId: String?
+            let stage: String?
+            let presetFormation: Bool?
+            let supportsRaid: Bool?
+            let difficulty: Int?
+            let difficultyMode: String?
+            let operators: [JSONValue]?
+            let groups: [JSONValue]?
+        }
+        struct RawPlanEntry: Decodable {
+            let itemIndex: Int?
+            let mode: String?
+            let completed: Bool?
+        }
+        struct RawPlan: Decodable {
+            let setId: String?
+            let name: String?
+            let items: [RawPlanItem]?
+            let entries: [RawPlanEntry]?
+        }
+        let encoded = setId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? setId
+        let encodedRaid = raid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? raid
+        let raw: RawPlan = try await requestJSON(
+            method: "GET",
+            path: "/api/agent/copilot-sets/\(encoded)/plan?raid=\(encodedRaid)"
+        )
+        let entries = raw.entries ?? []
+        let items: [CopilotSetPlanItem] = (raw.items ?? []).enumerated().map { idx, it in
+            let cid = it.id ?? 0
+            let completed = entries.compactMap { entry -> String? in
+                guard entry.itemIndex == idx, entry.completed == true, let m = entry.mode else { return nil }
+                return m
+            }
+            var ops: [String] = []
+            for rawOp in it.operators ?? [] {
+                switch rawOp {
+                case .string(let s) where !s.isEmpty: ops.append(s)
+                case .object(let o):
+                    if case .string(let n) = o["name"], !n.isEmpty { ops.append(n) }
+                default: break
+                }
+            }
+            for rawGp in it.groups ?? [] {
+                switch rawGp {
+                case .string(let s) where !s.isEmpty: ops.append("[\(s)]")
+                case .object(let o):
+                    if case .string(let n) = o["name"], !n.isEmpty { ops.append("[\(n)]") }
+                default: break
+                }
+            }
+            let stageText = it.stage?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return CopilotSetPlanItem(
+                index: idx,
+                copilotId: cid,
+                uri: "prts://\(cid)",
+                name: stageText?.isEmpty == false ? stageText! : "作业 #\(cid)",
+                stage: stageText?.isEmpty == false ? stageText : nil,
+                stageId: it.stageId,
+                presetFormation: it.presetFormation ?? false,
+                supportsRaid: it.supportsRaid ?? true,
+                difficulty: it.difficulty,
+                difficultyMode: it.difficultyMode,
+                operators: ops,
+                completedModes: Array(Set(completed))
+            )
+        }
+        return CopilotSetPlan(
+            setId: raw.setId ?? setId,
+            name: (raw.name?.isEmpty == false ? raw.name! : "作业集 (\(items.count) 个作业)"),
+            items: items
+        )
+    }
+
+    public func resetCopilotSetProgress(setId: String) async throws {
+        let encoded = setId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? setId
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/copilot-sets/\(encoded)/reset-progress",
+            body: EmptyPayload()
+        )
+    }
+
+    public func fetchActivityPreflight() async throws -> ActivityPreflightInfo {
+        struct RawAct: Decodable {
+            let code: String?
+            let name: String?
+            let stages: [String]?
+        }
+        struct RawNav: Decodable {
+            let specialStages: Bool?
+        }
+        struct RawPreflight: Decodable {
+            let state: String?
+            let reason: String?
+            let activity: RawAct?
+            let navigation: RawNav?
+        }
+        let raw: RawPreflight = try await requestJSON(method: "GET", path: "/api/agent/activity/preflight")
+        return ActivityPreflightInfo(
+            state: raw.state ?? "blocked",
+            reason: raw.reason,
+            code: raw.activity?.code,
+            name: raw.activity?.name,
+            stages: raw.activity?.stages ?? [],
+            specialStages: raw.navigation?.specialStages ?? false
+        )
     }
 
     public func fetchActivityCopilotCandidates() async throws -> [ActivityCopilotCandidate] {
@@ -353,17 +554,86 @@ public actor LaPlumaClient {
         )
     }
 
-    public func runActivityBattle(setId: String? = nil, raid: String = "normal") async throws {
+    public func executeCopilotSetPlan(
+        setId: String,
+        raid: String,
+        selectedIndexes: [Int],
+        options: CopilotExecutionOptions
+    ) async throws -> CopilotSetExecutionResult {
+        struct Body: Encodable {
+            let raid: String
+            let selectedIndexes: [Int]
+            let options: CopilotExecutionOptions
+        }
+        let encoded = setId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? setId
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/copilot-sets/\(encoded)/execute",
+            body: Body(raid: raid, selectedIndexes: selectedIndexes, options: options),
+            longRunning: true
+        )
+    }
+
+    public func startManualCopilotSet(
+        setId: String,
+        raid: String,
+        selectedIndexes: [Int],
+        options: CopilotExecutionOptions
+    ) async throws -> ManualCopilotSetResult {
+        struct Body: Encodable {
+            let raid: String
+            let selectedIndexes: [Int]
+            let options: CopilotExecutionOptions
+        }
+        let encoded = setId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? setId
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/copilot-sets/\(encoded)/manual/start",
+            body: Body(raid: raid, selectedIndexes: selectedIndexes, options: options),
+            longRunning: true
+        )
+    }
+
+    public func continueManualCopilotSet(
+        runId: String,
+        options: CopilotExecutionOptions? = nil
+    ) async throws -> ManualCopilotSetResult {
+        struct Body: Encodable {
+            let runId: String
+            let options: CopilotExecutionOptions?
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/continue-copilot-set",
+            body: Body(runId: runId, options: options),
+            longRunning: true
+        )
+    }
+
+    public func runActivityBattle(
+        setId: String? = nil,
+        raid: String = "normal",
+        selectedIndexes: [Int] = [],
+        options: CopilotExecutionOptions? = nil
+    ) async throws -> CopilotSetExecutionResult {
         struct ActivityRunBody: Encodable {
             let setId: String?
             let raid: String
             let selectedIndexes: [Int]
+            let options: CopilotExecutionOptions?
             let waitForCompletion: Bool
         }
-        let _: EmptyPayload = try await requestJSON(
+        return try await requestJSON(
             method: "POST",
             path: "/api/agent/activity/run",
-            body: ActivityRunBody(setId: setId, raid: raid, selectedIndexes: [], waitForCompletion: false)
+            body: ActivityRunBody(
+                setId: setId,
+                raid: raid,
+                selectedIndexes: selectedIndexes,
+                options: options,
+                waitForCompletion: true
+            ),
+            longRunning: true
         )
     }
 
@@ -712,20 +982,22 @@ public actor LaPlumaClient {
 
     private func requestJSON<Response: Decodable & Sendable>(
         method: String,
-        path: String
+        path: String,
+        longRunning: Bool = false
     ) async throws -> Response {
         let req = try buildRequest(method: method, path: path, bodyData: nil)
-        return try await executeAndDecode(req)
+        return try await executeAndDecode(req, longRunning: longRunning)
     }
 
     private func requestJSON<Body: Encodable, Response: Decodable & Sendable>(
         method: String,
         path: String,
-        body: Body
+        body: Body,
+        longRunning: Bool = false
     ) async throws -> Response {
         let data = try encoder.encode(body)
         let req = try buildRequest(method: method, path: path, bodyData: data)
-        return try await executeAndDecode(req)
+        return try await executeAndDecode(req, longRunning: longRunning)
     }
 
     private func buildRequest(method: String, path: String, bodyData: Data?) throws -> URLRequest {
@@ -762,16 +1034,20 @@ public actor LaPlumaClient {
         return ""
     }
 
-    private func perform(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    private func perform(_ request: URLRequest, longRunning: Bool = false) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            let activeSession = longRunning ? longRunningSession : session
+            return try await activeSession.data(for: request)
         } catch {
             throw LaPlumaError.networkError(error.localizedDescription)
         }
     }
 
-    private func executeAndDecode<Response: Decodable & Sendable>(_ request: URLRequest) async throws -> Response {
-        let (data, response) = try await perform(request)
+    private func executeAndDecode<Response: Decodable & Sendable>(
+        _ request: URLRequest,
+        longRunning: Bool = false
+    ) async throws -> Response {
+        let (data, response) = try await perform(request, longRunning: longRunning)
         guard let http = response as? HTTPURLResponse else {
             throw LaPlumaError.networkError("无效的 HTTP 响应")
         }

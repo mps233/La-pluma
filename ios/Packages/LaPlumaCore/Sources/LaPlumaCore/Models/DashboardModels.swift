@@ -230,21 +230,142 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
     }
 }
 
+public struct AgentRunTaskResult: Codable, Sendable, Equatable {
+    public let itemIndex: Int?
+    public let status: String?
+    public let mode: String?
+    public let error: String?
+
+    public init(itemIndex: Int? = nil, status: String? = nil, mode: String? = nil, error: String? = nil) {
+        self.itemIndex = itemIndex
+        self.status = status
+        self.mode = mode
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case itemIndex, status, mode, error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.itemIndex = try? c.decode(Int.self, forKey: .itemIndex)
+        self.status = try? c.decode(String.self, forKey: .status)
+        self.mode = try? c.decode(String.self, forKey: .mode)
+        self.error = try? c.decode(String.self, forKey: .error)
+    }
+}
+
 public struct AgentRunProgress: Codable, Sendable, Equatable {
     public let currentTask: String?
     public let currentStage: String?
+    public let currentMode: String?
     public let currentStep: Int?
     public let totalSteps: Int?
     public let message: String?
+    public let setId: String?
+    public let phase: String?
+    public let nextItemIndex: Int?
+    public let selectedIndexes: [Int]?
+    public let taskResults: [AgentRunTaskResult]?
+
+    public init(
+        currentTask: String? = nil,
+        currentStage: String? = nil,
+        currentMode: String? = nil,
+        currentStep: Int? = nil,
+        totalSteps: Int? = nil,
+        message: String? = nil,
+        setId: String? = nil,
+        phase: String? = nil,
+        nextItemIndex: Int? = nil,
+        selectedIndexes: [Int]? = nil,
+        taskResults: [AgentRunTaskResult]? = nil
+    ) {
+        self.currentTask = currentTask
+        self.currentStage = currentStage
+        self.currentMode = currentMode
+        self.currentStep = currentStep
+        self.totalSteps = totalSteps
+        self.message = message
+        self.setId = setId
+        self.phase = phase
+        self.nextItemIndex = nextItemIndex
+        self.selectedIndexes = selectedIndexes
+        self.taskResults = taskResults
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case currentTask, currentStage, currentMode, currentStep, totalSteps, message, setId, phase, nextItemIndex, selectedIndexes, taskResults
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.currentTask = try? c.decode(String.self, forKey: .currentTask)
+        self.currentStage = try? c.decode(String.self, forKey: .currentStage)
+        self.currentMode = try? c.decode(String.self, forKey: .currentMode)
+        self.currentStep = try? c.decode(Int.self, forKey: .currentStep)
+        self.totalSteps = try? c.decode(Int.self, forKey: .totalSteps)
+        self.message = try? c.decode(String.self, forKey: .message)
+        if let s = try? c.decode(String.self, forKey: .setId) {
+            self.setId = s
+        } else if let n = try? c.decode(Int.self, forKey: .setId) {
+            self.setId = String(n)
+        } else {
+            self.setId = nil
+        }
+        self.phase = try? c.decode(String.self, forKey: .phase)
+        self.nextItemIndex = try? c.decode(Int.self, forKey: .nextItemIndex)
+        self.selectedIndexes = try? c.decode([Int].self, forKey: .selectedIndexes)
+        self.taskResults = try? c.decode([AgentRunTaskResult].self, forKey: .taskResults)
+    }
 }
 
 public struct AgentRun: Codable, Sendable, Equatable {
     public let runId: String
+    public let operationId: String?
     public let state: String
+    public let startedAt: String?
     public let progress: AgentRunProgress?
+    public let taskResults: [AgentRunTaskResult]?
 
     public var isActive: Bool {
         ["accepted", "waiting", "running", "stopping"].contains(state)
+    }
+
+    public var allTaskResults: [AgentRunTaskResult] {
+        if let taskResults, !taskResults.isEmpty { return taskResults }
+        return progress?.taskResults ?? []
+    }
+
+    public init(
+        runId: String,
+        operationId: String? = nil,
+        state: String,
+        startedAt: String? = nil,
+        progress: AgentRunProgress? = nil,
+        taskResults: [AgentRunTaskResult]? = nil
+    ) {
+        self.runId = runId
+        self.operationId = operationId
+        self.state = state
+        self.startedAt = startedAt
+        self.progress = progress
+        self.taskResults = taskResults
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case runId, operationId, state, startedAt, progress, taskResults
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.runId = (try? c.decode(String.self, forKey: .runId)) ?? ""
+        self.operationId = try? c.decode(String.self, forKey: .operationId)
+        self.state = (try? c.decode(String.self, forKey: .state)) ?? ""
+        self.startedAt = try? c.decode(String.self, forKey: .startedAt)
+        self.progress = try? c.decode(AgentRunProgress.self, forKey: .progress)
+        self.taskResults = try? c.decode([AgentRunTaskResult].self, forKey: .taskResults)
     }
 }
 

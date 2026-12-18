@@ -309,4 +309,57 @@ struct LaPlumaCoreTests {
         #expect(drop.count == 3)
         #expect(drop.iconId == "30012")
     }
+
+    @Test("CombatUserConfig decodes Web combat-tasks schema and builds --loop-times args accurately")
+    func combatConfigAndURIHelper() throws {
+        let json = """
+        {
+          "taskInputs": { "copilot": "prts://s56593", "ssscopilot": "prts://9001" },
+          "advancedParams": {
+            "copilot": {
+              "ignoreRequirements": true,
+              "loopTimes": 3,
+              "raid": "both",
+              "formationIndex": "2",
+              "addTrust": true,
+              "useSanityPotion": true,
+              "supportUsage": "2",
+              "supportName": "玛恩纳",
+              "allowOneMissingOperator": true,
+              "userAdditional": "桃金娘:1"
+            },
+            "ssscopilot": { "loopTimes": 4 }
+          },
+          "autoFormation": { "copilot": true },
+          "copilotSetExecutionMode": "app",
+          "copilotSetSelections": { "56593": [0, 2] }
+        }
+        """.data(using: .utf8)!
+        let cfg = try JSONDecoder().decode(CombatUserConfig.self, from: json)
+        #expect(cfg.copilotFormationMode == .on)
+        #expect(cfg.setExecutionMode == .cli)
+        #expect(cfg.advancedParams.copilot.raidMode == .both)
+        #expect(cfg.advancedParams.copilot.loopTimesInt == 3)
+        #expect(cfg.advancedParams.ssscopilot.loopTimesInt == 4)
+
+        let copilotArgs = cfg.buildSingleCopilotArgs(uris: ["prts://26766"])
+        #expect(copilotArgs.contains("--formation"))
+        #expect(copilotArgs.contains("--loop-times"))
+        #expect(copilotArgs.contains("3"))
+        #expect(!copilotArgs.contains("--times"))
+        #expect(copilotArgs.contains("--raid"))
+        #expect(copilotArgs.contains("both"))
+        #expect(copilotArgs.contains("--support-unit-name"))
+        #expect(copilotArgs.contains("玛恩纳"))
+
+        let sssArgs = cfg.buildSSSArgs(uri: "prts://9001")
+        #expect(sssArgs == ["prts://9001", "--loop-times", "4"])
+
+        #expect(CopilotInputHelper.parseURI("maa://s56593")?.formatted == "prts://s56593")
+        #expect(CopilotInputHelper.parseURI("prts://26766s")?.isSet == true)
+        #expect(CopilotInputHelper.normalizeSingleToken("https://prts.plus/id/12345") == "prts://12345")
+        #expect(CopilotInputHelper.normalizeSingleToken("https://prts.plus/set/56593") == "prts://s56593")
+        #expect(CopilotInputHelper.isLinkOrPathInput("EX-8") == false)
+        #expect(CopilotInputHelper.isLinkOrPathInput("prts://s56593") == true)
+    }
 }

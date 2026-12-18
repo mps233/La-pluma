@@ -67,6 +67,7 @@ final class AppState {
     }
     var selectedTab: AppTab = .dashboard
     var pendingMoreDestination: MoreDestination?
+    var pendingCombatActivityPrefill = false
 
     var isBootstrapping = true
     var isAuthenticated = false

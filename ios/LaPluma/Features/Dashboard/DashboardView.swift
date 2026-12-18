@@ -472,6 +472,7 @@ struct DashboardView: View {
                 // Bottom Action Anchor
                 if activity.isAvailable {
                     Button {
+                        appState.pendingCombatActivityPrefill = true
                         appState.selectedTab = .combat
                     } label: {
                         HStack(spacing: 5) {
