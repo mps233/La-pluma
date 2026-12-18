@@ -40,6 +40,8 @@ struct LaPlumaApp: App {
         if let accent = UIColor(named: "AccentColor") {
             UISwitch.appearance().onTintColor = accent
         }
+        UIScrollView.appearance().showsVerticalScrollIndicator = false
+        UIScrollView.appearance().showsHorizontalScrollIndicator = false
     }
 
     var body: some Scene {
@@ -51,6 +53,7 @@ struct LaPlumaApp: App {
                     ServerConnectView()
                 }
             }
+            .scrollIndicators(.hidden)
             .environment(appState)
             .preferredColorScheme(appState.preferredColorScheme)
             .task {

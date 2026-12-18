@@ -60,6 +60,7 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showAccountSheet) {
                 AccountConnectionSheet()
+                    .scrollIndicators(.hidden)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: triggerHaptic)
         }

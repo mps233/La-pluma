@@ -150,6 +150,7 @@ struct LogsView: View {
         }
         .sheet(isPresented: $showFilesSheet) {
             HistoryLogFilesSheet(files: logFiles)
+                .scrollIndicators(.hidden)
         }
     }
 

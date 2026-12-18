@@ -91,9 +91,11 @@ struct TrainingView: View {
         .task { await loadAll() }
         .sheet(isPresented: $showAddOperatorSheet) {
             AddTrainingOperatorSheet { Task { await loadAll() } }
+                .scrollIndicators(.hidden)
         }
         .sheet(isPresented: $showAddMasterySheet) {
             AddMasteryTargetSheet { Task { await loadAll() } }
+                .scrollIndicators(.hidden)
         }
         .sheet(isPresented: $showMasterySettingsSheet) {
             MasterySettingsSheet(
@@ -101,9 +103,11 @@ struct TrainingView: View {
             ) {
                 Task { await loadAll() }
             }
+            .scrollIndicators(.hidden)
         }
         .sheet(isPresented: $showPlanSheet) {
             TrainingPlanSheet()
+                .scrollIndicators(.hidden)
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
     }

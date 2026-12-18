@@ -79,6 +79,7 @@ struct ConfigView: View {
                 SklandBindSheet {
                     Task { await appState.refreshDashboard() }
                 }
+                .scrollIndicators(.hidden)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }

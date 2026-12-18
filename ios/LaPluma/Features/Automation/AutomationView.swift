@@ -84,9 +84,11 @@ struct AutomationView: View {
             .task { await loadAll() }
             .sheet(item: $editingTaskSheet) { target in
                 taskEditorSheet(taskID: target.id)
+                    .scrollIndicators(.hidden)
             }
             .sheet(isPresented: $showAddTimeSheet) {
                 addScheduleTimeSheet
+                    .scrollIndicators(.hidden)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
