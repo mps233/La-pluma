@@ -297,12 +297,12 @@ struct ConfigView: View {
                 LaPlumaBadge(text: Self.appVersionLabel, tint: .accentColor)
             } bodyContent: {
                 VStack(alignment: .leading, spacing: 12) {
-                    LaPlumaSegmentedBar(
-                        options: AppThemePreference.allCases,
-                        selection: Bindable(appState).themePreference,
-                        label: { $0.label },
-                        icon: { $0.iconName }
-                    )
+                    Picker("外观模式", selection: Bindable(appState).themePreference) {
+                        ForEach(AppThemePreference.allCases) { pref in
+                            Text(pref.label).tag(pref)
+                        }
+                    }
+                    .pickerStyle(.segmented)
 
                     infoRow(title: "服务端地址", value: appState.serverURLString)
                     if let user = appState.currentUser {

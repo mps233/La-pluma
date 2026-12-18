@@ -44,12 +44,20 @@ struct DashboardView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        appState.cycleTheme()
+                    Menu {
+                        Picker("外观模式", selection: Bindable(appState).themePreference) {
+                            ForEach(AppThemePreference.allCases) { pref in
+                                Label(pref.label, systemImage: pref.iconName).tag(pref)
+                            }
+                        }
                     } label: {
-                        Image(systemName: appState.themePreference.iconName)
+                        Image(systemName: activeThemeToolbarSymbol)
+                            .font(.system(size: 15, weight: .medium))
+                            .contentTransition(.symbolEffect(.replace))
                     }
+                    .accessibilityLabel("切换外观")
                 }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showAccountSheet = true
@@ -63,6 +71,14 @@ struct DashboardView: View {
                     .scrollIndicators(.hidden)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: triggerHaptic)
+        }
+    }
+
+    private var activeThemeToolbarSymbol: String {
+        switch appState.themePreference {
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        case .system: return colorScheme == .dark ? "moon" : "sun.max"
         }
     }
 

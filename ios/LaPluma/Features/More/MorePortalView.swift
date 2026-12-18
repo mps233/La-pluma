@@ -69,12 +69,12 @@ struct MorePortalView: View {
                         )
                     } bodyContent: {
                         VStack(spacing: 12) {
-                            LaPlumaSegmentedBar(
-                                options: AppThemePreference.allCases,
-                                selection: Bindable(appState).themePreference,
-                                label: { $0.label },
-                                icon: { $0.iconName }
-                            )
+                            Picker("外观模式", selection: Bindable(appState).themePreference) {
+                                ForEach(AppThemePreference.allCases) { pref in
+                                    Text(pref.label).tag(pref)
+                                }
+                            }
+                            .pickerStyle(.segmented)
 
                             Button {
                                 Task { await appState.logout() }

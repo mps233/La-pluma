@@ -18,9 +18,9 @@ public enum AppThemePreference: String, CaseIterable, Identifiable, Sendable {
     }
     public var iconName: String {
         switch self {
-        case .system: return "circle.lefthalf.filled"
-        case .light: return "sun.max.fill"
-        case .dark: return "moon.fill"
+        case .system: return "iphone"
+        case .light: return "sun.max"
+        case .dark: return "moon.stars"
         }
     }
 }
