@@ -619,90 +619,89 @@ struct FullscreenPreviewView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            HStack(spacing: 0) {
-                ZStack {
-                    #if canImport(WebRTC)
-                    if session.remoteVideoTrack != nil {
-                        MetalVideoCanvas(session: session)
-                            .opacity(session.state == .connected ? 1 : 0.01)
-                    }
-                    #endif
-
-                    if session.state != .connected {
-                        VStack(spacing: 10) {
-                            if session.state.isBusy {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 24))
-                                    .foregroundStyle(.orange)
-                            }
-                            Text(session.errorMessage ?? (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                            if !session.state.isBusy {
-                                Button("重新连接") {
-                                    Task { await session.start(using: appState.client) }
-                                }
-                                .buttonStyle(.glassProminent)
-                            }
-                        }
-                    }
+            // True edge-to-edge full-bleed video canvas (no safe-area gap, no corner radius)
+            ZStack {
+                #if canImport(WebRTC)
+                if session.remoteVideoTrack != nil {
+                    MetalVideoCanvas(session: session)
+                        .opacity(session.state == .connected ? 1 : 0.01)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                #endif
 
-                // Native iOS 26/27 grouped Liquid Glass dock for Android nav + utility actions
-                GlassEffectContainer(spacing: 12) {
-                    VStack(spacing: 12) {
-                        VStack(spacing: 2) {
-                            dockNavButton(.back) {
-                                session.sendNavKey(4, client: appState.client) { msg in
-                                    appState.showToast(msg, isError: true)
-                                }
-                            }
-                            Rectangle()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(width: 18, height: 0.65)
-                            dockNavButton(.home) {
-                                session.sendNavKey(3, client: appState.client) { msg in
-                                    appState.showToast(msg, isError: true)
-                                }
-                            }
-                            Rectangle()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(width: 18, height: 0.65)
-                            dockNavButton(.recents) {
-                                session.sendNavKey(187, client: appState.client) { msg in
-                                    appState.showToast(msg, isError: true)
-                                }
-                            }
+                if session.state != .connected {
+                    VStack(spacing: 10) {
+                        if session.state.isBusy {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 24))
+                                .foregroundStyle(.orange)
                         }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 6)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-
-                        VStack(spacing: 4) {
-                            dockSymbolButton("arrow.clockwise") {
+                        Text(session.errorMessage ?? (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        if !session.state.isBusy {
+                            Button("重新连接") {
                                 Task { await session.start(using: appState.client) }
                             }
-                            Rectangle()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(width: 18, height: 0.65)
-                            dockSymbolButton("arrow.down.right.and.arrow.up.left") {
-                                isPresented = false
-                            }
+                            .buttonStyle(.glassProminent)
                         }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 6)
-                        .glassEffect(.regular.interactive(), in: Capsule())
                     }
                 }
-                .padding(.horizontal, 10)
             }
-            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+        }
+        .overlay(alignment: .trailing) {
+            // Native iOS 26/27 grouped Liquid Glass dock floating on trailing edge
+            GlassEffectContainer(spacing: 12) {
+                VStack(spacing: 12) {
+                    VStack(spacing: 2) {
+                        dockNavButton(.back) {
+                            session.sendNavKey(4, client: appState.client) { msg in
+                                appState.showToast(msg, isError: true)
+                            }
+                        }
+                        Rectangle()
+                            .fill(Color.white.opacity(0.14))
+                            .frame(width: 18, height: 0.65)
+                        dockNavButton(.home) {
+                            session.sendNavKey(3, client: appState.client) { msg in
+                                appState.showToast(msg, isError: true)
+                            }
+                        }
+                        Rectangle()
+                            .fill(Color.white.opacity(0.14))
+                            .frame(width: 18, height: 0.65)
+                        dockNavButton(.recents) {
+                            session.sendNavKey(187, client: appState.client) { msg in
+                                appState.showToast(msg, isError: true)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 6)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+
+                    VStack(spacing: 4) {
+                        dockSymbolButton("arrow.clockwise") {
+                            Task { await session.start(using: appState.client) }
+                        }
+                        Rectangle()
+                            .fill(Color.white.opacity(0.14))
+                            .frame(width: 18, height: 0.65)
+                        dockSymbolButton("arrow.down.right.and.arrow.up.left") {
+                            isPresented = false
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 6)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                }
+            }
+            .padding(.trailing, 12)
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
