@@ -33,7 +33,8 @@ public enum AppTab: String, Hashable, Sendable {
     case more
 }
 
-public enum MoreDestination: String, Hashable, Sendable {
+public enum MoreDestination: String, Hashable, Sendable, Identifiable {
+    public var id: String { rawValue }
     case training
     case logs
     case statistics
@@ -385,7 +386,6 @@ final class AppState {
 
     func openMore(_ destination: MoreDestination) {
         pendingMoreDestination = destination
-        selectedTab = .more
     }
 
     func showToast(_ message: String, isError: Bool = false) {

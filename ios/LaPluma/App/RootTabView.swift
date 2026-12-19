@@ -1,7 +1,9 @@
 import SwiftUI
+import UIKit
 
 struct RootTabView: View {
     @Environment(AppState.self) private var appState
+    @State private var activeMoreDestination: MoreDestination?
 
     private var moreTabRole: TabRole {
         if #available(iOS 27.0, *) {
@@ -11,11 +13,20 @@ struct RootTabView: View {
         }
     }
 
-    var body: some View {
-        @Bindable var state = appState
+    private var tabSelection: Binding<AppTab> {
+        Binding(
+            get: { appState.selectedTab },
+            set: { newValue in
+                if newValue != .more {
+                    appState.selectedTab = newValue
+                }
+            }
+        )
+    }
 
+    var body: some View {
         ZStack(alignment: .top) {
-            TabView(selection: $state.selectedTab) {
+            TabView(selection: tabSelection) {
                 Tab("控制台", image: PrtsGlyph.dashboard.assetName, value: AppTab.dashboard) {
                     DashboardView()
                 }
@@ -33,10 +44,19 @@ struct RootTabView: View {
                 }
 
                 Tab("更多", systemImage: "ellipsis", value: AppTab.more, role: moreTabRole) {
-                    MorePortalView()
+                    Color.clear
                 }
             }
             .tabBarMinimizeBehavior(.onScrollDown)
+            .overlay(alignment: .bottomTrailing) {
+                MoreTabMenuOverlay { dest in
+                    activeMoreDestination = dest
+                }
+                .frame(width: 62, height: 80)
+                .padding(.trailing, 21)
+                .padding(.bottom, 21)
+                .ignoresSafeArea(.container, edges: .bottom)
+            }
 
             if let toast = appState.toastMessage {
                 HStack(spacing: 8) {
@@ -53,5 +73,84 @@ struct RootTabView: View {
             }
         }
         .animation(.spring(duration: 0.35, bounce: 0.2), value: appState.toastMessage)
+        .sheet(item: $activeMoreDestination) { dest in
+            MoreDestinationSheetView(destination: dest)
+                .scrollIndicators(.hidden)
+        }
+        .onAppear { consumePendingMoreDestination() }
+        .onChange(of: appState.pendingMoreDestination) { _, _ in
+            consumePendingMoreDestination()
+        }
+    }
+
+    private func consumePendingMoreDestination() {
+        if let pending = appState.pendingMoreDestination {
+            appState.pendingMoreDestination = nil
+            activeMoreDestination = pending
+        }
+    }
+}
+
+/// Transparent native UIButton container aligned over the detached `···` Tab circle.
+/// Hit-tests only the 62x62 circle at the bottom of the 62x80 frame, while placing the
+/// actual `UIButton` anchor strip 10pt ABOVE the dock so iOS's official `UIMenu` opens
+/// cleanly above the TabBar without overlapping the dock.
+private struct MoreTabMenuOverlay: UIViewRepresentable {
+    let onSelect: (MoreDestination) -> Void
+
+    final class AnchoredButton: UIButton {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let circleRect = CGRect(x: 0, y: 18, width: bounds.width, height: 62)
+            return circleRect.contains(point)
+        }
+    }
+
+    final class ContainerView: UIView {
+        let menuButton = AnchoredButton(type: .custom)
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            menuButton.backgroundColor = .clear
+            menuButton.showsMenuAsPrimaryAction = true
+            menuButton.preferredMenuElementOrder = .fixed
+            menuButton.accessibilityLabel = "更多功能"
+            addSubview(menuButton)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // 8pt anchor strip at the top of the 80pt container -> 10pt above the 62pt circle.
+            menuButton.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 8)
+        }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            let circleRect = CGRect(x: 0, y: bounds.height - 62, width: bounds.width, height: 62)
+            return circleRect.contains(point) ? menuButton : nil
+        }
+    }
+
+    func makeUIView(context: Context) -> ContainerView {
+        let container = ContainerView()
+        container.menuButton.menu = buildMenu()
+        return container
+    }
+
+    func updateUIView(_ uiView: ContainerView, context: Context) {
+        uiView.menuButton.menu = buildMenu()
+    }
+
+    private func buildMenu() -> UIMenu {
+        let actions = MoreMenuItem.allItems.map { item in
+            let image = UIImage(named: item.icon)?.withRenderingMode(.alwaysTemplate)
+            return UIAction(title: item.title, image: image) { _ in
+                onSelect(item.dest)
+            }
+        }
+        return UIMenu(title: "", children: actions)
     }
 }
