@@ -94,7 +94,7 @@ struct TrainingView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
                 LaPlumaSegmentedBar(
                     options: Mode.allCases,
                     selection: $mode,
@@ -118,6 +118,23 @@ struct TrainingView: View {
         .refreshable { await loadAll() }
         .navigationTitle("干员养成")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    hapticTrigger.toggle()
+                    if mode == .elite {
+                        eliteVisibleCount = max(eliteVisibleCount, 18)
+                        showEliteCatalogSheet = true
+                    } else {
+                        masteryVisibleCount = max(masteryVisibleCount, 18)
+                        showMasteryCatalogSheet = true
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel(mode == .elite ? "添加养成目标" : "添加专精目标")
+            }
+        }
         .task {
             await loadAll()
             while !Task.isCancelled {
@@ -357,112 +374,154 @@ struct TrainingView: View {
         }
     }
 
-    // MARK: - 1B. Elite Workspace Content (LaPluma Section Cards + Native iOS Controls)
+    // MARK: - 1B. Elite Workspace Content (iOS 27 Liquid Glass + La Pluma Aesthetic)
 
     @ViewBuilder
     private var eliteWorkspaceContent: some View {
-        let currentTarget = trainingQueue.first
-        let currentMissing = (currentTarget?.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
-        let openStages = (currentPlan?.stages ?? []).filter { $0.isOpen != false }
-        let todayRuns = openStages.reduce(0) { $0 + $1.resolvedTimes }
+        if let currentTarget = trainingQueue.first {
+            let backlog = Array(trainingQueue.dropFirst())
+            let openStages = (currentPlan?.stages ?? []).filter { $0.isOpen != false }
+            let todayRuns = openStages.reduce(0) { $0 + $1.resolvedTimes }
+            let pct = max(0, min(100, currentTarget.progress ?? 0))
+            let missing = (currentTarget.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
 
-        // Card 1: Today's Farming Plan (compact, immediately accessible at top)
-        if !trainingQueue.isEmpty {
-            let planFocusName: String = {
-                if case .object(let o) = currentPlan?.operators?.first, let n = o["name"]?.stringValue, !n.isEmpty {
-                    return n
-                }
-                return currentTarget?.displayName ?? "当前目标"
-            }()
-            let planSubtitle: String = {
-                if let plan = currentPlan {
-                    return "\(planFocusName) · \(isGeneratingPlan ? "更新中…" : "约 \(plan.totalSanity ?? 0) 理智")"
-                }
-                return "正在计算今日推荐路线…"
-            }()
-
-            LaPlumaSectionCard(
-                icon: PrtsGlyph.combat.assetName,
-                title: "今日刷图计划",
-                subtitle: planSubtitle,
-                tint: .accentColor
-            ) {
-                HStack(spacing: 8) {
-                    if currentPlan != nil {
-                        LaPlumaBadge(
-                            text: openStages.isEmpty ? "今日无开放关" : "可刷 \(openStages.count) 关",
-                            tint: openStages.isEmpty ? .secondary : .accentColor
+            // 1. Hero Spotlight Card: Active Target + Today's Farming Plan unified
+            VStack(alignment: .leading, spacing: 0) {
+                // Hero header: Avatar + Target Identity + Focal Progress Ring + Menu
+                HStack(alignment: .center, spacing: 14) {
+                    operatorAvatar(id: currentTarget.operatorId, name: currentTarget.displayName, size: 58, cornerRadius: 16)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.25)
                         )
-                        Button {
-                            showPlanDetailSheet = true
-                        } label: {
-                            Text("详情")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 10)
-                                .frame(height: 26)
-                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-                                .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                        .shadow(color: Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.12), radius: 10, y: 4)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(currentTarget.displayName)
+                                .font(.system(size: 18, weight: .bold))
+                                .lineLimit(1)
+                            LaPlumaBadge(text: "当前目标", tint: .accentColor)
                         }
-                        .buttonStyle(.plain)
+
+                        HStack(spacing: 5) {
+                            Text("精\(currentTarget.currentElite ?? 0) → 精\(currentTarget.targetElite ?? 2)")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Text("·")
+                                .foregroundStyle(.tertiary)
+                            Text("\(currentTarget.rarity)★")
+                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Text("·")
+                                .foregroundStyle(.tertiary)
+                            Text(missing.isEmpty ? "材料已集齐" : "缺 \(missing.count) 种")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(missing.isEmpty ? Color.green : Color.secondary)
+                        }
+                        .lineLimit(1)
+
+                        if !missing.isEmpty {
+                            FlowPillWrap(items: Array(missing.prefix(3))) { mat in
+                                HStack(spacing: 3) {
+                                    Text(mat.name)
+                                        .foregroundStyle(.secondary)
+                                    Text("-\(mat.stillNeeded ?? 0)")
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(.red)
+                                }
+                                .font(.system(size: 10.5))
+                                .monospacedDigit()
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                            }
+                            .padding(.top, 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VStack(alignment: .trailing, spacing: 6) {
+                        heroProgressRing(pct: pct)
                     }
                 }
-            } bodyContent: {
-                VStack(alignment: .leading, spacing: 10) {
-                    if currentPlan != nil {
-                        if openStages.isEmpty {
-                            Text("当前目标所需关卡今日未开放，可在上方详情查看未开放关卡。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Button {
-                                showPlanDetailSheet = true
-                            } label: {
-                                HStack(spacing: 8) {
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 14)
+
+                Rectangle()
+                    .fill(LaPlumaPalette.divider(colorScheme))
+                    .frame(height: 1)
+                    .padding(.horizontal, 16)
+
+                // Today's Farming Strip (tap for full material detail sheet)
+                Button {
+                    if currentPlan != nil { showPlanDetailSheet = true }
+                } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(planMode == .all ? "今日推荐 · 全部队列" : "今日推荐")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                if let plan = currentPlan {
+                                    Text("·")
+                                        .foregroundStyle(.tertiary)
+                                    Text(isGeneratingPlan ? "更新中…" : "约 \(plan.totalSanity ?? 0) 理智")
+                                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            if currentPlan != nil {
+                                if openStages.isEmpty {
+                                    Text("今日无开放关卡")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else {
                                     FlowPillWrap(items: Array(openStages.prefix(6))) { st in
                                         Text("\(st.stage) ×\(st.resolvedTimes)")
-                                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                            .font(.system(size: 12, weight: .semibold, design: .rounded))
                                             .monospacedDigit()
                                             .foregroundStyle(Color.accentColor)
-                                            .padding(.horizontal, 8.5)
+                                            .padding(.horizontal, 9)
                                             .padding(.vertical, 4)
-                                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                            .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
                                     }
-                                    Spacer(minLength: 4)
-                                    Text("预计 \(todayRuns) 次")
-                                        .font(.caption2.monospacedDigit())
+                                }
+                            } else {
+                                HStack(spacing: 6) {
+                                    ProgressView().scaleEffect(0.75)
+                                    Text("正在计算推荐关卡…")
+                                        .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if currentPlan != nil {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                                if !openStages.isEmpty {
+                                    Text("\(todayRuns) 次")
+                                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                                         .foregroundStyle(.tertiary)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 9)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-                                )
                             }
-                            .buttonStyle(.plain)
                         }
-                    } else {
-                        HStack(spacing: 8) {
-                            ProgressView().scaleEffect(0.8)
-                            Text("正在计算推荐关卡…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 4)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
-                    Rectangle()
-                        .fill(LaPlumaPalette.divider(colorScheme))
-                        .frame(height: 1)
-
+                // iOS 27 Liquid Glass Action Bar
+                GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         Menu {
                             ForEach(PlanModeOption.allCases) { opt in
@@ -477,28 +536,28 @@ struct TrainingView: View {
                                 }
                             }
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Text(planMode.label)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.primary)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 12)
-                            .frame(height: 36)
-                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-                            .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                            .padding(.horizontal, 13)
+                            .frame(height: 40)
+                            .glassEffect(.regular.interactive(), in: Capsule())
                         }
+                        .buttonStyle(.plain)
 
                         Button {
                             hapticTrigger.toggle()
                             Task { await applyCurrentPlan() }
                         } label: {
-                            HStack(spacing: 5) {
+                            HStack(spacing: 6) {
                                 if isApplyingPlan { ProgressView().tint(.white).scaleEffect(0.75) }
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 12.5, weight: .bold))
                                 Text(isApplyingPlan ? "应用中…" : "加入今日流程")
                                     .font(.system(size: 13.5, weight: .semibold))
                             }
@@ -507,197 +566,263 @@ struct TrainingView: View {
                         }
                         .buttonStyle(.glassProminent)
                         .disabled(isApplyingPlan || isGeneratingPlan || openStages.isEmpty)
+
+                        Menu {
+                            if currentPlan != nil {
+                                Button {
+                                    showPlanDetailSheet = true
+                                } label: {
+                                    Label("材料与完整详情", systemImage: "doc.text.magnifyingglass")
+                                }
+                            }
+                            if trainingQueue.count > 1 {
+                                Button {
+                                    hapticTrigger.toggle()
+                                    Task { await moveTrainingItem(from: 0, to: 1) }
+                                } label: {
+                                    Label("暂缓一位", systemImage: "arrow.down")
+                                }
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                hapticTrigger.toggle()
+                                Task { await removeTrainingOperator(currentTarget) }
+                            } label: {
+                                Label("移出队列", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 40, height: 40)
+                                .glassEffect(.regular.interactive(), in: Circle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 2)
+                .padding(.bottom, 16)
             }
-        }
-
-        // Card 2: Elite Queue Card (Matches AutomationView's sequenceCard visual language)
-        LaPlumaSectionCard(
-            icon: PrtsGlyph.training.assetName,
-            title: "精英化队列",
-            subtitle: trainingQueue.isEmpty ? "添加干员后自动计算刷图路线" : "点按 ··· 置顶、调整顺序或移除",
-            tint: .accentColor
-        ) {
-            HStack(spacing: 8) {
-                if !trainingQueue.isEmpty {
-                    LaPlumaBadge(
-                        text: currentMissing.isEmpty ? "\(trainingQueue.count) 位" : "\(trainingQueue.count) 位 · 缺 \(currentMissing.count)",
-                        tint: .accentColor
+            .background {
+                ZStack(alignment: .topLeading) {
+                    LaPlumaPalette.cardFill(colorScheme)
+                    RadialGradient(
+                        colors: [
+                            Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10),
+                            Color.clear,
+                        ],
+                        center: .topLeading,
+                        startRadius: 8,
+                        endRadius: 210
                     )
                 }
-
-                Button {
-                    hapticTrigger.toggle()
-                    eliteVisibleCount = max(eliteVisibleCount, 18)
-                    showEliteCatalogSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 28, height: 28)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
-                        .overlay(Circle().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("添加养成目标")
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
-        } bodyContent: {
-            if trainingQueue.isEmpty {
-                VStack(spacing: 10) {
-                    LaPlumaGlyphView(.training, size: 28)
-                        .foregroundStyle(.secondary)
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.accentColor.opacity(colorScheme == .dark ? 0.36 : 0.24),
+                                LaPlumaPalette.cardBorder(colorScheme),
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 16, y: 8)
+
+            // 2. Clean Apple-style Waiting Queue Card (zero nested boxes, hairline inset dividers)
+            if !backlog.isEmpty {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Text("后续队列")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text("\(backlog.count)")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        Button {
+                            hapticTrigger.toggle()
+                            eliteVisibleCount = max(eliteVisibleCount, 18)
+                            showEliteCatalogSheet = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("添加")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+
+                    Rectangle()
+                        .fill(LaPlumaPalette.divider(colorScheme))
+                        .frame(height: 1)
+
+                    ForEach(Array(backlog.enumerated()), id: \.element.id) { offset, item in
+                        let realIndex = offset + 1
+                        eliteBacklogRow(item: item, index: realIndex)
+
+                        if offset < backlog.count - 1 {
+                            Rectangle()
+                                .fill(LaPlumaPalette.divider(colorScheme))
+                                .frame(height: 0.75)
+                                .padding(.leading, 84)
+                                .padding(.trailing, 16)
+                        }
+                    }
+                }
+                .background(
+                    LaPlumaPalette.cardFill(colorScheme),
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                )
+                .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+            }
+        } else {
+            // Empty State Card
+            LaPlumaCard(cornerRadius: 24, padding: 24) {
+                VStack(spacing: 12) {
+                    LaPlumaGlyphView(.training, size: 32)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 56, height: 56)
+                        .background(Color.accentColor.opacity(0.14), in: Circle())
                     Text("养成队列为空")
-                        .font(.subheadline.weight(.semibold))
-                    Text("添加目标干员后可一键规划今日刷图路线")
+                        .font(.system(size: 16, weight: .bold))
+                    Text("添加精二目标干员后，自动规划今日最优刷图路线")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                     Button {
                         hapticTrigger.toggle()
                         eliteVisibleCount = max(eliteVisibleCount, 18)
                         showEliteCatalogSheet = true
                     } label: {
                         Label("添加养成目标", systemImage: "plus")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
+                            .font(.system(size: 14, weight: .semibold))
+                            .padding(.horizontal, 18)
+                            .frame(height: 36)
                     }
                     .buttonStyle(.glassProminent)
-                    .padding(.top, 2)
+                    .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
-            } else {
-                VStack(spacing: 7) {
-                    ForEach(Array(trainingQueue.enumerated()), id: \.element.id) { idx, item in
-                        eliteQueueRow(item: item, index: idx)
+            }
+        }
+
+        // 3. Clean Automation Settings Card (Apple inset dividers, zero inner boxes)
+        VStack(spacing: 0) {
+            HStack {
+                Text("自动化设置")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 13)
+            .padding(.bottom, 10)
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 1)
+
+            cleanSettingToggleRow(
+                title: "自动切换",
+                subtitle: "当前目标集齐后自动切换队列下一位",
+                isOn: Binding(
+                    get: { trainingSettings.autoSwitch },
+                    set: { v in
+                        var next = trainingSettings
+                        next.autoSwitch = v
+                        Task { await updateTrainingSettings(next) }
                     }
-                }
-            }
-        }
-
-        // Card 3: Automation Settings Card
-        LaPlumaSectionCard(
-            icon: "gearshape.fill",
-            title: "自动化设置",
-            subtitle: "养成目标达成后的自动联动行为",
-            tint: .accentColor
-        ) {
-            EmptyView()
-        } bodyContent: {
-            VStack(spacing: 6) {
-                settingToggleRow(
-                    title: "自动切换",
-                    subtitle: "当前目标集齐后自动切换队列下一位",
-                    isOn: Binding(
-                        get: { trainingSettings.autoSwitch },
-                        set: { v in
-                            var next = trainingSettings
-                            next.autoSwitch = v
-                            Task { await updateTrainingSettings(next) }
-                        }
-                    )
                 )
-                settingToggleRow(
-                    title: "完成通知",
-                    subtitle: "养成目标材料集齐后推送提醒",
-                    isOn: Binding(
-                        get: { trainingSettings.notifyOnComplete },
-                        set: { v in
-                            var next = trainingSettings
-                            next.notifyOnComplete = v
-                            Task { await updateTrainingSettings(next) }
-                        }
-                    )
-                )
-            }
-        }
-    }
-
-    private func eliteQueueRow(item: TrainingQueueDetailedItem, index: Int) -> some View {
-        let isCurrent = index == 0
-        let pct = max(0, min(100, item.progress ?? 0))
-        let missing = (item.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
-        let visibleMissing = isCurrent ? Array(missing.prefix(3)) : []
-        let hiddenMissing = max(missing.count - visibleMissing.count, 0)
-
-        return HStack(alignment: .center, spacing: 10) {
-            queueOperatorAvatar(
-                id: item.operatorId,
-                name: item.displayName,
-                rank: index + 1,
-                highlighted: isCurrent
             )
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(item.displayName)
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .lineLimit(1)
-                    if isCurrent {
-                        LaPlumaBadge(text: "当前目标", tint: .accentColor)
-                    }
-                }
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
 
+            cleanSettingToggleRow(
+                title: "完成通知",
+                subtitle: "养成目标材料集齐后推送提醒",
+                isOn: Binding(
+                    get: { trainingSettings.notifyOnComplete },
+                    set: { v in
+                        var next = trainingSettings
+                        next.notifyOnComplete = v
+                        Task { await updateTrainingSettings(next) }
+                    }
+                )
+            )
+        }
+        .background(
+            LaPlumaPalette.cardFill(colorScheme),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+        )
+        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+    }
+
+    private func eliteBacklogRow(item: TrainingQueueDetailedItem, index: Int) -> some View {
+        let pct = max(0, min(100, item.progress ?? 0))
+
+        return HStack(spacing: 12) {
+            Text(String(format: "%02d", index + 1))
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .frame(width: 20, alignment: .trailing)
+
+            operatorAvatar(id: item.operatorId, name: item.displayName, size: 40, cornerRadius: 11)
+
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(item.displayName)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
                 HStack(spacing: 5) {
                     Text("精\(item.currentElite ?? 0) → 精\(item.targetElite ?? 2)")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("·")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    Text("\(item.rarity)★")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                    if isCurrent {
-                        Text("·")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                        Text(missing.isEmpty ? "材料已集齐" : "缺 \(missing.count) 种")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(missing.isEmpty ? Color.green : Color.secondary)
-                    }
+                    Text("·").foregroundStyle(.tertiary)
+                    Text("\(item.rarity)★").monospacedDigit()
                 }
-                .lineLimit(1)
-
-                if !visibleMissing.isEmpty {
-                    FlowPillWrap(items: visibleMissing) { mat in
-                        HStack(spacing: 3) {
-                            Text(mat.name)
-                                .foregroundStyle(.secondary)
-                            Text("-\(mat.stillNeeded ?? 0)")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.red)
-                        }
-                        .font(.system(size: 10.5))
-                        .monospacedDigit()
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(LaPlumaPalette.cardFill(colorScheme), in: Capsule())
-                        .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75))
-                    }
-                    .padding(.top, 2)
-                    if hiddenMissing > 0 {
-                        Text("另有 \(hiddenMissing) 种材料不足")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Compact circular progress ring + percentage (replaces noisy horizontal bar)
-            compactProgressIndicator(pct: pct)
+            Text(pct >= 100 ? "已齐" : "\(Int(pct.rounded()))%")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(pct >= 100 ? Color.green : Color.secondary)
 
             Menu {
-                if index > 0 {
-                    Button {
-                        hapticTrigger.toggle()
-                        Task { await moveTrainingItem(from: index, to: 0) }
-                    } label: {
-                        Label("置顶为当前目标", systemImage: "arrow.up.to.line")
-                    }
+                Button {
+                    hapticTrigger.toggle()
+                    Task { await moveTrainingItem(from: index, to: 0) }
+                } label: {
+                    Label("设为当前目标", systemImage: "arrow.up.to.line")
+                }
+                if index > 1 {
                     Button {
                         hapticTrigger.toggle()
                         Task { await moveTrainingItem(from: index, to: index - 1) }
@@ -713,9 +838,7 @@ struct TrainingView: View {
                         Label("下移一位", systemImage: "arrow.down")
                     }
                 }
-                if trainingQueue.count > 1 {
-                    Divider()
-                }
+                Divider()
                 Button(role: .destructive) {
                     hapticTrigger.toggle()
                     Task { await removeTrainingOperator(item) }
@@ -724,36 +847,23 @@ struct TrainingView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    isCurrent
-                        ? (colorScheme == .dark ? Color.accentColor.opacity(0.11) : Color.accentColor.opacity(0.07))
-                        : LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6)
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(
-                    isCurrent ? Color.accentColor.opacity(0.32) : LaPlumaPalette.cardBorder(colorScheme),
-                    lineWidth: 1
-                )
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
         .contextMenu {
-            if index > 0 {
-                Button {
-                    Task { await moveTrainingItem(from: index, to: 0) }
-                } label: {
-                    Label("置顶为当前目标", systemImage: "arrow.up.to.line")
-                }
+            Button {
+                Task { await moveTrainingItem(from: index, to: 0) }
+            } label: {
+                Label("设为当前目标", systemImage: "arrow.up.to.line")
+            }
+            if index > 1 {
                 Button {
                     Task { await moveTrainingItem(from: index, to: index - 1) }
                 } label: {
@@ -776,109 +886,81 @@ struct TrainingView: View {
         }
     }
 
-    private func compactProgressIndicator(pct: Double) -> some View {
+    private func heroProgressRing(pct: Double) -> some View {
         let clamped = max(0, min(100, pct))
         let isComplete = clamped >= 100
         let tint: Color = isComplete ? .green : Color.accentColor
 
-        return HStack(spacing: 5) {
+        return ZStack {
+            Circle()
+                .stroke(tint.opacity(colorScheme == .dark ? 0.22 : 0.16), lineWidth: 3.5)
+            Circle()
+                .trim(from: 0, to: clamped / 100.0)
+                .stroke(tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
             if isComplete {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.green)
-                Text("已齐")
-                    .font(.system(size: 11.5, weight: .semibold))
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.green)
             } else {
-                ZStack {
-                    Circle()
-                        .stroke(tint.opacity(0.22), lineWidth: 2.2)
-                    Circle()
-                        .trim(from: 0, to: clamped / 100.0)
-                        .stroke(tint, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                .frame(width: 15, height: 15)
-
                 Text("\(Int(clamped.rounded()))%")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(LaPlumaPalette.cardFill(colorScheme), in: Capsule())
-        .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75))
+        .frame(width: 46, height: 46)
     }
 
-    private func settingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1.5) {
+    private func cleanSettingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14.5, weight: .medium))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
             Toggle("", isOn: isOn)
                 .labelsHidden()
-                .scaleEffect(0.88)
                 .tint(Color.accentColor)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
     }
 
-    private func queueOperatorAvatar(id: String, name: String, rank: Int, highlighted: Bool) -> some View {
-        ZStack(alignment: .bottomTrailing) {
+    private func operatorAvatar(id: String, name: String, size: CGFloat, cornerRadius: CGFloat) -> some View {
+        Group {
             if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
                 AsyncImage(url: url) { phase in
                     if let img = phase.image {
                         img.resizable().scaledToFill()
                     } else {
-                        smallAvatarFallback(name)
+                        avatarPlaceholder(name, size: size, cornerRadius: cornerRadius)
                     }
                 }
-                .frame(width: 42, height: 42)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             } else {
-                smallAvatarFallback(name)
+                avatarPlaceholder(name, size: size, cornerRadius: cornerRadius)
             }
-
-            Text("\(rank)")
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .padding(.horizontal, 4.5)
-                .padding(.vertical, 1)
-                .background(highlighted ? Color.accentColor : Color.black.opacity(0.75), in: Capsule())
-                .offset(x: 3, y: 3)
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(highlighted ? Color.accentColor.opacity(0.6) : LaPlumaPalette.cardBorder(colorScheme), lineWidth: highlighted ? 1.25 : 0.75)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
         )
     }
 
-    private func smallAvatarFallback(_ name: String) -> some View {
-        RoundedRectangle(cornerRadius: 11, style: .continuous)
+    private func avatarPlaceholder(_ name: String, size: CGFloat, cornerRadius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(LaPlumaPalette.cardMutedFill(colorScheme))
-            .frame(width: 42, height: 42)
+            .frame(width: size, height: size)
             .overlay(
                 Text(String(name.prefix(1)))
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: size * 0.36, weight: .bold))
                     .foregroundStyle(.secondary)
             )
     }
@@ -1057,7 +1139,7 @@ struct TrainingView: View {
         }
     }
 
-    // MARK: - 2B. Mastery Workspace Content (LaPluma Section Cards + Native iOS Controls)
+    // MARK: - 2B. Mastery Workspace Content (iOS 27 Liquid Glass + La Pluma Aesthetic)
 
     @ViewBuilder
     private var masteryWorkspaceContent: some View {
@@ -1083,84 +1165,97 @@ struct TrainingView: View {
             }
         }()
 
-        // Card 1: Auto Mastery Queue & Controls
-        LaPlumaSectionCard(
-            icon: PrtsGlyph.mastery.assetName,
-            title: "自动专精",
-            subtitle: "等待 \(waitingCount) · 执行 \(runningCount) · 训练 \(trainingCount) · 需处理 \(attentionCount) · 完成 \(completedCount)",
-            tint: .accentColor
-        ) {
-            HStack(spacing: 8) {
+        // 1. Auto Mastery Control & Queue Card
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                LaPlumaGlyphView(.mastery, size: 17)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自动专精")
+                        .font(.system(size: 15.5, weight: .bold))
+                    Text("等待 \(waitingCount) · 执行 \(runningCount) · 训练 \(trainingCount) · 需处理 \(attentionCount) · 完成 \(completedCount)")
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
                 LaPlumaBadge(text: masteryCampaignLabel(campaignStatus), tint: campaignTint)
-                Button {
-                    hapticTrigger.toggle()
-                    masteryVisibleCount = max(masteryVisibleCount, 18)
-                    showMasteryCatalogSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 28, height: 28)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
-                        .overlay(Circle().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("添加专精目标")
             }
-        } bodyContent: {
-            VStack(alignment: .leading, spacing: 10) {
-                if startBlocked, let reason = masteryPreflight?.blockingReason {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                        Text(reason)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            if startBlocked, let reason = masteryPreflight?.blockingReason {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
 
-                if items.isEmpty {
-                    VStack(spacing: 10) {
-                        LaPlumaGlyphView(.mastery, size: 28).foregroundStyle(.secondary)
-                        Text("专精队列为空")
-                            .font(.subheadline.weight(.semibold))
-                        Text("选择已精二干员并配置目标技能等级即可自动专精")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button {
-                            hapticTrigger.toggle()
-                            masteryVisibleCount = max(masteryVisibleCount, 18)
-                            showMasteryCatalogSheet = true
-                        } label: {
-                            Label("添加专精目标", systemImage: "plus")
-                                .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 14)
-                                .frame(height: 32)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .padding(.top, 2)
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 1)
+
+            if items.isEmpty {
+                VStack(spacing: 10) {
+                    LaPlumaGlyphView(.mastery, size: 28)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 52, height: 52)
+                        .background(Color.accentColor.opacity(0.14), in: Circle())
+                    Text("专精队列为空")
+                        .font(.system(size: 15.5, weight: .bold))
+                    Text("选择已精二干员并配置目标技能等级即可自动专精")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        hapticTrigger.toggle()
+                        masteryVisibleCount = max(masteryVisibleCount, 18)
+                        showMasteryCatalogSheet = true
+                    } label: {
+                        Label("添加专精目标", systemImage: "plus")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .padding(.horizontal, 16)
+                            .frame(height: 34)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
-                } else {
-                    let allIDs = items.map(\.id)
-                    VStack(spacing: 7) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                            masteryQueueRow(item: item, index: idx, total: items.count, allIDs: allIDs)
-                        }
+                    .buttonStyle(.glassProminent)
+                    .padding(.top, 2)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .padding(.horizontal, 16)
+            } else {
+                let allIDs = items.map(\.id)
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    masteryQueueRow(item: item, index: idx, total: items.count, allIDs: allIDs)
+                    if idx < items.count - 1 {
+                        Rectangle()
+                            .fill(LaPlumaPalette.divider(colorScheme))
+                            .frame(height: 0.75)
+                            .padding(.leading, 84)
+                            .padding(.trailing, 16)
                     }
                 }
+            }
 
-                Rectangle()
-                    .fill(LaPlumaPalette.divider(colorScheme))
-                    .frame(height: 1)
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 1)
 
-                VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
+                GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         if campaignStatus == "running" {
                             Button {
@@ -1218,103 +1313,176 @@ struct TrainingView: View {
                             }
                         }
                     }
-
-                    Text("队列在服务端运行，关闭页面不影响执行。")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-
-        // Card 2: Execution Settings Card
-        LaPlumaSectionCard(
-            icon: "slider.horizontal.3",
-            title: "执行设置",
-            subtitle: "专精轮询间隔与异常策略",
-            tint: .accentColor
-        ) {
-            EmptyView()
-        } bodyContent: {
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    Menu {
-                        ForEach([60, 120, 360], id: \.self) { mins in
-                            Button {
-                                var next = settings
-                                next.probeIntervalMinutes = mins
-                                Task { await saveMasterySettings(next) }
-                            } label: {
-                                if settings.probeIntervalMinutes == mins {
-                                    Label(mins == 60 ? "每小时检查" : "每 \(mins / 60) 小时检查", systemImage: "checkmark")
-                                } else {
-                                    Text(mins == 60 ? "每小时检查" : "每 \(mins / 60) 小时检查")
-                                }
-                            }
-                        }
-                    } label: {
-                        settingsSelectLabel(settings.probeIntervalMinutes == 60 ? "每小时检查" : "每 \(max(1, settings.probeIntervalMinutes / 60)) 小时检查")
-                    }
-                    .disabled(masteryActionBusy)
-
-                    Menu {
-                        Button {
-                            var next = settings; next.onItemBlocked = "skip"
-                            Task { await saveMasterySettings(next) }
-                        } label: {
-                            if settings.onItemBlocked != "pause" {
-                                Label("跳过并继续", systemImage: "checkmark")
-                            } else {
-                                Text("跳过并继续")
-                            }
-                        }
-                        Button {
-                            var next = settings; next.onItemBlocked = "pause"
-                            Task { await saveMasterySettings(next) }
-                        } label: {
-                            if settings.onItemBlocked == "pause" {
-                                Label("暂停队列", systemImage: "checkmark")
-                            } else {
-                                Text("暂停队列")
-                            }
-                        }
-                    } label: {
-                        settingsSelectLabel(settings.onItemBlocked == "pause" ? "暂停队列" : "跳过并继续")
-                    }
-                    .disabled(masteryActionBusy)
                 }
 
-                settingToggleRow(
-                    title: "运行前启动游戏",
-                    isOn: Binding(
-                        get: { settings.autoStartGame },
-                        set: { v in
-                            var next = settings; next.autoStartGame = v
-                            Task { await saveMasterySettings(next) }
-                        }
-                    )
-                )
-                settingToggleRow(
-                    title: "完成通知",
-                    isOn: Binding(
-                        get: { settings.notifyOnComplete },
-                        set: { v in
-                            var next = settings; next.notifyOnComplete = v
-                            Task { await saveMasterySettings(next) }
-                        }
-                    )
-                )
-                settingToggleRow(
-                    title: "受阻通知",
-                    isOn: Binding(
-                        get: { settings.notifyOnBlocked },
-                        set: { v in
-                            var next = settings; next.notifyOnBlocked = v
-                            Task { await saveMasterySettings(next) }
-                        }
-                    )
-                )
+                Text("队列在服务端运行，关闭页面不影响执行。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
         }
+        .background(
+            LaPlumaPalette.cardFill(colorScheme),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+        )
+        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+
+        // 2. Clean Execution Settings Card
+        VStack(spacing: 0) {
+            HStack {
+                Text("执行设置")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 13)
+            .padding(.bottom, 10)
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 1)
+
+            HStack {
+                Text("检查间隔")
+                    .font(.system(size: 14.5, weight: .medium))
+                Spacer()
+                Menu {
+                    ForEach([60, 120, 360], id: \.self) { mins in
+                        Button {
+                            var next = settings
+                            next.probeIntervalMinutes = mins
+                            Task { await saveMasterySettings(next) }
+                        } label: {
+                            if settings.probeIntervalMinutes == mins {
+                                Label(mins == 60 ? "每小时检查" : "每 \(mins / 60) 小时检查", systemImage: "checkmark")
+                            } else {
+                                Text(mins == 60 ? "每小时检查" : "每 \(mins / 60) 小时检查")
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(settings.probeIntervalMinutes == 60 ? "每小时检查" : "每 \(max(1, settings.probeIntervalMinutes / 60)) 小时检查")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .disabled(masteryActionBusy)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            HStack {
+                Text("受阻策略")
+                    .font(.system(size: 14.5, weight: .medium))
+                Spacer()
+                Menu {
+                    Button {
+                        var next = settings; next.onItemBlocked = "skip"
+                        Task { await saveMasterySettings(next) }
+                    } label: {
+                        if settings.onItemBlocked != "pause" {
+                            Label("跳过并继续", systemImage: "checkmark")
+                        } else {
+                            Text("跳过并继续")
+                        }
+                    }
+                    Button {
+                        var next = settings; next.onItemBlocked = "pause"
+                        Task { await saveMasterySettings(next) }
+                    } label: {
+                        if settings.onItemBlocked == "pause" {
+                            Label("暂停队列", systemImage: "checkmark")
+                        } else {
+                            Text("暂停队列")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(settings.onItemBlocked == "pause" ? "暂停队列" : "跳过并继续")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .disabled(masteryActionBusy)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            cleanSettingToggleRow(
+                title: "运行前启动游戏",
+                isOn: Binding(
+                    get: { settings.autoStartGame },
+                    set: { v in
+                        var next = settings; next.autoStartGame = v
+                        Task { await saveMasterySettings(next) }
+                    }
+                )
+            )
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            cleanSettingToggleRow(
+                title: "完成通知",
+                isOn: Binding(
+                    get: { settings.notifyOnComplete },
+                    set: { v in
+                        var next = settings; next.notifyOnComplete = v
+                        Task { await saveMasterySettings(next) }
+                    }
+                )
+            )
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            cleanSettingToggleRow(
+                title: "受阻通知",
+                isOn: Binding(
+                    get: { settings.notifyOnBlocked },
+                    set: { v in
+                        var next = settings; next.notifyOnBlocked = v
+                        Task { await saveMasterySettings(next) }
+                    }
+                )
+            )
+        }
+        .background(
+            LaPlumaPalette.cardFill(colorScheme),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+        )
+        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
     }
 
     private func masteryQueueRow(item: MasteryQueueItem, index: Int, total: Int, allIDs: [String]) -> some View {
@@ -1322,20 +1490,19 @@ struct TrainingView: View {
         let moveLocked = stepBusy || item.phase == "training"
         let canRetry = ["blocked", "failed", "interrupted"].contains(item.phase)
         let phaseTint = masteryPhaseColor(item.phase)
-        let isActive = stepBusy || item.phase == "training"
 
-        return HStack(alignment: .center, spacing: 10) {
-            queueOperatorAvatar(
-                id: item.operatorId,
-                name: item.operatorName,
-                rank: index + 1,
-                highlighted: isActive
-            )
+        return HStack(alignment: .center, spacing: 12) {
+            Text(String(format: "%02d", index + 1))
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle((stepBusy || item.phase == "training") ? Color.accentColor : Color.secondary.opacity(0.6))
+                .frame(width: 20, alignment: .trailing)
 
-            VStack(alignment: .leading, spacing: 4) {
+            operatorAvatar(id: item.operatorId, name: item.operatorName, size: 40, cornerRadius: 11)
+
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("\(item.operatorName) · \(item.skillName)")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     LaPlumaBadge(text: masteryPhaseText(item.phase), tint: phaseTint)
@@ -1344,18 +1511,16 @@ struct TrainingView: View {
                     }
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("技能 \(item.skillIndex)")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Text("·")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    Text("·").foregroundStyle(.tertiary)
                     Text("M\(item.confirmedLevel) → M\(item.targetLevel)")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .fontWeight(.semibold)
                         .monospacedDigit()
                         .foregroundStyle(Color.accentColor)
                 }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
 
                 if let blockedMsg = item.blocked?.message, !blockedMsg.isEmpty {
                     Text(blockedMsg)
@@ -1414,30 +1579,16 @@ struct TrainingView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    isActive
-                        ? (colorScheme == .dark ? Color.accentColor.opacity(0.11) : Color.accentColor.opacity(0.07))
-                        : LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6)
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(
-                    isActive ? Color.accentColor.opacity(0.32) : LaPlumaPalette.cardBorder(colorScheme),
-                    lineWidth: 1
-                )
-        )
-        .opacity(item.enabled ? 1 : 0.62)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .opacity(item.enabled ? 1 : 0.58)
     }
 
     // MARK: - Shared Catalog & Row Components
