@@ -23,6 +23,11 @@ public actor LaPlumaClient {
     private var bearerToken: String?
     private var csrfToken: String?
 
+    private static let defaultUserAgent: String = {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        return "LaPluma-iOS/\(ver) (iPhone; iOS)"
+    }()
+
     public init(baseURL: URL, bearerToken: String? = nil, cookieStorage: HTTPCookieStorage = .shared) {
         self.baseURL = baseURL
         self.bearerToken = bearerToken
@@ -1009,6 +1014,7 @@ public actor LaPlumaClient {
         req.httpMethod = method
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         if let bodyData {
             req.httpBody = bodyData
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")

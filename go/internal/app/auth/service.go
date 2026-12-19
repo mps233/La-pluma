@@ -1270,8 +1270,10 @@ func (s *Service) recordFailureLocked(key string, now time.Time) {
 
 func toSessionInfo(sess storedSession, username string, current bool) SessionInfo {
 	device := sess.Device
-	if device == "" {
-		device = describeDevice(sess.UserAgent)
+	if device == "" || device == "未知系统" || device == "未知设备" {
+		if described := describeDevice(sess.UserAgent); described != "" {
+			device = described
+		}
 	}
 	return SessionInfo{
 		ID:         sess.ID,
@@ -1424,6 +1426,12 @@ func describeDevice(ua string) string {
 	}
 	if low == "cli" {
 		return "本地终端 CLI"
+	}
+	if strings.Contains(low, "lapluma-ios") || strings.Contains(low, "lapluma/") || strings.Contains(low, "cfnetwork") {
+		if strings.Contains(low, "ipad") {
+			return "iPad · La Pluma App"
+		}
+		return "iPhone · La Pluma App"
 	}
 	osName := "未知系统"
 	switch {

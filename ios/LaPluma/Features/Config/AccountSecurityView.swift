@@ -34,13 +34,13 @@ struct AccountSecurityView: View {
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 6) {
-                                            Text(shortAgent(session.userAgent))
+                                            Text(session.resolvedDevice)
                                                 .font(.system(size: 13.5, weight: .semibold))
                                             if session.current == true {
                                                 LaPlumaBadge(text: "当前", dotColor: .green, tint: .green)
                                             }
                                         }
-                                        Text("\(session.ipAddress ?? "-") · \(session.lastUsedAt ?? session.createdAt ?? "")")
+                                        Text("\(session.resolvedRemoteAddr) · \(formatSessionTime(session.lastUsedAt ?? session.createdAt))")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
@@ -199,12 +199,19 @@ struct AccountSecurityView: View {
         .task { await loadAll() }
     }
 
-    private func shortAgent(_ ua: String?) -> String {
-        guard let ua, !ua.isEmpty else { return "未知设备" }
-        if ua.contains("LaPluma") || ua.contains("CFNetwork") { return "La Pluma iOS" }
-        if ua.contains("iPhone") { return "iPhone 浏览器" }
-        if ua.contains("Macintosh") { return "Mac 客户端 / 浏览器" }
-        return String(ua.prefix(24))
+    private func formatSessionTime(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "-" }
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        guard let date = withFrac.date(from: raw) ?? plain.date(from: raw) else {
+            return raw
+        }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.dateFormat = "MM-dd HH:mm"
+        return fmt.string(from: date)
     }
 
     private func loadAll() async {

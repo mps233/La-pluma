@@ -1028,11 +1028,56 @@ public struct ApplyTrainingPlanResponse: Codable, Sendable, Equatable {
 
 public struct AuthSessionInfo: Codable, Sendable, Equatable, Identifiable {
     public let id: String
+    public let device: String?
     public let userAgent: String?
+    public let remoteAddr: String?
     public let ipAddress: String?
     public let createdAt: String?
     public let lastUsedAt: String?
     public let current: Bool?
+
+    public var resolvedDevice: String {
+        if let device = device?.trimmingCharacters(in: .whitespacesAndNewlines), !device.isEmpty {
+            return device
+        }
+        if let ua = userAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty {
+            if ua.contains("LaPluma") || ua.contains("CFNetwork") { return "iPhone · La Pluma App" }
+            if ua.contains("iPhone") { return "iPhone 浏览器" }
+            if ua.contains("Macintosh") { return "macOS · 浏览器" }
+            return String(ua.prefix(24))
+        }
+        return "未知设备"
+    }
+
+    public var resolvedRemoteAddr: String {
+        if let remoteAddr = remoteAddr?.trimmingCharacters(in: .whitespacesAndNewlines), !remoteAddr.isEmpty {
+            return remoteAddr
+        }
+        if let ipAddress = ipAddress?.trimmingCharacters(in: .whitespacesAndNewlines), !ipAddress.isEmpty {
+            return ipAddress
+        }
+        return "-"
+    }
+
+    public init(
+        id: String,
+        device: String? = nil,
+        userAgent: String? = nil,
+        remoteAddr: String? = nil,
+        ipAddress: String? = nil,
+        createdAt: String? = nil,
+        lastUsedAt: String? = nil,
+        current: Bool? = nil
+    ) {
+        self.id = id
+        self.device = device
+        self.userAgent = userAgent
+        self.remoteAddr = remoteAddr
+        self.ipAddress = ipAddress
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+        self.current = current
+    }
 }
 
 public struct AuthSessionsResponse: Codable, Sendable, Equatable {
