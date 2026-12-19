@@ -20,9 +20,11 @@ import (
 )
 
 var (
-	leadingIntegerPattern = regexp.MustCompile(`^[\t\n\v\f\r ]*([+-]?[0-9]+)`)
-	stageIDSuffixPattern  = regexp.MustCompile(`#[fn]#`)
-	professionMap         = map[string]string{
+	leadingIntegerPattern  = regexp.MustCompile(`^[\t\n\v\f\r ]*([+-]?[0-9]+)`)
+	stageIDSuffixPattern   = regexp.MustCompile(`#[fn]#`)
+	skillRichTagPattern    = regexp.MustCompile(`</?[@$][^>]*>|</>|<>`)
+	skillPlaceholderRegexp = regexp.MustCompile(`\{(-?)([^:}]+)(?::([^}]+))?\}`)
+	professionMap          = map[string]string{
 		"PIONEER": "先锋", "WARRIOR": "近卫", "SNIPER": "狙击", "TANK": "重装",
 		"MEDIC": "医疗", "SUPPORT": "辅助", "CASTER": "术师", "SPECIAL": "特种",
 	}
@@ -452,12 +454,23 @@ type MasteryLevel struct {
 	Materials []MasteryMaterial `json:"materials"`
 	Unlock    *MasteryUnlock    `json:"unlock,omitempty"`
 }
+type SkillDetailLevel struct {
+	MasteryLevel  int     `json:"masteryLevel"`
+	Description   string  `json:"description"`
+	SpCost        int     `json:"spCost"`
+	InitSp        int     `json:"initSp"`
+	Duration      float64 `json:"duration"`
+	MaxChargeTime int     `json:"maxChargeTime,omitempty"`
+}
 type OperatorSkill struct {
-	Index   int            `json:"index"`
-	SkillID string         `json:"skillId"`
-	Name    string         `json:"name"`
-	IconID  *string        `json:"iconId"`
-	Mastery []MasteryLevel `json:"mastery"`
+	Index        int                `json:"index"`
+	SkillID      string             `json:"skillId"`
+	Name         string             `json:"name"`
+	IconID       *string            `json:"iconId"`
+	SpType       string             `json:"spType,omitempty"`
+	SkillType    string             `json:"skillType,omitempty"`
+	LevelDetails []SkillDetailLevel `json:"levelDetails,omitempty"`
+	Mastery      []MasteryLevel     `json:"mastery"`
 }
 type OperatorMastery struct {
 	ID           string          `json:"id"`
@@ -479,6 +492,195 @@ type MasteryMetadata struct {
 type MasteryFile struct {
 	Operators map[string]OperatorMastery `json:"operators"`
 	Metadata  MasteryMetadata            `json:"metadata"`
+}
+
+func normalizeSkillType(v any) string {
+	switch t := v.(type) {
+	case string:
+		switch strings.ToUpper(strings.TrimSpace(t)) {
+		case "MANUAL":
+			return "manual"
+		case "AUTO":
+			return "auto"
+		case "PASSIVE":
+			return "passive"
+		}
+	default:
+		if n, ok := jsval.FiniteNumberOrNull(v); ok {
+			switch int(n) {
+			case 0:
+				return "passive"
+			case 1:
+				return "manual"
+			case 2:
+				return "auto"
+			}
+		}
+	}
+	return ""
+}
+
+func normalizeSpType(v any) string {
+	switch t := v.(type) {
+	case string:
+		switch strings.ToUpper(strings.TrimSpace(t)) {
+		case "INCREASE_WITH_TIME", "1":
+			return "auto"
+		case "INCREASE_WHEN_ATTACK", "2":
+			return "attack"
+		case "INCREASE_WHEN_TAKEN_DAMAGE", "4":
+			return "hit"
+		case "8", "PASSIVE":
+			return "passive"
+		}
+	default:
+		if n, ok := jsval.FiniteNumberOrNull(v); ok {
+			switch int(n) {
+			case 1:
+				return "auto"
+			case 2:
+				return "attack"
+			case 4:
+				return "hit"
+			case 8:
+				return "passive"
+			}
+		}
+	}
+	return ""
+}
+
+func formatSkillNumber(val float64, formatSpec string) string {
+	spec := strings.TrimSpace(formatSpec)
+	isPercent := strings.HasSuffix(spec, "%")
+	if isPercent {
+		val *= 100
+		spec = strings.TrimSuffix(spec, "%")
+	}
+	// Determine max decimals from format specifier (e.g. "0", "0.0", "0.00", "0.#", "0.##").
+	decimals := 2
+	if spec != "" {
+		if dot := strings.IndexByte(spec, '.'); dot >= 0 {
+			decimals = len(spec) - dot - 1
+		} else {
+			decimals = 0
+		}
+	}
+	pow := math.Pow10(decimals)
+	rounded := math.Round(val*pow) / pow
+	if rounded == 0 {
+		rounded = 0 // avoid "-0"
+	}
+	out := strconv.FormatFloat(rounded, 'f', decimals, 64)
+	if strings.Contains(out, ".") {
+		out = strings.TrimRight(out, "0")
+		out = strings.TrimRight(out, ".")
+	}
+	if isPercent {
+		out += "%"
+	}
+	return out
+}
+
+func renderSkillDescription(rawDesc string, blackboard []any, duration float64) string {
+	if rawDesc == "" {
+		return ""
+	}
+	bbNum := make(map[string]float64, len(blackboard))
+	bbStr := make(map[string]string, len(blackboard))
+	for _, entry := range blackboard {
+		rec := jsval.Record(entry)
+		k, ok := jsval.TextOK(rec["key"])
+		if !ok || k == "" {
+			continue
+		}
+		lk := strings.ToLower(k)
+		if vs, ok := jsval.TextOK(rec["valueStr"]); ok && vs != "" {
+			bbStr[lk] = vs
+		}
+		if v, ok := jsval.FiniteNumberOrNull(rec["value"]); ok {
+			bbNum[lk] = v
+		}
+	}
+	text := strings.ReplaceAll(rawDesc, `\n`, "\n")
+	text = skillRichTagPattern.ReplaceAllString(text, "")
+	text = skillPlaceholderRegexp.ReplaceAllStringFunc(text, func(m string) string {
+		parts := skillPlaceholderRegexp.FindStringSubmatch(m)
+		if len(parts) < 4 {
+			return m
+		}
+		negate, key, fmtSpec := parts[1] == "-", strings.ToLower(strings.TrimSpace(parts[2])), parts[3]
+		if vs, ok := bbStr[key]; ok {
+			return vs
+		}
+		val, ok := bbNum[key]
+		if !ok && key == "duration" && duration > 0 {
+			val, ok = duration, true
+		}
+		if !ok {
+			return m
+		}
+		if negate {
+			val = -val
+		}
+		return formatSkillNumber(val, fmtSpec)
+	})
+	return strings.TrimSpace(text)
+}
+
+func extractSkillDetailLevels(sRec map[string]any) (string, string, []SkillDetailLevel) {
+	lvls := jsval.Array(sRec["levels"])
+	if len(lvls) == 0 {
+		return "", "", nil
+	}
+	var picks []struct {
+		mastery int
+		idx     int
+	}
+	if len(lvls) >= 10 {
+		picks = []struct{ mastery, idx int }{{0, 6}, {1, 7}, {2, 8}, {3, 9}}
+	} else if len(lvls) >= 4 {
+		base := len(lvls) - 4
+		picks = []struct{ mastery, idx int }{{0, base}, {1, base + 1}, {2, base + 2}, {3, base + 3}}
+	} else {
+		picks = []struct{ mastery, idx int }{{0, len(lvls) - 1}}
+	}
+	var spType, skillType string
+	out := make([]SkillDetailLevel, 0, len(picks))
+	for _, p := range picks {
+		rec := jsval.Record(lvls[p.idx])
+		if rec == nil {
+			continue
+		}
+		sp := jsval.Record(rec["spData"])
+		if st := normalizeSkillType(rec["skillType"]); st != "" && skillType == "" {
+			skillType = st
+		}
+		if spt := normalizeSpType(sp["spType"]); spt != "" && spType == "" {
+			spType = spt
+		}
+		dur, _ := jsval.FiniteNumberOrNull(rec["duration"])
+		spCost, _ := jsval.FiniteNumberOrNull(sp["spCost"])
+		initSp, _ := jsval.FiniteNumberOrNull(sp["initSp"])
+		maxCharge, _ := jsval.FiniteNumberOrNull(sp["maxChargeTime"])
+		rawDesc, _ := jsval.TextOK(rec["description"])
+		desc := renderSkillDescription(rawDesc, jsval.Array(rec["blackboard"]), dur)
+		if desc == "" && spCost == 0 && initSp == 0 && dur == 0 {
+			continue
+		}
+		detail := SkillDetailLevel{
+			MasteryLevel: p.mastery,
+			Description:  desc,
+			SpCost:       int(math.Round(spCost)),
+			InitSp:       int(math.Round(initSp)),
+			Duration:     dur,
+		}
+		if int(math.Round(maxCharge)) > 1 {
+			detail.MaxChargeTime = int(math.Round(maxCharge))
+		}
+		out = append(out, detail)
+	}
+	return spType, skillType, out
 }
 
 func ParseOperatorMastery(characterData, skillTable, itemTable any) map[string]OperatorMastery {
@@ -554,8 +756,12 @@ func ParseOperatorMastery(characterData, skillTable, itemTable any) map[string]O
 				}
 				mastery = append(mastery, MasteryLevel{Level: mIdx + 1, Materials: mats, Unlock: unlock})
 			}
+			spType, skillType, levelDetails := extractSkillDetailLevels(sRec)
 			if len(mastery) > 0 {
-				skills = append(skills, OperatorSkill{Index: idx + 1, SkillID: sid, Name: sname, IconID: iconID, Mastery: mastery})
+				skills = append(skills, OperatorSkill{
+					Index: idx + 1, SkillID: sid, Name: sname, IconID: iconID,
+					SpType: spType, SkillType: skillType, LevelDetails: levelDetails, Mastery: mastery,
+				})
 			}
 		}
 		if len(skills) == 0 {
@@ -587,7 +793,7 @@ func BuildMasteryFile(characterData, skillTable, itemTable any, now time.Time) M
 	return MasteryFile{
 		Operators: ops,
 		Metadata: MasteryMetadata{
-			Version: "1.0.0", LastUpdated: dateOnly(now), TotalOperators: len(ops), TotalSkills: totalSkills,
+			Version: "1.1.0", LastUpdated: dateOnly(now), TotalOperators: len(ops), TotalSkills: totalSkills,
 			Source: SourceAttribution, SourceTables: []string{"character_table.json", "skill_table.json", "item_table.json"},
 			Notes: "包含 4 星及以上可招募干员的技能与 M1-M3 专精材料；运行时权威状态以 MaaCore OperProgress 回调为准",
 		},

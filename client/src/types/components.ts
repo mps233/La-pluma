@@ -164,7 +164,28 @@ export interface MasteryCandidate {
 }
 interface MasteryLevelMaterial extends MaterialNode { iconId: string }
 interface MasterySkillLevel { level: number; materials: Array<{ id: string; name: string; count: number }>; unlock?: { phase?: string; level?: number }; materialNodes: MasteryLevelMaterial[] }
-interface MasterySkillDetail { index: number; skillId: string; name: string; iconId: string | null; currentMastery?: number | null; levels: MasterySkillLevel[]; nextLevel: MasterySkillLevel | null; nextMaterialNodes: MasteryLevelMaterial[] }
+export interface SkillDetailLevel {
+  masteryLevel: number
+  description: string
+  spCost: number
+  initSp: number
+  duration: number
+  maxChargeTime?: number
+}
+interface MasterySkillDetail {
+  index: number
+  skillId: string
+  name: string
+  iconId: string | null
+  iconUrl?: string
+  spType?: string
+  skillType?: string
+  levelDetails?: SkillDetailLevel[]
+  currentMastery?: number | null
+  levels: MasterySkillLevel[]
+  nextLevel: MasterySkillLevel | null
+  nextMaterialNodes: MasteryLevelMaterial[]
+}
 export interface MasteryOperatorDetail {
   id: string; name: string; nameForMaa: string; role: string | null; rarity: number; profession: string; professionId: string
   currentElite: number; currentLevel: number; owned: boolean; ownedStateKnown: boolean; skills: MasterySkillDetail[]; clientType: string

@@ -49,6 +49,34 @@ const PROBE_INTERVAL_OPTIONS = [{ value: '60', label: '每小时检查' }, { val
 const BLOCKED_POLICY_OPTIONS = [{ value: 'skip', label: '跳过并继续' }, { value: 'pause', label: '暂停队列' }]
 const CURRENT_LEVEL_OPTIONS = [0, 1, 2].map(l => ({ value: String(l), label: `当前 M${l}` }))
 const MASTERY_LEVEL_LABELS = ['未专精', '专一', '专二', '专三'] as const
+const SKILL_PREVIEW_LEVELS = [
+  { level: 0, label: '7级' },
+  { level: 1, label: '专一' },
+  { level: 2, label: '专二' },
+  { level: 3, label: '专三' },
+] as const
+const SP_TYPE_LABELS: Record<string, string> = {
+  auto: '自动回复',
+  attack: '攻击回复',
+  hit: '受击回复',
+  passive: '被动',
+}
+const SKILL_TYPE_LABELS: Record<string, string> = {
+  manual: '手动触发',
+  auto: '自动触发',
+  passive: '被动',
+}
+
+function formatSkillDuration(duration: number): string {
+  if (duration < 0) return '持续无限'
+  if (duration === 0) return '瞬发'
+  return `持续 ${Number.isInteger(duration) ? duration : duration.toFixed(1)}s`
+}
+
+function fallbackSkillIconUrl(skill: { iconId?: string | null; skillId: string }): string {
+  const key = encodeURIComponent(skill.iconId || skill.skillId)
+  return `https://torappu.prts.wiki/assets/skill_icon/skill_icon_${key}.png`
+}
 
 function MasteryPips({ level, size = 12 }: { level: number; size?: number }) {
   const clamped = Math.max(0, Math.min(3, Math.floor(level)))
@@ -161,6 +189,7 @@ function MasteryTargetModal({
   onSubmit: (items: Array<{ operatorId: string; skillIndex: number; targetLevel: number; declaredLevel: number }>) => void
 }) {
   const [draftState, setDraftState] = useState<{ detailId: string; drafts: Record<number, SkillDraft> } | null>(null)
+  const [previewLevels, setPreviewLevels] = useState<Record<string, number>>({})
   const queuedBySkill = new Map(queuedItems.map(i => [i.skillIndex, i]))
   const drafts = detail
     ? (draftState?.detailId === detail.id ? draftState.drafts : buildDrafts(detail, queuedItems, knownLevels))
@@ -244,16 +273,48 @@ function MasteryTargetModal({
               const alreadyQueued = isQueued(skill.index)
               const maxed = knownLevel === 3
               const showControls = draft.selected && !alreadyQueued && !maxed
+              const levelDetails = skill.levelDetails || []
+              const previewKey = `${detail.id}:${skill.index}`
+              const defaultPreview = maxed ? 3 : (draft.selected ? draft.targetLevel : 3)
+              const activePreviewLvl = previewLevels[previewKey] ?? defaultPreview
+              const activeDetail = levelDetails.find(d => d.masteryLevel === activePreviewLvl)
+                || levelDetails[levelDetails.length - 1]
+                || null
+              const spLabel = skill.spType ? SP_TYPE_LABELS[skill.spType] : ''
+              const typeLabel = skill.skillType ? SKILL_TYPE_LABELS[skill.skillType] : ''
               return (
                 <div key={skill.index} className={`rounded-2xl border border-[var(--app-border)] surface-soft px-3 py-2.5 ${alreadyQueued ? 'opacity-60' : ''}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <Checkbox
-                      label={`技能 ${skill.index} · ${skill.name}`}
-                      checked={draft.selected}
-                      disabled={alreadyQueued || maxed}
-                      className="min-w-0"
-                      onChange={checked => updateDraft(skill.index, { ...draft, selected: checked })}
-                    />
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {skill.iconUrl && (
+                        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg surface-panel text-tertiary">
+                          <Sparkles size={14} aria-hidden="true" />
+                          <img
+                            src={skill.iconUrl}
+                            alt=""
+                            width={36}
+                            height={36}
+                            className="absolute inset-0 h-full w-full object-cover"
+                            onError={e => {
+                              const el = e.currentTarget
+                              if (!el.dataset.fb) {
+                                el.dataset.fb = '1'
+                                el.src = fallbackSkillIconUrl(skill)
+                              } else {
+                                el.style.display = 'none'
+                              }
+                            }}
+                          />
+                        </span>
+                      )}
+                      <Checkbox
+                        label={`技能 ${skill.index} · ${skill.name}`}
+                        checked={draft.selected}
+                        disabled={alreadyQueued || maxed}
+                        className="min-w-0"
+                        onChange={checked => updateDraft(skill.index, { ...draft, selected: checked })}
+                      />
+                    </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       {knownLevel !== undefined && (
                         <span className={knownLevel === 3 ? 'text-[var(--app-warning-text)]' : knownLevel > 0 ? 'brand-text' : 'text-tertiary'}>
@@ -273,6 +334,53 @@ function MasteryTargetModal({
                       )}
                     </div>
                   </div>
+                  {activeDetail && (
+                    <div className="mt-2 rounded-xl border border-[var(--app-border)] surface-panel px-2.5 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-tertiary">
+                          {(spLabel || typeLabel) && (
+                            <span className="rounded-md surface-soft px-1.5 py-0.5 font-medium text-secondary">
+                              {[spLabel, typeLabel].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
+                          {skill.spType !== 'passive' && activeDetail.spCost > 0 && (
+                            <span className="rounded-md surface-soft px-1.5 py-0.5 tabular-nums">
+                              {activeDetail.initSp > 0 ? `初始 ${activeDetail.initSp} / 消耗 ${activeDetail.spCost}` : `消耗 ${activeDetail.spCost}`}
+                            </span>
+                          )}
+                          {activeDetail.maxChargeTime && activeDetail.maxChargeTime > 1 && (
+                            <span className="rounded-md surface-soft px-1.5 py-0.5 tabular-nums">
+                              充能 ×{activeDetail.maxChargeTime}
+                            </span>
+                          )}
+                          {skill.skillType !== 'passive' && (
+                            <span className="rounded-md surface-soft px-1.5 py-0.5 tabular-nums">
+                              {formatSkillDuration(activeDetail.duration)}
+                            </span>
+                          )}
+                        </div>
+                        {levelDetails.length > 1 && (
+                          <div className="flex items-center gap-0.5 rounded-lg surface-soft p-0.5" role="group" aria-label={`技能 ${skill.index} 等级预览`}>
+                            {SKILL_PREVIEW_LEVELS.filter(t => levelDetails.some(d => d.masteryLevel === t.level)).map(t => (
+                              <button
+                                key={t.level}
+                                type="button"
+                                onClick={() => setPreviewLevels(prev => ({ ...prev, [previewKey]: t.level }))}
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors ${activeDetail.masteryLevel === t.level ? 'brand-chip' : 'text-tertiary hover:text-primary'}`}
+                              >
+                                {t.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {activeDetail.description && (
+                        <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-secondary">
+                          {activeDetail.description}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <SpringPresence show={showControls} preset="collapse">
                     <div className="mt-2.5 space-y-2.5 border-t border-[var(--app-border)] pt-2.5">
                       <div className="grid grid-cols-2 gap-2">

@@ -441,6 +441,28 @@ struct LaPlumaCoreTests {
         #expect(decodedCand.skills[0].currentMastery == 0)
         #expect(decodedCand.skills[1].currentMastery == 1)
         #expect(decodedCand.skills[2].currentMastery == 3)
+
+        let skillDetailJSON = """
+        {
+          "index": 3,
+          "skillId": "skchr_svrash_3",
+          "name": "真银斩",
+          "iconUrl": "https://web.hycdn.cn/arknights/game/assets/char_skill/skchr_svrash_3.png",
+          "spType": "auto",
+          "skillType": "manual",
+          "currentMastery": 2,
+          "levelDetails": [
+            {"masteryLevel": 0, "description": "攻击力+140%", "spCost": 90, "initSp": 60, "duration": 26},
+            {"masteryLevel": 3, "description": "攻击力+200%", "spCost": 90, "initSp": 75, "duration": 30}
+          ]
+        }
+        """.data(using: .utf8)!
+        let decodedSkill = try JSONDecoder().decode(MasterySkillDetail.self, from: skillDetailJSON)
+        #expect(decodedSkill.spType == "auto")
+        #expect(decodedSkill.skillType == "manual")
+        #expect(decodedSkill.levelDetails.count == 2)
+        #expect(decodedSkill.levelDetails[1].initSp == 75)
+        #expect(decodedSkill.levelDetails[1].description == "攻击力+200%")
     }
 
     @Test("P1 models decode Skland multi-accounts, DeviceDiscovery, AutoUpdate, AuditEvent, and ScheduleSummary")

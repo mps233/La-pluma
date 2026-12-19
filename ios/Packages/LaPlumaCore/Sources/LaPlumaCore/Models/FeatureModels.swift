@@ -945,11 +945,53 @@ public struct MasteryLevelDetail: Codable, Sendable, Equatable {
     }
 }
 
+public struct MasterySkillDetailLevel: Codable, Sendable, Equatable, Identifiable {
+    public let masteryLevel: Int
+    public let description: String
+    public let spCost: Int
+    public let initSp: Int
+    public let duration: Double
+    public let maxChargeTime: Int?
+
+    public var id: Int { masteryLevel }
+
+    private enum CodingKeys: String, CodingKey {
+        case masteryLevel, description, spCost, initSp, duration, maxChargeTime
+    }
+
+    public init(masteryLevel: Int, description: String, spCost: Int, initSp: Int, duration: Double, maxChargeTime: Int? = nil) {
+        self.masteryLevel = masteryLevel
+        self.description = description
+        self.spCost = spCost
+        self.initSp = initSp
+        self.duration = duration
+        self.maxChargeTime = maxChargeTime
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.masteryLevel = Int((try? c.decode(Double.self, forKey: .masteryLevel)) ?? 0)
+        self.description = (try? c.decode(String.self, forKey: .description)) ?? ""
+        self.spCost = Int((try? c.decode(Double.self, forKey: .spCost)) ?? 0)
+        self.initSp = Int((try? c.decode(Double.self, forKey: .initSp)) ?? 0)
+        self.duration = (try? c.decode(Double.self, forKey: .duration)) ?? 0
+        if let v = try? c.decode(Int.self, forKey: .maxChargeTime), v > 1 {
+            self.maxChargeTime = v
+        } else {
+            self.maxChargeTime = nil
+        }
+    }
+}
+
 public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
     public let index: Int
     public let skillId: String
     public let name: String
     public let iconId: String?
+    public let iconUrl: String?
+    public let spType: String?
+    public let skillType: String?
+    public let levelDetails: [MasterySkillDetailLevel]
     public let currentMastery: Int?
     public let levels: [MasteryLevelDetail]
     public let nextMaterialNodes: [MasteryMaterialNode]
@@ -965,7 +1007,7 @@ public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case index, skillId, name, iconId, currentMastery, levels, nextMaterialNodes
+        case index, skillId, name, iconId, iconUrl, spType, skillType, levelDetails, currentMastery, levels, nextMaterialNodes
     }
 
     public init(from decoder: Decoder) throws {
@@ -974,6 +1016,10 @@ public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
         self.skillId = (try? c.decode(String.self, forKey: .skillId)) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? "技能 \(self.index)"
         self.iconId = try? c.decode(String.self, forKey: .iconId)
+        self.iconUrl = try? c.decode(String.self, forKey: .iconUrl)
+        self.spType = try? c.decode(String.self, forKey: .spType)
+        self.skillType = try? c.decode(String.self, forKey: .skillType)
+        self.levelDetails = (try? c.decode([MasterySkillDetailLevel].self, forKey: .levelDetails)) ?? []
         if let v = try? c.decode(Int.self, forKey: .currentMastery) {
             self.currentMastery = max(0, min(3, v))
         } else if let d = try? c.decode(Double.self, forKey: .currentMastery) {

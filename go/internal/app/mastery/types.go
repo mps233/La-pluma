@@ -46,12 +46,24 @@ type MasteryLevel struct {
 	Unlock    *MasteryUnlock    `json:"unlock,omitempty"`
 }
 
+type SkillDetailLevel struct {
+	MasteryLevel  int     `json:"masteryLevel"`
+	Description   string  `json:"description"`
+	SpCost        int     `json:"spCost"`
+	InitSp        int     `json:"initSp"`
+	Duration      float64 `json:"duration"`
+	MaxChargeTime int     `json:"maxChargeTime,omitempty"`
+}
+
 type OperatorSkill struct {
-	Index   float64        `json:"index"`
-	SkillID string         `json:"skillId"`
-	Name    string         `json:"name"`
-	IconID  *string        `json:"iconId"`
-	Mastery []MasteryLevel `json:"mastery"`
+	Index        float64            `json:"index"`
+	SkillID      string             `json:"skillId"`
+	Name         string             `json:"name"`
+	IconID       *string            `json:"iconId"`
+	SpType       string             `json:"spType,omitempty"`
+	SkillType    string             `json:"skillType,omitempty"`
+	LevelDetails []SkillDetailLevel `json:"levelDetails,omitempty"`
+	Mastery      []MasteryLevel     `json:"mastery"`
 }
 
 type OperatorMastery struct {
@@ -114,6 +126,10 @@ type MasterySkillDetail struct {
 	SkillID           string                `json:"skillId"`
 	Name              string                `json:"name"`
 	IconID            *string               `json:"iconId"`
+	IconURL           string                `json:"iconUrl,omitempty"`
+	SpType            string                `json:"spType,omitempty"`
+	SkillType         string                `json:"skillType,omitempty"`
+	LevelDetails      []SkillDetailLevel    `json:"levelDetails,omitempty"`
 	CurrentMastery    *int                  `json:"currentMastery,omitempty"`
 	Mastery           []MasteryLevel        `json:"mastery"`
 	Levels            []MasteryLevelDetail  `json:"levels"`

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,6 +25,7 @@ const (
 	defaultClientType  = "Official"
 	minimumCLIVersion  = "0.7.8"
 	minimumCoreVersion = "6.21.4"
+	skillIconBaseURL   = "https://web.hycdn.cn/arknights/game/assets/char_skill"
 )
 
 var (
@@ -143,8 +145,35 @@ func NormalizeMasteryData(raw any) *MasteryDataFile {
 				}
 				levels = append(levels, entry)
 			}
+			var levelDetails []SkillDetailLevel
+			for _, rawDet := range jsval.Array(sk["levelDetails"]) {
+				det := jsval.Record(rawDet)
+				if det == nil {
+					continue
+				}
+				ml, mlOK := jsval.FiniteNumberOrNull(det["masteryLevel"])
+				if !mlOK || ml < 0 || ml > 3 {
+					continue
+				}
+				spCost, _ := jsval.FiniteNumberOrNull(det["spCost"])
+				initSp, _ := jsval.FiniteNumberOrNull(det["initSp"])
+				dur, _ := jsval.FiniteNumberOrNull(det["duration"])
+				maxCharge, _ := jsval.FiniteNumberOrNull(det["maxChargeTime"])
+				levelDetails = append(levelDetails, SkillDetailLevel{
+					MasteryLevel:  int(ml),
+					Description:   jsval.Text(det["description"]),
+					SpCost:        int(spCost),
+					InitSp:        int(initSp),
+					Duration:      dur,
+					MaxChargeTime: int(maxCharge),
+				})
+			}
 			if len(levels) > 0 {
-				skills = append(skills, OperatorSkill{Index: idx, SkillID: skID, Name: nonEmptyStr(jsval.Text(sk["name"]), skID), IconID: optStr(sk, "iconId"), Mastery: levels})
+				skills = append(skills, OperatorSkill{
+					Index: idx, SkillID: skID, Name: nonEmptyStr(jsval.Text(sk["name"]), skID), IconID: optStr(sk, "iconId"),
+					SpType: jsval.Text(sk["spType"]), SkillType: jsval.Text(sk["skillType"]), LevelDetails: levelDetails,
+					Mastery: levels,
+				})
 			}
 		}
 		if len(skills) == 0 {
@@ -581,8 +610,14 @@ func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetai
 				break
 			}
 		}
+		iconKey := nonEmptyStr(derefString(sk.IconID), sk.SkillID)
+		iconURL := ""
+		if iconKey != "" {
+			iconURL = skillIconBaseURL + "/" + url.PathEscape(iconKey) + ".png"
+		}
 		skills = append(skills, MasterySkillDetail{
-			Index: sk.Index, SkillID: sk.SkillID, Name: sk.Name, IconID: sk.IconID, CurrentMastery: cm,
+			Index: sk.Index, SkillID: sk.SkillID, Name: sk.Name, IconID: sk.IconID, IconURL: iconURL,
+			SpType: sk.SpType, SkillType: sk.SkillType, LevelDetails: sk.LevelDetails, CurrentMastery: cm,
 			Mastery: sk.Mastery, Levels: levels, NextLevel: nextLvl, NextMaterialNodes: nextNodes,
 		})
 	}

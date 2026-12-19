@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -400,14 +401,53 @@ func seedDataDir(resources, dataDir string) {
 		if e.IsDir() {
 			continue
 		}
+		src := filepath.Join(seedDir, e.Name())
 		dst := filepath.Join(dataDir, e.Name())
 		if _, err := os.Stat(dst); err == nil {
-			continue
+			if !seedFileHasNewerVersion(src, dst) {
+				continue
+			}
 		}
-		if data, err := os.ReadFile(filepath.Join(seedDir, e.Name())); err == nil {
+		if data, err := os.ReadFile(src); err == nil {
 			_ = jsonstore.WriteRaw(dst, data)
 		}
 	}
+}
+
+func seedFileHasNewerVersion(src, dst string) bool {
+	readVersion := func(path string) string {
+		raw, err := jsonstore.Read(path, nil)
+		if err != nil {
+			return ""
+		}
+		rec, _ := raw.(map[string]any)
+		meta, _ := rec["metadata"].(map[string]any)
+		ver, _ := meta["version"].(string)
+		return strings.TrimSpace(ver)
+	}
+	srcVer, dstVer := readVersion(src), readVersion(dst)
+	return srcVer != "" && srcVer != dstVer && compareSemverLike(srcVer, dstVer) > 0
+}
+
+func compareSemverLike(a, b string) int {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	n := max(len(pa), len(pb))
+	for i := range n {
+		var va, vb int
+		if i < len(pa) {
+			va, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			vb, _ = strconv.Atoi(pb[i])
+		}
+		if va != vb {
+			if va > vb {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
 }
 
 func (r *desktopRuntime) showWindow() {

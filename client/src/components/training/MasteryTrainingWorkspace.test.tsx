@@ -470,7 +470,16 @@ describe('MasteryTrainingWorkspace', () => {
       data: {
         ...detail,
         skills: [
-          { ...detail.skills[0], currentMastery: 0 },
+          {
+            ...detail.skills[0],
+            currentMastery: 0,
+            spType: 'auto',
+            skillType: 'manual',
+            levelDetails: [
+              { masteryLevel: 0, description: '攻击力+140%', spCost: 90, initSp: 60, duration: 26 },
+              { masteryLevel: 3, description: '攻击力+200%', spCost: 90, initSp: 75, duration: 30 },
+            ],
+          },
           { ...detail.skills[1], currentMastery: 3 },
         ],
       },
@@ -484,6 +493,10 @@ describe('MasteryTrainingWorkspace', () => {
     const targetDialog = await screen.findByRole('dialog', { name: '设置专精目标' })
     expect(targetDialog.textContent).toContain('专三 · 已满')
     expect(targetDialog.textContent).toContain('未专精')
+    expect(targetDialog.textContent).toContain('攻击力+200%')
+    expect(targetDialog.textContent).toContain('自动回复 · 手动触发')
+    await user.click(within(targetDialog).getByRole('button', { name: '7级' }))
+    expect(targetDialog.textContent).toContain('攻击力+140%')
     const skill2Checkbox = within(targetDialog).getByRole('checkbox', { name: /技能 2/ }) as HTMLInputElement
     expect(skill2Checkbox.disabled).toBe(true)
   })

@@ -174,7 +174,7 @@ func TestBuildMasteryFileMetadata(t *testing.T) {
 	}
 	now := time.Date(2026, 11, 8, 0, 1, 0, 0, time.UTC)
 	file := BuildMasteryFile(characters, map[string]any{}, nil, now)
-	if file.Metadata.Version != "1.0.0" || file.Metadata.LastUpdated != "2026-11-08" {
+	if file.Metadata.Version != "1.1.0" || file.Metadata.LastUpdated != "2026-11-08" {
 		t.Fatalf("metadata = %#v", file.Metadata)
 	}
 	if file.Metadata.TotalOperators != 1 || file.Metadata.TotalSkills != 1 {
@@ -185,5 +185,46 @@ func TestBuildMasteryFileMetadata(t *testing.T) {
 	}
 	if file.Operators["char_ok"].Skills[0].IconID != nil {
 		t.Fatalf("missing icon must stay null: %#v", file.Operators["char_ok"].Skills[0].IconID)
+	}
+}
+
+func TestRenderSkillDescriptionAndLevels(t *testing.T) {
+	makeLevel := func(atk float64, targets float64, initSp int, dur float64) map[string]any {
+		return map[string]any{
+			"name":        "真银斩",
+			"skillType":   "MANUAL",
+			"duration":    dur,
+			"spData":      map[string]any{"spType": "INCREASE_WITH_TIME", "spCost": 90, "initSp": initSp, "maxChargeTime": 1},
+			"description": `防御力<@ba.vdown>-{-def:0%}</>，攻击力<@ba.vup>+{atk:0%}</>，同时攻击至多<@ba.vup>{attack@max_target}</>个目标`,
+			"blackboard": []any{
+				map[string]any{"key": "def", "value": -0.7},
+				map[string]any{"key": "atk", "value": atk},
+				map[string]any{"key": "attack@max_target", "value": targets},
+			},
+		}
+	}
+	levels := make([]any, 10)
+	for i := range 6 {
+		levels[i] = makeLevel(1.0, 4, 50, 20)
+	}
+	levels[6] = makeLevel(1.4, 5, 60, 26)
+	levels[7] = makeLevel(1.6, 5, 65, 27)
+	levels[8] = makeLevel(1.8, 5, 70, 28)
+	levels[9] = makeLevel(2.0, 6, 75, 30)
+
+	spType, skillType, details := extractSkillDetailLevels(map[string]any{"levels": levels})
+	if spType != "auto" || skillType != "manual" {
+		t.Fatalf("unexpected types: spType=%q skillType=%q", spType, skillType)
+	}
+	if len(details) != 4 {
+		t.Fatalf("expected 4 levels (M0-M3), got %+v", details)
+	}
+	if details[0].MasteryLevel != 0 || details[0].InitSp != 60 || details[0].Duration != 26 ||
+		details[0].Description != "防御力-70%，攻击力+140%，同时攻击至多5个目标" {
+		t.Fatalf("unexpected M0 detail: %+v", details[0])
+	}
+	if details[3].MasteryLevel != 3 || details[3].InitSp != 75 || details[3].Duration != 30 ||
+		details[3].Description != "防御力-70%，攻击力+200%，同时攻击至多6个目标" {
+		t.Fatalf("unexpected M3 detail: %+v", details[3])
 	}
 }
