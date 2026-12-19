@@ -50,22 +50,23 @@ type VideoSource interface {
 }
 
 type Publisher struct {
-	mu              sync.RWMutex
-	peers           map[string]*peer
-	video           *webrtc.TrackLocalStaticRTP
-	packetizer      rtp.Packetizer
-	videoSource     VideoSource
-	session         *scrcpy.Session
-	logger          *slog.Logger
-	stop            chan struct{}
-	closed          sync.Once
-	onEnded         func()
-	ended           sync.Once
-	cacheMu         sync.Mutex
-	profileLevel    string
-	keyframeMu      sync.Mutex
-	keyframePending bool
-	lastKeyframeAt  time.Time
+	mu                sync.RWMutex
+	peers             map[string]*peer
+	video             *webrtc.TrackLocalStaticRTP
+	packetizer        rtp.Packetizer
+	videoSource       VideoSource
+	session           *scrcpy.Session
+	logger            *slog.Logger
+	stop              chan struct{}
+	closed            sync.Once
+	onEnded           func()
+	onPeerCountChange func(int)
+	ended             sync.Once
+	cacheMu           sync.Mutex
+	profileLevel      string
+	keyframeMu        sync.Mutex
+	keyframePending   bool
+	lastKeyframeAt    time.Time
 }
 
 const (
@@ -203,7 +204,12 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 	candMu.Unlock()
 	p.mu.Lock()
 	p.peers[peerID] = &peer{pc: pc}
+	count := len(p.peers)
+	onChange := p.onPeerCountChange
 	p.mu.Unlock()
+	if onChange != nil {
+		onChange(count)
+	}
 	return pc.LocalDescription().SDP, gathered, nil
 }
 
@@ -291,15 +297,26 @@ func (p *Publisher) RemovePeer(peerID string) {
 	p.mu.Lock()
 	e := p.peers[peerID]
 	delete(p.peers, peerID)
+	count := len(p.peers)
+	onChange := p.onPeerCountChange
 	p.mu.Unlock()
 	if e != nil {
 		e.pc.Close()
+		if onChange != nil {
+			onChange(count)
+		}
 	}
 }
 
 func (p *Publisher) PeerCount() int { p.mu.RLock(); defer p.mu.RUnlock(); return len(p.peers) }
 
 func (p *Publisher) SetOnEnded(fn func()) { p.mu.Lock(); p.onEnded = fn; p.mu.Unlock() }
+
+func (p *Publisher) SetOnPeerCountChanged(fn func(int)) {
+	p.mu.Lock()
+	p.onPeerCountChange = fn
+	p.mu.Unlock()
+}
 
 func (p *Publisher) handleInput(peerID string, data []byte, loggedInput *atomic.Bool) {
 	var msg TouchMessage

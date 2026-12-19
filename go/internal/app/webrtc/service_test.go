@@ -2,6 +2,8 @@ package webrtc
 
 import (
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
+	scwebrtc "github.com/mps233/la-pluma/go/internal/infra/webrtc"
 	"io"
 	"log/slog"
 	"net"
@@ -275,18 +277,56 @@ func TestIsLocalEmulatorAddress(t *testing.T) {
 	}
 }
 
-func TestParseWMSize(t *testing.T) {
-	w, h := parseWMSize("Physical size: 720x1280\n")
-	if w != 720 || h != 1280 {
-		t.Fatalf("physical size = %dx%d, want 720x1280", w, h)
+func TestIdleAutoStopWhenLastViewerDisconnects(t *testing.T) {
+	pub, err := scwebrtc.New(&scrcpy.Session{Width: 1280, Height: 720}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
 	}
-	w, h = parseWMSize("Physical size: 1080x2400\nOverride size: 720x1280\n")
-	if w != 720 || h != 1280 {
-		t.Fatalf("override size = %dx%d, want 720x1280", w, h)
+	svc := &Service{
+		logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		idleStopDelay: 40 * time.Millisecond,
+		current: &activeRuntime{
+			captureBackend: backendScrcpy,
+			publisher:      pub,
+			address:        "127.0.0.1:16384",
+		},
 	}
-	w, h = parseWMSize("unexpected output")
-	if w != 0 || h != 0 {
-		t.Fatalf("invalid size = %dx%d, want 0x0", w, h)
+
+	// Viewer leaves -> count drops to 0 -> idle timer fires and stops capture.
+	svc.handlePeerCountChanged(pub, 0)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if svc.CurrentPublisher() == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("expected capture pipeline to auto-stop after last viewer disconnected")
+}
+
+func TestIdleAutoStopCancelledWhenViewerReconnects(t *testing.T) {
+	pub, err := scwebrtc.New(&scrcpy.Session{Width: 1280, Height: 720}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	svc := &Service{
+		logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		idleStopDelay: 60 * time.Millisecond,
+		current: &activeRuntime{
+			captureBackend: backendScrcpy,
+			publisher:      pub,
+			address:        "127.0.0.1:16384",
+		},
+	}
+
+	svc.handlePeerCountChanged(pub, 0)
+	time.Sleep(15 * time.Millisecond)
+	svc.handlePeerCountChanged(pub, 1)
+	time.Sleep(85 * time.Millisecond)
+
+	if svc.CurrentPublisher() != pub {
+		t.Fatal("expected idle auto-stop to be cancelled when a viewer reconnected")
 	}
 }
 

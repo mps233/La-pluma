@@ -16,8 +16,7 @@
       },
       "LSEnvironment": {
         "LA_PLUMA_HOST": "0.0.0.0"
-      },
-      "NSScreenCaptureUsageDescription": "用于硬件采集 MuMu 模拟器窗口画面，以提供流畅低延迟的实时预览。"
+      }
     }
   }
 }
