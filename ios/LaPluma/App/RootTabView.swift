@@ -3,6 +3,14 @@ import SwiftUI
 struct RootTabView: View {
     @Environment(AppState.self) private var appState
 
+    private var moreTabRole: TabRole {
+        if #available(iOS 27.0, *) {
+            return .prominent
+        } else {
+            return .search
+        }
+    }
+
     var body: some View {
         @Bindable var state = appState
 
@@ -24,7 +32,7 @@ struct RootTabView: View {
                     ConfigView()
                 }
 
-                Tab("更多", systemImage: "ellipsis", value: AppTab.more) {
+                Tab("更多", systemImage: "ellipsis", value: AppTab.more, role: moreTabRole) {
                     MorePortalView()
                 }
             }
