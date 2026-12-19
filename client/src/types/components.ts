@@ -168,8 +168,6 @@ export type MasteryCampaignStatus = 'idle' | 'running' | 'paused' | 'stopping' |
 export interface MasteryQueueSettings {
   probeIntervalMinutes: 60 | 120 | 360
   onItemBlocked: 'skip' | 'pause'
-  autoRun?: boolean
-  autoResumeOnStartup?: boolean
   autoStartGame: boolean
   autoCloseGame?: boolean
   notifyOnComplete: boolean

@@ -24,7 +24,7 @@ const (
 )
 
 var (
-	defaultQueueSettings = QueueSettings{ProbeIntervalMinutes: 60, OnItemBlocked: "skip", AutoStartGame: true, NotifyOnComplete: true, NotifyOnBlocked: true}
+	defaultQueueSettings = QueueSettings{ProbeIntervalMinutes: 60, OnItemBlocked: "skip", AutoStartGame: true, AutoCloseGame: true, NotifyOnComplete: true, NotifyOnBlocked: true}
 	actionPhases         = map[string]bool{PhaseQueued: true, PhaseTraining: true, PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
 	executingPhases      = map[string]bool{PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
 	pendingPhases        = map[string]bool{PhaseQueued: true, PhaseStarting: true, PhaseRunning: true, PhaseTraining: true, PhaseVerifying: true}
@@ -108,10 +108,8 @@ func normalizeSettings(v any) QueueSettings {
 	if r["onItemBlocked"] == "pause" {
 		st.OnItemBlocked = "pause"
 	}
-	st.AutoRun = r["autoRun"] == true
-	st.AutoResumeOnStartup = r["autoResumeOnStartup"] == true
-	st.AutoStartGame, st.NotifyOnComplete, st.NotifyOnBlocked = boolNotFalse(r["autoStartGame"]), boolNotFalse(r["notifyOnComplete"]), boolNotFalse(r["notifyOnBlocked"])
-	st.AutoCloseGame = r["autoCloseGame"] == true
+	st.AutoStartGame, st.AutoCloseGame = boolNotFalse(r["autoStartGame"]), boolNotFalse(r["autoCloseGame"])
+	st.NotifyOnComplete, st.NotifyOnBlocked = boolNotFalse(r["notifyOnComplete"]), boolNotFalse(r["notifyOnBlocked"])
 	return st
 }
 
@@ -350,16 +348,9 @@ func (s *QueueService) resetInterruptedLocked(data *MasteryQueueData) {
 	}
 }
 
-func (s *QueueService) autoStartCampaignLocked(data *MasteryQueueData, includePaused bool) bool {
-	if !data.Campaign.Settings.AutoRun {
-		return false
-	}
+func (s *QueueService) autoStartCampaignLocked(data *MasteryQueueData) bool {
 	switch data.Campaign.Status {
 	case CampaignIdle, CampaignCompleted, CampaignInterrupted:
-	case CampaignPaused:
-		if !includePaused {
-			return false
-		}
 	case CampaignBlocked:
 		if data.Campaign.Settings.OnItemBlocked != "skip" {
 			return false
@@ -488,7 +479,7 @@ func (s *QueueService) AddItems(inputs []AddItemInput, dataService *DataService,
 			created[i] = copyItem(it)
 		}
 		applyCampaignContext(&data.Campaign, ctx)
-		s.autoStartCampaignLocked(data, false)
+		s.autoStartCampaignLocked(data)
 		return nil
 	})
 	if err != nil {
@@ -583,15 +574,11 @@ func (s *QueueService) UpdateSettings(patch map[string]any) (QueueSettings, erro
 		cur := data.Campaign.Settings
 		merged := map[string]any{
 			"probeIntervalMinutes": cur.ProbeIntervalMinutes, "onItemBlocked": cur.OnItemBlocked,
-			"autoRun": cur.AutoRun, "autoResumeOnStartup": cur.AutoResumeOnStartup,
 			"autoStartGame": cur.AutoStartGame, "autoCloseGame": cur.AutoCloseGame,
 			"notifyOnComplete": cur.NotifyOnComplete, "notifyOnBlocked": cur.NotifyOnBlocked,
 		}
 		maps.Copy(merged, patch)
 		data.Campaign.Settings = normalizeSettings(merged)
-		if !cur.AutoRun && data.Campaign.Settings.AutoRun {
-			s.autoStartCampaignLocked(data, true)
-		}
 		return nil
 	})
 	if err != nil {
@@ -902,7 +889,7 @@ func (s *QueueService) RetryItem(id string) (MasteryQueueItem, error) {
 		if data.Campaign.ActiveItemID == nil {
 			data.Campaign.ActiveItemID = &item.ID
 		}
-		s.autoStartCampaignLocked(data, false)
+		s.autoStartCampaignLocked(data)
 		return nil
 	})
 }
@@ -916,59 +903,42 @@ func (s *QueueService) RecoverOnStartup() error {
 	}
 	data = cloneQueueData(data)
 	changed := false
-	autoResume := data.Campaign.Settings.AutoResumeOnStartup || data.Campaign.Settings.AutoRun
-	if autoResume {
-		now := s.nowISO()
-		for i := range data.Items {
-			it := &data.Items[i]
-			if executingPhases[it.Phase] || it.Phase == PhaseInterrupted {
-				nextPhase := PhaseQueued
-				if it.TrainingStartedAt != nil {
-					nextPhase = PhaseTraining
-				}
-				it.Phase, it.ActiveRunID, it.Recovery, it.NextProbeAt, it.UpdatedAt, changed = nextPhase, nil, nil, nil, now, true
+	now := s.nowISO()
+	for i := range data.Items {
+		it := &data.Items[i]
+		if executingPhases[it.Phase] || it.Phase == PhaseInterrupted {
+			nextPhase := PhaseQueued
+			if it.TrainingStartedAt != nil {
+				nextPhase = PhaseTraining
 			}
+			it.Phase, it.ActiveRunID, it.Recovery, it.NextProbeAt, it.UpdatedAt, changed = nextPhase, nil, nil, nil, now, true
 		}
-		shouldResume := data.Campaign.Status == CampaignRunning ||
-			data.Campaign.Status == CampaignStopping ||
-			data.Campaign.Status == CampaignInterrupted ||
-			(data.Campaign.Settings.AutoRun && (data.Campaign.Status == CampaignIdle || data.Campaign.Status == CampaignCompleted))
-		if shouldResume {
-			a := firstActionable(data.Items, &data.Campaign)
-			if a != nil {
-				if data.Campaign.Status != CampaignRunning || data.Campaign.ActiveStepRunID != nil || data.Campaign.PausedReason != nil || data.Campaign.ActiveItemID == nil || *data.Campaign.ActiveItemID != a.ID {
-					data.Campaign.Status = CampaignRunning
-					data.Campaign.ActiveItemID = &a.ID
-					data.Campaign.ActiveStepRunID = nil
-					data.Campaign.PausedReason = nil
-					if data.Campaign.StartedAt == nil {
-						data.Campaign.StartedAt = &now
-					}
-					changed = true
-				}
-			} else if data.Campaign.Status == CampaignRunning || data.Campaign.Status == CampaignStopping {
-				data.Campaign.Status = CampaignIdle
-				data.Campaign.ActiveItemID = nil
+	}
+	switch data.Campaign.Status {
+	case CampaignRunning, CampaignStopping, CampaignInterrupted, CampaignIdle, CampaignCompleted:
+		a := firstActionable(data.Items, &data.Campaign)
+		if a != nil {
+			if data.Campaign.Status != CampaignRunning || data.Campaign.ActiveStepRunID != nil || data.Campaign.PausedReason != nil || data.Campaign.ActiveItemID == nil || *data.Campaign.ActiveItemID != a.ID {
+				data.Campaign.Status = CampaignRunning
+				data.Campaign.ActiveItemID = &a.ID
 				data.Campaign.ActiveStepRunID = nil
 				data.Campaign.PausedReason = nil
+				if data.Campaign.StartedAt == nil {
+					data.Campaign.StartedAt = &now
+				}
 				changed = true
 			}
+		} else if data.Campaign.Status == CampaignRunning || data.Campaign.Status == CampaignStopping || data.Campaign.Status == CampaignInterrupted {
+			data.Campaign.Status = CampaignIdle
+			data.Campaign.ActiveItemID = nil
+			data.Campaign.ActiveStepRunID = nil
+			data.Campaign.PausedReason = nil
+			changed = true
 		}
-		if changed {
-			return s.saveLocked(data)
-		}
-		return nil
-	}
-	if data.Campaign.Status == CampaignRunning || data.Campaign.Status == CampaignStopping {
-		reason := "服务重启，专精执行状态需要复核"
-		data.Campaign.Status, data.Campaign.PausedReason, data.Campaign.ActiveStepRunID, changed = CampaignInterrupted, &reason, nil, true
-	}
-	for i := range data.Items {
-		if executingPhases[data.Items[i].Phase] {
-			now := s.nowISO()
-			it := &data.Items[i]
-			it.Recovery = &MasteryRecovery{PreviousPhase: it.Phase, PreviousRunID: it.ActiveRunID, DetectedAt: now}
-			it.Phase, it.ActiveRunID, it.UpdatedAt, changed = PhaseInterrupted, nil, now, true
+	default:
+		if data.Campaign.ActiveStepRunID != nil {
+			data.Campaign.ActiveStepRunID = nil
+			changed = true
 		}
 	}
 	if changed {

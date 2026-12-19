@@ -185,8 +185,6 @@ type PreflightResponse struct {
 type QueueSettings struct {
 	ProbeIntervalMinutes int    `json:"probeIntervalMinutes"`
 	OnItemBlocked        string `json:"onItemBlocked"`
-	AutoRun              bool   `json:"autoRun"`
-	AutoResumeOnStartup  bool   `json:"autoResumeOnStartup"`
 	AutoStartGame        bool   `json:"autoStartGame"`
 	AutoCloseGame        bool   `json:"autoCloseGame"`
 	NotifyOnComplete     bool   `json:"notifyOnComplete"`

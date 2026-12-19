@@ -131,11 +131,7 @@ func (s *Service) UpdateItem(id string, p ItemPatch) (MasteryQueueItem, error) {
 func (s *Service) RemoveItem(id string) error                     { return s.Queue.RemoveItem(id) }
 func (s *Service) Reorder(o []string) ([]MasteryQueueItem, error) { return s.Queue.Reorder(o) }
 func (s *Service) UpdateSettings(p map[string]any) (QueueSettings, error) {
-	st, err := s.Queue.UpdateSettings(p)
-	if err == nil && st.AutoRun {
-		s.triggerTickIfRunning()
-	}
-	return st, err
+	return s.Queue.UpdateSettings(p)
 }
 func (s *Service) PauseCampaign(r *string) (MasteryQueueStatus, error) {
 	return s.Queue.PauseCampaign(r)

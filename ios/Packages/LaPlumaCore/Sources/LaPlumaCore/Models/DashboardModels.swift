@@ -558,8 +558,6 @@ public struct MasterySettings: Codable, Sendable, Equatable {
 
     public var probeIntervalMinutes: Int
     public var onItemBlocked: String
-    public var autoRun: Bool
-    public var autoResumeOnStartup: Bool
     public var autoStartGame: Bool
     public var autoCloseGame: Bool
     public var notifyOnComplete: Bool
@@ -572,17 +570,13 @@ public struct MasterySettings: Codable, Sendable, Equatable {
     public init(
         probeIntervalMinutes: Int = 60,
         onItemBlocked: String = "skip",
-        autoRun: Bool = false,
-        autoResumeOnStartup: Bool = false,
         autoStartGame: Bool = true,
-        autoCloseGame: Bool = false,
+        autoCloseGame: Bool = true,
         notifyOnComplete: Bool = true,
         notifyOnBlocked: Bool = true
     ) {
         self.probeIntervalMinutes = Self.normalizedProbeInterval(probeIntervalMinutes)
         self.onItemBlocked = onItemBlocked
-        self.autoRun = autoRun
-        self.autoResumeOnStartup = autoResumeOnStartup
         self.autoStartGame = autoStartGame
         self.autoCloseGame = autoCloseGame
         self.notifyOnComplete = notifyOnComplete
@@ -590,7 +584,7 @@ public struct MasterySettings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case probeIntervalMinutes, onItemBlocked, autoRun, autoResumeOnStartup, autoStartGame, autoCloseGame, notifyOnComplete, notifyOnBlocked
+        case probeIntervalMinutes, onItemBlocked, autoStartGame, autoCloseGame, notifyOnComplete, notifyOnBlocked
     }
 
     public init(from decoder: Decoder) throws {
@@ -598,10 +592,8 @@ public struct MasterySettings: Codable, Sendable, Equatable {
         let rawInterval = (try? c.decode(Int.self, forKey: .probeIntervalMinutes)) ?? 60
         self.probeIntervalMinutes = Self.normalizedProbeInterval(rawInterval)
         self.onItemBlocked = (try? c.decode(String.self, forKey: .onItemBlocked)) ?? "skip"
-        self.autoRun = (try? c.decode(Bool.self, forKey: .autoRun)) ?? false
-        self.autoResumeOnStartup = (try? c.decode(Bool.self, forKey: .autoResumeOnStartup)) ?? false
         self.autoStartGame = (try? c.decode(Bool.self, forKey: .autoStartGame)) ?? true
-        self.autoCloseGame = (try? c.decode(Bool.self, forKey: .autoCloseGame)) ?? false
+        self.autoCloseGame = (try? c.decode(Bool.self, forKey: .autoCloseGame)) ?? true
         self.notifyOnComplete = (try? c.decode(Bool.self, forKey: .notifyOnComplete)) ?? true
         self.notifyOnBlocked = (try? c.decode(Bool.self, forKey: .notifyOnBlocked)) ?? true
     }

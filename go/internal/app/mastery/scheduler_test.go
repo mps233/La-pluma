@@ -77,10 +77,13 @@ func TestSchedulerSkipsPausedBusyAndFutureProbe(t *testing.T) {
 	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 2)
 	id := added.Items[0].ID
 
-	// Idle campaign: no execution.
+	// Paused campaign: no execution.
+	if _, err := fixture.service.PauseCampaign(nil); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
 	fixture.service.Scheduler.Tick(context.Background())
 	if fixture.executor.callCount() != 0 {
-		t.Fatalf("idle campaign executed: %d", fixture.executor.callCount())
+		t.Fatalf("paused campaign executed: %d", fixture.executor.callCount())
 	}
 
 	startQueue(t, fixture)
@@ -334,6 +337,9 @@ func TestServiceStartCampaignPreflightGate(t *testing.T) {
 	fixture := newTestFixture(t, nil)
 	fixture.versions.cli = "0.7.7"
 	addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
+	if _, err := fixture.service.Queue.StopCampaign(); err != nil {
+		t.Fatalf("stop before preflight test: %v", err)
+	}
 	_, err := fixture.service.StartCampaign(context.Background(), CampaignContext{})
 	if appErr, ok := asAppError(err); !ok || appErr.Code != "AGENT_MASTERY_UNSUPPORTED_VERSION" {
 		t.Fatalf("preflight gate: %v", err)
@@ -382,9 +388,6 @@ func TestSchedulerAppendsCloseDownWhenAutoCloseGameEnabled(t *testing.T) {
 			},
 		}, nil
 	})
-	if _, err := fixture.service.UpdateSettings(map[string]any{"autoCloseGame": true, "autoRun": true}); err != nil {
-		t.Fatalf("settings: %v", err)
-	}
 	addDefaultItem(t, fixture.service, "char_test", 1, 3, 2)
 	fixture.service.Scheduler.Tick(context.Background())
 

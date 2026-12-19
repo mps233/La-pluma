@@ -435,21 +435,16 @@ describe('MasteryTrainingWorkspace', () => {
     await waitFor(() => expect(mocks.reorderMasteryTargets).toHaveBeenLastCalledWith(['char_test:1', 'char_test:2']))
   })
 
-  it('toggles hands-free auto mastery settings', async () => {
+  it('toggles autoCloseGame and omits manual start/resume buttons when idle', async () => {
     const user = userEvent.setup({ delay: null })
     renderWorkspace()
 
-    const autoRunSwitch = await screen.findByRole('switch', { name: '全自动托管' })
-    const autoResumeSwitch = screen.getByRole('switch', { name: '重启自动续跑' })
-    const autoCloseSwitch = screen.getByRole('switch', { name: '完成后关闭游戏' })
-
-    await user.click(autoRunSwitch)
-    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoRun: true }))
-
-    await user.click(autoResumeSwitch)
-    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoResumeOnStartup: true }))
+    const autoCloseSwitch = await screen.findByRole('switch', { name: '完成后关闭游戏' })
+    expect(screen.queryByRole('switch', { name: '全自动托管' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: '重启自动续跑' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /开始专精队列|继续执行/ })).toBeNull()
 
     await user.click(autoCloseSwitch)
-    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoCloseGame: true }))
+    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoCloseGame: false }))
   })
 })

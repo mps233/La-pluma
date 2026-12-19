@@ -409,18 +409,14 @@ struct LaPlumaCoreTests {
 
         let badMasterySettings = try JSONDecoder().decode(MasterySettings.self, from: "{\"probeIntervalMinutes\": 30}".data(using: .utf8)!)
         #expect(badMasterySettings.probeIntervalMinutes == 60)
-        #expect(badMasterySettings.autoRun == false)
-        #expect(badMasterySettings.autoResumeOnStartup == false)
-        #expect(badMasterySettings.autoCloseGame == false)
+        #expect(badMasterySettings.autoCloseGame == true)
 
         let autoMasterySettings = try JSONDecoder().decode(
             MasterySettings.self,
-            from: "{\"probeIntervalMinutes\": 120, \"autoRun\": true, \"autoResumeOnStartup\": true, \"autoCloseGame\": true}".data(using: .utf8)!
+            from: "{\"probeIntervalMinutes\": 120, \"autoCloseGame\": false}".data(using: .utf8)!
         )
         #expect(autoMasterySettings.probeIntervalMinutes == 120)
-        #expect(autoMasterySettings.autoRun == true)
-        #expect(autoMasterySettings.autoResumeOnStartup == true)
-        #expect(autoMasterySettings.autoCloseGame == true)
+        #expect(autoMasterySettings.autoCloseGame == false)
     }
 
     @Test("P1 models decode Skland multi-accounts, DeviceDiscovery, AutoUpdate, AuditEvent, and ScheduleSummary")

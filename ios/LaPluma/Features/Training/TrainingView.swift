@@ -83,7 +83,6 @@ struct TrainingView: View {
     @State private var showMasteryCatalogSheet = false
     @State private var selectedMasteryCandidate: MasteryCandidate?
     @State private var masteryActionBusy = false
-    @State private var showStopMasteryConfirm = false
     @State private var pendingRemoveMastery: MasteryQueueItem?
 
     private let catalogColumns = [
@@ -179,14 +178,6 @@ struct TrainingView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-        }
-        .alert("停止专精队列", isPresented: $showStopMasteryConfirm) {
-            Button("停止自动执行", role: .destructive) {
-                Task { await stopMastery() }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("停止后不会取消已经在游戏内开始的训练，材料也不会返还；下次继续时会先复核当前等级。")
         }
         .alert(
             "移除专精目标",
@@ -1147,7 +1138,7 @@ struct TrainingView: View {
         let items = (status?.items ?? []).sorted { $0.order < $1.order }
         let campaignStatus = status?.campaign.status ?? "idle"
         let settings = status?.campaign.settings ?? MasterySettings()
-        let canResume = ["paused", "blocked", "interrupted"].contains(campaignStatus)
+        let canResume = ["paused", "blocked"].contains(campaignStatus)
         let canStart = items.contains { $0.enabled && $0.phase != "completed" && $0.phase != "skipped" }
         let startBlocked = masteryPreflight?.isReady == false
         let waitingCount = items.filter { $0.enabled && $0.phase == "queued" }.count
@@ -1255,67 +1246,39 @@ struct TrainingView: View {
                 .frame(height: 1)
 
             VStack(alignment: .leading, spacing: 8) {
-                GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
-                        if campaignStatus == "running" {
-                            Button {
-                                hapticTrigger.toggle()
-                                Task { await pauseMastery() }
-                            } label: {
-                                Label("暂停", systemImage: "pause.fill")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 30)
-                            }
-                            .buttonStyle(.glass)
-                            .disabled(masteryActionBusy)
-
-                            Button {
-                                hapticTrigger.toggle()
-                                showStopMasteryConfirm = true
-                            } label: {
-                                Label("停止", systemImage: "stop.fill")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 30)
-                            }
-                            .buttonStyle(.glassProminent)
-                            .tint(.red)
-                            .disabled(masteryActionBusy)
-                        } else {
-                            Button {
-                                hapticTrigger.toggle()
-                                Task {
-                                    if canResume { await resumeMastery() }
-                                    else { await startMastery() }
-                                }
-                            } label: {
-                                Label(canResume ? "继续执行" : "开始专精队列", systemImage: "play.fill")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 30)
-                            }
-                            .buttonStyle(.glassProminent)
-                            .disabled(masteryActionBusy || !canStart || startBlocked)
-
-                            if canResume {
+                if campaignStatus == "running" || (canResume && canStart) {
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            if campaignStatus == "running" {
                                 Button {
-                                    showStopMasteryConfirm = true
+                                    hapticTrigger.toggle()
+                                    Task { await pauseMastery() }
                                 } label: {
-                                    Label("停止", systemImage: "stop.fill")
+                                    Label("暂停托管", systemImage: "pause.fill")
                                         .font(.system(size: 13.5, weight: .semibold))
-                                        .padding(.horizontal, 14)
+                                        .frame(maxWidth: .infinity)
                                         .frame(height: 30)
                                 }
                                 .buttonStyle(.glass)
-                                .tint(.red)
                                 .disabled(masteryActionBusy)
+                            } else {
+                                Button {
+                                    hapticTrigger.toggle()
+                                    Task { await resumeMastery() }
+                                } label: {
+                                    Label("恢复托管", systemImage: "play.fill")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 30)
+                                }
+                                .buttonStyle(.glassProminent)
+                                .disabled(masteryActionBusy || startBlocked)
                             }
                         }
                     }
                 }
 
-                Text(settings.autoRun ? "已开启全自动托管：加入新目标将自动开跑，关闭页面不影响执行。" : "队列在服务端运行，关闭页面不影响执行。")
+                Text("已默认开启全自动托管：加入目标自动开跑，服务重启自动续跑，关闭页面不影响执行。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1425,40 +1388,6 @@ struct TrainingView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-
-            Rectangle()
-                .fill(LaPlumaPalette.divider(colorScheme))
-                .frame(height: 0.75)
-                .padding(.leading, 16)
-
-            cleanSettingToggleRow(
-                title: "全自动托管",
-                subtitle: "加入新目标自动开跑，无需手动点开始",
-                isOn: Binding(
-                    get: { settings.autoRun },
-                    set: { v in
-                        var next = settings; next.autoRun = v
-                        Task { await saveMasterySettings(next) }
-                    }
-                )
-            )
-
-            Rectangle()
-                .fill(LaPlumaPalette.divider(colorScheme))
-                .frame(height: 0.75)
-                .padding(.leading, 16)
-
-            cleanSettingToggleRow(
-                title: "重启自动续跑",
-                subtitle: "服务端重启后自动恢复专精队列运行",
-                isOn: Binding(
-                    get: { settings.autoResumeOnStartup },
-                    set: { v in
-                        var next = settings; next.autoResumeOnStartup = v
-                        Task { await saveMasterySettings(next) }
-                    }
-                )
-            )
 
             Rectangle()
                 .fill(LaPlumaPalette.divider(colorScheme))
@@ -2075,17 +2004,6 @@ struct TrainingView: View {
         }
     }
 
-    private func startMastery() async {
-        masteryActionBusy = true
-        defer { masteryActionBusy = false }
-        do {
-            masteryStatus = try await appState.client.startMastery()
-            appState.showToast("自动专精已启动")
-        } catch {
-            appState.showToast("启动失败：\(error.localizedDescription)", isError: true)
-        }
-    }
-
     private func pauseMastery() async {
         masteryActionBusy = true
         defer { masteryActionBusy = false }
@@ -2105,17 +2023,6 @@ struct TrainingView: View {
             appState.showToast("已恢复自动专精")
         } catch {
             appState.showToast("恢复失败：\(error.localizedDescription)", isError: true)
-        }
-    }
-
-    private func stopMastery() async {
-        masteryActionBusy = true
-        defer { masteryActionBusy = false }
-        do {
-            masteryStatus = try await appState.client.stopMastery()
-            appState.showToast("已停止自动专精")
-        } catch {
-            appState.showToast("停止失败：\(error.localizedDescription)", isError: true)
         }
     }
 

@@ -452,9 +452,6 @@ func TestRecoverOnStartup(t *testing.T) {
 	fixture := newTestFixture(t, nil)
 	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
 	id := added.Items[0].ID
-	if _, err := fixture.service.Queue.StartCampaign(CampaignContext{}); err != nil {
-		t.Fatalf("start: %v", err)
-	}
 	if _, err := fixture.service.Queue.MarkItemStarting(id, MarkStartingInput{RunID: "run-9", Attempt: 2}); err != nil {
 		t.Fatalf("mark starting: %v", err)
 	}
@@ -465,18 +462,33 @@ func TestRecoverOnStartup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if status.Campaign.Status != CampaignInterrupted || status.Campaign.ActiveStepRunID != nil {
-		t.Fatalf("campaign not interrupted: %+v", status.Campaign)
-	}
-	if status.Campaign.PausedReason == nil || !strings.Contains(*status.Campaign.PausedReason, "服务重启") {
-		t.Fatalf("recovery reason: %v", status.Campaign.PausedReason)
+	if status.Campaign.Status != CampaignRunning || status.Campaign.ActiveStepRunID != nil || status.Campaign.PausedReason != nil {
+		t.Fatalf("campaign should auto-resume: %+v", status.Campaign)
 	}
 	item := status.Items[0]
-	if item.Phase != PhaseInterrupted || item.ActiveRunID != nil || item.Recovery == nil {
-		t.Fatalf("item not interrupted: %+v", item)
+	if item.Phase != PhaseQueued || item.ActiveRunID != nil || item.Recovery != nil || item.NextProbeAt != nil {
+		t.Fatalf("item should reset to queued for immediate probe: %+v", item)
 	}
-	if item.Recovery.PreviousPhase != PhaseStarting || item.Recovery.PreviousRunID == nil || *item.Recovery.PreviousRunID != "run-9" {
-		t.Fatalf("unexpected recovery: %+v", item.Recovery)
+
+	// If training had already started before restart, resume in PhaseTraining with immediate probe.
+	if _, err := fixture.service.Queue.ApplyStepOutcome(id, StepOutcome{
+		ResultDetail: "Completed",
+		SkillMastery: []*float64{floatPtr(1), floatPtr(0), floatPtr(0)},
+	}, defaultQueueSettings); err != nil {
+		t.Fatalf("mark training: %v", err)
+	}
+	if _, err := fixture.service.Queue.MarkItemStarting(id, MarkStartingInput{RunID: "run-10", Attempt: 3}); err != nil {
+		t.Fatalf("mark verifying starting: %v", err)
+	}
+	if err := fixture.service.RecoverOnStartup(); err != nil {
+		t.Fatalf("recover training: %v", err)
+	}
+	status, err = fixture.service.Status()
+	if err != nil {
+		t.Fatalf("status after training recover: %v", err)
+	}
+	if status.Campaign.Status != CampaignRunning || status.Items[0].Phase != PhaseTraining || status.Items[0].NextProbeAt != nil {
+		t.Fatalf("training item should resume in training with immediate probe: %+v %+v", status.Campaign, status.Items[0])
 	}
 }
 
@@ -652,36 +664,24 @@ func TestTrainingRoomBusyExpiresStaleTraining(t *testing.T) {
 	}
 }
 
-func TestAutoRunStartsOnAddAndEnable(t *testing.T) {
+func TestAutoRunByDefaultAndAutoCloseGameSetting(t *testing.T) {
 	fixture := newTestFixture(t, nil)
-	settings, err := fixture.service.UpdateSettings(map[string]any{
-		"autoRun":             true,
-		"autoResumeOnStartup": true,
-		"autoCloseGame":       true,
-	})
+	defaults, err := fixture.service.Queue.Settings()
 	if err != nil {
-		t.Fatalf("update settings: %v", err)
+		t.Fatalf("default settings: %v", err)
 	}
-	if !settings.AutoRun || !settings.AutoResumeOnStartup || !settings.AutoCloseGame {
-		t.Fatalf("new settings not persisted: %+v", settings)
-	}
-	// Partial patch must preserve new booleans.
-	settings, err = fixture.service.UpdateSettings(map[string]any{"probeIntervalMinutes": 120})
-	if err != nil {
-		t.Fatalf("partial patch: %v", err)
-	}
-	if settings.ProbeIntervalMinutes != 120 || !settings.AutoRun || !settings.AutoResumeOnStartup || !settings.AutoCloseGame {
-		t.Fatalf("partial patch lost booleans: %+v", settings)
+	if !defaults.AutoCloseGame {
+		t.Fatalf("autoCloseGame should default to true: %+v", defaults)
 	}
 
-	// Adding an item with autoRun enabled transitions idle -> running.
+	// Adding an item automatically transitions idle -> running without manual start.
 	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
 	status, err := fixture.service.Status()
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	if status.Campaign.Status != CampaignRunning || status.Campaign.ActiveItemID == nil || *status.Campaign.ActiveItemID != added.Items[0].ID {
-		t.Fatalf("expected autoRun to start campaign on add: %+v", status.Campaign)
+		t.Fatalf("expected add to auto-start campaign: %+v", status.Campaign)
 	}
 
 	// Explicit pause must be respected when adding another target.
@@ -697,72 +697,14 @@ func TestAutoRunStartsOnAddAndEnable(t *testing.T) {
 		t.Fatalf("expected paused campaign to remain paused on add: %+v", status.Campaign)
 	}
 
-	// Toggling autoRun from false -> true auto-starts an idle queue.
-	if _, err := fixture.service.UpdateSettings(map[string]any{"autoRun": false}); err != nil {
-		t.Fatalf("disable autoRun: %v", err)
+	// Partial settings patch preserves autoCloseGame.
+	settings, err := fixture.service.UpdateSettings(map[string]any{"autoCloseGame": false})
+	if err != nil || settings.AutoCloseGame {
+		t.Fatalf("disable autoCloseGame: %+v %v", settings, err)
 	}
-	if _, err := fixture.service.Queue.StopCampaign(); err != nil {
-		t.Fatalf("stop: %v", err)
-	}
-	if _, err := fixture.service.UpdateSettings(map[string]any{"autoRun": true}); err != nil {
-		t.Fatalf("re-enable autoRun: %v", err)
-	}
-	status, err = fixture.service.Status()
-	if err != nil {
-		t.Fatalf("status after re-enable: %v", err)
-	}
-	if status.Campaign.Status != CampaignRunning {
-		t.Fatalf("enabling autoRun should start idle queue with targets: %+v", status.Campaign)
-	}
-}
-
-func TestRecoverOnStartupAutoResume(t *testing.T) {
-	fixture := newTestFixture(t, nil)
-	if _, err := fixture.service.UpdateSettings(map[string]any{"autoResumeOnStartup": true}); err != nil {
-		t.Fatalf("settings: %v", err)
-	}
-	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
-	id := added.Items[0].ID
-	if _, err := fixture.service.Queue.StartCampaign(CampaignContext{}); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	if _, err := fixture.service.Queue.MarkItemStarting(id, MarkStartingInput{RunID: "run-9", Attempt: 2}); err != nil {
-		t.Fatalf("mark starting: %v", err)
-	}
-	if err := fixture.service.RecoverOnStartup(); err != nil {
-		t.Fatalf("recover: %v", err)
-	}
-	status, err := fixture.service.Status()
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	if status.Campaign.Status != CampaignRunning || status.Campaign.ActiveStepRunID != nil || status.Campaign.PausedReason != nil {
-		t.Fatalf("campaign should auto-resume: %+v", status.Campaign)
-	}
-	item := status.Items[0]
-	if item.Phase != PhaseQueued || item.ActiveRunID != nil || item.Recovery != nil || item.NextProbeAt != nil {
-		t.Fatalf("item should reset to queued for immediate probe: %+v", item)
-	}
-
-	// If training had already started before restart, resume in PhaseTraining with immediate probe.
-	if _, err := fixture.service.Queue.ApplyStepOutcome(id, StepOutcome{
-		ResultDetail: "Completed",
-		SkillMastery: []*float64{floatPtr(1), floatPtr(0), floatPtr(0)},
-	}, defaultQueueSettings); err != nil {
-		t.Fatalf("mark training: %v", err)
-	}
-	if _, err := fixture.service.Queue.MarkItemStarting(id, MarkStartingInput{RunID: "run-10", Attempt: 3}); err != nil {
-		t.Fatalf("mark verifying starting: %v", err)
-	}
-	if err := fixture.service.RecoverOnStartup(); err != nil {
-		t.Fatalf("recover training: %v", err)
-	}
-	status, err = fixture.service.Status()
-	if err != nil {
-		t.Fatalf("status after training recover: %v", err)
-	}
-	if status.Campaign.Status != CampaignRunning || status.Items[0].Phase != PhaseTraining || status.Items[0].NextProbeAt != nil {
-		t.Fatalf("training item should resume in training with immediate probe: %+v %+v", status.Campaign, status.Items[0])
+	settings, err = fixture.service.UpdateSettings(map[string]any{"probeIntervalMinutes": 120})
+	if err != nil || settings.ProbeIntervalMinutes != 120 || settings.AutoCloseGame {
+		t.Fatalf("partial patch lost autoCloseGame: %+v %v", settings, err)
 	}
 }
 

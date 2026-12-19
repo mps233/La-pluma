@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd'
-import { AlertTriangle, ChevronDown, ChevronUp, GripVertical, GraduationCap, Package, Pause, Play, Plus, RotateCcw, RefreshCw, Search, Sparkles, Square, Trash2 } from '@/icons'
+import { AlertTriangle, ChevronDown, ChevronUp, GripVertical, GraduationCap, Package, Pause, Play, Plus, RotateCcw, RefreshCw, Search, Sparkles, Trash2 } from '@/icons'
 import { Button, IconButton, Input, Select, Checkbox, Switch, EmptyState, Loading, CjkText } from '../common'
 import { ConfirmDialog, Modal } from '../common/Modal'
 import { SkeletonGate, TrainingCatalogSkeleton } from '@/components/skeleton'
@@ -20,7 +20,7 @@ import { getOperatorAvatarUrl } from '../../services/operatorQuotes'
 import {
   addMasteryTargets, getMasteryCatalog, getMasteryOperator, getMasteryPreflight, getMasteryStatus,
   pauseMasteryCampaign, removeMasteryTarget, reorderMasteryTargets, resumeMasteryCampaign, retryMasteryTarget,
-  startMasteryCampaign, stopMasteryCampaign, updateMasterySettings, updateMasteryTarget, getItemIconUrl,
+  updateMasterySettings, updateMasteryTarget, getItemIconUrl,
 } from '../../services/api'
 import type { MasteryCandidate, MasteryItemPhase, MasteryOperatorDetail, MasteryPreflight, MasteryQueueItem, MasteryQueueStatus } from '../../types/components'
 
@@ -290,7 +290,6 @@ export default function MasteryTrainingWorkspace() {
   const [addError, setAddError] = useState<string | null>(null)
   const [actionPending, setActionPending] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [stopConfirmOpen, setStopConfirmOpen] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<MasteryQueueItem | null>(null)
   const sklandStatus = useSklandStore(s => s.status)
   const sklandSnapshot = useSklandStore(s => s.snapshot)
@@ -442,7 +441,7 @@ export default function MasteryTrainingWorkspace() {
   }, [sklandSnapshot])
 
   const campaignStatus = pollStatus
-  const canResume = campaignStatus === 'paused' || campaignStatus === 'blocked' || campaignStatus === 'interrupted'
+  const canResume = campaignStatus === 'paused' || campaignStatus === 'blocked'
   const canStart = Boolean(status && queueItems.some(i => i.enabled && i.phase !== 'completed' && i.phase !== 'skipped'))
   const startBlocked = Boolean(preflightError) || (preflight !== null && !preflight.supported)
   const startBlockedReason = preflightError || (preflight !== null && !preflight.supported ? (preflight.runtime?.reason || preflight.masteryData?.error || '专精运行前检查未通过') : null)
@@ -664,23 +663,13 @@ export default function MasteryTrainingWorkspace() {
                   <Select aria-label="目标受阻时" value={status?.campaign.settings.onItemBlocked || 'skip'} onChange={v => void runAction('settings:blocked', () => updateMasterySettings({ onItemBlocked: v as 'skip' | 'pause' }))} options={BLOCKED_POLICY_OPTIONS} disabled={actionPending !== null} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="flex min-h-9 items-center justify-between gap-2" title="添加目标后自动开始专精队列，无需手动点开始">
-                    <div className="text-xs font-medium text-primary">全自动托管</div>
-                    <Switch compact checked={status?.campaign.settings.autoRun === true} onChange={v => void runAction('settings:auto-run', () => updateMasterySettings({ autoRun: v }))} label="全自动托管" />
-                  </div>
-                  <div className="flex min-h-9 items-center justify-between gap-2" title="服务端重启后自动恢复专精队列运行">
-                    <div className="text-xs font-medium text-primary">重启自动续跑</div>
-                    <Switch compact checked={status?.campaign.settings.autoResumeOnStartup === true} onChange={v => void runAction('settings:auto-resume', () => updateMasterySettings({ autoResumeOnStartup: v }))} label="重启自动续跑" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
                   <div className="flex min-h-9 items-center justify-between gap-2">
                     <div className="text-xs font-medium text-primary">运行前启动游戏</div>
                     <Switch compact checked={status?.campaign.settings.autoStartGame !== false} onChange={v => void runAction('settings:start-game', () => updateMasterySettings({ autoStartGame: v }))} label="运行前启动游戏" />
                   </div>
                   <div className="flex min-h-9 items-center justify-between gap-2" title="单次专精步骤完成后自动关闭游戏客户端">
                     <div className="text-xs font-medium text-primary">完成后关闭游戏</div>
-                    <Switch compact checked={status?.campaign.settings.autoCloseGame === true} onChange={v => void runAction('settings:close-game', () => updateMasterySettings({ autoCloseGame: v }))} label="完成后关闭游戏" />
+                    <Switch compact checked={status?.campaign.settings.autoCloseGame !== false} onChange={v => void runAction('settings:close-game', () => updateMasterySettings({ autoCloseGame: v }))} label="完成后关闭游戏" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -700,20 +689,19 @@ export default function MasteryTrainingWorkspace() {
               <SpringPresence show={Boolean(actionError)} preset="collapse">
                 {actionError && <div className="mb-3 rounded-xl px-3 py-2 text-xs status-danger">{actionError}</div>}
               </SpringPresence>
-              <div className="flex flex-wrap gap-2">
-                {campaignStatus === 'running' ? (
-                  <>
-                    <Button variant="secondary" size="md" onClick={() => void runAction('pause', pauseMasteryCampaign)} loading={actionPending === 'pause'} loadingText="暂停中" icon={<Pause size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null}>暂停</Button>
-                    <Button variant="danger" size="md" onClick={() => setStopConfirmOpen(true)} loading={actionPending === 'stop'} loadingText="停止中" icon={<Square size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null}>停止</Button>
-                  </>
-                ) : (
-                  <Button variant="primary" size="md" onClick={() => void runAction('start', canResume ? resumeMasteryCampaign : () => startMasteryCampaign())} loading={actionPending === 'start'} loadingText="启动中" icon={<Play size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null || !canStart || startBlocked || preflightLoading}>
-                    {canResume ? '继续执行' : '开始专精队列'}
-                  </Button>
-                )}
-              </div>
-              <p className="mt-2 text-xs leading-5 text-tertiary">
-                {status?.campaign.settings.autoRun ? '已开启全自动托管：加入新目标将自动开跑，关闭页面不影响执行。' : '队列在服务端运行，关闭页面不影响执行。'}
+              {(campaignStatus === 'running' || (canResume && canStart)) && (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {campaignStatus === 'running' ? (
+                    <Button variant="secondary" size="md" onClick={() => void runAction('pause', pauseMasteryCampaign)} loading={actionPending === 'pause'} loadingText="暂停中" icon={<Pause size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null}>暂停托管</Button>
+                  ) : (
+                    <Button variant="primary" size="md" onClick={() => void runAction('start', resumeMasteryCampaign)} loading={actionPending === 'start'} loadingText="恢复中" icon={<Play size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null || startBlocked || preflightLoading}>
+                      恢复托管
+                    </Button>
+                  )}
+                </div>
+              )}
+              <p className="text-xs leading-5 text-tertiary">
+                已默认开启全自动托管：加入目标自动开跑，服务重启自动续跑，关闭页面不影响执行。
               </p>
             </div>
           </div>
@@ -732,16 +720,6 @@ export default function MasteryTrainingWorkspace() {
         knownLevels={selectedCandidate ? (knownMastery.get(selectedCandidate.id) || new Map()) : new Map()}
         onClose={closeCandidate}
         onSubmit={items => void submitTargets(items)}
-      />
-
-      <ConfirmDialog
-        isOpen={stopConfirmOpen}
-        onClose={() => setStopConfirmOpen(false)}
-        onConfirm={async () => { await runAction('stop', stopMasteryCampaign); setStopConfirmOpen(false) }}
-        title="停止专精队列"
-        message="停止后不会取消已经在游戏内开始的训练，材料也不会返还；下次继续时会先复核当前等级。"
-        confirmText="停止自动执行"
-        variant="danger"
       />
 
       <ConfirmDialog
