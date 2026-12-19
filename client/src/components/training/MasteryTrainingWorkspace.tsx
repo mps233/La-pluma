@@ -663,9 +663,25 @@ export default function MasteryTrainingWorkspace() {
                   <Select aria-label="检查间隔" value={String(status?.campaign.settings.probeIntervalMinutes || 60)} onChange={v => void runAction('settings:interval', () => updateMasterySettings({ probeIntervalMinutes: Number(v) as 60 | 120 | 360 }))} options={PROBE_INTERVAL_OPTIONS} disabled={actionPending !== null} />
                   <Select aria-label="目标受阻时" value={status?.campaign.settings.onItemBlocked || 'skip'} onChange={v => void runAction('settings:blocked', () => updateMasterySettings({ onItemBlocked: v as 'skip' | 'pause' }))} options={BLOCKED_POLICY_OPTIONS} disabled={actionPending !== null} />
                 </div>
-                <div className="flex min-h-9 items-center justify-between gap-3">
-                  <div className="text-xs font-medium text-primary">运行前启动游戏</div>
-                  <Switch compact checked={status?.campaign.settings.autoStartGame !== false} onChange={v => void runAction('settings:start-game', () => updateMasterySettings({ autoStartGame: v }))} label="运行前启动游戏" />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="flex min-h-9 items-center justify-between gap-2" title="添加目标后自动开始专精队列，无需手动点开始">
+                    <div className="text-xs font-medium text-primary">全自动托管</div>
+                    <Switch compact checked={status?.campaign.settings.autoRun === true} onChange={v => void runAction('settings:auto-run', () => updateMasterySettings({ autoRun: v }))} label="全自动托管" />
+                  </div>
+                  <div className="flex min-h-9 items-center justify-between gap-2" title="服务端重启后自动恢复专精队列运行">
+                    <div className="text-xs font-medium text-primary">重启自动续跑</div>
+                    <Switch compact checked={status?.campaign.settings.autoResumeOnStartup === true} onChange={v => void runAction('settings:auto-resume', () => updateMasterySettings({ autoResumeOnStartup: v }))} label="重启自动续跑" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="flex min-h-9 items-center justify-between gap-2">
+                    <div className="text-xs font-medium text-primary">运行前启动游戏</div>
+                    <Switch compact checked={status?.campaign.settings.autoStartGame !== false} onChange={v => void runAction('settings:start-game', () => updateMasterySettings({ autoStartGame: v }))} label="运行前启动游戏" />
+                  </div>
+                  <div className="flex min-h-9 items-center justify-between gap-2" title="单次专精步骤完成后自动关闭游戏客户端">
+                    <div className="text-xs font-medium text-primary">完成后关闭游戏</div>
+                    <Switch compact checked={status?.campaign.settings.autoCloseGame === true} onChange={v => void runAction('settings:close-game', () => updateMasterySettings({ autoCloseGame: v }))} label="完成后关闭游戏" />
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="flex min-h-9 items-center justify-between gap-2">
@@ -697,7 +713,7 @@ export default function MasteryTrainingWorkspace() {
                 )}
               </div>
               <p className="mt-2 text-xs leading-5 text-tertiary">
-                队列在服务端运行，关闭页面不影响执行。
+                {status?.campaign.settings.autoRun ? '已开启全自动托管：加入新目标将自动开跑，关闭页面不影响执行。' : '队列在服务端运行，关闭页面不影响执行。'}
               </p>
             </div>
           </div>

@@ -93,6 +93,19 @@ func TestBuildOperProgressTaskConfig(t *testing.T) {
 		t.Fatal("role must be omitted when empty")
 	}
 
+	withCloseAfter, err := BuildOperProgressTaskConfig(item, 3, "Official", TaskBuildOptions{StartGameEnabled: true, CloseDownAfter: true})
+	if err != nil {
+		t.Fatalf("build close after config: %v", err)
+	}
+	closeAfterTasks, _ := withCloseAfter["tasks"].([]any)
+	if len(closeAfterTasks) != 3 {
+		t.Fatalf("expected start/oper/close tasks: %+v", closeAfterTasks)
+	}
+	trailingClose, _ := closeAfterTasks[2].(map[string]any)
+	if trailingClose["type"] != "CloseDown" {
+		t.Fatalf("unexpected trailing close task: %+v", trailingClose)
+	}
+
 	if _, err := BuildOperProgressTaskConfig(item, 1, "NotAClient", TaskBuildOptions{}); err == nil {
 		t.Fatal("invalid client type must error")
 	}

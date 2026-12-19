@@ -165,7 +165,16 @@ export interface MasteryOperatorDetail {
 }
 export type MasteryItemPhase = 'queued' | 'starting' | 'running' | 'training' | 'verifying' | 'blocked' | 'skipped' | 'completed' | 'failed' | 'interrupted'
 export type MasteryCampaignStatus = 'idle' | 'running' | 'paused' | 'stopping' | 'blocked' | 'completed' | 'interrupted'
-export interface MasteryQueueSettings { probeIntervalMinutes: 60 | 120 | 360; onItemBlocked: 'skip' | 'pause'; autoStartGame: boolean; notifyOnComplete: boolean; notifyOnBlocked: boolean }
+export interface MasteryQueueSettings {
+  probeIntervalMinutes: 60 | 120 | 360
+  onItemBlocked: 'skip' | 'pause'
+  autoRun?: boolean
+  autoResumeOnStartup?: boolean
+  autoStartGame: boolean
+  autoCloseGame?: boolean
+  notifyOnComplete: boolean
+  notifyOnBlocked: boolean
+}
 export interface MasteryQueueItem {
   id: string; operatorId: string; operatorName: string; nameForMaa?: string; role: string | null
   skillIndex: number; skillId: string | null; skillName: string; targetLevel: number; declaredLevel: number; confirmedLevel: number

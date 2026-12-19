@@ -1315,7 +1315,7 @@ struct TrainingView: View {
                     }
                 }
 
-                Text("队列在服务端运行，关闭页面不影响执行。")
+                Text(settings.autoRun ? "已开启全自动托管：加入新目标将自动开跑，关闭页面不影响执行。" : "队列在服务端运行，关闭页面不影响执行。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1432,11 +1432,62 @@ struct TrainingView: View {
                 .padding(.leading, 16)
 
             cleanSettingToggleRow(
+                title: "全自动托管",
+                subtitle: "加入新目标自动开跑，无需手动点开始",
+                isOn: Binding(
+                    get: { settings.autoRun },
+                    set: { v in
+                        var next = settings; next.autoRun = v
+                        Task { await saveMasterySettings(next) }
+                    }
+                )
+            )
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            cleanSettingToggleRow(
+                title: "重启自动续跑",
+                subtitle: "服务端重启后自动恢复专精队列运行",
+                isOn: Binding(
+                    get: { settings.autoResumeOnStartup },
+                    set: { v in
+                        var next = settings; next.autoResumeOnStartup = v
+                        Task { await saveMasterySettings(next) }
+                    }
+                )
+            )
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            cleanSettingToggleRow(
                 title: "运行前启动游戏",
                 isOn: Binding(
                     get: { settings.autoStartGame },
                     set: { v in
                         var next = settings; next.autoStartGame = v
+                        Task { await saveMasterySettings(next) }
+                    }
+                )
+            )
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 0.75)
+                .padding(.leading, 16)
+
+            cleanSettingToggleRow(
+                title: "完成后关闭游戏",
+                subtitle: "单次专精步骤结束后自动退出游戏客户端",
+                isOn: Binding(
+                    get: { settings.autoCloseGame },
+                    set: { v in
+                        var next = settings; next.autoCloseGame = v
                         Task { await saveMasterySettings(next) }
                     }
                 )

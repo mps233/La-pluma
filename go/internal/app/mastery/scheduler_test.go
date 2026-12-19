@@ -371,6 +371,36 @@ func TestServiceStartCampaignPreflightGate(t *testing.T) {
 	}
 }
 
+func TestSchedulerAppendsCloseDownWhenAutoCloseGameEnabled(t *testing.T) {
+	var captured map[string]any
+	fixture := newTestFixture(t, func(ctx context.Context, taskConfig map[string]any) (domainrun.DTO, error) {
+		captured = taskConfig
+		return domainrun.DTO{
+			RunID: "run-close",
+			Result: map[string]any{
+				"stdout": `Assistant::append_callback | SubTaskExtraInfo {"what":"OperProgressDetail","details":{"name":"测试干员","result":"Success","result_detail":"AlreadySatisfied","skill_mastery":[3,0,0]}}`,
+			},
+		}, nil
+	})
+	if _, err := fixture.service.UpdateSettings(map[string]any{"autoCloseGame": true, "autoRun": true}); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	addDefaultItem(t, fixture.service, "char_test", 1, 3, 2)
+	fixture.service.Scheduler.Tick(context.Background())
+
+	if fixture.executor.callCount() != 1 {
+		t.Fatalf("expected 1 execution, got %d", fixture.executor.callCount())
+	}
+	tasks, _ := captured["tasks"].([]any)
+	if len(tasks) != 3 {
+		t.Fatalf("expected StartUp + OperProgress + CloseDown, got %+v", tasks)
+	}
+	last, _ := tasks[2].(map[string]any)
+	if last["type"] != "CloseDown" {
+		t.Fatalf("expected trailing CloseDown, got %+v", last)
+	}
+}
+
 func waitForSchedulerIdle(t *testing.T, fixture *testFixture) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)

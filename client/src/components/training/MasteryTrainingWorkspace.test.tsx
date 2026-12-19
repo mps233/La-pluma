@@ -434,4 +434,22 @@ describe('MasteryTrainingWorkspace', () => {
     await user.click(upButton)
     await waitFor(() => expect(mocks.reorderMasteryTargets).toHaveBeenLastCalledWith(['char_test:1', 'char_test:2']))
   })
+
+  it('toggles hands-free auto mastery settings', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWorkspace()
+
+    const autoRunSwitch = await screen.findByRole('switch', { name: '全自动托管' })
+    const autoResumeSwitch = screen.getByRole('switch', { name: '重启自动续跑' })
+    const autoCloseSwitch = screen.getByRole('switch', { name: '完成后关闭游戏' })
+
+    await user.click(autoRunSwitch)
+    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoRun: true }))
+
+    await user.click(autoResumeSwitch)
+    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoResumeOnStartup: true }))
+
+    await user.click(autoCloseSwitch)
+    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoCloseGame: true }))
+  })
 })

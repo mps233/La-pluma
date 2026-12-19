@@ -109,8 +109,21 @@ func (s *Service) Status() (MasteryStatusResponse, error) {
 	}
 	return MasteryStatusResponse{MasteryQueueStatus: st, Scheduler: s.Scheduler.Status()}, nil
 }
+func (s *Service) triggerTickIfRunning() {
+	if s.Scheduler == nil || !s.Scheduler.Status().Running {
+		return
+	}
+	if st, err := s.Queue.Status(); err == nil && st.Campaign.Status == CampaignRunning {
+		go s.Scheduler.Tick(context.Background())
+	}
+}
+
 func (s *Service) AddItems(in []AddItemInput, ctx CampaignContext) (AddItemsResult, error) {
-	return s.Queue.AddItems(in, s.Data, ctx)
+	res, err := s.Queue.AddItems(in, s.Data, ctx)
+	if err == nil {
+		s.triggerTickIfRunning()
+	}
+	return res, err
 }
 func (s *Service) UpdateItem(id string, p ItemPatch) (MasteryQueueItem, error) {
 	return s.Queue.UpdateItem(id, p)
@@ -118,16 +131,26 @@ func (s *Service) UpdateItem(id string, p ItemPatch) (MasteryQueueItem, error) {
 func (s *Service) RemoveItem(id string) error                     { return s.Queue.RemoveItem(id) }
 func (s *Service) Reorder(o []string) ([]MasteryQueueItem, error) { return s.Queue.Reorder(o) }
 func (s *Service) UpdateSettings(p map[string]any) (QueueSettings, error) {
-	return s.Queue.UpdateSettings(p)
+	st, err := s.Queue.UpdateSettings(p)
+	if err == nil && st.AutoRun {
+		s.triggerTickIfRunning()
+	}
+	return st, err
 }
 func (s *Service) PauseCampaign(r *string) (MasteryQueueStatus, error) {
 	return s.Queue.PauseCampaign(r)
 }
-func (s *Service) RetryItem(id string) (MasteryQueueItem, error) { return s.Queue.RetryItem(id) }
-func (s *Service) RecoverOnStartup() error                       { return s.Queue.RecoverOnStartup() }
-func (s *Service) StartScheduler(ctx context.Context)            { s.Scheduler.Start(ctx) }
-func (s *Service) StopScheduler()                                { s.Scheduler.Stop() }
-func (s *Service) SchedulerStatus() SchedulerStatus              { return s.Scheduler.Status() }
+func (s *Service) RetryItem(id string) (MasteryQueueItem, error) {
+	item, err := s.Queue.RetryItem(id)
+	if err == nil {
+		s.triggerTickIfRunning()
+	}
+	return item, err
+}
+func (s *Service) RecoverOnStartup() error            { return s.Queue.RecoverOnStartup() }
+func (s *Service) StartScheduler(ctx context.Context) { s.Scheduler.Start(ctx) }
+func (s *Service) StopScheduler()                     { s.Scheduler.Stop() }
+func (s *Service) SchedulerStatus() SchedulerStatus   { return s.Scheduler.Status() }
 
 func (s *Service) StartCampaign(ctx context.Context, cctx CampaignContext) (MasteryQueueStatus, error) {
 	dp, err := s.Data.Preflight(derefString(cctx.ClientType))
@@ -173,9 +196,10 @@ type RunOptions struct {
 	StepTimeout time.Duration
 }
 
-type TaskBuildOptions struct{ StartGameEnabled, CloseDown bool }
+type TaskBuildOptions struct{ StartGameEnabled, CloseDown, CloseDownAfter bool }
 type StepOptions struct {
 	StartGameEnabled bool
+	CloseDownAfter   bool
 	ProfileID        string
 }
 
@@ -270,7 +294,7 @@ func BuildOperProgressTaskConfig(item MasteryQueueItem, stepTarget int, clientTy
 	if item.SkillIndex >= 1 && item.SkillIndex <= 3 {
 		sm[item.SkillIndex-1] = stepTarget
 	}
-	tasks := make([]any, 0, 3)
+	tasks := make([]any, 0, 4)
 	if o.CloseDown {
 		tasks = append(tasks, map[string]any{"name": "关闭游戏", "type": "CloseDown", "params": map[string]any{"client_type": ct}})
 	}
@@ -280,6 +304,9 @@ func BuildOperProgressTaskConfig(item MasteryQueueItem, stepTarget int, clientTy
 		plan["role"] = *item.Role
 	}
 	tasks = append(tasks, map[string]any{"name": fmt.Sprintf("专精 %s %s M%d", item.OperatorName, item.SkillName, stepTarget), "type": "OperProgress", "params": map[string]any{"plans": []any{plan}}})
+	if o.CloseDownAfter {
+		tasks = append(tasks, map[string]any{"name": "关闭游戏", "type": "CloseDown", "params": map[string]any{"client_type": ct}})
+	}
 	return map[string]any{"client_type": ct, "tasks": tasks}, nil
 }
 
@@ -342,7 +369,11 @@ func (s *RunService) ExecuteStep(ctx context.Context, item MasteryQueueItem, cli
 			closeDown = running
 		}
 	}
-	tc, err := BuildOperProgressTaskConfig(item, stepTarget, clientType, TaskBuildOptions{StartGameEnabled: opts.StartGameEnabled, CloseDown: closeDown})
+	tc, err := BuildOperProgressTaskConfig(item, stepTarget, clientType, TaskBuildOptions{
+		StartGameEnabled: opts.StartGameEnabled,
+		CloseDown:        closeDown,
+		CloseDownAfter:   opts.CloseDownAfter,
+	})
 	if err != nil {
 		return StepOutcome{}, err
 	}
@@ -595,7 +626,9 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 		return err
 	}
 	outcome, err := s.runs.ExecuteStep(ctx, *item, nonEmptyStr(derefString(status.Campaign.ClientType), defaultClientType), StepOptions{
-		StartGameEnabled: settings.AutoStartGame, ProfileID: nonEmptyStr(derefString(status.Campaign.ClientProfileID), "default"),
+		StartGameEnabled: settings.AutoStartGame,
+		CloseDownAfter:   settings.AutoCloseGame,
+		ProfileID:        nonEmptyStr(derefString(status.Campaign.ClientProfileID), "default"),
 	})
 	if err != nil {
 		return err
