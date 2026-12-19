@@ -93,6 +93,7 @@ struct MorePortalView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .navigationTitle("更多")
             .navigationBarTitleDisplayMode(.inline)

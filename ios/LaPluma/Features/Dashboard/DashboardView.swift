@@ -29,6 +29,7 @@ struct DashboardView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .refreshable {
                 await appState.refreshDashboard(forceSklandSync: true)

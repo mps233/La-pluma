@@ -61,6 +61,7 @@ struct StatisticsView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .background { LaPlumaBackdrop() }
         .refreshable { await loadStats() }
         .navigationTitle("数据统计")

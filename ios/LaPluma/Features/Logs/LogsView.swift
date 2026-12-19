@@ -116,6 +116,7 @@ struct LogsView: View {
                 }
             }
         }
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .background { LaPlumaBackdrop() }
         .navigationTitle("运行日志")
         .navigationBarTitleDisplayMode(.inline)
@@ -245,7 +246,8 @@ private struct HistoryLogFilesSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(14)
                     }
-                    .background { LaPlumaBackdrop() }
+                    .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
                     .navigationTitle(selectedTitle ?? "日志内容")
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button("返回列表") { selectedContent = nil } }
@@ -278,7 +280,8 @@ private struct HistoryLogFilesSheet: View {
                         }
                         .padding(16)
                     }
-                    .background { LaPlumaBackdrop() }
+                    .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
                     .navigationTitle("历史日志文件")
                 }
             }

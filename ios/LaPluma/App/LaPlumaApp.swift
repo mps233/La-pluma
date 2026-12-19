@@ -54,6 +54,7 @@ struct LaPlumaApp: App {
                 }
             }
             .scrollIndicators(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .environment(appState)
             .preferredColorScheme(appState.preferredColorScheme)
             .task {

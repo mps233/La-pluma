@@ -133,6 +133,7 @@ struct CustomToolsView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .background { LaPlumaBackdrop() }
         .refreshable { await loadTools() }
         .navigationTitle("小工具")

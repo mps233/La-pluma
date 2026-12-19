@@ -60,6 +60,7 @@ struct TrainingView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .background { LaPlumaBackdrop() }
         .refreshable { await loadAll() }
         .navigationTitle("干员养成")
@@ -607,7 +608,8 @@ private struct AddMasteryTargetSheet: View {
                 }
                 .padding(16)
             }
-            .background { LaPlumaBackdrop() }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
             .navigationTitle(selectedOperator == nil ? "选择专精干员" : "选择技能与目标")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -899,7 +901,8 @@ private struct MasterySettingsSheet: View {
                 }
                 .padding(16)
             }
-            .background { LaPlumaBackdrop() }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
             .navigationTitle("自动专精设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1014,7 +1017,8 @@ private struct AddTrainingOperatorSheet: View {
                 }
                 .padding(16)
             }
-            .background { LaPlumaBackdrop() }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
             .navigationTitle("添加待培养干员")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1103,7 +1107,8 @@ private struct TrainingPlanSheet: View {
                 }
                 .padding(16)
             }
-            .background { LaPlumaBackdrop() }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
             .navigationTitle("刷图规划")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

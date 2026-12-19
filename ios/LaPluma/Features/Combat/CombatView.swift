@@ -152,6 +152,7 @@ struct CombatView: View {
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .navigationTitle("作业")
             .navigationBarTitleDisplayMode(.inline)
@@ -1924,6 +1925,7 @@ private struct CombatSettingsSheet: View {
             }
             .tint(Color.accentColor)
             .scrollIndicators(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .navigationTitle("执行设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

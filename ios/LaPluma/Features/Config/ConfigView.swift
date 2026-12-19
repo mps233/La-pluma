@@ -70,6 +70,7 @@ struct ConfigView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .refreshable { await loadAll() }
             .navigationTitle("配置")
@@ -477,6 +478,7 @@ private struct SklandBindSheet: View {
                 }
                 .padding(16)
             }
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .navigationTitle("绑定森空岛")
             .navigationBarTitleDisplayMode(.inline)
