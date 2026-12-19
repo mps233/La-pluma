@@ -11,6 +11,12 @@ struct EmulatorPreviewCard: View {
     @State private var isFullscreen = false
     @State private var wasConnectedBeforeBackground = false
     @State private var navHaptic = false
+    @State private var snapshotImage: UIImage?
+    @State private var isLoadingSnapshot = false
+    @State private var snapshotError: String?
+    @State private var showClipboardSheet = false
+    @State private var clipboardText = ""
+    @State private var isClipboardBusy = false
 
     private var session: WebRTCPreviewSession { appState.previewSession }
 
@@ -38,6 +44,11 @@ struct EmulatorPreviewCard: View {
         )
         .fullScreenCover(isPresented: $isFullscreen) {
             FullscreenPreviewView(session: session, isPresented: $isFullscreen)
+        }
+        .sheet(isPresented: $showClipboardSheet) {
+            clipboardSheet
+                .presentationDetents([.medium])
+                .scrollIndicators(.hidden)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
@@ -100,7 +111,7 @@ struct EmulatorPreviewCard: View {
                             }
                         } label: {
                             HStack {
-                                Text(preset.rawValue)
+                                Text("\(preset.rawValue) (\(preset.subtitle))")
                                 if session.quality == preset {
                                     Image(systemName: "checkmark")
                                 }
@@ -128,6 +139,19 @@ struct EmulatorPreviewCard: View {
                         }
                     }
                 }
+
+                Section("辅助工具") {
+                    Button {
+                        Task { await captureSnapshot() }
+                    } label: {
+                        Label("刷新单帧快照", systemImage: "camera")
+                    }
+                    Button {
+                        showClipboardSheet = true
+                    } label: {
+                        Label("模拟器剪贴板", systemImage: "doc.on.clipboard")
+                    }
+                }
             } label: {
                 HStack(spacing: 3) {
                     Text(session.quality.rawValue)
@@ -141,10 +165,14 @@ struct EmulatorPreviewCard: View {
                 .background(Color(.tertiarySystemFill), in: Capsule())
             }
 
-            if session.state == .connected || session.state.isBusy {
+            if session.state == .connected || session.state.isBusy || snapshotImage != nil {
                 Button {
                     navHaptic.toggle()
-                    session.stop(alsoStopServer: false)
+                    if session.state == .connected || session.state.isBusy {
+                        session.stop(alsoStopServer: false)
+                    }
+                    snapshotImage = nil
+                    snapshotError = nil
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
@@ -181,18 +209,54 @@ struct EmulatorPreviewCard: View {
             #endif
 
             if !isConnected {
+                if let snapshotImage, !session.state.isBusy {
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(uiImage: snapshotImage)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.black)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                navHaptic.toggle()
+                                Task { await captureSnapshot() }
+                            } label: {
+                                Label(isLoadingSnapshot ? "刷新中" : "刷新快照", systemImage: "arrow.clockwise")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(isLoadingSnapshot)
+
+                            Button {
+                                navHaptic.toggle()
+                                self.snapshotImage = nil
+                                Task { await session.start(using: appState.client) }
+                            } label: {
+                                Label("切至实时", systemImage: "play.fill")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                            }
+                            .buttonStyle(.glassProminent)
+                        }
+                        .padding(10)
+                    }
+                } else {
                 VStack(spacing: 11) {
-                    if session.state.isBusy {
+                    if session.state.isBusy || isLoadingSnapshot {
                         ProgressView()
                             .tint(isDark ? .white : .accentColor)
-                        Text(session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue)
+                        Text(isLoadingSnapshot ? "截取模拟器快照..." : (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(isDark ? Color.white.opacity(0.88) : Color.primary.opacity(0.82))
                     } else {
-                        Image(systemName: session.state == .error ? "exclamationmark.triangle.fill" : "iphone.landscape")
+                        Image(systemName: (session.state == .error || snapshotError != nil) ? "exclamationmark.triangle.fill" : "iphone.landscape")
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(
-                                session.state == .error
+                                (session.state == .error || snapshotError != nil)
                                     ? Color.orange
                                     : (isDark ? Color.white.opacity(0.76) : Color.accentColor.opacity(0.86))
                             )
@@ -214,7 +278,7 @@ struct EmulatorPreviewCard: View {
                                 y: 2
                             )
 
-                        if let err = session.errorMessage {
+                        if let err = session.errorMessage ?? snapshotError {
                             Text(err)
                                 .font(.caption)
                                 .foregroundStyle(isDark ? Color.white.opacity(0.82) : Color.secondary)
@@ -227,17 +291,32 @@ struct EmulatorPreviewCard: View {
                                 .foregroundStyle(isDark ? Color.white.opacity(0.76) : Color.secondary)
                         }
 
-                        Button {
-                            navHaptic.toggle()
-                            Task { await session.start(using: appState.client) }
-                        } label: {
-                            Label(session.state == .error ? "重新连接" : "启动预览", systemImage: "play.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 14)
-                                .frame(height: 26)
+                        HStack(spacing: 10) {
+                            Button {
+                                navHaptic.toggle()
+                                snapshotError = nil
+                                Task { await session.start(using: appState.client) }
+                            } label: {
+                                Label(session.state == .error ? "重新连接" : "启动预览", systemImage: "play.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 26)
+                            }
+                            .buttonStyle(.glassProminent)
+
+                            Button {
+                                navHaptic.toggle()
+                                Task { await captureSnapshot() }
+                            } label: {
+                                Label("快照", systemImage: "camera")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 26)
+                            }
+                            .buttonStyle(.glass)
                         }
-                        .buttonStyle(.glassProminent)
                     }
+                }
                 }
             }
         }
@@ -355,7 +434,7 @@ struct EmulatorPreviewCard: View {
 
     private var statusPillTitle: String {
         switch session.state {
-        case .idle: return "已关闭"
+        case .idle: return snapshotImage != nil ? "快照" : "已关闭"
         default: return session.state.rawValue
         }
     }
@@ -364,7 +443,7 @@ struct EmulatorPreviewCard: View {
         switch session.state {
         case .connected: return .green
         case .error: return .red
-        case .idle: return .secondary
+        case .idle: return snapshotImage != nil ? .accentColor : .secondary
         default: return .orange
         }
     }
@@ -373,7 +452,102 @@ struct EmulatorPreviewCard: View {
         switch session.state {
         case .connected: return .green
         case .error: return .red
-        default: return .secondary
+        default: return snapshotImage != nil ? .accentColor : .secondary
+        }
+    }
+
+    private func captureSnapshot() async {
+        guard !isLoadingSnapshot else { return }
+        isLoadingSnapshot = true
+        snapshotError = nil
+        defer { isLoadingSnapshot = false }
+        do {
+            let data = try await appState.client.fetchScreenFrame()
+            if let img = UIImage(data: data) {
+                snapshotImage = img
+            } else {
+                snapshotError = "快照图像解码失败"
+            }
+        } catch {
+            snapshotError = error.localizedDescription
+            appState.showToast("快照获取失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private var clipboardSheet: some View {
+        NavigationStack {
+            Form {
+                Section("发送到模拟器") {
+                    TextField("输入要粘贴到模拟器的文本…", text: $clipboardText, axis: .vertical)
+                        .lineLimit(3...6)
+
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await pullClipboard() }
+                        } label: {
+                            Label("读取模拟器剪贴板", systemImage: "arrow.down.doc")
+                        }
+                        .disabled(isClipboardBusy)
+
+                        Spacer()
+
+                        Button {
+                            Task { await pushClipboard(paste: true) }
+                        } label: {
+                            Label("发送并粘贴", systemImage: "paperplane.fill")
+                        }
+                        .disabled(isClipboardBusy || clipboardText.isEmpty)
+                    }
+                }
+
+                Section {
+                    Button {
+                        if let text = UIPasteboard.general.string, !text.isEmpty {
+                            clipboardText = text
+                        } else {
+                            appState.showToast("本机剪贴板为空", isError: true)
+                        }
+                    } label: {
+                        Label("从 iPhone 剪贴板填入", systemImage: "doc.on.clipboard")
+                    }
+                }
+            }
+            .navigationTitle("模拟器剪贴板")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { showClipboardSheet = false }
+                }
+            }
+        }
+    }
+
+    private func pullClipboard() async {
+        isClipboardBusy = true
+        defer { isClipboardBusy = false }
+        do {
+            let text = try await appState.client.fetchClipboard()
+            clipboardText = text
+            if !text.isEmpty {
+                UIPasteboard.general.string = text
+                appState.showToast("已读取模拟器剪贴板并同步到本机")
+            } else {
+                appState.showToast("模拟器剪贴板为空")
+            }
+        } catch {
+            appState.showToast("读取失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func pushClipboard(paste: Bool) async {
+        isClipboardBusy = true
+        defer { isClipboardBusy = false }
+        do {
+            try await appState.client.setClipboard(text: clipboardText, paste: paste)
+            appState.showToast(paste ? "已发送并粘贴到模拟器" : "已写入模拟器剪贴板")
+            showClipboardSheet = false
+        } catch {
+            appState.showToast("发送失败：\(error.localizedDescription)", isError: true)
         }
     }
 }

@@ -7,12 +7,28 @@ public struct AuthUser: Codable, Sendable, Equatable, Identifiable {
     public let username: String
     public let displayName: String
     public let role: String
+    public let disabled: Bool?
+    public let createdAt: String?
+    public let lastLoginAt: String?
 
-    public init(id: String, username: String, displayName: String, role: String = "admin") {
+    public var isAdmin: Bool { role == "admin" }
+
+    public init(
+        id: String,
+        username: String,
+        displayName: String,
+        role: String = "admin",
+        disabled: Bool? = nil,
+        createdAt: String? = nil,
+        lastLoginAt: String? = nil
+    ) {
         self.id = id
         self.username = username
         self.displayName = displayName
         self.role = role
+        self.disabled = disabled
+        self.createdAt = createdAt
+        self.lastLoginAt = lastLoginAt
     }
 }
 
@@ -122,11 +138,83 @@ public struct SklandBuildingSummary: Codable, Sendable, Equatable {
     public let recruitReady: Int?
 }
 
-public struct SklandStatus: Codable, Sendable, Equatable {
-    public let configured: Bool
+public struct SklandBindingAccount: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { uid }
+    public let uid: String
+    public let channelName: String?
+    public let nickname: String?
+    public let isOfficial: Bool?
+    public let isDefault: Bool?
+
+    public init(
+        uid: String,
+        channelName: String? = nil,
+        nickname: String? = nil,
+        isOfficial: Bool? = nil,
+        isDefault: Bool? = nil
+    ) {
+        self.uid = uid
+        self.channelName = channelName
+        self.nickname = nickname
+        self.isOfficial = isOfficial
+        self.isDefault = isDefault
+    }
+}
+
+public struct SklandAccountSummary: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
     public let uid: String?
     public let channel: String?
     public let nickname: String?
+    public let avatarType: String?
+    public let avatarId: String?
+    public let secretaryCharId: String?
+    public let level: Int?
+    public let lastSyncedAt: String?
+    public let bindings: [SklandBindingAccount]?
+    public let active: Bool?
+
+    public var resolvedDisplayName: String {
+        if let nickname, !nickname.isEmpty { return nickname }
+        if let uid, !uid.isEmpty { return "UID \(uid)" }
+        return id
+    }
+
+    public init(
+        id: String,
+        uid: String? = nil,
+        channel: String? = nil,
+        nickname: String? = nil,
+        avatarType: String? = nil,
+        avatarId: String? = nil,
+        secretaryCharId: String? = nil,
+        level: Int? = nil,
+        lastSyncedAt: String? = nil,
+        bindings: [SklandBindingAccount]? = nil,
+        active: Bool? = nil
+    ) {
+        self.id = id
+        self.uid = uid
+        self.channel = channel
+        self.nickname = nickname
+        self.avatarType = avatarType
+        self.avatarId = avatarId
+        self.secretaryCharId = secretaryCharId
+        self.level = level
+        self.lastSyncedAt = lastSyncedAt
+        self.bindings = bindings
+        self.active = active
+    }
+}
+
+public struct SklandStatus: Codable, Sendable, Equatable {
+    public let configured: Bool
+    public let activeAccountId: String?
+    public let accounts: [SklandAccountSummary]?
+    public let uid: String?
+    public let channel: String?
+    public let nickname: String?
+    public let bindings: [SklandBindingAccount]?
     public let lastSyncedAt: String?
     public let profile: SklandProfile?
     public let routine: SklandRoutine?
@@ -136,9 +224,12 @@ public struct SklandStatus: Codable, Sendable, Equatable {
 
     public init(
         configured: Bool = false,
+        activeAccountId: String? = nil,
+        accounts: [SklandAccountSummary]? = nil,
         uid: String? = nil,
         channel: String? = nil,
         nickname: String? = nil,
+        bindings: [SklandBindingAccount]? = nil,
         lastSyncedAt: String? = nil,
         profile: SklandProfile? = nil,
         routine: SklandRoutine? = nil,
@@ -147,9 +238,12 @@ public struct SklandStatus: Codable, Sendable, Equatable {
         sanity: SklandSanity? = nil
     ) {
         self.configured = configured
+        self.activeAccountId = activeAccountId
+        self.accounts = accounts
         self.uid = uid
         self.channel = channel
         self.nickname = nickname
+        self.bindings = bindings
         self.lastSyncedAt = lastSyncedAt
         self.profile = profile
         self.routine = routine
@@ -212,6 +306,42 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
     public let totalSteps: Int?
     public let currentTask: String?
     public let message: String?
+    public let lastTask: String?
+    public let lastTaskName: String?
+    public let lastMessage: String?
+    public let lastResult: JSONValue?
+    public let completedAt: String?
+
+    public var resolvedLastTaskName: String? {
+        if let n = lastTaskName, !n.isEmpty { return n }
+        if let n = lastTask, !n.isEmpty { return n }
+        return nil
+    }
+
+    public var resolvedLastSummaryText: String? {
+        if let m = lastMessage, !m.isEmpty { return m }
+        if let lr = lastResult {
+            switch lr {
+            case .string(let s) where !s.isEmpty:
+                return s
+            case .object(let dict):
+                let ok = dict["successCount"]?.intValue
+                let fail = dict["failedCount"]?.intValue
+                let skip = dict["skippedCount"]?.intValue
+                if ok != nil || fail != nil {
+                    var parts: [String] = []
+                    if let ok { parts.append("成功 \(ok)") }
+                    if let fail, fail > 0 { parts.append("失败 \(fail)") }
+                    if let skip, skip > 0 { parts.append("跳过 \(skip)") }
+                    if !parts.isEmpty { return parts.joined(separator: " · ") }
+                }
+                if let msg = dict["message"]?.stringValue, !msg.isEmpty { return msg }
+            default:
+                break
+            }
+        }
+        return nil
+    }
 
     public init(
         isRunning: Bool = false,
@@ -219,7 +349,12 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
         currentStep: Int? = nil,
         totalSteps: Int? = nil,
         currentTask: String? = nil,
-        message: String? = nil
+        message: String? = nil,
+        lastTask: String? = nil,
+        lastTaskName: String? = nil,
+        lastMessage: String? = nil,
+        lastResult: JSONValue? = nil,
+        completedAt: String? = nil
     ) {
         self.isRunning = isRunning
         self.scheduleId = scheduleId
@@ -227,6 +362,31 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
         self.totalSteps = totalSteps
         self.currentTask = currentTask
         self.message = message
+        self.lastTask = lastTask
+        self.lastTaskName = lastTaskName
+        self.lastMessage = lastMessage
+        self.lastResult = lastResult
+        self.completedAt = completedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isRunning, scheduleId, currentStep, totalSteps, currentTask, message
+        case lastTask, lastTaskName, lastMessage, lastResult, completedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.isRunning = (try? c.decode(Bool.self, forKey: .isRunning)) ?? false
+        self.scheduleId = try? c.decode(String.self, forKey: .scheduleId)
+        self.currentStep = try? c.decode(Int.self, forKey: .currentStep)
+        self.totalSteps = try? c.decode(Int.self, forKey: .totalSteps)
+        self.currentTask = try? c.decode(String.self, forKey: .currentTask)
+        self.message = try? c.decode(String.self, forKey: .message)
+        self.lastTask = try? c.decode(String.self, forKey: .lastTask)
+        self.lastTaskName = try? c.decode(String.self, forKey: .lastTaskName)
+        self.lastMessage = try? c.decode(String.self, forKey: .lastMessage)
+        self.lastResult = try? c.decode(JSONValue.self, forKey: .lastResult)
+        self.completedAt = try? c.decode(String.self, forKey: .completedAt)
     }
 }
 

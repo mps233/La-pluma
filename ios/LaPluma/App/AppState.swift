@@ -327,6 +327,40 @@ final class AppState {
         }
     }
 
+    func switchSklandAccount(accountId: String) async {
+        guard !isSyncingSkland else { return }
+        isSyncingSkland = true
+        defer { isSyncingSkland = false }
+        do {
+            let updated = try await client.selectSklandAccount(accountId: accountId)
+            snapshot.skland = updated
+            sanityClock = Date()
+            lastAutoSklandSyncAt = sanityClock
+            showToast("已切换森空岛账号：\(updated.nickname ?? updated.uid ?? accountId)")
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func switchSklandUID(uid: String) async {
+        guard !isSyncingSkland else { return }
+        isSyncingSkland = true
+        defer { isSyncingSkland = false }
+        do {
+            let updated = try await client.selectSklandUID(uid: uid)
+            snapshot.skland = updated
+            sanityClock = Date()
+            lastAutoSklandSyncAt = sanityClock
+            showToast("已切换森空岛角色：\(updated.nickname ?? uid)")
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func updateCurrentUser(_ user: AuthUser) {
+        currentUser = user
+    }
+
     func startTodayFlow() async {
         guard !isStartingFlow else { return }
         isStartingFlow = true

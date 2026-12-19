@@ -1271,6 +1271,184 @@ public struct AuthPATIssued: Codable, Sendable, Equatable {
     public let info: AuthPATInfo?
 }
 
+public struct AuthAuditEvent: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let userId: String?
+    public let username: String?
+    public let action: String
+    public let device: String?
+    public let remoteAddr: String?
+    public let success: Bool
+    public let detail: String?
+    public let timestamp: String
+
+    public init(
+        id: String,
+        userId: String? = nil,
+        username: String? = nil,
+        action: String,
+        device: String? = nil,
+        remoteAddr: String? = nil,
+        success: Bool = true,
+        detail: String? = nil,
+        timestamp: String = ""
+    ) {
+        self.id = id
+        self.userId = userId
+        self.username = username
+        self.action = action
+        self.device = device
+        self.remoteAddr = remoteAddr
+        self.success = success
+        self.detail = detail
+        self.timestamp = timestamp
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, userId, username, action, device, remoteAddr, success, detail, timestamp
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.userId = try? c.decode(String.self, forKey: .userId)
+        self.username = try? c.decode(String.self, forKey: .username)
+        self.action = (try? c.decode(String.self, forKey: .action)) ?? ""
+        self.device = try? c.decode(String.self, forKey: .device)
+        self.remoteAddr = try? c.decode(String.self, forKey: .remoteAddr)
+        self.success = (try? c.decode(Bool.self, forKey: .success)) ?? true
+        self.detail = try? c.decode(String.self, forKey: .detail)
+        self.timestamp = (try? c.decode(String.self, forKey: .timestamp)) ?? ""
+    }
+}
+
+public struct AuthAuditResponse: Codable, Sendable, Equatable {
+    public let events: [AuthAuditEvent]
+
+    private enum CodingKeys: String, CodingKey { case events }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.events = (try? c.decode([AuthAuditEvent].self, forKey: .events)) ?? []
+    }
+}
+
+public struct AuthUsersResponse: Codable, Sendable, Equatable {
+    public let users: [AuthUser]
+
+    private enum CodingKeys: String, CodingKey { case users }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.users = (try? c.decode([AuthUser].self, forKey: .users)) ?? []
+    }
+}
+
+public struct AuthUserEnvelope: Codable, Sendable, Equatable {
+    public let user: AuthUser
+}
+
+// MARK: - Device Discovery, Auto-Update & Clipboard
+
+public struct DiscoveredDevice: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(address)|\(source)|\(adbPath ?? "")" }
+    public let address: String
+    public let state: String
+    public let details: String?
+    public let adbPath: String?
+    public let source: String
+
+    public init(
+        address: String,
+        state: String = "candidate",
+        details: String? = nil,
+        adbPath: String? = nil,
+        source: String = "adb"
+    ) {
+        self.address = address
+        self.state = state
+        self.details = details
+        self.adbPath = adbPath
+        self.source = source
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case address, state, details, adbPath, source
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.address = (try? c.decode(String.self, forKey: .address)) ?? ""
+        self.state = (try? c.decode(String.self, forKey: .state)) ?? "unknown"
+        self.details = try? c.decode(String.self, forKey: .details)
+        self.adbPath = try? c.decode(String.self, forKey: .adbPath)
+        self.source = (try? c.decode(String.self, forKey: .source)) ?? "adb"
+    }
+}
+
+public struct DeviceDiscoveryResult: Codable, Sendable, Equatable {
+    public let success: Bool
+    public let message: String
+    public let devices: [DiscoveredDevice]
+    public let candidates: [DiscoveredDevice]
+
+    public var allFound: [DiscoveredDevice] {
+        var seen = Set<String>()
+        var merged: [DiscoveredDevice] = []
+        for d in devices + candidates where !d.address.isEmpty {
+            if seen.insert(d.address).inserted {
+                merged.append(d)
+            }
+        }
+        return merged
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case success, message, devices, candidates
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.success = (try? c.decode(Bool.self, forKey: .success)) ?? true
+        self.message = (try? c.decode(String.self, forKey: .message)) ?? ""
+        self.devices = (try? c.decode([DiscoveredDevice].self, forKey: .devices)) ?? []
+        self.candidates = (try? c.decode([DiscoveredDevice].self, forKey: .candidates)) ?? []
+    }
+}
+
+public struct AutoUpdateConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var time: String
+    public var updateCore: Bool
+    public var updateCli: Bool
+
+    public init(
+        enabled: Bool = false,
+        time: String = "04:00",
+        updateCore: Bool = true,
+        updateCli: Bool = true
+    ) {
+        self.enabled = enabled
+        self.time = time
+        self.updateCore = updateCore
+        self.updateCli = updateCli
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, time, updateCore, updateCli
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+        self.time = (try? c.decode(String.self, forKey: .time)) ?? "04:00"
+        self.updateCore = (try? c.decode(Bool.self, forKey: .updateCore)) ?? true
+        self.updateCli = (try? c.decode(Bool.self, forKey: .updateCli)) ?? true
+    }
+}
+
+public struct ClipboardPayload: Codable, Sendable, Equatable {
+    public let text: String
+}
+
 // MARK: - JSONValue Convenience
 
 extension JSONValue {
@@ -1300,6 +1478,13 @@ extension JSONValue {
     public var stringArrayValue: [String]? {
         if case .array(let arr) = self {
             return arr.compactMap(\.stringValue)
+        }
+        return nil
+    }
+
+    public var intArrayValue: [Int]? {
+        if case .array(let arr) = self {
+            return arr.compactMap(\.intValue)
         }
         return nil
     }

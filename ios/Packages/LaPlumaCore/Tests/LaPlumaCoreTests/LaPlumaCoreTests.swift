@@ -410,4 +410,58 @@ struct LaPlumaCoreTests {
         let badMasterySettings = try JSONDecoder().decode(MasterySettings.self, from: "{\"probeIntervalMinutes\": 30}".data(using: .utf8)!)
         #expect(badMasterySettings.probeIntervalMinutes == 60)
     }
+
+    @Test("P1 models decode Skland multi-accounts, DeviceDiscovery, AutoUpdate, AuditEvent, and ScheduleSummary")
+    func p1ModelsDecodeCleanly() throws {
+        let sklandJSON = """
+        {
+          "configured": true,
+          "activeAccountId": "acc-1",
+          "uid": "1001",
+          "nickname": "博士A",
+          "accounts": [
+            {"id": "acc-1", "uid": "1001", "channel": "官服", "nickname": "博士A", "active": true},
+            {"id": "acc-2", "uid": "2002", "channel": "B服", "nickname": "博士B", "active": false}
+          ],
+          "bindings": [
+            {"uid": "1001", "channelName": "官服", "nickname": "博士A", "isOfficial": true},
+            {"uid": "1002", "channelName": "B服", "nickname": "小号", "isOfficial": false}
+          ]
+        }
+        """.data(using: .utf8)!
+        let sk = try JSONDecoder().decode(SklandStatus.self, from: sklandJSON)
+        #expect(sk.accounts?.count == 2)
+        #expect(sk.bindings?.count == 2)
+        #expect(sk.activeAccountId == "acc-1")
+
+        let discoveryJSON = """
+        {
+          "success": true,
+          "message": "发现 1 台设备",
+          "devices": [{"address": "127.0.0.1:16384", "state": "device", "source": "adb"}],
+          "candidates": [{"address": "127.0.0.1:5555", "state": "candidate", "source": "local-port"}]
+        }
+        """.data(using: .utf8)!
+        let disc = try JSONDecoder().decode(DeviceDiscoveryResult.self, from: discoveryJSON)
+        #expect(disc.allFound.count == 2)
+
+        let autoUpd = try JSONDecoder().decode(AutoUpdateConfig.self, from: "{\"enabled\": true, \"time\": \"04:30\"}".data(using: .utf8)!)
+        #expect(autoUpd.enabled == true)
+        #expect(autoUpd.time == "04:30")
+        #expect(autoUpd.updateCore == true)
+
+        let auditResp = try JSONDecoder().decode(
+            AuthAuditResponse.self,
+            from: "{\"events\": [{\"id\":\"e1\",\"action\":\"login\",\"device\":\"iOS App\",\"success\":true,\"timestamp\":\"2026-12-19T10:00:00Z\"}]}".data(using: .utf8)!
+        )
+        #expect(auditResp.events.count == 1)
+        #expect(auditResp.events[0].action == "login")
+
+        let sched = try JSONDecoder().decode(
+            ScheduleExecutionStatus.self,
+            from: "{\"isRunning\":false,\"lastTaskName\":\"每日流程\",\"lastResult\":{\"successCount\":5,\"failedCount\":0}}".data(using: .utf8)!
+        )
+        #expect(sched.resolvedLastTaskName == "每日流程")
+        #expect(sched.resolvedLastSummaryText == "成功 5")
+    }
 }

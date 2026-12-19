@@ -24,31 +24,42 @@ enum PreviewConnectionState: String, Sendable {
 }
 
 enum PreviewQualityPreset: String, CaseIterable, Identifiable, Sendable {
+    case power = "省电"
     case smooth = "流畅"
-    case balanced = "标准"
-    case high = "高清 60fps"
+    case balanced = "均衡"
+    case crisp = "清晰"
+    case ultra = "超清"
 
     var id: String { rawValue }
     var maxSize: Int {
         switch self {
+        case .power: return 720
         case .smooth: return 960
         case .balanced: return 1280
-        case .high: return 1280
+        case .crisp: return 1600
+        case .ultra: return 1920
         }
     }
     var maxFPS: Int {
         switch self {
-        case .smooth: return 30
+        case .power: return 30
+        case .smooth: return 60
         case .balanced: return 45
-        case .high: return 60
+        case .crisp: return 60
+        case .ultra: return 60
         }
     }
     var bitrate: Int {
         switch self {
+        case .power: return 2_000_000
         case .smooth: return 4_000_000
         case .balanced: return 8_000_000
-        case .high: return 10_000_000
+        case .crisp: return 14_000_000
+        case .ultra: return 20_000_000
         }
+    }
+    var subtitle: String {
+        "\(maxSize)p · \(maxFPS)fps · \(bitrate / 1_000_000)M"
     }
 }
 
@@ -93,7 +104,7 @@ final class WebRTCPreviewSession: NSObject {
     var videoWidth: Int = 1280
     var videoHeight: Int = 720
     var captureBackend: String?
-    var quality: PreviewQualityPreset = .balanced
+    var quality: PreviewQualityPreset = .smooth
     var connectionPath: WebRTCConnectionPath = .auto
     var usingRelayFallback = false
 

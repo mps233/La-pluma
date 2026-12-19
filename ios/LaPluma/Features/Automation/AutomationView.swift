@@ -22,6 +22,7 @@ struct AutomationView: View {
     @State private var showAddTimeSheet = false
     @State private var showAdvancedInfrast = false
     @State private var showAdvancedFight = false
+    @State private var showAdvancedRecruit = false
     @State private var isLoadingSmartStages = false
     @State private var newScheduleDate = Calendar.current.date(bySettingHour: 4, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var hapticTrigger = false
@@ -38,6 +39,8 @@ struct AutomationView: View {
         ("Dorm", "宿舍"),
         ("Processing", "加工站"),
         ("Training", "训练室"),
+        ("Recycle", "回收站"),
+        ("AssistantChange", "副手换人"),
     ]
 
     private func taskIndex(for id: String) -> Int? {
@@ -50,6 +53,8 @@ struct AutomationView: View {
                 VStack(spacing: 14) {
                     if appState.isFlowRunning {
                         runningBannerCard
+                    } else if let execSummary = recentExecutionSummary {
+                        recentExecutionSummaryCard(title: execSummary.title, detail: execSummary.detail)
                     }
 
                     // 1. Sequence Card
@@ -115,6 +120,48 @@ struct AutomationView: View {
         case "closedown": return "power"
         case "annihilation": return PrtsGlyph.annihilation.assetName
         default: return PrtsGlyph.automation.assetName
+        }
+    }
+
+    private var recentExecutionSummary: (title: String, detail: String)? {
+        let exec = appState.snapshot.execution
+        let task = exec.resolvedLastTaskName
+        let summary = exec.resolvedLastSummaryText
+        guard task != nil || summary != nil else { return nil }
+        return (task ?? "最近流程执行", summary ?? "已完成")
+    }
+
+    private func recentExecutionSummaryCard(title: String, detail: String) -> some View {
+        let hasError = detail.contains("失败") || detail.contains("错误")
+        let tint: Color = hasError ? .orange : .green
+        return LaPlumaCard(cornerRadius: 18, padding: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: hasError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .background(tint.opacity(0.16), in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .lineLimit(1)
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 8)
+
+                Button {
+                    appState.openMore(.logs)
+                } label: {
+                    Text("日志")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.glass)
+            }
         }
     }
 
@@ -1200,32 +1247,210 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func recruitParamsFormSections(index: Int) -> some View {
-        let preserveRobotBinding = Binding<Bool>(
-            get: {
-                guard taskFlow.indices.contains(index) else { return true }
-                if let tags = taskFlow[index].params["preserve_tags"]?.stringArrayValue {
-                    return tags.contains("支援机械")
-                }
-                if let raw = taskFlow[index].params["preserve_tags"]?.stringValue {
-                    return raw.contains("支援机械")
-                }
-                return taskFlow[index].params["skip_robot"]?.boolValue ?? true
-            },
-            set: { enabled in
+        let selectStars = Set(
+            (taskFlow.indices.contains(index) ? taskFlow[index].params["select"]?.intArrayValue : nil) ?? [4, 5, 6]
+        )
+        let confirmStars = Set(
+            (taskFlow.indices.contains(index) ? taskFlow[index].params["confirm"]?.intArrayValue : nil) ?? [3, 4]
+        )
+        let timesBinding = Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["times"]?.intValue ?? 4) : 4 },
+            set: {
                 guard taskFlow.indices.contains(index) else { return }
-                var tags = taskFlow[index].params["preserve_tags"]?.stringArrayValue
-                    ?? (taskFlow[index].params["preserve_tags"]?.stringValue?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [])
-                tags.removeAll { $0 == "支援机械" || $0.isEmpty }
-                if enabled { tags.append("支援机械") }
-                taskFlow[index].params["preserve_tags"] = .array(tags.map { .string($0) })
-                taskFlow[index].params["skip_robot"] = .bool(enabled)
+                taskFlow[index].params["times"] = .number(Double($0))
                 isDirty = true
             }
         )
-        Section("公招设置") {
+        let reservePermitBinding = Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["level3_recruitment_permit_reserve"]?.intValue ?? 0) : 0 },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["level3_recruitment_permit_reserve"] = .number(Double($0))
+                isDirty = true
+            }
+        )
+        let expediteTimesBinding = Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["expedite_times"]?.intValue ?? 0) : 0 },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["expedite_times"] = .number(Double($0))
+                isDirty = true
+            }
+        )
+        let preserveTagsBinding = Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return "支援机械" }
+                if let joined = taskFlow[index].params["preserve_tags"]?.commaJoinedString {
+                    return joined
+                }
+                return (taskFlow[index].params["skip_robot"]?.boolValue ?? true) ? "支援机械" : ""
+            },
+            set: { raw in
+                guard taskFlow.indices.contains(index) else { return }
+                let tags = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                taskFlow[index].params["preserve_tags"] = .string(tags.joined(separator: ","))
+                taskFlow[index].params["skip_robot"] = .bool(tags.contains("支援机械"))
+                isDirty = true
+            }
+        )
+        let firstTagsBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["first_tags"]?.commaJoinedString ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["first_tags"] = .string($0)
+                isDirty = true
+            }
+        )
+        let extraTagsModeBinding = Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["extra_tags_mode"]?.intValue ?? 0) : 0 },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["extra_tags_mode"] = .number(Double($0))
+                isDirty = true
+            }
+        )
+        let serverBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["server"]?.stringValue ?? "CN") : "CN" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["server"] = .string($0)
+                isDirty = true
+            }
+        )
+        let penguinIdBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["penguin_id"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["penguin_id"] = .string($0)
+                isDirty = true
+            }
+        )
+        let yituliuIdBinding = Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["yituliu_id"]?.stringValue ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["yituliu_id"] = .string($0)
+                isDirty = true
+            }
+        )
+
+        Section("刷新与星级策略") {
             Toggle("自动刷新 3 星词条", isOn: boolParamBinding(index: index, key: "refresh", default: true))
+            if taskFlow.indices.contains(index), taskFlow[index].params["refresh"]?.boolValue ?? true {
+                Toggle("无招聘许可时仍刷新", isOn: boolParamBinding(index: index, key: "force_refresh", default: true))
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("勾选星级（选择标签）")
+                    .font(.subheadline)
+                HStack(spacing: 8) {
+                    ForEach([3, 4, 5, 6], id: \.self) { star in
+                        let active = selectStars.contains(star)
+                        Button {
+                            guard taskFlow.indices.contains(index) else { return }
+                            var next = selectStars
+                            if active { next.remove(star) } else { next.insert(star) }
+                            taskFlow[index].params["select"] = .array(next.sorted().map { .number(Double($0)) })
+                            isDirty = true
+                        } label: {
+                            Text("\(star)★")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(active ? Color.accentColor.opacity(0.20) : Color(.tertiarySystemFill), in: Capsule())
+                                .foregroundStyle(active ? Color.accentColor : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("确认招募星级")
+                    .font(.subheadline)
+                HStack(spacing: 8) {
+                    ForEach([3, 4, 5, 6], id: \.self) { star in
+                        let active = confirmStars.contains(star)
+                        Button {
+                            guard taskFlow.indices.contains(index) else { return }
+                            var next = confirmStars
+                            if active { next.remove(star) } else { next.insert(star) }
+                            taskFlow[index].params["confirm"] = .array(next.sorted().map { .number(Double($0)) })
+                            isDirty = true
+                        } label: {
+                            Text("\(star)★")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(active ? Color.orange.opacity(0.20) : Color(.tertiarySystemFill), in: Capsule())
+                                .foregroundStyle(active ? Color.orange : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+
+        Section("次数、加急与保留词条") {
+            Stepper(value: timesBinding, in: 0...99) {
+                LabeledContent("招募次数", value: timesBinding.wrappedValue == 0 ? "仅计算" : "\(timesBinding.wrappedValue) 次")
+                    .monospacedDigit()
+            }
+            Stepper(value: reservePermitBinding, in: 0...99) {
+                LabeledContent("3 星许可保留数", value: reservePermitBinding.wrappedValue == 0 ? "不保留" : "\(reservePermitBinding.wrappedValue) 张")
+                    .monospacedDigit()
+            }
             Toggle("使用加急许可", isOn: boolParamBinding(index: index, key: "expedite", default: false))
-            Toggle("保留支援机械词条", isOn: preserveRobotBinding)
+            if taskFlow.indices.contains(index), taskFlow[index].params["expedite"]?.boolValue == true {
+                Stepper(value: expediteTimesBinding, in: 0...99) {
+                    LabeledContent("加急次数", value: expediteTimesBinding.wrappedValue == 0 ? "不限" : "\(expediteTimesBinding.wrappedValue) 次")
+                        .monospacedDigit()
+                }
+            }
+            LabeledContent("保留标签") {
+                TextField("支援机械,高级资深干员", text: preserveTagsBinding)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+
+        Section("高级公招设置") {
+            DisclosureGroup("展开高级选项", isExpanded: $showAdvancedRecruit) {
+                LabeledContent("优先标签") {
+                    TextField("逗号分隔", text: firstTagsBinding)
+                        .multilineTextAlignment(.trailing)
+                }
+                Picker("额外词条模式", selection: extraTagsModeBinding) {
+                    Text("默认（0）").tag(0)
+                    Text("选满 3 个词条（1）").tag(1)
+                    Text("随机加选（2）").tag(2)
+                }
+                Toggle("自动设置招募时长", isOn: boolParamBinding(index: index, key: "set_time", default: true))
+                Toggle("仅计算不招募", isOn: boolParamBinding(index: index, key: "calculationOnly", default: false))
+                Picker("上报服务器", selection: serverBinding) {
+                    Text("国服 (CN)").tag("CN")
+                    Text("美服 (US)").tag("US")
+                    Text("日服 (JP)").tag("JP")
+                    Text("韩服 (KR)").tag("KR")
+                }
+                Toggle("上报企鹅物流", isOn: boolParamBinding(index: index, key: "report_to_penguin", default: false))
+                if taskFlow.indices.contains(index), taskFlow[index].params["report_to_penguin"]?.boolValue == true {
+                    LabeledContent("企鹅物流 ID") {
+                        TextField("可选", text: penguinIdBinding)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never)
+                    }
+                }
+                Toggle("上报一图流", isOn: boolParamBinding(index: index, key: "report_to_yituliu", default: false))
+                if taskFlow.indices.contains(index), taskFlow[index].params["report_to_yituliu"]?.boolValue == true {
+                    LabeledContent("一图流 ID") {
+                        TextField("可选", text: yituliuIdBinding)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never)
+                    }
+                }
+            }
         }
     }
 
@@ -1260,6 +1485,7 @@ struct AutomationView: View {
             Toggle("访问好友基建收信用", isOn: boolParamBinding(index: index, key: "visit_friends", default: true))
             Toggle("自动信用商店购物", isOn: boolParamBinding(index: index, key: "shopping", default: true))
             Toggle("仅购买打折商品", isOn: boolParamBinding(index: index, key: "only_buy_discount", default: false))
+            Toggle("保留 300 信用", isOn: boolParamBinding(index: index, key: "reserve_max_credit", default: false))
             Toggle("信用溢出时强制购买", isOn: boolParamBinding(index: index, key: "force_shopping_if_credit_full", default: false))
             Toggle("信用助战（OF-1）", isOn: boolParamBinding(index: index, key: "credit_fight", default: false))
             if taskFlow.indices.contains(index), taskFlow[index].params["credit_fight"]?.boolValue == true {
@@ -1335,10 +1561,16 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func awardParamsFormSections(index: Int) -> some View {
-        Section("奖励领取") {
-            Toggle("领取日常 / 周常任务奖励", isOn: boolParamBinding(index: index, key: "award", default: true))
-            Toggle("领取邮件奖励", isOn: boolParamBinding(index: index, key: "mail", default: true))
-            Toggle("免费单抽 / 签到活动", isOn: boolParamBinding(index: index, key: "signinevent", default: false))
+        Section("常规奖励") {
+            Toggle("每日 / 周常任务奖励", isOn: boolParamBinding(index: index, key: "award", default: true))
+            Toggle("邮件奖励", isOn: boolParamBinding(index: index, key: "mail", default: true))
+            Toggle("公招奖励", isOn: boolParamBinding(index: index, key: "recruit", default: false))
+        }
+        Section("活动与限时奖励") {
+            Toggle("合成玉奖励", isOn: boolParamBinding(index: index, key: "orundum", default: false))
+            Toggle("采矿奖励", isOn: boolParamBinding(index: index, key: "mining", default: false))
+            Toggle("特别通行证", isOn: boolParamBinding(index: index, key: "specialaccess", default: false))
+            Toggle("限时签到奖励（横向版式）", isOn: boolParamBinding(index: index, key: "signinevent", default: false))
         }
     }
 

@@ -837,6 +837,149 @@ public actor LaPlumaClient {
         )
     }
 
+    public func selectSklandAccount(accountId: String) async throws -> SklandStatus {
+        struct Body: Encodable { let accountId: String }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/skland/select-account",
+            body: Body(accountId: accountId)
+        )
+    }
+
+    public func selectSklandUID(uid: String) async throws -> SklandStatus {
+        struct Body: Encodable { let uid: String }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/skland/select-uid",
+            body: Body(uid: uid)
+        )
+    }
+
+    public func removeSklandAccount(accountId: String) async throws -> SklandStatus {
+        let encoded = accountId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? accountId
+        return try await requestJSON(
+            method: "DELETE",
+            path: "/api/agent/skland/accounts/\(encoded)"
+        )
+    }
+
+    public func clearSklandCredentials() async throws {
+        let _: EmptyPayload = try await requestJSON(
+            method: "DELETE",
+            path: "/api/agent/skland/credentials"
+        )
+    }
+
+    // MARK: - Device Discovery, Component Updates, Snapshot & Clipboard
+
+    public func discoverDevices(adbPath: String? = nil) async throws -> DeviceDiscoveryResult {
+        var path = "/api/agent/actions/discover-devices"
+        if let adbPath, !adbPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let encoded = adbPath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? adbPath
+            path += "?adbPath=\(encoded)"
+        }
+        return try await requestJSON(method: "GET", path: path)
+    }
+
+    public func fetchAutoUpdateConfig() async throws -> AutoUpdateConfig {
+        try await requestJSON(method: "GET", path: "/api/agent/config/user/auto-update")
+    }
+
+    public func saveAutoUpdateConfig(_ config: AutoUpdateConfig) async throws -> String {
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/config/user/auto-update",
+            body: config
+        )
+        struct SetupResp: Decodable {
+            let success: Bool?
+            let message: String?
+        }
+        let res: SetupResp = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/configure-auto-update",
+            body: config
+        )
+        if config.enabled && res.success == false {
+            throw LaPlumaError.serverError(statusCode: 400, message: res.message ?? "自动更新计划应用失败")
+        }
+        return res.message ?? (config.enabled ? "自动更新已启用（每天 \(config.time)）" : "自动更新已关闭")
+    }
+
+    public func updateMaaCore(version: String = "current") async throws -> String {
+        struct Body: Encodable { let version: String }
+        let raw: JSONValue = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/update-core",
+            body: Body(version: version),
+            longRunning: true
+        )
+        if case .object(let dict) = raw, let msg = dict["message"]?.stringValue, !msg.isEmpty {
+            return msg
+        }
+        return "MaaCore 更新已完成"
+    }
+
+    public func updateMaaCLI() async throws -> String {
+        let raw: JSONValue = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/update-cli",
+            body: EmptyPayload(),
+            longRunning: true
+        )
+        if case .object(let dict) = raw, let msg = dict["message"]?.stringValue, !msg.isEmpty {
+            return msg
+        }
+        return "MAA CLI 更新已完成"
+    }
+
+    public func hotUpdateMaaResources() async throws -> String {
+        let raw: JSONValue = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/hot-update-resources",
+            body: EmptyPayload(),
+            longRunning: true
+        )
+        if case .object(let dict) = raw, let msg = dict["message"]?.stringValue, !msg.isEmpty {
+            return msg
+        }
+        return "MAA 资源同步已完成"
+    }
+
+    public func fetchScreenFrame() async throws -> Data {
+        var req = try buildRequest(method: "GET", path: "/api/agent/screen/frame", bodyData: nil)
+        req.setValue("image/png,*/*", forHTTPHeaderField: "Accept")
+        let (data, response) = try await perform(req, longRunning: false)
+        guard let http = response as? HTTPURLResponse else {
+            throw LaPlumaError.networkError("无效的 HTTP 响应")
+        }
+        if http.statusCode == 401 {
+            throw LaPlumaError.unauthorized("请先登录 La Pluma")
+        }
+        guard (200..<300).contains(http.statusCode), !data.isEmpty else {
+            let msg = (try? decoder.decode(APIEnvelope<EmptyPayload>.self, from: data).resolvedErrorMessage) ?? "获取快照失败 (HTTP \(http.statusCode))"
+            throw LaPlumaError.serverError(statusCode: http.statusCode, message: msg)
+        }
+        return data
+    }
+
+    public func fetchClipboard() async throws -> String {
+        let resp: ClipboardPayload = try await requestJSON(method: "GET", path: "/api/agent/clipboard")
+        return resp.text
+    }
+
+    public func setClipboard(text: String, paste: Bool = true) async throws {
+        struct Body: Encodable {
+            let text: String
+            let paste: Bool
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/clipboard",
+            body: Body(text: text, paste: paste)
+        )
+    }
+
     // MARK: - Roguelike, Custom Tools, Training Planner & Auth Security
 
     public func fetchTaskStatus() async throws -> TaskStatusSnapshot {
@@ -1047,6 +1190,79 @@ public actor LaPlumaClient {
             path: "/api/auth/password",
             body: Body(currentPassword: currentPassword, newPassword: newPassword)
         )
+    }
+
+    public func updateAuthProfile(displayName: String, username: String) async throws -> AuthUser {
+        struct Body: Encodable {
+            let displayName: String
+            let username: String
+        }
+        let resp: AuthUserEnvelope = try await requestJSON(
+            method: "PATCH",
+            path: "/api/auth/profile",
+            body: Body(displayName: displayName, username: username)
+        )
+        return resp.user
+    }
+
+    public func fetchAuthAuditLogs(limit: Int = 30) async throws -> [AuthAuditEvent] {
+        let resp: AuthAuditResponse = try await requestJSON(
+            method: "GET",
+            path: "/api/auth/audit?limit=\(max(1, limit))"
+        )
+        return resp.events
+    }
+
+    public func fetchAuthUsers() async throws -> [AuthUser] {
+        let resp: AuthUsersResponse = try await requestJSON(method: "GET", path: "/api/auth/users")
+        return resp.users
+    }
+
+    public func createAuthUser(
+        username: String,
+        displayName: String,
+        password: String,
+        role: String = "member"
+    ) async throws -> AuthUser {
+        struct Body: Encodable {
+            let username: String
+            let displayName: String
+            let password: String
+            let role: String
+        }
+        let resp: AuthUserEnvelope = try await requestJSON(
+            method: "POST",
+            path: "/api/auth/users",
+            body: Body(username: username, displayName: displayName, password: password, role: role)
+        )
+        return resp.user
+    }
+
+    public func updateAuthUser(
+        id: String,
+        displayName: String? = nil,
+        role: String? = nil,
+        disabled: Bool? = nil,
+        password: String? = nil
+    ) async throws -> AuthUser {
+        struct Body: Encodable {
+            let displayName: String?
+            let role: String?
+            let disabled: Bool?
+            let password: String?
+        }
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let resp: AuthUserEnvelope = try await requestJSON(
+            method: "PATCH",
+            path: "/api/auth/users/\(encoded)",
+            body: Body(displayName: displayName, role: role, disabled: disabled, password: password)
+        )
+        return resp.user
+    }
+
+    public func deleteAuthUser(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/auth/users/\(encoded)")
     }
 
     // MARK: - Internal Transport

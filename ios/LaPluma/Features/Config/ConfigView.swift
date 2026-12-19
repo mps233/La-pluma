@@ -31,6 +31,39 @@ struct ConfigView: View {
     @State private var showSklandSheet = false
     @State private var hapticTrigger = false
 
+    // Device discovery
+    @State private var discoveredDevices: [DiscoveredDevice] = []
+    @State private var discoveryMessage: String?
+    @State private var isDiscovering = false
+
+    // Skland unbind confirmation
+    @State private var pendingUnbindAccount: SklandAccountSummary?
+
+    // Component updates & auto-update
+    private enum PendingComponentUpdate: Identifiable {
+        case resources, core, cli
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .resources: return "同步 MAA 资源"
+            case .core: return "更新 MaaCore"
+            case .cli: return "更新 MAA CLI"
+            }
+        }
+        var detail: String {
+            switch self {
+            case .resources: return "将从远程拉取最新 MAA 活动与干员识别资源包，可能需要数分钟。"
+            case .core: return "将下载并更新服务端 MaaCore 核心与资源，耗时较长，请确认当前无任务运行。"
+            case .cli: return "将检查并更新服务端 MAA CLI 版本。"
+            }
+        }
+    }
+    @State private var pendingUpdateAction: PendingComponentUpdate?
+    @State private var activeUpdateKind: PendingComponentUpdate?
+    @State private var autoUpdate = AutoUpdateConfig()
+    @State private var isAutoUpdateDirty = false
+    @State private var isSavingAutoUpdate = false
+
     private let clientTypes: [(String, String)] = [
         ("Official", "官服"),
         ("Bilibili", "B 服"),
@@ -81,6 +114,36 @@ struct ConfigView: View {
                     Task { await appState.refreshDashboard() }
                 }
                 .scrollIndicators(.hidden)
+            }
+            .alert(
+                "解绑森空岛账号",
+                isPresented: Binding(
+                    get: { pendingUnbindAccount != nil },
+                    set: { if !$0 { pendingUnbindAccount = nil } }
+                ),
+                presenting: pendingUnbindAccount
+            ) { acc in
+                Button("解绑", role: .destructive) {
+                    Task { await unbindSklandAccount(acc) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: { acc in
+                Text("确认移除「\(acc.resolvedDisplayName)」的森空岛凭证？")
+            }
+            .alert(
+                pendingUpdateAction?.title ?? "确认更新",
+                isPresented: Binding(
+                    get: { pendingUpdateAction != nil },
+                    set: { if !$0 { pendingUpdateAction = nil } }
+                ),
+                presenting: pendingUpdateAction
+            ) { kind in
+                Button("开始执行") {
+                    Task { await runComponentUpdate(kind) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: { kind in
+                Text(kind.detail)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
@@ -145,12 +208,91 @@ struct ConfigView: View {
                             }
                             Spacer()
                         }
+
+                        if let bindings = appState.snapshot.skland.bindings, bindings.count > 1 {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("切换角色")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(bindings) { b in
+                                            let isCurrent = b.uid == appState.snapshot.skland.uid
+                                            Button {
+                                                guard !isCurrent else { return }
+                                                hapticTrigger.toggle()
+                                                Task { await appState.switchSklandUID(uid: b.uid) }
+                                            } label: {
+                                                Text("\(b.nickname ?? b.uid)\(b.channelName.map { " · \($0)" } ?? "")")
+                                                    .font(.system(size: 11.5, weight: .semibold))
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(isCurrent ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                                                    .foregroundStyle(isCurrent ? .white : .secondary)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(appState.isSyncingSkland)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if let accounts = appState.snapshot.skland.accounts, !accounts.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("已绑定账号 (\(accounts.count))")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                ForEach(accounts) { acc in
+                                    let isActive = acc.active == true || acc.id == appState.snapshot.skland.activeAccountId
+                                    HStack(spacing: 8) {
+                                        Button {
+                                            guard !isActive else { return }
+                                            hapticTrigger.toggle()
+                                            Task { await appState.switchSklandAccount(accountId: acc.id) }
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                                                    .font(.system(size: 14))
+                                                    .foregroundStyle(isActive ? Color.green : .secondary)
+                                                VStack(alignment: .leading, spacing: 1) {
+                                                    Text(acc.resolvedDisplayName)
+                                                        .font(.system(size: 13, weight: .semibold))
+                                                        .foregroundStyle(.primary)
+                                                    Text("\(acc.channel ?? "官服") · UID \(acc.uid ?? "-")")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                Spacer()
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(appState.isSyncingSkland)
+
+                                        Button {
+                                            pendingUnbindAccount = acc
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 12.5, weight: .semibold))
+                                                .foregroundStyle(.red)
+                                                .padding(7)
+                                                .background(Color.red.opacity(0.10), in: Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("解绑账号")
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                }
+                            }
+                        }
                     }
 
                     Button {
                         showSklandSheet = true
                     } label: {
-                        Label(appState.snapshot.skland.configured ? "更换 / 绑定新森空岛账号" : "绑定森空岛账号", systemImage: "link.badge.plus")
+                        Label(appState.snapshot.skland.configured ? "添加 / 更换森空岛账号" : "绑定森空岛账号", systemImage: "link.badge.plus")
                             .font(.system(size: 13, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
@@ -208,6 +350,43 @@ struct ConfigView: View {
                         }
                     }
 
+                    if !discoveredDevices.isEmpty || discoveryMessage != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let msg = discoveryMessage {
+                                Text(msg)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ForEach(discoveredDevices) { dev in
+                                Button {
+                                    maaConfig.address = dev.address
+                                    if let adb = dev.adbPath, !adb.isEmpty {
+                                        maaConfig.adb_path = adb
+                                    }
+                                    hapticTrigger.toggle()
+                                    appState.showToast("已填入设备地址：\(dev.address)")
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Circle()
+                                            .fill(dev.state == "device" ? Color.green : Color.orange)
+                                            .frame(width: 7, height: 7)
+                                        Text(dev.address)
+                                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        Text(deviceStateLabel(dev.state))
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(dev.state == "device" ? .green : .secondary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
                     if let msg = testStatusMessage {
                         HStack(spacing: 6) {
                             Image(systemName: testStatusSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -219,14 +398,28 @@ struct ConfigView: View {
                         .background((testStatusSuccess ? Color.green : Color.orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await discoverDevices() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isDiscovering { ProgressView().scaleEffect(0.75) }
+                                Text(isDiscovering ? "扫描中…" : "扫描设备")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(isDiscovering)
+
                         Button {
                             Task { await testConnection() }
                         } label: {
-                            HStack(spacing: 5) {
+                            HStack(spacing: 4) {
                                 if isTesting { ProgressView().scaleEffect(0.75) }
                                 Text(isTesting ? "测试中…" : "测试连接")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 12.5, weight: .semibold))
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
@@ -239,7 +432,7 @@ struct ConfigView: View {
                             Task { await saveMaaConfig() }
                         } label: {
                             Text("保存连接")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 28)
                         }
@@ -285,11 +478,129 @@ struct ConfigView: View {
                     tint: badgeTint
                 )
             } bodyContent: {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    versionTile(label: "MAA CLI", value: versionInfo?.cli ?? "-")
-                    versionTile(label: "MAA Core", value: versionInfo?.core ?? "-")
-                    versionTile(label: "资源状态", value: versionInfo?.resource?.status ?? "-")
-                    versionTile(label: "资源更新日", value: versionInfo?.resource?.lastUpdated ?? "-")
+                VStack(spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        versionTile(label: "MAA CLI", value: versionInfo?.cli ?? "-")
+                        versionTile(label: "MAA Core", value: versionInfo?.core ?? "-")
+                        versionTile(label: "资源状态", value: versionInfo?.resource?.status ?? "-")
+                        versionTile(label: "资源更新日", value: versionInfo?.resource?.lastUpdated ?? "-")
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            pendingUpdateAction = .resources
+                        } label: {
+                            HStack(spacing: 4) {
+                                if activeUpdateKind == .resources { ProgressView().scaleEffect(0.75) }
+                                Text(activeUpdateKind == .resources ? "同步中…" : "同步资源")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(activeUpdateKind != nil)
+
+                        Button {
+                            pendingUpdateAction = .core
+                        } label: {
+                            HStack(spacing: 4) {
+                                if activeUpdateKind == .core { ProgressView().scaleEffect(0.75) }
+                                Text(activeUpdateKind == .core ? "更新中…" : "更新 Core")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(activeUpdateKind != nil)
+
+                        Button {
+                            pendingUpdateAction = .cli
+                        } label: {
+                            HStack(spacing: 4) {
+                                if activeUpdateKind == .cli { ProgressView().scaleEffect(0.75) }
+                                Text(activeUpdateKind == .cli ? "更新中…" : "更新 CLI")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(activeUpdateKind != nil)
+                    }
+                }
+            }
+
+            // Auto-Update Schedule Card
+            LaPlumaSectionCard(
+                icon: "clock.arrow.circlepath",
+                title: "定时自动更新",
+                subtitle: autoUpdate.enabled ? "每天 \(autoUpdate.time) 自动检查更新" : "已关闭定时自动更新",
+                tint: .green
+            ) {
+                Toggle("", isOn: Binding(
+                    get: { autoUpdate.enabled },
+                    set: {
+                        autoUpdate.enabled = $0
+                        isAutoUpdateDirty = true
+                    }
+                ))
+                .labelsHidden()
+                .tint(Color.accentColor)
+            } bodyContent: {
+                VStack(spacing: 10) {
+                    HStack {
+                        Text("每日更新时间")
+                            .font(.system(size: 13.5, weight: .medium))
+                        Spacer()
+                        DatePicker(
+                            "",
+                            selection: Binding(
+                                get: { Self.parseHHmm(autoUpdate.time) },
+                                set: {
+                                    autoUpdate.time = Self.formatHHmm($0)
+                                    isAutoUpdateDirty = true
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                    Toggle("自动更新 MaaCore 与资源", isOn: Binding(
+                        get: { autoUpdate.updateCore },
+                        set: { autoUpdate.updateCore = $0; isAutoUpdateDirty = true }
+                    ))
+                    .font(.system(size: 13.5))
+                    .tint(Color.accentColor)
+
+                    Toggle("自动更新 MAA CLI", isOn: Binding(
+                        get: { autoUpdate.updateCli },
+                        set: { autoUpdate.updateCli = $0; isAutoUpdateDirty = true }
+                    ))
+                    .font(.system(size: 13.5))
+                    .tint(Color.accentColor)
+
+                    if isAutoUpdateDirty {
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await saveAutoUpdate() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isSavingAutoUpdate { ProgressView().tint(.white).scaleEffect(0.75) }
+                                Text(isSavingAutoUpdate ? "保存中…" : "保存自动更新设置")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(isSavingAutoUpdate)
+                    }
                 }
             }
             LaPlumaSectionCard(
@@ -380,13 +691,98 @@ struct ConfigView: View {
         async let cfg = try? appState.client.fetchMaaConfig()
         async let notif = try? appState.client.fetchNotificationConfig()
         async let ver = try? appState.client.fetchMaaVersion()
-        let (c, n, v) = await (cfg, notif, ver)
+        async let autoUpd = try? appState.client.fetchAutoUpdateConfig()
+        let (c, n, v, a) = await (cfg, notif, ver, autoUpd)
         if let c { maaConfig = c }
         if let n {
             notifications = n
             isNotifDirty = false
         }
         if let v { versionInfo = v }
+        if let a {
+            autoUpdate = a
+            isAutoUpdateDirty = false
+        }
+    }
+
+    private func discoverDevices() async {
+        isDiscovering = true
+        defer { isDiscovering = false }
+        do {
+            let res = try await appState.client.discoverDevices(adbPath: maaConfig.adb_path)
+            discoveredDevices = res.allFound
+            discoveryMessage = res.message.isEmpty ? "发现 \(res.allFound.count) 个候选设备" : res.message
+        } catch {
+            discoveryMessage = "扫描失败：\(error.localizedDescription)"
+            appState.showToast("扫描设备失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func deviceStateLabel(_ state: String) -> String {
+        switch state {
+        case "device": return "已连接"
+        case "candidate": return "可尝试连接"
+        case "offline": return "离线"
+        case "unauthorized": return "待授权"
+        default: return "未知"
+        }
+    }
+
+    private func unbindSklandAccount(_ account: SklandAccountSummary) async {
+        do {
+            let updated = try await appState.client.removeSklandAccount(accountId: account.id)
+            appState.snapshot.skland = updated
+            appState.showToast("已解绑森空岛账号：\(account.resolvedDisplayName)")
+        } catch {
+            appState.showToast("解绑失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func runComponentUpdate(_ kind: PendingComponentUpdate) async {
+        guard activeUpdateKind == nil else { return }
+        activeUpdateKind = kind
+        defer { activeUpdateKind = nil }
+        do {
+            let msg: String
+            switch kind {
+            case .resources:
+                msg = try await appState.client.hotUpdateMaaResources()
+            case .core:
+                msg = try await appState.client.updateMaaCore()
+            case .cli:
+                msg = try await appState.client.updateMaaCLI()
+            }
+            appState.showToast(msg)
+            if let v = try? await appState.client.fetchMaaVersion() {
+                versionInfo = v
+            }
+        } catch {
+            appState.showToast("更新失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func saveAutoUpdate() async {
+        isSavingAutoUpdate = true
+        defer { isSavingAutoUpdate = false }
+        do {
+            let msg = try await appState.client.saveAutoUpdateConfig(autoUpdate)
+            isAutoUpdateDirty = false
+            appState.showToast(msg)
+        } catch {
+            appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private static func parseHHmm(_ str: String) -> Date {
+        let parts = str.split(separator: ":").compactMap { Int($0) }
+        let hour = parts.count >= 2 ? max(0, min(23, parts[0])) : 4
+        let minute = parts.count >= 2 ? max(0, min(59, parts[1])) : 0
+        return Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    private static func formatHHmm(_ date: Date) -> String {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", comps.hour ?? 4, comps.minute ?? 0)
     }
 
     private func testConnection() async {

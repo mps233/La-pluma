@@ -120,6 +120,12 @@ struct DashboardView: View {
                     },
                     onBindTap: {
                         appState.selectedTab = .config
+                    },
+                    onSelectAccount: { accountId in
+                        Task { await appState.switchSklandAccount(accountId: accountId) }
+                    },
+                    onSelectUID: { uid in
+                        Task { await appState.switchSklandUID(uid: uid) }
                     }
                 )
                 .frame(width: sanityW, height: topHeight)
@@ -587,19 +593,36 @@ struct DashboardView: View {
                 unit: "掉落记录",
                 onTap: { appState.openMore(.statistics) }
             ) {
-                if let latest = appState.snapshot.todayDrops.last(where: { !$0.resolvedItems.isEmpty }) {
-                    HStack(spacing: 8) {
-                        Text(latest.resolvedStage)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Color.accentColor)
-                        ForEach(Array(latest.resolvedItems.prefix(4))) { drop in
-                            dropIcon(drop)
-                        }
-                    }
-                } else {
+                let recentDrops = Array(appState.snapshot.todayDrops.reversed().prefix(3))
+                if recentDrops.isEmpty {
                     Text("暂无掉落")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(recentDrops) { record in
+                            HStack(spacing: 6) {
+                                Text(record.resolvedStage)
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                    .lineLimit(1)
+                                if record.resolvedItems.isEmpty {
+                                    Text("暂无材料明细")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    HStack(spacing: 5) {
+                                        ForEach(Array(record.resolvedItems.prefix(4))) { drop in
+                                            dropIcon(drop)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

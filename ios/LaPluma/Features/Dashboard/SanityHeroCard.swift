@@ -9,6 +9,12 @@ struct SanityHeroCard: View {
     let isSyncing: Bool
     let onSync: () -> Void
     let onBindTap: () -> Void
+    var onSelectAccount: ((String) -> Void)? = nil
+    var onSelectUID: ((String) -> Void)? = nil
+
+    private var hasQuickSwitcher: Bool {
+        (skland.accounts?.count ?? 0) > 1 || (skland.bindings?.count ?? 0) > 1
+    }
 
     private var toneColor: Color {
         .accentColor
@@ -54,17 +60,77 @@ struct SanityHeroCard: View {
     private var headerRow: some View {
         HStack(spacing: 8) {
             if skland.configured {
-                doctorAvatar
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(skland.nickname ?? "博士")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .lineLimit(1)
-                    let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
-                    if !sub.isEmpty {
-                        Text(sub)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                if hasQuickSwitcher {
+                    Menu {
+                        if let accounts = skland.accounts, accounts.count > 1 {
+                            Section("森空岛账号") {
+                                ForEach(accounts) { acc in
+                                    Button {
+                                        onSelectAccount?(acc.id)
+                                    } label: {
+                                        HStack {
+                                            Text("\(acc.resolvedDisplayName)\(acc.channel.map { " · \($0)" } ?? "")")
+                                            if acc.active == true || acc.id == skland.activeAccountId {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let bindings = skland.bindings, bindings.count > 1 {
+                            Section("绑定角色") {
+                                ForEach(bindings) { b in
+                                    Button {
+                                        onSelectUID?(b.uid)
+                                    } label: {
+                                        HStack {
+                                            Text("\(b.nickname ?? b.uid)\(b.channelName.map { " · \($0)" } ?? "")")
+                                            if b.uid == skland.uid {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            doctorAvatar
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 3) {
+                                    Text(skland.nickname ?? "博士")
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
+                                if !sub.isEmpty {
+                                    Text(sub)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .disabled(isSyncing)
+                } else {
+                    doctorAvatar
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(skland.nickname ?? "博士")
+                            .font(.system(size: 13.5, weight: .bold))
                             .lineLimit(1)
+                        let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
+                        if !sub.isEmpty {
+                            Text(sub)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
