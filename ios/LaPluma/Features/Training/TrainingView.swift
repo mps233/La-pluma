@@ -48,7 +48,6 @@ struct TrainingView: View {
     }
 
     @State private var mode: Mode = .elite
-    @State private var editMode: EditMode = .inactive
     @State private var hapticTrigger = false
 
     // MARK: - Elite State
@@ -93,72 +92,32 @@ struct TrainingView: View {
         GridItem(.flexible(), spacing: 10),
     ]
 
-    private var activeQueueCount: Int {
-        mode == .elite ? trainingQueue.count : (masteryStatus?.items?.count ?? 0)
-    }
-
     var body: some View {
-        List {
-            // Segmented mode selector (transparent full-bleed header section)
-            Section {
+        ScrollView {
+            VStack(spacing: 14) {
                 LaPlumaSegmentedBar(
                     options: Mode.allCases,
                     selection: $mode,
                     label: { $0.rawValue },
                     icon: { $0.icon }
                 )
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
 
-            if mode == .elite {
-                eliteListSections
-            } else {
-                masteryListSections
+                if mode == .elite {
+                    eliteWorkspaceContent
+                } else {
+                    masteryWorkspaceContent
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(14)
-        .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .all)
         .background { LaPlumaBackdrop() }
-        .environment(\.editMode, $editMode)
         .refreshable { await loadAll() }
         .navigationTitle("干员养成")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if activeQueueCount > 1 {
-                    Button(editMode.isEditing ? "完成" : "排序") {
-                        withAnimation(.snappy) {
-                            editMode = editMode.isEditing ? .inactive : .active
-                        }
-                    }
-                    .fontWeight(editMode.isEditing ? .semibold : .regular)
-                }
-
-                Button {
-                    hapticTrigger.toggle()
-                    if mode == .elite {
-                        eliteVisibleCount = max(eliteVisibleCount, 18)
-                        showEliteCatalogSheet = true
-                    } else {
-                        masteryVisibleCount = max(masteryVisibleCount, 18)
-                        showMasteryCatalogSheet = true
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel(mode == .elite ? "添加养成目标" : "添加专精目标")
-            }
-        }
-        .onChange(of: mode) { _, _ in
-            if editMode.isEditing {
-                editMode = .inactive
-            }
-        }
         .task {
             await loadAll()
             while !Task.isCancelled {
@@ -398,133 +357,199 @@ struct TrainingView: View {
         }
     }
 
-    // MARK: - 1B. Elite Native iOS InsetGrouped List Sections
+    // MARK: - 1B. Elite Workspace Content (LaPluma Section Cards + Native iOS Controls)
 
     @ViewBuilder
-    private var eliteListSections: some View {
+    private var eliteWorkspaceContent: some View {
         let currentTarget = trainingQueue.first
         let currentMissing = (currentTarget?.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
         let openStages = (currentPlan?.stages ?? []).filter { $0.isOpen != false }
         let todayRuns = openStages.reduce(0) { $0 + $1.resolvedTimes }
-        let rowBg = LaPlumaPalette.cardFill(colorScheme)
 
-        // Section 1: Today's Recommended Plan (right at top when queue is non-empty)
+        // Card 1: Today's Farming Plan (compact, immediately accessible at top)
         if !trainingQueue.isEmpty {
-            Section {
+            let planFocusName: String = {
+                if case .object(let o) = currentPlan?.operators?.first, let n = o["name"]?.stringValue, !n.isEmpty {
+                    return n
+                }
+                return currentTarget?.displayName ?? "当前目标"
+            }()
+            let planSubtitle: String = {
                 if let plan = currentPlan {
-                    let planFocusName: String = {
-                        if case .object(let o) = plan.operators?.first, let n = o["name"]?.stringValue, !n.isEmpty {
-                            return n
+                    return "\(planFocusName) · \(isGeneratingPlan ? "更新中…" : "约 \(plan.totalSanity ?? 0) 理智")"
+                }
+                return "正在计算今日推荐路线…"
+            }()
+
+            LaPlumaSectionCard(
+                icon: PrtsGlyph.combat.assetName,
+                title: "今日刷图计划",
+                subtitle: planSubtitle,
+                tint: .accentColor
+            ) {
+                HStack(spacing: 8) {
+                    if currentPlan != nil {
+                        LaPlumaBadge(
+                            text: openStages.isEmpty ? "今日无开放关" : "可刷 \(openStages.count) 关",
+                            tint: openStages.isEmpty ? .secondary : .accentColor
+                        )
+                        Button {
+                            showPlanDetailSheet = true
+                        } label: {
+                            Text("详情")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 10)
+                                .frame(height: 26)
+                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                                .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
                         }
-                        return currentTarget?.displayName ?? "当前目标"
-                    }()
-
-                    Button {
-                        showPlanDetailSheet = true
-                    } label: {
-                        HStack(alignment: .center, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(spacing: 6) {
-                                    Text("今日推荐 · \(planFocusName)")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text(isGeneratingPlan ? "更新中…" : "约 \(plan.totalSanity ?? 0) 理智")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                if openStages.isEmpty {
-                                    Text("今日无开放关卡")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                } else {
+                        .buttonStyle(.plain)
+                    }
+                }
+            } bodyContent: {
+                VStack(alignment: .leading, spacing: 10) {
+                    if currentPlan != nil {
+                        if openStages.isEmpty {
+                            Text("当前目标所需关卡今日未开放，可在上方详情查看未开放关卡。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Button {
+                                showPlanDetailSheet = true
+                            } label: {
+                                HStack(spacing: 8) {
                                     FlowPillWrap(items: Array(openStages.prefix(6))) { st in
                                         Text("\(st.stage) ×\(st.resolvedTimes)")
                                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                             .monospacedDigit()
                                             .foregroundStyle(Color.accentColor)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3.5)
+                                            .padding(.horizontal, 8.5)
+                                            .padding(.vertical, 4)
                                             .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                    }
+                                    Spacer(minLength: 4)
+                                    Text("预计 \(todayRuns) 次")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            ProgressView().scaleEffect(0.8)
+                            Text("正在计算推荐关卡…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    Rectangle()
+                        .fill(LaPlumaPalette.divider(colorScheme))
+                        .frame(height: 1)
+
+                    HStack(spacing: 10) {
+                        Menu {
+                            ForEach(PlanModeOption.allCases) { opt in
+                                Button {
+                                    planMode = opt
+                                } label: {
+                                    if planMode == opt {
+                                        Label(opt.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(opt.label)
                                     }
                                 }
                             }
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(planMode.label)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                            .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
                         }
-                        .padding(.vertical, 2)
-                    }
-                    .listRowBackground(rowBg)
-                } else {
-                    HStack(spacing: 8) {
-                        ProgressView().scaleEffect(0.8)
-                        Text("正在计算今日推荐关卡…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .listRowBackground(rowBg)
-                }
 
-                Picker("计划范围", selection: $planMode) {
-                    ForEach(PlanModeOption.allCases) { opt in
-                        Text(opt.label).tag(opt)
-                    }
-                }
-                .pickerStyle(.menu)
-                .listRowBackground(rowBg)
-
-                Button {
-                    hapticTrigger.toggle()
-                    Task { await applyCurrentPlan() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Spacer()
-                        if isApplyingPlan {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.subheadline.weight(.semibold))
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await applyCurrentPlan() }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if isApplyingPlan { ProgressView().tint(.white).scaleEffect(0.75) }
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text(isApplyingPlan ? "应用中…" : "加入今日流程")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 30)
                         }
-                        Text(isApplyingPlan ? "正在加入今日流程…" : "加入今日流程")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                    }
-                    .foregroundStyle(
-                        (isApplyingPlan || isGeneratingPlan || openStages.isEmpty)
-                            ? Color.secondary
-                            : Color.accentColor
-                    )
-                    .padding(.vertical, 2)
-                }
-                .disabled(isApplyingPlan || isGeneratingPlan || openStages.isEmpty)
-                .listRowBackground(rowBg)
-            } header: {
-                HStack {
-                    Text("今日刷图计划")
-                    Spacer()
-                    if currentPlan != nil {
-                        Text(openStages.isEmpty ? "今日无开放关" : "可刷 \(openStages.count) 关 · 预计 \(todayRuns) 次")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(openStages.isEmpty ? Color.secondary : Color.accentColor)
+                        .buttonStyle(.glassProminent)
+                        .disabled(isApplyingPlan || isGeneratingPlan || openStages.isEmpty)
                     }
                 }
             }
         }
 
-        // Section 2: Elite Queue (Native List rows with avatar, swipe actions & drag reorder)
-        Section {
+        // Card 2: Elite Queue Card (Matches AutomationView's sequenceCard visual language)
+        LaPlumaSectionCard(
+            icon: PrtsGlyph.training.assetName,
+            title: "精英化队列",
+            subtitle: trainingQueue.isEmpty ? "添加干员后自动计算刷图路线" : "点按 ··· 置顶、调整顺序或移除",
+            tint: .accentColor
+        ) {
+            HStack(spacing: 8) {
+                if !trainingQueue.isEmpty {
+                    LaPlumaBadge(
+                        text: currentMissing.isEmpty ? "\(trainingQueue.count) 位" : "\(trainingQueue.count) 位 · 缺 \(currentMissing.count)",
+                        tint: .accentColor
+                    )
+                }
+
+                Button {
+                    hapticTrigger.toggle()
+                    eliteVisibleCount = max(eliteVisibleCount, 18)
+                    showEliteCatalogSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 28, height: 28)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
+                        .overlay(Circle().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加养成目标")
+            }
+        } bodyContent: {
             if trainingQueue.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: "list.bullet.clipboard")
-                        .font(.system(size: 28))
+                    LaPlumaGlyphView(.training, size: 28)
                         .foregroundStyle(.secondary)
                     Text("养成队列为空")
                         .font(.subheadline.weight(.semibold))
-                    Text("添加目标干员后自动计算今日刷图路线")
+                    Text("添加目标干员后可一键规划今日刷图路线")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Button {
@@ -533,127 +558,59 @@ struct TrainingView: View {
                         showEliteCatalogSheet = true
                     } label: {
                         Label("添加养成目标", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .padding(.horizontal, 14)
-                            .frame(height: 34)
+                            .frame(height: 32)
                     }
                     .buttonStyle(.glassProminent)
-                    .padding(.top, 4)
+                    .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 22)
-                .listRowBackground(rowBg)
+                .padding(.vertical, 20)
             } else {
-                ForEach(Array(trainingQueue.enumerated()), id: \.element.id) { idx, item in
-                    eliteQueueRow(item: item, index: idx)
-                        .listRowBackground(rowBg)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) {
-                                hapticTrigger.toggle()
-                                Task { await removeTrainingOperator(item) }
-                            } label: {
-                                Label("移除", systemImage: "trash")
-                            }
-                        }
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if idx > 0 {
-                                Button {
-                                    hapticTrigger.toggle()
-                                    Task { await moveTrainingItem(from: idx, to: 0) }
-                                } label: {
-                                    Label("置顶", systemImage: "arrow.up.to.line")
-                                }
-                                .tint(Color.accentColor)
-                            }
-                        }
-                        .contextMenu {
-                            if idx > 0 {
-                                Button {
-                                    Task { await moveTrainingItem(from: idx, to: 0) }
-                                } label: {
-                                    Label("置顶为当前目标", systemImage: "arrow.up.to.line")
-                                }
-                                Button {
-                                    Task { await moveTrainingItem(from: idx, to: idx - 1) }
-                                } label: {
-                                    Label("上移一位", systemImage: "chevron.up")
-                                }
-                            }
-                            if idx < trainingQueue.count - 1 {
-                                Button {
-                                    Task { await moveTrainingItem(from: idx, to: idx + 1) }
-                                } label: {
-                                    Label("下移一位", systemImage: "chevron.down")
-                                }
-                            }
-                            Divider()
-                            Button(role: .destructive) {
-                                Task { await removeTrainingOperator(item) }
-                            } label: {
-                                Label("移出队列", systemImage: "trash")
-                            }
-                        }
+                VStack(spacing: 7) {
+                    ForEach(Array(trainingQueue.enumerated()), id: \.element.id) { idx, item in
+                        eliteQueueRow(item: item, index: idx)
+                    }
                 }
-                .onMove { source, destination in
-                    hapticTrigger.toggle()
-                    moveTrainingOffsets(from: source, to: destination)
-                }
-            }
-        } header: {
-            HStack {
-                Text("精英化队列")
-                Spacer()
-                if !trainingQueue.isEmpty {
-                    Text("\(trainingQueue.count) 位干员 · 缺口 \(currentMissing.count) 种")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } footer: {
-            if !trainingQueue.isEmpty {
-                Text("左滑可移除，右滑可置顶为当前目标；点右上角「排序」可拖动调整顺序。")
             }
         }
 
-        // Section 3: Native iOS Automation Settings
-        Section("自动化设置") {
-            Toggle(isOn: Binding(
-                get: { trainingSettings.autoSwitch },
-                set: { v in
-                    var next = trainingSettings
-                    next.autoSwitch = v
-                    Task { await updateTrainingSettings(next) }
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("自动切换")
-                        .font(.body)
-                    Text("当前目标集齐后自动切换队列下一位")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+        // Card 3: Automation Settings Card
+        LaPlumaSectionCard(
+            icon: "gearshape.fill",
+            title: "自动化设置",
+            subtitle: "养成目标达成后的自动联动行为",
+            tint: .accentColor
+        ) {
+            EmptyView()
+        } bodyContent: {
+            VStack(spacing: 6) {
+                settingToggleRow(
+                    title: "自动切换",
+                    subtitle: "当前目标集齐后自动切换队列下一位",
+                    isOn: Binding(
+                        get: { trainingSettings.autoSwitch },
+                        set: { v in
+                            var next = trainingSettings
+                            next.autoSwitch = v
+                            Task { await updateTrainingSettings(next) }
+                        }
+                    )
+                )
+                settingToggleRow(
+                    title: "完成通知",
+                    subtitle: "养成目标材料集齐后推送提醒",
+                    isOn: Binding(
+                        get: { trainingSettings.notifyOnComplete },
+                        set: { v in
+                            var next = trainingSettings
+                            next.notifyOnComplete = v
+                            Task { await updateTrainingSettings(next) }
+                        }
+                    )
+                )
             }
-            .tint(Color.accentColor)
-            .listRowBackground(rowBg)
-
-            Toggle(isOn: Binding(
-                get: { trainingSettings.notifyOnComplete },
-                set: { v in
-                    var next = trainingSettings
-                    next.notifyOnComplete = v
-                    Task { await updateTrainingSettings(next) }
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("完成通知")
-                        .font(.body)
-                    Text("养成目标材料集齐后推送提醒")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .tint(Color.accentColor)
-            .listRowBackground(rowBg)
         }
     }
 
@@ -664,7 +621,7 @@ struct TrainingView: View {
         let visibleMissing = isCurrent ? Array(missing.prefix(3)) : []
         let hiddenMissing = max(missing.count - visibleMissing.count, 0)
 
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .center, spacing: 10) {
             queueOperatorAvatar(
                 id: item.operatorId,
                 name: item.displayName,
@@ -675,40 +632,42 @@ struct TrainingView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(item.displayName)
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .lineLimit(1)
                     if isCurrent {
                         LaPlumaBadge(text: "当前目标", tint: .accentColor)
                     }
                     Spacer(minLength: 4)
                     Text("\(item.rarity)★")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
 
                 HStack(spacing: 6) {
                     Text("精\(item.currentElite ?? 0) → 精\(item.targetElite ?? 2)")
-                        .font(.caption)
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
                     Text("·")
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Text("\(Int(pct.rounded()))%")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(pct >= 100 ? Color.green : Color.accentColor)
                     if isCurrent {
                         Text("·")
-                            .font(.caption)
+                            .font(.caption2)
                             .foregroundStyle(.tertiary)
                         Text(missing.isEmpty ? "材料已集齐" : "缺 \(missing.count) 种")
-                            .font(.caption)
+                            .font(.system(size: 11.5))
                             .foregroundStyle(missing.isEmpty ? Color.green : Color.secondary)
                     }
                 }
 
                 ProgressView(value: pct, total: 100)
                     .tint(pct >= 100 ? .green : Color.accentColor)
-                    .scaleEffect(x: 1, y: 0.85, anchor: .center)
+                    .scaleEffect(x: 1, y: 0.78, anchor: .center)
 
                 if !visibleMissing.isEmpty {
                     FlowPillWrap(items: visibleMissing) { mat in
@@ -719,12 +678,13 @@ struct TrainingView: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(.red)
                         }
-                        .font(.caption2.monospacedDigit())
+                        .font(.system(size: 10.5))
+                        .monospacedDigit()
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                        .background(LaPlumaPalette.cardFill(colorScheme), in: Capsule())
+                        .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75))
                     }
-                    .padding(.top, 2)
                     if hiddenMissing > 0 {
                         Text("另有 \(hiddenMissing) 种材料不足")
                             .font(.caption2)
@@ -732,8 +692,120 @@ struct TrainingView: View {
                     }
                 }
             }
+
+            Menu {
+                if index > 0 {
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await moveTrainingItem(from: index, to: 0) }
+                    } label: {
+                        Label("置顶为当前目标", systemImage: "arrow.up.to.line")
+                    }
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await moveTrainingItem(from: index, to: index - 1) }
+                    } label: {
+                        Label("上移一位", systemImage: "arrow.up")
+                    }
+                }
+                if index < trainingQueue.count - 1 {
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await moveTrainingItem(from: index, to: index + 1) }
+                    } label: {
+                        Label("下移一位", systemImage: "arrow.down")
+                    }
+                }
+                if trainingQueue.count > 1 {
+                    Divider()
+                }
+                Button(role: .destructive) {
+                    hapticTrigger.toggle()
+                    Task { await removeTrainingOperator(item) }
+                } label: {
+                    Label("移出队列", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(
+                    isCurrent
+                        ? (colorScheme == .dark ? Color.accentColor.opacity(0.11) : Color.accentColor.opacity(0.07))
+                        : LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6)
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    isCurrent ? Color.accentColor.opacity(0.32) : LaPlumaPalette.cardBorder(colorScheme),
+                    lineWidth: 1
+                )
+        )
+        .contextMenu {
+            if index > 0 {
+                Button {
+                    Task { await moveTrainingItem(from: index, to: 0) }
+                } label: {
+                    Label("置顶为当前目标", systemImage: "arrow.up.to.line")
+                }
+                Button {
+                    Task { await moveTrainingItem(from: index, to: index - 1) }
+                } label: {
+                    Label("上移一位", systemImage: "arrow.up")
+                }
+            }
+            if index < trainingQueue.count - 1 {
+                Button {
+                    Task { await moveTrainingItem(from: index, to: index + 1) }
+                } label: {
+                    Label("下移一位", systemImage: "arrow.down")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                Task { await removeTrainingOperator(item) }
+            } label: {
+                Label("移出队列", systemImage: "trash")
+            }
+        }
+    }
+
+    private func settingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .scaleEffect(0.88)
+                .tint(Color.accentColor)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+        )
     }
 
     private func queueOperatorAvatar(id: String, name: String, rank: Int, highlighted: Bool) -> some View {
@@ -746,31 +818,31 @@ struct TrainingView: View {
                         smallAvatarFallback(name)
                     }
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: 42, height: 42)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             } else {
                 smallAvatarFallback(name)
             }
 
             Text("\(rank)")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1.5)
-                .background(highlighted ? Color.accentColor : Color.black.opacity(0.72), in: Capsule())
+                .padding(.horizontal, 4.5)
+                .padding(.vertical, 1)
+                .background(highlighted ? Color.accentColor : Color.black.opacity(0.75), in: Capsule())
                 .offset(x: 3, y: 3)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(highlighted ? Color.accentColor.opacity(0.65) : LaPlumaPalette.cardBorder(colorScheme), lineWidth: highlighted ? 1.5 : 0.75)
+                .strokeBorder(highlighted ? Color.accentColor.opacity(0.6) : LaPlumaPalette.cardBorder(colorScheme), lineWidth: highlighted ? 1.25 : 0.75)
         )
     }
 
     private func smallAvatarFallback(_ name: String) -> some View {
         RoundedRectangle(cornerRadius: 11, style: .continuous)
             .fill(LaPlumaPalette.cardMutedFill(colorScheme))
-            .frame(width: 44, height: 44)
+            .frame(width: 42, height: 42)
             .overlay(
                 Text(String(name.prefix(1)))
                     .font(.system(size: 15, weight: .bold))
@@ -952,10 +1024,10 @@ struct TrainingView: View {
         }
     }
 
-    // MARK: - 2B. Mastery Native iOS InsetGrouped List Sections
+    // MARK: - 2B. Mastery Workspace Content (LaPluma Section Cards + Native iOS Controls)
 
     @ViewBuilder
-    private var masteryListSections: some View {
+    private var masteryWorkspaceContent: some View {
         let status = masteryStatus
         let items = (status?.items ?? []).sorted { $0.order < $1.order }
         let campaignStatus = status?.campaign.status ?? "idle"
@@ -968,7 +1040,6 @@ struct TrainingView: View {
         let trainingCount = items.filter { $0.phase == "training" }.count
         let attentionCount = items.filter { ["blocked", "failed", "interrupted"].contains($0.phase) }.count
         let completedCount = items.filter { $0.phase == "completed" }.count
-        let rowBg = LaPlumaPalette.cardFill(colorScheme)
 
         let campaignTint: Color = {
             switch campaignStatus {
@@ -979,313 +1050,259 @@ struct TrainingView: View {
             }
         }()
 
-        // Section 1: Campaign Status & Primary Controls
-        Section {
-            if startBlocked, let reason = masteryPreflight?.blockingReason {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.orange)
-                    Text(reason)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+        // Card 1: Auto Mastery Queue & Controls
+        LaPlumaSectionCard(
+            icon: PrtsGlyph.mastery.assetName,
+            title: "自动专精",
+            subtitle: "等待 \(waitingCount) · 执行 \(runningCount) · 训练 \(trainingCount) · 需处理 \(attentionCount) · 完成 \(completedCount)",
+            tint: .accentColor
+        ) {
+            HStack(spacing: 8) {
+                LaPlumaBadge(text: masteryCampaignLabel(campaignStatus), tint: campaignTint)
+                Button {
+                    hapticTrigger.toggle()
+                    masteryVisibleCount = max(masteryVisibleCount, 18)
+                    showMasteryCatalogSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 28, height: 28)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
+                        .overlay(Circle().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
                 }
-                .listRowBackground(Color.orange.opacity(0.10))
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加专精目标")
             }
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 10) {
+                if startBlocked, let reason = masteryPreflight?.blockingReason {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Text(reason)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
 
-            HStack(spacing: 10) {
-                LaPlumaGlyphView(.mastery, size: 18)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28, height: 28)
-                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("自动专精")
-                        .font(.body.weight(.semibold))
-                    Text("等待 \(waitingCount) · 执行 \(runningCount) · 训练 \(trainingCount) · 需处理 \(attentionCount) · 完成 \(completedCount)")
-                        .font(.caption.monospacedDigit())
+                if items.isEmpty {
+                    VStack(spacing: 10) {
+                        LaPlumaGlyphView(.mastery, size: 28).foregroundStyle(.secondary)
+                        Text("专精队列为空")
+                            .font(.subheadline.weight(.semibold))
+                        Text("选择已精二干员并配置目标技能等级即可自动专精")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            hapticTrigger.toggle()
+                            masteryVisibleCount = max(masteryVisibleCount, 18)
+                            showMasteryCatalogSheet = true
+                        } label: {
+                            Label("添加专精目标", systemImage: "plus")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                } else {
+                    let allIDs = items.map(\.id)
+                    VStack(spacing: 7) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                            masteryQueueRow(item: item, index: idx, total: items.count, allIDs: allIDs)
+                        }
+                    }
+                }
+
+                Rectangle()
+                    .fill(LaPlumaPalette.divider(colorScheme))
+                    .frame(height: 1)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        if campaignStatus == "running" {
+                            Button {
+                                hapticTrigger.toggle()
+                                Task { await pauseMastery() }
+                            } label: {
+                                Label("暂停", systemImage: "pause.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 30)
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(masteryActionBusy)
+
+                            Button {
+                                hapticTrigger.toggle()
+                                showStopMasteryConfirm = true
+                            } label: {
+                                Label("停止", systemImage: "stop.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 30)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .tint(.red)
+                            .disabled(masteryActionBusy)
+                        } else {
+                            Button {
+                                hapticTrigger.toggle()
+                                Task {
+                                    if canResume { await resumeMastery() }
+                                    else { await startMastery() }
+                                }
+                            } label: {
+                                Label(canResume ? "继续执行" : "开始专精队列", systemImage: "play.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 30)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .disabled(masteryActionBusy || !canStart || startBlocked)
+
+                            if canResume {
+                                Button {
+                                    showStopMasteryConfirm = true
+                                } label: {
+                                    Label("停止", systemImage: "stop.fill")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 30)
+                                }
+                                .buttonStyle(.glass)
+                                .tint(.red)
+                                .disabled(masteryActionBusy)
+                            }
+                        }
+                    }
+
+                    Text("队列在服务端运行，关闭页面不影响执行。")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 4)
-                LaPlumaBadge(text: masteryCampaignLabel(campaignStatus), tint: campaignTint)
             }
-            .listRowBackground(rowBg)
+        }
 
-            if campaignStatus == "running" {
-                Button {
-                    hapticTrigger.toggle()
-                    Task { await pauseMastery() }
-                } label: {
-                    HStack {
-                        Spacer()
-                        Label("暂停执行", systemImage: "pause.fill")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                    }
-                }
-                .disabled(masteryActionBusy)
-                .listRowBackground(rowBg)
-
-                Button(role: .destructive) {
-                    hapticTrigger.toggle()
-                    showStopMasteryConfirm = true
-                } label: {
-                    HStack {
-                        Spacer()
-                        Label("停止队列", systemImage: "stop.fill")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                    }
-                }
-                .disabled(masteryActionBusy)
-                .listRowBackground(rowBg)
-            } else {
-                Button {
-                    hapticTrigger.toggle()
-                    Task {
-                        if canResume { await resumeMastery() }
-                        else { await startMastery() }
-                    }
-                } label: {
-                    HStack {
-                        Spacer()
-                        Label(canResume ? "继续执行" : "开始专精队列", systemImage: "play.fill")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                    }
-                    .foregroundStyle((masteryActionBusy || !canStart || startBlocked) ? Color.secondary : Color.accentColor)
-                }
-                .disabled(masteryActionBusy || !canStart || startBlocked)
-                .listRowBackground(rowBg)
-
-                if canResume {
-                    Button(role: .destructive) {
-                        showStopMasteryConfirm = true
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Label("停止队列", systemImage: "stop.fill")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
+        // Card 2: Execution Settings Card
+        LaPlumaSectionCard(
+            icon: "slider.horizontal.3",
+            title: "执行设置",
+            subtitle: "专精轮询间隔与异常策略",
+            tint: .accentColor
+        ) {
+            EmptyView()
+        } bodyContent: {
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach([60, 120, 360], id: \.self) { mins in
+                            Button {
+                                var next = settings
+                                next.probeIntervalMinutes = mins
+                                Task { await saveMasterySettings(next) }
+                            } label: {
+                                if settings.probeIntervalMinutes == mins {
+                                    Label(mins == 60 ? "每小时检查" : "每 \(mins / 60) 小时检查", systemImage: "checkmark")
+                                } else {
+                                    Text(mins == 60 ? "每小时检查" : "每 \(mins / 60) 小时检查")
+                                }
+                            }
                         }
+                    } label: {
+                        settingsSelectLabel(settings.probeIntervalMinutes == 60 ? "每小时检查" : "每 \(max(1, settings.probeIntervalMinutes / 60)) 小时检查")
                     }
                     .disabled(masteryActionBusy)
-                    .listRowBackground(rowBg)
-                }
-            }
-        } footer: {
-            Text("队列在服务端运行，关闭页面不影响执行。")
-        }
 
-        // Section 2: Mastery Queue Rows
-        Section {
-            if items.isEmpty {
-                VStack(spacing: 10) {
-                    LaPlumaGlyphView(.mastery, size: 28).foregroundStyle(.secondary)
-                    Text("专精队列为空")
-                        .font(.subheadline.weight(.semibold))
-                    Text("选择已精二干员并配置目标技能等级即可自动专精")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button {
-                        hapticTrigger.toggle()
-                        masteryVisibleCount = max(masteryVisibleCount, 18)
-                        showMasteryCatalogSheet = true
+                    Menu {
+                        Button {
+                            var next = settings; next.onItemBlocked = "skip"
+                            Task { await saveMasterySettings(next) }
+                        } label: {
+                            if settings.onItemBlocked != "pause" {
+                                Label("跳过并继续", systemImage: "checkmark")
+                            } else {
+                                Text("跳过并继续")
+                            }
+                        }
+                        Button {
+                            var next = settings; next.onItemBlocked = "pause"
+                            Task { await saveMasterySettings(next) }
+                        } label: {
+                            if settings.onItemBlocked == "pause" {
+                                Label("暂停队列", systemImage: "checkmark")
+                            } else {
+                                Text("暂停队列")
+                            }
+                        }
                     } label: {
-                        Label("添加专精目标", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .frame(height: 34)
+                        settingsSelectLabel(settings.onItemBlocked == "pause" ? "暂停队列" : "跳过并继续")
                     }
-                    .buttonStyle(.glassProminent)
-                    .padding(.top, 4)
+                    .disabled(masteryActionBusy)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 22)
-                .listRowBackground(rowBg)
-            } else {
-                let allIDs = items.map(\.id)
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    let stepBusy = ["starting", "running", "verifying"].contains(item.phase)
-                    let moveLocked = stepBusy || item.phase == "training"
-                    let canRetry = ["blocked", "failed", "interrupted"].contains(item.phase)
 
-                    masteryQueueRow(item: item, index: idx)
-                        .listRowBackground(rowBg)
-                        .moveDisabled(moveLocked || masteryActionBusy)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            if !stepBusy && !masteryActionBusy {
-                                Button(role: .destructive) {
-                                    hapticTrigger.toggle()
-                                    pendingRemoveMastery = item
-                                } label: {
-                                    Label("移除", systemImage: "trash")
-                                }
-                            }
+                settingToggleRow(
+                    title: "运行前启动游戏",
+                    isOn: Binding(
+                        get: { settings.autoStartGame },
+                        set: { v in
+                            var next = settings; next.autoStartGame = v
+                            Task { await saveMasterySettings(next) }
                         }
-                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            if canRetry && !masteryActionBusy {
-                                Button {
-                                    hapticTrigger.toggle()
-                                    Task { await retryMasteryItem(item) }
-                                } label: {
-                                    Label("重试", systemImage: "arrow.clockwise")
-                                }
-                                .tint(.orange)
-                            }
-                            if !stepBusy && !masteryActionBusy {
-                                Button {
-                                    hapticTrigger.toggle()
-                                    Task { await toggleMasteryEnabled(item) }
-                                } label: {
-                                    Label(item.enabled ? "暂停" : "恢复", systemImage: item.enabled ? "pause.fill" : "play.fill")
-                                }
-                                .tint(item.enabled ? .secondary : Color.accentColor)
-                            }
+                    )
+                )
+                settingToggleRow(
+                    title: "完成通知",
+                    isOn: Binding(
+                        get: { settings.notifyOnComplete },
+                        set: { v in
+                            var next = settings; next.notifyOnComplete = v
+                            Task { await saveMasterySettings(next) }
                         }
-                        .contextMenu {
-                            if !stepBusy && !masteryActionBusy {
-                                Button {
-                                    Task { await toggleMasteryEnabled(item) }
-                                } label: {
-                                    Label(item.enabled ? "暂停该目标" : "恢复该目标", systemImage: item.enabled ? "pause.fill" : "play.fill")
-                                }
-                            }
-                            if canRetry && !masteryActionBusy {
-                                Button {
-                                    Task { await retryMasteryItem(item) }
-                                } label: {
-                                    Label("重置并重试", systemImage: "arrow.clockwise")
-                                }
-                            }
-                            if !moveLocked && !masteryActionBusy {
-                                if idx > 0 {
-                                    Button {
-                                        Task { await moveMasteryItem(ids: allIDs, from: idx, to: idx - 1) }
-                                    } label: {
-                                        Label("上移一位", systemImage: "chevron.up")
-                                    }
-                                }
-                                if idx < items.count - 1 {
-                                    Button {
-                                        Task { await moveMasteryItem(ids: allIDs, from: idx, to: idx + 1) }
-                                    } label: {
-                                        Label("下移一位", systemImage: "chevron.down")
-                                    }
-                                }
-                            }
-                            if !stepBusy && !masteryActionBusy {
-                                Divider()
-                                Button(role: .destructive) {
-                                    pendingRemoveMastery = item
-                                } label: {
-                                    Label("移出队列", systemImage: "trash")
-                                }
-                            }
+                    )
+                )
+                settingToggleRow(
+                    title: "受阻通知",
+                    isOn: Binding(
+                        get: { settings.notifyOnBlocked },
+                        set: { v in
+                            var next = settings; next.notifyOnBlocked = v
+                            Task { await saveMasterySettings(next) }
                         }
-                }
-                .onMove { source, destination in
-                    hapticTrigger.toggle()
-                    moveMasteryOffsets(items: items, from: source, to: destination)
-                }
+                    )
+                )
             }
-        } header: {
-            HStack {
-                Text("专精队列")
-                Spacer()
-                if !items.isEmpty {
-                    Text("\(items.count) 项")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } footer: {
-            if !items.isEmpty {
-                Text("左滑可移除，右滑可暂停/恢复或重试；点右上角「排序」可拖动调整顺序。")
-            }
-        }
-
-        // Section 3: Native iOS Execution Settings
-        Section("执行设置") {
-            Picker("检查间隔", selection: Binding(
-                get: { settings.probeIntervalMinutes },
-                set: { mins in
-                    var next = settings
-                    next.probeIntervalMinutes = mins
-                    Task { await saveMasterySettings(next) }
-                }
-            )) {
-                Text("每小时检查").tag(60)
-                Text("每 2 小时检查").tag(120)
-                Text("每 6 小时检查").tag(360)
-            }
-            .pickerStyle(.menu)
-            .disabled(masteryActionBusy)
-            .listRowBackground(rowBg)
-
-            Picker("受阻策略", selection: Binding(
-                get: { settings.onItemBlocked == "pause" ? "pause" : "skip" },
-                set: { policy in
-                    var next = settings
-                    next.onItemBlocked = policy
-                    Task { await saveMasterySettings(next) }
-                }
-            )) {
-                Text("跳过并继续").tag("skip")
-                Text("暂停队列").tag("pause")
-            }
-            .pickerStyle(.menu)
-            .disabled(masteryActionBusy)
-            .listRowBackground(rowBg)
-
-            Toggle("运行前启动游戏", isOn: Binding(
-                get: { settings.autoStartGame },
-                set: { v in
-                    var next = settings; next.autoStartGame = v
-                    Task { await saveMasterySettings(next) }
-                }
-            ))
-            .tint(Color.accentColor)
-            .listRowBackground(rowBg)
-
-            Toggle("完成通知", isOn: Binding(
-                get: { settings.notifyOnComplete },
-                set: { v in
-                    var next = settings; next.notifyOnComplete = v
-                    Task { await saveMasterySettings(next) }
-                }
-            ))
-            .tint(Color.accentColor)
-            .listRowBackground(rowBg)
-
-            Toggle("受阻通知", isOn: Binding(
-                get: { settings.notifyOnBlocked },
-                set: { v in
-                    var next = settings; next.notifyOnBlocked = v
-                    Task { await saveMasterySettings(next) }
-                }
-            ))
-            .tint(Color.accentColor)
-            .listRowBackground(rowBg)
         }
     }
 
-    private func masteryQueueRow(item: MasteryQueueItem, index: Int) -> some View {
+    private func masteryQueueRow(item: MasteryQueueItem, index: Int, total: Int, allIDs: [String]) -> some View {
         let stepBusy = ["starting", "running", "verifying"].contains(item.phase)
+        let moveLocked = stepBusy || item.phase == "training"
+        let canRetry = ["blocked", "failed", "interrupted"].contains(item.phase)
         let phaseTint = masteryPhaseColor(item.phase)
+        let isActive = stepBusy || item.phase == "training"
 
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .center, spacing: 10) {
             queueOperatorAvatar(
                 id: item.operatorId,
                 name: item.operatorName,
                 rank: index + 1,
-                highlighted: stepBusy || item.phase == "training"
+                highlighted: isActive
             )
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text("\(item.operatorName) · \(item.skillName)")
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     LaPlumaBadge(text: masteryPhaseText(item.phase), tint: phaseTint)
@@ -1296,13 +1313,14 @@ struct TrainingView: View {
 
                 HStack(spacing: 6) {
                     Text("技能 \(item.skillIndex)")
-                        .font(.caption)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     Text("·")
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Text("M\(item.confirmedLevel) → M\(item.targetLevel)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(Color.accentColor)
                 }
 
@@ -1311,14 +1329,82 @@ struct TrainingView: View {
                         .font(.caption2)
                         .foregroundStyle(.orange)
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
+
+            Menu {
+                if !stepBusy && !masteryActionBusy {
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await toggleMasteryEnabled(item) }
+                    } label: {
+                        Label(item.enabled ? "暂停该目标" : "恢复该目标", systemImage: item.enabled ? "pause.fill" : "play.fill")
+                    }
+                }
+                if canRetry && !masteryActionBusy {
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await retryMasteryItem(item) }
+                    } label: {
+                        Label("重置并重试", systemImage: "arrow.clockwise")
+                    }
+                }
+                if !moveLocked && !masteryActionBusy {
+                    if index > 0 {
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await moveMasteryItem(ids: allIDs, from: index, to: index - 1) }
+                        } label: {
+                            Label("上移一位", systemImage: "arrow.up")
+                        }
+                    }
+                    if index < total - 1 {
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await moveMasteryItem(ids: allIDs, from: index, to: index + 1) }
+                        } label: {
+                            Label("下移一位", systemImage: "arrow.down")
+                        }
+                    }
+                }
+                if !stepBusy && !masteryActionBusy {
+                    Divider()
+                    Button(role: .destructive) {
+                        hapticTrigger.toggle()
+                        pendingRemoveMastery = item
+                    } label: {
+                        Label("移出队列", systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
         }
-        .padding(.vertical, 4)
-        .opacity(item.enabled ? 1 : 0.6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(
+                    isActive
+                        ? (colorScheme == .dark ? Color.accentColor.opacity(0.11) : Color.accentColor.opacity(0.07))
+                        : LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6)
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    isActive ? Color.accentColor.opacity(0.32) : LaPlumaPalette.cardBorder(colorScheme),
+                    lineWidth: 1
+                )
+        )
+        .opacity(item.enabled ? 1 : 0.62)
     }
 
     // MARK: - Shared Catalog & Row Components
