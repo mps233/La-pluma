@@ -60,13 +60,14 @@ struct TrainingView: View {
     @State private var eliteRarity: Int? = nil
     @State private var eliteStatusFilter: EliteStatusFilter = .trainable
     @State private var eliteNeedsElite2 = false
-    @State private var eliteVisibleCount = 12
+    @State private var eliteVisibleCount = 18
     @State private var pendingEliteIDs: Set<String> = []
     @State private var planMode: PlanModeOption = .current
     @State private var currentPlan: TrainingPlanResponse?
     @State private var isGeneratingPlan = false
     @State private var isApplyingPlan = false
     @State private var showPlanDetailSheet = false
+    @State private var showEliteCatalogSheet = false
 
     // MARK: - Mastery State
     @State private var masteryStatus: MasteryQueueStatus?
@@ -77,7 +78,8 @@ struct TrainingView: View {
     @State private var masterySearch = ""
     @State private var masteryRarity: Int? = nil
     @State private var masteryStatusFilter: MasteryStatusFilter = .eligible
-    @State private var masteryVisibleCount = 12
+    @State private var masteryVisibleCount = 18
+    @State private var showMasteryCatalogSheet = false
     @State private var selectedMasteryCandidate: MasteryCandidate?
     @State private var masteryActionBusy = false
     @State private var showStopMasteryConfirm = false
@@ -90,102 +92,99 @@ struct TrainingView: View {
     ]
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 16) {
-                    LaPlumaSegmentedBar(
-                        options: Mode.allCases,
-                        selection: $mode,
-                        label: { $0.rawValue },
-                        icon: { $0.icon }
-                    )
+        ScrollView {
+            VStack(spacing: 16) {
+                LaPlumaSegmentedBar(
+                    options: Mode.allCases,
+                    selection: $mode,
+                    label: { $0.rawValue },
+                    icon: { $0.icon }
+                )
 
-                    if mode == .elite {
-                        eliteCatalogSection(scrollProxy: proxy)
-                        eliteQueueCard
-                            .id("elite-queue-anchor")
-                    } else {
-                        masteryCatalogSection(scrollProxy: proxy)
-                        masteryQueueCard
-                            .id("mastery-queue-anchor")
-                    }
+                if mode == .elite {
+                    eliteQueueCard
+                } else {
+                    masteryQueueCard
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
             }
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            .background { LaPlumaBackdrop() }
-            .refreshable { await loadAll() }
-            .navigationTitle("干员养成")
-            .navigationBarTitleDisplayMode(.inline)
-            .task {
-                await loadAll()
-                while !Task.isCancelled {
-                    let st = masteryStatus?.campaign.status ?? "idle"
-                    let active = ["running", "probing", "starting", "waiting"].contains(st)
-                    try? await Task.sleep(for: .seconds(active ? 5 : 20))
-                    guard !Task.isCancelled else { break }
-                    if mode == .mastery || active {
-                        if let updated = try? await appState.client.fetchMasteryStatus() {
-                            masteryStatus = updated
-                        }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .background { LaPlumaBackdrop() }
+        .refreshable { await loadAll() }
+        .navigationTitle("干员养成")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await loadAll()
+            while !Task.isCancelled {
+                let st = masteryStatus?.campaign.status ?? "idle"
+                let active = ["running", "probing", "starting", "waiting"].contains(st)
+                try? await Task.sleep(for: .seconds(active ? 5 : 20))
+                guard !Task.isCancelled else { break }
+                if mode == .mastery || active {
+                    if let updated = try? await appState.client.fetchMasteryStatus() {
+                        masteryStatus = updated
                     }
                 }
             }
-            .onChange(of: eliteStatusFilter) { _, _ in
-                eliteVisibleCount = 12
-                Task { await loadEliteCatalog() }
-            }
-            .onChange(of: masteryStatusFilter) { _, _ in
-                masteryVisibleCount = 12
-                Task { await loadMasteryCatalog() }
-            }
-            .sheet(item: $selectedMasteryCandidate) { candidate in
-                MasteryTargetPickerSheet(
-                    candidate: candidate,
-                    queuedItems: (masteryStatus?.items ?? []).filter { $0.operatorId == candidate.id }
-                ) {
-                    Task { await loadMasteryData() }
+        }
+        .onChange(of: eliteStatusFilter) { _, _ in
+            eliteVisibleCount = 18
+            Task { await loadEliteCatalog() }
+        }
+        .onChange(of: masteryStatusFilter) { _, _ in
+            masteryVisibleCount = 18
+            Task { await loadMasteryCatalog() }
+        }
+        .sheet(isPresented: $showEliteCatalogSheet) {
+            eliteCatalogSheet
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .scrollIndicators(.hidden)
+        }
+        .sheet(isPresented: $showMasteryCatalogSheet) {
+            masteryCatalogSheet
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .scrollIndicators(.hidden)
+        }
+        .sheet(isPresented: $showPlanDetailSheet) {
+            if let plan = currentPlan {
+                TrainingPlanDetailSheet(plan: plan) {
+                    Task { await applyCurrentPlan() }
                 }
                 .scrollIndicators(.hidden)
             }
-            .sheet(isPresented: $showPlanDetailSheet) {
-                if let plan = currentPlan {
-                    TrainingPlanDetailSheet(plan: plan) {
-                        Task { await applyCurrentPlan() }
-                    }
-                    .scrollIndicators(.hidden)
-                }
-            }
-            .alert("停止专精队列", isPresented: $showStopMasteryConfirm) {
-                Button("停止自动执行", role: .destructive) {
-                    Task { await stopMastery() }
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("停止后不会取消已经在游戏内开始的训练，材料也不会返还；下次继续时会先复核当前等级。")
-            }
-            .alert(
-                "移除专精目标",
-                isPresented: Binding(
-                    get: { pendingRemoveMastery != nil },
-                    set: { if !$0 { pendingRemoveMastery = nil } }
-                ),
-                presenting: pendingRemoveMastery
-            ) { item in
-                Button("移除目标", role: .destructive) {
-                    Task { await removeMasteryItem(item) }
-                }
-                Button("取消", role: .cancel) {}
-            } message: { item in
-                Text("将从队列移除「\(item.operatorName) · \(item.skillName)」，已确认的专精等级会一起清空。")
-            }
-            .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
+        .alert("停止专精队列", isPresented: $showStopMasteryConfirm) {
+            Button("停止自动执行", role: .destructive) {
+                Task { await stopMastery() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("停止后不会取消已经在游戏内开始的训练，材料也不会返还；下次继续时会先复核当前等级。")
+        }
+        .alert(
+            "移除专精目标",
+            isPresented: Binding(
+                get: { pendingRemoveMastery != nil },
+                set: { if !$0 { pendingRemoveMastery = nil } }
+            ),
+            presenting: pendingRemoveMastery
+        ) { item in
+            Button("移除目标", role: .destructive) {
+                Task { await removeMasteryItem(item) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { item in
+            Text("将从队列移除「\(item.operatorName) · \(item.skillName)」，已确认的专精等级会一起清空。")
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
     }
 
-    // MARK: - 1A. Elite Catalog Section (Web 3-Column Grid)
+    // MARK: - 1A. Elite Catalog Sheet (Web 3-Column Grid)
 
     private var filteredEliteOperators: [TrainingOperatorCandidate] {
         let q = eliteSearch.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -199,147 +198,155 @@ struct TrainingView: View {
         }
     }
 
-    private func eliteCatalogSection(scrollProxy: ScrollViewProxy) -> some View {
+    private var eliteCatalogSheet: some View {
         let queuedIDs = Set(trainingQueue.map(\.operatorId))
         let list = filteredEliteOperators
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("添加养成目标")
-                    .font(.system(size: 15.5, weight: .bold))
-                Spacer()
-                if !trainingQueue.isEmpty {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            scrollProxy.scrollTo("elite-queue-anchor", anchor: .top)
-                        }
-                    } label: {
-                        Text("队列 \(trainingQueue.count)")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Text(eliteLoading && eliteOperators.isEmpty ? "读取中" : "\(list.count) 名\(eliteStatusFilter.label)")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-            }
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Filter Bar
+                    VStack(spacing: 8) {
+                        searchField(placeholder: "搜索干员名称", text: $eliteSearch)
 
-            // Filter Bar
-            VStack(spacing: 8) {
-                searchField(placeholder: "搜索干员名称", text: $eliteSearch)
-
-                HStack(spacing: 7) {
-                    rarityMenu(selection: $eliteRarity)
-                    Menu {
-                        ForEach(EliteStatusFilter.allCases) { opt in
-                            Button {
-                                eliteStatusFilter = opt
+                        HStack(spacing: 7) {
+                            rarityMenu(selection: $eliteRarity)
+                            Menu {
+                                ForEach(EliteStatusFilter.allCases) { opt in
+                                    Button {
+                                        eliteStatusFilter = opt
+                                    } label: {
+                                        HStack {
+                                            Text(opt.label)
+                                            if eliteStatusFilter == opt { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                }
                             } label: {
-                                HStack {
-                                    Text(opt.label)
-                                    if eliteStatusFilter == opt { Image(systemName: "checkmark") }
+                                filterPillLabel(title: eliteStatusFilter.label, icon: "line.3.horizontal.decrease.circle")
+                            }
+
+                            Button {
+                                eliteNeedsElite2.toggle()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: eliteNeedsElite2 ? "checkmark.circle.fill" : "line.3.horizontal.decrease")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text("未精二")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(eliteNeedsElite2 ? Color.accentColor : LaPlumaPalette.cardFill(colorScheme), in: Capsule())
+                                .overlay(Capsule().strokeBorder(eliteNeedsElite2 ? Color.accentColor : LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                                .foregroundStyle(eliteNeedsElite2 ? .white : .secondary)
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer(minLength: 0)
+                        }
+
+                        HStack {
+                            Text(eliteLoading && eliteOperators.isEmpty ? "正在读取干员…" : "共 \(list.count) 名\(eliteStatusFilter.label) · 点击卡片加入队列")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if !trainingQueue.isEmpty {
+                                Text("队列 \(trainingQueue.count)")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+
+                    if eliteLoading && eliteOperators.isEmpty {
+                        LaPlumaCard {
+                            ProgressView("正在读取干员…")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                        }
+                    } else if let eliteError, eliteOperators.isEmpty {
+                        catalogErrorCard(title: "干员列表加载失败", message: eliteError) {
+                            Task { await loadEliteCatalog() }
+                        }
+                    } else if list.isEmpty {
+                        LaPlumaCard {
+                            VStack(spacing: 8) {
+                                LaPlumaGlyphView(.training, size: 24).foregroundStyle(.secondary)
+                                Text("暂无匹配干员").font(.subheadline.weight(.semibold))
+                                Button("查看全部干员") {
+                                    eliteSearch = ""
+                                    eliteRarity = nil
+                                    eliteNeedsElite2 = false
+                                    eliteStatusFilter = .all
+                                }
+                                .buttonStyle(.glass)
+                                .controlSize(.small)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 22)
+                        }
+                    } else {
+                        LazyVGrid(columns: catalogColumns, spacing: 10) {
+                            ForEach(Array(list.prefix(eliteVisibleCount))) { op in
+                                let inQueue = queuedIDs.contains(op.id)
+                                let pending = pendingEliteIDs.contains(op.id)
+                                let owned = op.owned ?? true
+                                let canAdd = (op.canTrain ?? (owned && (op.currentElite ?? 0) < 2)) && !inQueue
+                                let levelSummary: String? = owned ? "精\(op.currentElite ?? 0)\((op.currentLevel ?? 0) > 0 ? " · \(op.currentLevel!)级" : "")" : nil
+                                let statusLabel: String = {
+                                    if pending { return "添加中…" }
+                                    if inQueue { return "已在队列" }
+                                    if !owned { return "未拥有" }
+                                    if op.hasMaterialData == false { return "暂无数据" }
+                                    if op.disabledReason == "already_elite2" || (op.currentElite ?? 0) >= 2 { return "已精二" }
+                                    return "不可养成"
+                                }()
+                                let badgeText = canAdd ? (levelSummary ?? "可养成") : statusLabel
+                                let badgeTint: Color = (pending || canAdd) ? .accentColor : (inQueue ? .green : .secondary)
+
+                                operatorCatalogTile(
+                                    id: op.id,
+                                    name: op.name,
+                                    subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
+                                    badgeText: badgeText,
+                                    badgeTint: badgeTint,
+                                    meta: (!canAdd ? levelSummary : nil),
+                                    interactive: canAdd && !pending
+                                ) {
+                                    hapticTrigger.toggle()
+                                    Task { await addEliteOperator(op) }
                                 }
                             }
                         }
-                    } label: {
-                        filterPillLabel(title: eliteStatusFilter.label, icon: "line.3.horizontal.decrease.circle")
-                    }
+                        .opacity(eliteLoading ? 0.65 : 1)
 
-                    Button {
-                        eliteNeedsElite2.toggle()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: eliteNeedsElite2 ? "checkmark.circle.fill" : "line.3.horizontal.decrease")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("未精二")
-                                .font(.system(size: 12, weight: .semibold))
+                        if list.count > eliteVisibleCount {
+                            paginationFooter(visible: min(eliteVisibleCount, list.count), total: list.count, step: 18) {
+                                eliteVisibleCount += 18
+                            }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(eliteNeedsElite2 ? Color.accentColor : LaPlumaPalette.cardFill(colorScheme), in: Capsule())
-                        .overlay(Capsule().strokeBorder(eliteNeedsElite2 ? Color.accentColor : LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
-                        .foregroundStyle(eliteNeedsElite2 ? .white : .secondary)
                     }
-                    .buttonStyle(.plain)
-
-                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+            }
+            .scrollIndicators(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .background { LaPlumaBackdrop() }
+            .navigationTitle("添加养成目标")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showEliteCatalogSheet = false }
+                        .fontWeight(.semibold)
                 }
             }
-
-            if eliteLoading && eliteOperators.isEmpty {
-                LaPlumaCard {
-                    ProgressView("正在读取干员…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
-                }
-            } else if let eliteError, eliteOperators.isEmpty {
-                catalogErrorCard(title: "干员列表加载失败", message: eliteError) {
-                    Task { await loadEliteCatalog() }
-                }
-            } else if list.isEmpty {
-                LaPlumaCard {
-                    VStack(spacing: 8) {
-                        LaPlumaGlyphView(.training, size: 24).foregroundStyle(.secondary)
-                        Text("暂无匹配干员").font(.subheadline.weight(.semibold))
-                        Button("查看全部干员") {
-                            eliteSearch = ""
-                            eliteRarity = nil
-                            eliteNeedsElite2 = false
-                            eliteStatusFilter = .all
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-                }
-            } else {
-                LazyVGrid(columns: catalogColumns, spacing: 10) {
-                    ForEach(Array(list.prefix(eliteVisibleCount))) { op in
-                        let inQueue = queuedIDs.contains(op.id)
-                        let pending = pendingEliteIDs.contains(op.id)
-                        let owned = op.owned ?? true
-                        let canAdd = (op.canTrain ?? (owned && (op.currentElite ?? 0) < 2)) && !inQueue
-                        let levelSummary: String? = owned ? "精\(op.currentElite ?? 0)\((op.currentLevel ?? 0) > 0 ? " · \(op.currentLevel!)级" : "")" : nil
-                        let statusLabel: String = {
-                            if pending { return "添加中…" }
-                            if inQueue { return "已在队列" }
-                            if !owned { return "未拥有" }
-                            if op.hasMaterialData == false { return "暂无数据" }
-                            if op.disabledReason == "already_elite2" || (op.currentElite ?? 0) >= 2 { return "已精二" }
-                            return "不可养成"
-                        }()
-                        let badgeText = canAdd ? (levelSummary ?? "可养成") : statusLabel
-                        let badgeTint: Color = (pending || canAdd) ? .accentColor : (inQueue ? .green : .secondary)
-
-                        operatorCatalogTile(
-                            id: op.id,
-                            name: op.name,
-                            subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
-                            badgeText: badgeText,
-                            badgeTint: badgeTint,
-                            meta: (!canAdd ? levelSummary : nil),
-                            interactive: canAdd && !pending
-                        ) {
-                            hapticTrigger.toggle()
-                            Task { await addEliteOperator(op) }
-                        }
-                    }
-                }
-                .opacity(eliteLoading ? 0.65 : 1)
-
-                if list.count > eliteVisibleCount {
-                    paginationFooter(visible: min(eliteVisibleCount, list.count), total: list.count, step: 18) {
-                        eliteVisibleCount += 18
-                    }
+            .task {
+                if eliteOperators.isEmpty {
+                    await loadEliteCatalog()
                 }
             }
         }
@@ -364,8 +371,23 @@ struct TrainingView: View {
                         .foregroundStyle(Color.accentColor)
                     Text("精英化队列")
                         .font(.system(size: 14.5, weight: .bold))
-                    Spacer()
                     LaPlumaBadge(text: badgeText, tint: badgeTint)
+                    Spacer()
+                    Button {
+                        hapticTrigger.toggle()
+                        eliteVisibleCount = max(eliteVisibleCount, 18)
+                        showEliteCatalogSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                            Text("添加目标")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.glass)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -391,18 +413,30 @@ struct TrainingView: View {
 
                 // Queue Rows
                 if trainingQueue.isEmpty {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 10) {
                         Image(systemName: "list.bullet.clipboard")
-                            .font(.system(size: 22))
+                            .font(.system(size: 24))
                             .foregroundStyle(.secondary)
                         Text("养成队列为空")
                             .font(.subheadline.weight(.semibold))
-                        Text("点击上方任意可养成干员卡片即可加入队列")
+                        Text("添加目标干员后可一键规划今日刷图路线")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Button {
+                            hapticTrigger.toggle()
+                            eliteVisibleCount = max(eliteVisibleCount, 18)
+                            showEliteCatalogSheet = true
+                        } label: {
+                            Label("添加养成目标", systemImage: "plus")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                    .padding(.vertical, 26)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(trainingQueue.enumerated()), id: \.element.id) { idx, item in
@@ -679,7 +713,7 @@ struct TrainingView: View {
         .background(isCurrent ? LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.65) : Color.clear)
     }
 
-    // MARK: - 2A. Mastery Catalog Section (Web 3-Column Grid)
+    // MARK: - 2A. Mastery Catalog Sheet (Web 3-Column Grid)
 
     private var filteredMasteryCatalog: [MasteryCandidate] {
         let q = masterySearch.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -692,144 +726,162 @@ struct TrainingView: View {
         }
     }
 
-    private func masteryCatalogSection(scrollProxy: ScrollViewProxy) -> some View {
+    private var masteryCatalogSheet: some View {
         let list = filteredMasteryCatalog
         let queuedByOp = Dictionary(grouping: masteryStatus?.items ?? [], by: \.operatorId)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("添加专精目标")
-                    .font(.system(size: 15.5, weight: .bold))
-                Spacer()
-                if appState.snapshot.skland.configured {
-                    Button {
-                        Task {
-                            await appState.syncSkland()
-                            await loadMasteryData()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(appState.isSyncingSkland ? "同步中" : "同步森空岛")
-                                .font(.system(size: 11.5, weight: .semibold))
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-                        .foregroundStyle(.primary)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(appState.isSyncingSkland)
-                }
-                Text(masteryLoading && masteryCatalog.isEmpty ? "读取中" : "\(list.count) 名可专精")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-            }
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(spacing: 8) {
+                        searchField(placeholder: "搜索干员名称", text: $masterySearch)
 
-            VStack(spacing: 8) {
-                searchField(placeholder: "搜索干员名称", text: $masterySearch)
-
-                HStack(spacing: 7) {
-                    rarityMenu(selection: $masteryRarity)
-                    Menu {
-                        ForEach(MasteryStatusFilter.allCases) { opt in
-                            Button {
-                                masteryStatusFilter = opt
+                        HStack(spacing: 7) {
+                            rarityMenu(selection: $masteryRarity)
+                            Menu {
+                                ForEach(MasteryStatusFilter.allCases) { opt in
+                                    Button {
+                                        masteryStatusFilter = opt
+                                    } label: {
+                                        HStack {
+                                            Text(opt.label)
+                                            if masteryStatusFilter == opt { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                }
                             } label: {
-                                HStack {
-                                    Text(opt.label)
-                                    if masteryStatusFilter == opt { Image(systemName: "checkmark") }
+                                filterPillLabel(title: masteryStatusFilter.label, icon: "line.3.horizontal.decrease.circle")
+                            }
+
+                            Spacer(minLength: 0)
+
+                            if appState.snapshot.skland.configured {
+                                Button {
+                                    Task {
+                                        await appState.syncSkland()
+                                        await loadMasteryData()
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.clockwise")
+                                            .font(.system(size: 11, weight: .semibold))
+                                        Text(appState.isSyncingSkland ? "同步中" : "同步森空岛")
+                                            .font(.system(size: 12, weight: .semibold))
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(LaPlumaPalette.cardFill(colorScheme), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                                    .foregroundStyle(.primary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(appState.isSyncingSkland)
+                            }
+                        }
+
+                        HStack {
+                            Text(masteryLoading && masteryCatalog.isEmpty ? "正在读取可专精干员…" : "共 \(list.count) 名\(masteryStatusFilter.label) · 点击干员配置技能")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if let count = masteryStatus?.items?.count, count > 0 {
+                                Text("专精队列 \(count)")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+
+                    if masteryLoading && masteryCatalog.isEmpty {
+                        LaPlumaCard {
+                            ProgressView("正在读取可专精干员…")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                        }
+                    } else if let masteryCatalogError, masteryCatalog.isEmpty {
+                        catalogErrorCard(title: "可专精干员加载失败", message: masteryCatalogError) {
+                            Task { await loadMasteryCatalog() }
+                        }
+                    } else if list.isEmpty {
+                        LaPlumaCard {
+                            VStack(spacing: 8) {
+                                LaPlumaGlyphView(.mastery, size: 24).foregroundStyle(.secondary)
+                                Text("暂无可专精干员").font(.subheadline.weight(.semibold))
+                                if masteryStatusFilter == .eligible {
+                                    Text("仅已精二干员可专精").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Button("查看全部干员") {
+                                    masterySearch = ""
+                                    masteryRarity = nil
+                                    masteryStatusFilter = .all
+                                }
+                                .buttonStyle(.glass)
+                                .controlSize(.small)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 22)
+                        }
+                    } else {
+                        LazyVGrid(columns: catalogColumns, spacing: 10) {
+                            ForEach(Array(list.prefix(masteryVisibleCount))) { op in
+                                let queued = queuedByOp[op.id] ?? []
+                                let disabledText = Self.masteryDisabledLabel(op.disabledReason)
+                                let badgeText = op.eligible
+                                    ? (queued.isEmpty ? "精二 · \(op.skillCount) 技能" : "队列 \(queued.count) · \(op.skillCount) 技能")
+                                    : disabledText
+                                let badgeTint: Color = op.eligible ? .accentColor : .secondary
+
+                                operatorCatalogTile(
+                                    id: op.id,
+                                    name: op.name,
+                                    subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
+                                    badgeText: badgeText,
+                                    badgeTint: badgeTint,
+                                    meta: queued.first.map { "技能\($0.skillIndex) M\($0.confirmedLevel)→M\($0.targetLevel)" },
+                                    interactive: op.eligible
+                                ) {
+                                    hapticTrigger.toggle()
+                                    selectedMasteryCandidate = op
                                 }
                             }
                         }
-                    } label: {
-                        filterPillLabel(title: masteryStatusFilter.label, icon: "line.3.horizontal.decrease.circle")
-                    }
+                        .opacity(masteryLoading ? 0.65 : 1)
 
-                    Spacer(minLength: 0)
-
-                    if let count = masteryStatus?.items?.count, count > 0 {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                scrollProxy.scrollTo("mastery-queue-anchor", anchor: .top)
+                        if list.count > masteryVisibleCount {
+                            paginationFooter(visible: min(masteryVisibleCount, list.count), total: list.count, step: 18) {
+                                masteryVisibleCount += 18
                             }
-                        } label: {
-                            Text("专精队列 \(count)")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.purple)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(Color.purple.opacity(0.14), in: Capsule())
                         }
-                        .buttonStyle(.plain)
                     }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+            }
+            .scrollIndicators(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .background { LaPlumaBackdrop() }
+            .navigationTitle("添加专精目标")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showMasteryCatalogSheet = false }
+                        .fontWeight(.semibold)
                 }
             }
-
-            if masteryLoading && masteryCatalog.isEmpty {
-                LaPlumaCard {
-                    ProgressView("正在读取可专精干员…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
+            .sheet(item: $selectedMasteryCandidate) { candidate in
+                MasteryTargetPickerSheet(
+                    candidate: candidate,
+                    queuedItems: (masteryStatus?.items ?? []).filter { $0.operatorId == candidate.id }
+                ) {
+                    Task { await loadMasteryData() }
                 }
-            } else if let masteryCatalogError, masteryCatalog.isEmpty {
-                catalogErrorCard(title: "可专精干员加载失败", message: masteryCatalogError) {
-                    Task { await loadMasteryCatalog() }
-                }
-            } else if list.isEmpty {
-                LaPlumaCard {
-                    VStack(spacing: 8) {
-                        LaPlumaGlyphView(.mastery, size: 24).foregroundStyle(.secondary)
-                        Text("暂无可专精干员").font(.subheadline.weight(.semibold))
-                        if masteryStatusFilter == .eligible {
-                            Text("仅已精二干员可专精").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Button("查看全部干员") {
-                            masterySearch = ""
-                            masteryRarity = nil
-                            masteryStatusFilter = .all
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-                }
-            } else {
-                LazyVGrid(columns: catalogColumns, spacing: 10) {
-                    ForEach(Array(list.prefix(masteryVisibleCount))) { op in
-                        let queued = queuedByOp[op.id] ?? []
-                        let disabledText = Self.masteryDisabledLabel(op.disabledReason)
-                        let badgeText = op.eligible
-                            ? (queued.isEmpty ? "精二 · \(op.skillCount) 技能" : "队列 \(queued.count) · \(op.skillCount) 技能")
-                            : disabledText
-                        let badgeTint: Color = op.eligible ? .accentColor : .secondary
-
-                        operatorCatalogTile(
-                            id: op.id,
-                            name: op.name,
-                            subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
-                            badgeText: badgeText,
-                            badgeTint: badgeTint,
-                            meta: queued.first.map { "技能\($0.skillIndex) M\($0.confirmedLevel)→M\($0.targetLevel)" },
-                            interactive: op.eligible
-                        ) {
-                            hapticTrigger.toggle()
-                            selectedMasteryCandidate = op
-                        }
-                    }
-                }
-                .opacity(masteryLoading ? 0.65 : 1)
-
-                if list.count > masteryVisibleCount {
-                    paginationFooter(visible: min(masteryVisibleCount, list.count), total: list.count, step: 18) {
-                        masteryVisibleCount += 18
-                    }
+                .scrollIndicators(.hidden)
+            }
+            .task {
+                if masteryCatalog.isEmpty {
+                    await loadMasteryCatalog()
                 }
             }
         }
@@ -868,8 +920,23 @@ struct TrainingView: View {
                         .foregroundStyle(Color.accentColor)
                     Text("自动专精")
                         .font(.system(size: 14.5, weight: .bold))
-                    Spacer()
                     LaPlumaBadge(text: masteryCampaignLabel(campaignStatus), tint: campaignTint)
+                    Spacer()
+                    Button {
+                        hapticTrigger.toggle()
+                        masteryVisibleCount = max(masteryVisibleCount, 18)
+                        showMasteryCatalogSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                            Text("添加目标")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.glass)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -904,16 +971,30 @@ struct TrainingView: View {
 
                 // Queue Rows
                 if items.isEmpty {
-                    VStack(spacing: 8) {
-                        LaPlumaGlyphView(.mastery, size: 22).foregroundStyle(.secondary)
+                    VStack(spacing: 10) {
+                        LaPlumaGlyphView(.mastery, size: 24).foregroundStyle(.secondary)
                         Text("专精队列为空")
                             .font(.subheadline.weight(.semibold))
-                        Text("点击上方任意已精二干员卡片即可设置专精目标")
+                        Text("选择已精二干员并配置目标技能等级即可开始自动专精")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            hapticTrigger.toggle()
+                            masteryVisibleCount = max(masteryVisibleCount, 18)
+                            showMasteryCatalogSheet = true
+                        } label: {
+                            Label("添加专精目标", systemImage: "plus")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                    .padding(.vertical, 26)
+                    .padding(.horizontal, 16)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
