@@ -518,4 +518,24 @@ struct LaPlumaCoreTests {
         #expect(cleanup.removed == 3)
         #expect(cleanup.freedBytes == 2_097_152)
     }
+
+    @Test func trainingPlanReencodesEstimatedTimeAsInt() throws {
+        let json = """
+        {
+          "mode": "current",
+          "totalSanity": 180,
+          "estimatedTime": 95,
+          "stages": [
+            {"stage": "1-7", "totalTimes": 10, "sanity": 60, "isOpen": true, "materials": [{"id": "30012", "name": "固源岩", "count": 10}]}
+          ]
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(TrainingPlanResponse.self, from: json)
+        #expect(decoded.estimatedTimeMinutes == 95)
+        #expect(decoded.estimatedTime == "约 1 小时 35 分钟")
+
+        let reencoded = try JSONEncoder().encode(decoded)
+        let obj = try JSONSerialization.jsonObject(with: reencoded) as? [String: Any]
+        #expect(obj?["estimatedTime"] as? Int == 95)
+    }
 }

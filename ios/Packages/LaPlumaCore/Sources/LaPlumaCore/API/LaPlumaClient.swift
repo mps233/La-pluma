@@ -1198,9 +1198,19 @@ public actor LaPlumaClient {
         return try await requestJSON(method: "POST", path: "/api/agent/training/plan", body: PlanBody(mode: mode))
     }
 
-    public func applyTrainingPlan(_ plan: TrainingPlanResponse) async throws -> ApplyTrainingPlanResponse {
-        struct ApplyBody: Encodable { let plan: TrainingPlanResponse }
-        return try await requestJSON(method: "POST", path: "/api/agent/actions/apply-training-plan", body: ApplyBody(plan: plan))
+    public func applyTrainingPlan(
+        _ plan: TrainingPlanResponse,
+        settings: TrainingAutomationSettings? = nil
+    ) async throws -> ApplyTrainingPlanResponse {
+        struct ApplyBody: Encodable {
+            let plan: TrainingPlanResponse
+            let settings: TrainingAutomationSettings?
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/apply-training-plan",
+            body: ApplyBody(plan: plan, settings: settings)
+        )
     }
 
     public func fetchAuthSessions() async throws -> [AuthSessionInfo] {

@@ -1661,7 +1661,7 @@ struct TrainingView: View {
                 currentPlan = fetched
                 plan = fetched
             }
-            let res = try await appState.client.applyTrainingPlan(plan)
+            let res = try await appState.client.applyTrainingPlan(plan, settings: trainingSettings)
             let count = res.stageCount ?? res.totalStages ?? 0
             appState.showToast(count > 0 ? "已将 \(count) 个推荐关卡加入今日流程" : "已将推荐关卡加入今日流程")
         } catch {

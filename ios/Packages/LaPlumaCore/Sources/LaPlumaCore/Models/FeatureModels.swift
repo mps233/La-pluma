@@ -1183,6 +1183,7 @@ public struct TrainingPlanResponse: Codable, Sendable, Equatable {
     public let openStages: [TrainingPlanStage]?
     public let closedStages: [TrainingPlanStage]?
     public let totalSanity: Int?
+    public let estimatedTimeMinutes: Int?
     public let estimatedTime: String?
     public let warnings: [String]?
     public let summary: TrainingPlanSummary?
@@ -1199,15 +1200,35 @@ public struct TrainingPlanResponse: Codable, Sendable, Equatable {
         self.openStages = try? c.decode([TrainingPlanStage].self, forKey: .openStages)
         self.closedStages = try? c.decode([TrainingPlanStage].self, forKey: .closedStages)
         self.totalSanity = (try? c.decode(Double.self, forKey: .totalSanity)).map { Int($0.rounded()) }
-        if let s = try? c.decode(String.self, forKey: .estimatedTime) {
+        if let mins = try? c.decode(Int.self, forKey: .estimatedTime) {
+            self.estimatedTimeMinutes = mins
+            if mins > 0 {
+                self.estimatedTime = mins >= 60 ? "约 \(mins / 60) 小时 \(mins % 60) 分钟" : "约 \(mins) 分钟"
+            } else {
+                self.estimatedTime = nil
+            }
+        } else if let s = try? c.decode(String.self, forKey: .estimatedTime) {
+            self.estimatedTimeMinutes = Int(s)
             self.estimatedTime = s
-        } else if let mins = try? c.decode(Int.self, forKey: .estimatedTime), mins > 0 {
-            self.estimatedTime = mins >= 60 ? "约 \(mins / 60) 小时 \(mins % 60) 分钟" : "约 \(mins) 分钟"
         } else {
+            self.estimatedTimeMinutes = nil
             self.estimatedTime = nil
         }
         self.warnings = try? c.decode([String].self, forKey: .warnings)
         self.summary = try? c.decode(TrainingPlanSummary.self, forKey: .summary)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(mode, forKey: .mode)
+        try c.encodeIfPresent(operators, forKey: .operators)
+        try c.encodeIfPresent(stages, forKey: .stages)
+        try c.encodeIfPresent(openStages, forKey: .openStages)
+        try c.encodeIfPresent(closedStages, forKey: .closedStages)
+        try c.encodeIfPresent(totalSanity, forKey: .totalSanity)
+        try c.encodeIfPresent(estimatedTimeMinutes, forKey: .estimatedTime)
+        try c.encodeIfPresent(warnings, forKey: .warnings)
+        try c.encodeIfPresent(summary, forKey: .summary)
     }
 }
 
