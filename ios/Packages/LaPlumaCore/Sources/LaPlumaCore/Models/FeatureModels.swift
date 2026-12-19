@@ -571,8 +571,29 @@ public struct TrainingQueueDetailedItem: Codable, Sendable, Equatable, Identifia
     public var rarity: Int { `operator`?.rarity ?? 6 }
 }
 
+public struct TrainingAutomationSettings: Codable, Sendable, Equatable {
+    public var autoSwitch: Bool
+    public var notifyOnComplete: Bool
+
+    public init(autoSwitch: Bool = false, notifyOnComplete: Bool = true) {
+        self.autoSwitch = autoSwitch
+        self.notifyOnComplete = notifyOnComplete
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case autoSwitch, notifyOnComplete
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.autoSwitch = (try? c.decode(Bool.self, forKey: .autoSwitch)) ?? false
+        self.notifyOnComplete = (try? c.decode(Bool.self, forKey: .notifyOnComplete)) ?? true
+    }
+}
+
 public struct TrainingQueueFullResponse: Codable, Sendable, Equatable {
     public let queue: [TrainingQueueDetailedItem]
+    public let settings: TrainingAutomationSettings?
     public let lastUpdated: String?
 }
 
@@ -1447,6 +1468,336 @@ public struct AutoUpdateConfig: Codable, Sendable, Equatable {
 
 public struct ClipboardPayload: Codable, Sendable, Equatable {
     public let text: String
+}
+
+// MARK: - OperBox, Depot, Mastery Preflight & Log Cleanup (P2)
+
+public struct OperBoxOperatorItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let rarity: Int
+    public let own: Bool
+    public let elite: Int?
+    public let level: Int?
+    public let potential: Int?
+    public let profession: String?
+    public let maxMastery: Int
+    public let maxEquipLevel: Int
+
+    public init(
+        id: String,
+        name: String,
+        rarity: Int = 0,
+        own: Bool = true,
+        elite: Int? = nil,
+        level: Int? = nil,
+        potential: Int? = nil,
+        profession: String? = nil,
+        maxMastery: Int = 0,
+        maxEquipLevel: Int = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.rarity = rarity
+        self.own = own
+        self.elite = elite
+        self.level = level
+        self.potential = potential
+        self.profession = profession
+        self.maxMastery = maxMastery
+        self.maxEquipLevel = maxEquipLevel
+    }
+}
+
+public struct OperBoxDataResponse: Decodable, Sendable, Equatable {
+    public let timestamp: String?
+    public let source: String?
+    public let operCount: Int
+    public let totalOperCount: Int
+    public let operators: [OperBoxOperatorItem]
+
+    private enum CodingKeys: String, CodingKey {
+        case timestamp, source, operCount, totalOperCount, data, allOpers, operators
+    }
+
+    public init(
+        timestamp: String? = nil,
+        source: String? = nil,
+        operCount: Int = 0,
+        totalOperCount: Int = 0,
+        operators: [OperBoxOperatorItem] = []
+    ) {
+        self.timestamp = timestamp
+        self.source = source
+        self.operCount = operCount
+        self.totalOperCount = totalOperCount
+        self.operators = operators
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.timestamp = try? c.decode(String.self, forKey: .timestamp)
+        self.source = try? c.decode(String.self, forKey: .source)
+        let rawData = (try? c.decode([JSONValue].self, forKey: .data))
+            ?? (try? c.decode([JSONValue].self, forKey: .operators))
+            ?? []
+        let rawAll = (try? c.decode([JSONValue].self, forKey: .allOpers)) ?? []
+
+        var detailByKey: [String: OperBoxOperatorItem] = [:]
+        var orderedKeys: [String] = []
+
+        func parseEntry(_ val: JSONValue, defaultOwn: Bool) -> OperBoxOperatorItem? {
+            guard case .object(let o) = val else { return nil }
+            let id = o["id"]?.stringValue ?? ""
+            let name = o["name"]?.stringValue ?? id
+            guard !id.isEmpty || !name.isEmpty else { return nil }
+            let rarity = o["rarity"]?.intValue ?? 0
+            let own = o["own"]?.boolValue ?? defaultOwn
+            let elite = o["elite"]?.intValue
+            let level = o["level"]?.intValue
+            let potential = o["potential"]?.intValue
+            let profession = o["profession"]?.stringValue
+            var maxMastery = 0
+            if case .array(let skills) = o["skills"] {
+                for sk in skills {
+                    if case .object(let s) = sk, let lv = s["level"]?.intValue {
+                        maxMastery = max(maxMastery, lv)
+                    }
+                }
+            }
+            var maxEquip = 0
+            if case .array(let equips) = o["equips"] {
+                for eq in equips {
+                    if case .object(let e) = eq, e["locked"]?.boolValue != true, let lv = e["level"]?.intValue {
+                        maxEquip = max(maxEquip, lv)
+                    }
+                }
+            }
+            return OperBoxOperatorItem(
+                id: id.isEmpty ? name : id,
+                name: name.isEmpty ? id : name,
+                rarity: rarity,
+                own: own,
+                elite: elite,
+                level: level,
+                potential: potential,
+                profession: profession,
+                maxMastery: maxMastery,
+                maxEquipLevel: maxEquip
+            )
+        }
+
+        for entry in rawData {
+            if let op = parseEntry(entry, defaultOwn: true) {
+                let key = op.id
+                if detailByKey[key] == nil { orderedKeys.append(key) }
+                detailByKey[key] = op
+            }
+        }
+        for entry in rawAll {
+            if let base = parseEntry(entry, defaultOwn: false) {
+                let key = base.id
+                if let existing = detailByKey[key] {
+                    detailByKey[key] = OperBoxOperatorItem(
+                        id: existing.id,
+                        name: existing.name.isEmpty ? base.name : existing.name,
+                        rarity: existing.rarity > 0 ? existing.rarity : base.rarity,
+                        own: existing.own || base.own,
+                        elite: existing.elite ?? base.elite,
+                        level: existing.level ?? base.level,
+                        potential: existing.potential ?? base.potential,
+                        profession: existing.profession ?? base.profession,
+                        maxMastery: existing.maxMastery,
+                        maxEquipLevel: existing.maxEquipLevel
+                    )
+                } else {
+                    orderedKeys.append(key)
+                    detailByKey[key] = base
+                }
+            }
+        }
+
+        let merged = orderedKeys.compactMap { detailByKey[$0] }
+        self.operators = merged
+        self.operCount = (try? c.decode(Int.self, forKey: .operCount)) ?? merged.filter(\.own).count
+        self.totalOperCount = (try? c.decode(Int.self, forKey: .totalOperCount)) ?? merged.count
+    }
+}
+
+public struct DepotItemEntry: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let count: Int
+    public let iconId: String?
+    public let classifyType: String
+    public let sortId: Double
+
+    public var resolvedIconID: String {
+        if let iconId, !iconId.isEmpty { return iconId }
+        return id
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, count, icon, iconId, classifyType, sortId
+    }
+
+    public init(
+        id: String,
+        name: String,
+        count: Int,
+        iconId: String? = nil,
+        classifyType: String = "MATERIAL",
+        sortId: Double = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.count = count
+        self.iconId = iconId
+        self.classifyType = classifyType
+        self.sortId = sortId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? self.id
+        if let i = try? c.decode(Int.self, forKey: .count) {
+            self.count = i
+        } else if let d = try? c.decode(Double.self, forKey: .count) {
+            self.count = Int(d)
+        } else if let s = try? c.decode(String.self, forKey: .count), let i = Int(s) {
+            self.count = i
+        } else {
+            self.count = 0
+        }
+        if let s = try? c.decode(String.self, forKey: .iconId), !s.isEmpty {
+            self.iconId = s
+        } else if let i = try? c.decode(Int.self, forKey: .iconId) {
+            self.iconId = String(i)
+        } else if let s = try? c.decode(String.self, forKey: .icon), !s.isEmpty {
+            self.iconId = s
+        } else if let i = try? c.decode(Int.self, forKey: .icon) {
+            self.iconId = String(i)
+        } else {
+            self.iconId = nil
+        }
+        self.classifyType = (try? c.decode(String.self, forKey: .classifyType)) ?? "MATERIAL"
+        self.sortId = (try? c.decode(Double.self, forKey: .sortId)) ?? 0
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(count, forKey: .count)
+        try c.encodeIfPresent(iconId, forKey: .iconId)
+        try c.encode(classifyType, forKey: .classifyType)
+        try c.encode(sortId, forKey: .sortId)
+    }
+}
+
+public struct DepotDataResponse: Codable, Sendable, Equatable {
+    public let timestamp: String?
+    public let source: String?
+    public let itemCount: Int
+    public let items: [DepotItemEntry]
+    public let complete: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case timestamp, source, itemCount, items, complete
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.timestamp = try? c.decode(String.self, forKey: .timestamp)
+        self.source = try? c.decode(String.self, forKey: .source)
+        self.items = (try? c.decode([DepotItemEntry].self, forKey: .items)) ?? []
+        self.itemCount = (try? c.decode(Int.self, forKey: .itemCount)) ?? self.items.count
+        self.complete = (try? c.decode(Bool.self, forKey: .complete)) ?? true
+    }
+}
+
+public struct MasteryPreflightDataDetails: Codable, Sendable, Equatable {
+    public let available: Bool
+    public let operatorCount: Int
+    public let error: String?
+
+    private enum CodingKeys: String, CodingKey { case available, operatorCount, error }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.available = (try? c.decode(Bool.self, forKey: .available)) ?? false
+        self.operatorCount = (try? c.decode(Int.self, forKey: .operatorCount)) ?? 0
+        self.error = try? c.decode(String.self, forKey: .error)
+    }
+}
+
+public struct MasteryRuntimeSupport: Codable, Sendable, Equatable {
+    public let supported: Bool
+    public let cli: String?
+    public let core: String?
+    public let minimumCli: String?
+    public let minimumCore: String?
+    public let reason: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case supported, cli, core, minimumCli, minimumCore, reason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.supported = (try? c.decode(Bool.self, forKey: .supported)) ?? false
+        self.cli = try? c.decode(String.self, forKey: .cli)
+        self.core = try? c.decode(String.self, forKey: .core)
+        self.minimumCli = try? c.decode(String.self, forKey: .minimumCli)
+        self.minimumCore = try? c.decode(String.self, forKey: .minimumCore)
+        self.reason = try? c.decode(String.self, forKey: .reason)
+    }
+}
+
+public struct MasteryPreflightResponse: Codable, Sendable, Equatable {
+    public let supported: Bool
+    public let masteryData: MasteryPreflightDataDetails?
+    public let runtime: MasteryRuntimeSupport?
+    public let clientType: String?
+
+    public var isReady: Bool {
+        supported && (masteryData?.available ?? true) && (runtime?.supported ?? true)
+    }
+
+    public var blockingReason: String? {
+        if let err = masteryData?.error, !err.isEmpty { return err }
+        if let reason = runtime?.reason, !reason.isEmpty { return reason }
+        if !supported { return "当前服务端环境不支持自动专精" }
+        return nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case supported, masteryData, runtime, clientType
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.supported = (try? c.decode(Bool.self, forKey: .supported)) ?? false
+        self.masteryData = try? c.decode(MasteryPreflightDataDetails.self, forKey: .masteryData)
+        self.runtime = try? c.decode(MasteryRuntimeSupport.self, forKey: .runtime)
+        self.clientType = try? c.decode(String.self, forKey: .clientType)
+    }
+}
+
+public struct LogCleanupResult: Codable, Sendable, Equatable {
+    public let removed: Int
+    public let freedBytes: Int64
+    public let remainingBytes: Int64
+
+    private enum CodingKeys: String, CodingKey { case removed, freedBytes, remainingBytes }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.removed = (try? c.decode(Int.self, forKey: .removed)) ?? 0
+        self.freedBytes = (try? c.decode(Int64.self, forKey: .freedBytes)) ?? 0
+        self.remainingBytes = (try? c.decode(Int64.self, forKey: .remainingBytes)) ?? 0
+    }
 }
 
 // MARK: - JSONValue Convenience

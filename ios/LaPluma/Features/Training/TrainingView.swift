@@ -14,7 +14,9 @@ struct TrainingView: View {
 
     @State private var mode: Mode = .elite
     @State private var trainingQueue: [TrainingQueueDetailedItem] = []
+    @State private var trainingSettings = TrainingAutomationSettings()
     @State private var masteryStatus: MasteryQueueStatus?
+    @State private var masteryPreflight: MasteryPreflightResponse?
     @State private var isLoading = false
     @State private var showAddOperatorSheet = false
     @State private var showAddMasterySheet = false
@@ -66,6 +68,20 @@ struct TrainingView: View {
         .navigationTitle("干员养成")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if appState.snapshot.skland.configured {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            await appState.syncSkland()
+                            await loadAll()
+                        }
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(appState.isSyncingSkland)
+                    .accessibilityLabel("同步森空岛数据")
+                }
+            }
             if mode == .mastery {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -89,7 +105,20 @@ struct TrainingView: View {
                 .accessibilityLabel(mode == .elite ? "添加待培养干员" : "添加专精目标")
             }
         }
-        .task { await loadAll() }
+        .task {
+            await loadAll()
+            while !Task.isCancelled {
+                let st = masteryStatus?.campaign.status ?? "idle"
+                let active = ["running", "probing", "starting", "waiting"].contains(st)
+                try? await Task.sleep(for: .seconds(active ? 5 : 20))
+                guard !Task.isCancelled else { break }
+                if mode == .mastery || active {
+                    if let updated = try? await appState.client.fetchMasteryStatus() {
+                        masteryStatus = updated
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showAddOperatorSheet) {
             AddTrainingOperatorSheet { Task { await loadAll() } }
                 .scrollIndicators(.hidden)
@@ -136,14 +165,40 @@ struct TrainingView: View {
             }
         } else {
             VStack(spacing: 12) {
-                ForEach(trainingQueue) { item in
-                    trainingCard(item)
+                LaPlumaCard(cornerRadius: 18, padding: 12) {
+                    VStack(spacing: 8) {
+                        Toggle("完成后自动切换下一个培养目标", isOn: Binding(
+                            get: { trainingSettings.autoSwitch },
+                            set: { newVal in
+                                var next = trainingSettings
+                                next.autoSwitch = newVal
+                                Task { await updateTrainingSettings(next) }
+                            }
+                        ))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .tint(Color.accentColor)
+
+                        Toggle("材料集齐时发送完成通知", isOn: Binding(
+                            get: { trainingSettings.notifyOnComplete },
+                            set: { newVal in
+                                var next = trainingSettings
+                                next.notifyOnComplete = newVal
+                                Task { await updateTrainingSettings(next) }
+                            }
+                        ))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .tint(Color.accentColor)
+                    }
+                }
+
+                ForEach(Array(trainingQueue.enumerated()), id: \.element.id) { idx, item in
+                    trainingCard(item, index: idx, total: trainingQueue.count)
                 }
             }
         }
     }
 
-    private func trainingCard(_ item: TrainingQueueDetailedItem) -> some View {
+    private func trainingCard(_ item: TrainingQueueDetailedItem, index: Int, total: Int) -> some View {
         let pct = max(0, min(100, item.progress ?? 0))
         let missing = (item.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
 
@@ -167,19 +222,42 @@ struct TrainingView: View {
 
                     Spacer()
 
-                    Button {
-                        Task {
-                            try? await appState.client.removeTrainingOperator(id: item.operatorId)
-                            await loadAll()
+                    Menu {
+                        Button {
+                            Task { await moveTrainingItem(from: index, to: index - 1) }
+                        } label: {
+                            Label("上移优先级", systemImage: "arrow.up")
+                        }
+                        .disabled(index == 0)
+
+                        Button {
+                            Task { await moveTrainingItem(from: index, to: index + 1) }
+                        } label: {
+                            Label("下移优先级", systemImage: "arrow.down")
+                        }
+                        .disabled(index >= total - 1)
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            Task {
+                                do {
+                                    try await appState.client.removeTrainingOperator(id: item.operatorId)
+                                    await loadAll()
+                                } catch {
+                                    appState.showToast("移除失败：\(error.localizedDescription)", isError: true)
+                                }
+                            }
+                        } label: {
+                            Label("移除", systemImage: "trash")
                         }
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: 30, height: 30)
                             .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
                     }
-                    .buttonStyle(.plain)
                 }
 
                 GeometryReader { geo in
@@ -231,6 +309,27 @@ struct TrainingView: View {
         let settings = status?.campaign.settings
 
         VStack(spacing: 12) {
+            if let pf = masteryPreflight, !pf.isReady {
+                LaPlumaCard(cornerRadius: 16, padding: 12) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("专精环境预检未就绪")
+                                .font(.system(size: 13.5, weight: .bold))
+                            Text(pf.blockingReason ?? "请检查服务端 MAA Core / CLI 版本与专精数据")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let rt = pf.runtime, let cli = rt.cli, let core = rt.core {
+                                Text("当前 CLI \(cli) · Core \(core)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
             LaPlumaSectionCard(
                 icon: PrtsGlyph.mastery.assetName,
                 title: "自动专精调度",
@@ -325,7 +424,7 @@ struct TrainingView: View {
                                     .frame(height: 30)
                             }
                             .buttonStyle(.glassProminent)
-                            .disabled(items.filter(\.enabled).isEmpty)
+                            .disabled(items.filter(\.enabled).isEmpty || masteryPreflight?.isReady == false)
                         }
                     }
 
@@ -572,9 +671,41 @@ struct TrainingView: View {
         defer { isLoading = false }
         async let q = try? appState.client.fetchTrainingQueueFull()
         async let m = try? appState.client.fetchMasteryStatus()
-        let (qRes, mRes) = await (q, m)
-        if let qRes { trainingQueue = qRes.queue }
+        async let pf = try? appState.client.fetchMasteryPreflight()
+        let (qRes, mRes, pfRes) = await (q, m, pf)
+        if let qRes {
+            trainingQueue = qRes.queue
+            if let s = qRes.settings { trainingSettings = s }
+        }
         if let mRes { masteryStatus = mRes }
+        if let pfRes { masteryPreflight = pfRes }
+    }
+
+    private func moveTrainingItem(from: Int, to: Int) async {
+        guard trainingQueue.indices.contains(from), trainingQueue.indices.contains(to), from != to else { return }
+        let backup = trainingQueue
+        let moved = trainingQueue.remove(at: from)
+        trainingQueue.insert(moved, at: to)
+        let orderedIDs = trainingQueue.map(\.operatorId)
+        do {
+            try await appState.client.reorderTrainingQueue(operatorIds: orderedIDs)
+            appState.showToast("养成队列顺序已更新")
+        } catch {
+            trainingQueue = backup
+            appState.showToast("排序失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func updateTrainingSettings(_ next: TrainingAutomationSettings) async {
+        let prev = trainingSettings
+        trainingSettings = next
+        do {
+            let saved = try await appState.client.updateTrainingSettings(next)
+            trainingSettings = saved
+        } catch {
+            trainingSettings = prev
+            appState.showToast("保存养成设置失败：\(error.localizedDescription)", isError: true)
+        }
     }
 }
 

@@ -678,6 +678,36 @@ public actor LaPlumaClient {
         let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/agent/training/queue/\(encoded)")
     }
 
+    public func reorderTrainingQueue(operatorIds: [String]) async throws {
+        struct Body: Encodable { let operatorIds: [String] }
+        let _: EmptyPayload = try await requestJSON(
+            method: "PUT",
+            path: "/api/agent/training/queue/order",
+            body: Body(operatorIds: operatorIds)
+        )
+    }
+
+    public func updateTrainingSettings(_ settings: TrainingAutomationSettings) async throws -> TrainingAutomationSettings {
+        try await requestJSON(
+            method: "PUT",
+            path: "/api/agent/training/settings",
+            body: settings
+        )
+    }
+
+    public func fetchMasteryPreflight() async throws -> MasteryPreflightResponse {
+        try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/preflight")
+    }
+
+    public func reorderMasteryItems(order: [String]) async throws {
+        struct Body: Encodable { let order: [String] }
+        let _: EmptyPayload = try await requestJSON(
+            method: "PUT",
+            path: "/api/agent/operator-mastery/items/order",
+            body: Body(order: order)
+        )
+    }
+
     public func fetchMasteryStatus() async throws -> MasteryQueueStatus {
         try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/status")
     }
@@ -760,6 +790,31 @@ public actor LaPlumaClient {
 
     public func fetchDropStatistics(days: Int = 7) async throws -> DropStatisticsResponse {
         try await requestJSON(method: "GET", path: "/api/agent/drops/statistics?days=\(days)")
+    }
+
+    public func fetchOperBoxData() async throws -> OperBoxDataResponse {
+        try await requestJSON(method: "GET", path: "/api/agent/data/operbox")
+    }
+
+    public func fetchDepotData() async throws -> DepotDataResponse {
+        try await requestJSON(method: "GET", path: "/api/agent/data/depot")
+    }
+
+    public func clearRecentLogs() async throws {
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/logs/recent/clear",
+            body: EmptyPayload()
+        )
+    }
+
+    public func cleanupLogFiles(maxSizeMB: Int = 10) async throws -> LogCleanupResult {
+        struct Body: Encodable { let maxSizeMB: Int }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/logs/cleanup",
+            body: Body(maxSizeMB: maxSizeMB)
+        )
     }
 
     // MARK: - Config, Version, Notifications & Skland

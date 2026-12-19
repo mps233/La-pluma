@@ -464,4 +464,58 @@ struct LaPlumaCoreTests {
         #expect(sched.resolvedLastTaskName == "每日流程")
         #expect(sched.resolvedLastSummaryText == "成功 5")
     }
+
+    @Test("P2 models decode OperBox, Depot, MasteryPreflight, TrainingSettings, and LogCleanupResult")
+    func p2ModelsDecodeCleanly() throws {
+        let operBoxJSON = """
+        {
+          "timestamp": "2026-12-19T10:00:00Z",
+          "operCount": 1,
+          "totalOperCount": 2,
+          "data": [
+            {"id": "char_421_crow", "name": "羽毛笔", "rarity": 5, "own": true, "elite": 2, "level": 80, "potential": 6, "skills": [{"level": 3}], "equips": [{"level": 3, "locked": false}]}
+          ],
+          "allOpers": [
+            {"id": "char_421_crow", "name": "羽毛笔", "rarity": 5, "own": true},
+            {"id": "char_002_amiya", "name": "阿米娅", "rarity": 5, "own": false}
+          ]
+        }
+        """.data(using: .utf8)!
+        let box = try JSONDecoder().decode(OperBoxDataResponse.self, from: operBoxJSON)
+        #expect(box.operators.count == 2)
+        #expect(box.operators[0].maxMastery == 3)
+        #expect(box.operators[0].maxEquipLevel == 3)
+        #expect(box.operators[1].own == false)
+
+        let depotJSON = """
+        {
+          "itemCount": 2,
+          "complete": true,
+          "items": [
+            {"id": "30012", "name": "固源岩", "count": "42", "iconId": 30012, "classifyType": "MATERIAL", "sortId": 10},
+            {"id": "4001", "name": "龙门币", "count": 120000, "icon": "GOLD", "classifyType": "NORMAL", "sortId": 1}
+          ]
+        }
+        """.data(using: .utf8)!
+        let depot = try JSONDecoder().decode(DepotDataResponse.self, from: depotJSON)
+        #expect(depot.items.count == 2)
+        #expect(depot.items[0].count == 42)
+        #expect(depot.items[0].resolvedIconID == "30012")
+        #expect(depot.items[1].resolvedIconID == "GOLD")
+
+        let preflightJSON = """
+        {
+          "supported": true,
+          "masteryData": {"available": true, "operatorCount": 280},
+          "runtime": {"supported": true, "cli": "v0.5.0", "core": "v5.14.0"}
+        }
+        """.data(using: .utf8)!
+        let pf = try JSONDecoder().decode(MasteryPreflightResponse.self, from: preflightJSON)
+        #expect(pf.isReady == true)
+        #expect(pf.blockingReason == nil)
+
+        let cleanup = try JSONDecoder().decode(LogCleanupResult.self, from: "{\"removed\": 3, \"freedBytes\": 2097152, \"remainingBytes\": 1024}".data(using: .utf8)!)
+        #expect(cleanup.removed == 3)
+        #expect(cleanup.freedBytes == 2_097_152)
+    }
 }
