@@ -759,7 +759,7 @@ struct DashboardView: View {
 }
 
 /// Simple horizontal wrapping layout for open stage pills.
-private struct FlowPillWrap<Data: RandomAccessCollection, Content: View>: View where Data.Element: Identifiable {
+struct FlowPillWrap<Data: RandomAccessCollection, Content: View>: View where Data.Element: Identifiable {
     let items: Data
     @ViewBuilder let content: (Data.Element) -> Content
 

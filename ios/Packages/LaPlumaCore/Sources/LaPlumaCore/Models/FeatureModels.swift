@@ -1076,6 +1076,8 @@ public struct TrainingOperatorCandidate: Codable, Sendable, Equatable, Identifia
     public let targetElite: Int?
     public let owned: Bool?
     public let canTrain: Bool?
+    public let hasMaterialData: Bool?
+    public let disabledReason: String?
 }
 
 public struct TrainingOperatorsListResponse: Decodable, Sendable {
