@@ -67,6 +67,7 @@ final class AppState {
         didSet { UserDefaults.standard.set(themePreference.rawValue, forKey: Self.themeKey) }
     }
     var selectedTab: AppTab = .dashboard
+    var activeMoreDestination: MoreDestination = .roguelike
     var pendingMoreDestination: MoreDestination?
     var pendingCombatActivityPrefill = false
 
@@ -385,7 +386,8 @@ final class AppState {
     }
 
     func openMore(_ destination: MoreDestination) {
-        pendingMoreDestination = destination
+        activeMoreDestination = destination
+        selectedTab = .more
     }
 
     func showToast(_ message: String, isError: Bool = false) {

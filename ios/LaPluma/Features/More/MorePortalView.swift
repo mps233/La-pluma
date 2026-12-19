@@ -18,24 +18,14 @@ struct MoreMenuItem: Identifiable {
     ]
 }
 
-struct MoreDestinationSheetView: View {
-    @Environment(\.dismiss) private var dismiss
+struct MoreDestinationTabHost: View {
     let destination: MoreDestination
 
     var body: some View {
         NavigationStack {
             destinationContent
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark")
-                        }
-                        .accessibilityLabel("关闭")
-                    }
-                }
         }
+        .id(destination)
     }
 
     @ViewBuilder

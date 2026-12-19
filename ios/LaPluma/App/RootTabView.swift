@@ -3,7 +3,6 @@ import UIKit
 
 struct RootTabView: View {
     @Environment(AppState.self) private var appState
-    @State private var activeMoreDestination: MoreDestination?
 
     private var moreTabRole: TabRole {
         if #available(iOS 27.0, *) {
@@ -44,13 +43,15 @@ struct RootTabView: View {
                 }
 
                 Tab("更多", systemImage: "ellipsis", value: AppTab.more, role: moreTabRole) {
-                    Color.clear
+                    MoreDestinationTabHost(destination: appState.activeMoreDestination)
                 }
             }
             .tabBarMinimizeBehavior(.onScrollDown)
             .overlay(alignment: .bottomTrailing) {
-                MoreTabMenuOverlay { dest in
-                    activeMoreDestination = dest
+                MoreTabMenuOverlay(
+                    selectedDestination: appState.selectedTab == .more ? appState.activeMoreDestination : nil
+                ) { dest in
+                    appState.openMore(dest)
                 }
                 .frame(width: 62, height: 80)
                 .padding(.trailing, 21)
@@ -73,10 +74,6 @@ struct RootTabView: View {
             }
         }
         .animation(.spring(duration: 0.35, bounce: 0.2), value: appState.toastMessage)
-        .sheet(item: $activeMoreDestination) { dest in
-            MoreDestinationSheetView(destination: dest)
-                .scrollIndicators(.hidden)
-        }
         .onAppear { consumePendingMoreDestination() }
         .onChange(of: appState.pendingMoreDestination) { _, _ in
             consumePendingMoreDestination()
@@ -86,7 +83,7 @@ struct RootTabView: View {
     private func consumePendingMoreDestination() {
         if let pending = appState.pendingMoreDestination {
             appState.pendingMoreDestination = nil
-            activeMoreDestination = pending
+            appState.openMore(pending)
         }
     }
 }
@@ -96,6 +93,7 @@ struct RootTabView: View {
 /// actual `UIButton` anchor strip 10pt ABOVE the dock so iOS's official `UIMenu` opens
 /// cleanly above the TabBar without overlapping the dock.
 private struct MoreTabMenuOverlay: UIViewRepresentable {
+    let selectedDestination: MoreDestination?
     let onSelect: (MoreDestination) -> Void
 
     final class AnchoredButton: UIButton {
@@ -147,7 +145,8 @@ private struct MoreTabMenuOverlay: UIViewRepresentable {
     private func buildMenu() -> UIMenu {
         let actions = MoreMenuItem.allItems.map { item in
             let image = UIImage(named: item.icon)?.withRenderingMode(.alwaysTemplate)
-            return UIAction(title: item.title, image: image) { _ in
+            let state: UIMenuElement.State = (selectedDestination == item.dest) ? .on : .off
+            return UIAction(title: item.title, image: image, state: state) { _ in
                 onSelect(item.dest)
             }
         }
