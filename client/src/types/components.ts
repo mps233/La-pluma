@@ -151,13 +151,20 @@ export interface TrainingPlan {
 
 export type MasteryCandidateStatus = 'eligible' | 'owned' | 'all'
 type MasteryDisabledReason = 'unowned' | 'state_unknown' | 'not_elite2' | 'missing_mastery_data' | 'no_skills' | 'invalid_skill'
+export interface MasterySkillSummary {
+  index: number
+  skillId: string
+  name: string
+  iconId?: string | null
+  currentMastery: number | null
+}
 export interface MasteryCandidate {
   id: string; name: string; rarity: number; profession: string; professionId: string; currentElite: number; currentLevel: number
-  owned: boolean; ownedStateKnown: boolean; skillCount: number; eligible: boolean; disabledReason: MasteryDisabledReason | null
+  owned: boolean; ownedStateKnown: boolean; skillCount: number; skills?: MasterySkillSummary[]; eligible: boolean; disabledReason: MasteryDisabledReason | null
 }
 interface MasteryLevelMaterial extends MaterialNode { iconId: string }
 interface MasterySkillLevel { level: number; materials: Array<{ id: string; name: string; count: number }>; unlock?: { phase?: string; level?: number }; materialNodes: MasteryLevelMaterial[] }
-interface MasterySkillDetail { index: number; skillId: string; name: string; iconId: string | null; levels: MasterySkillLevel[]; nextLevel: MasterySkillLevel | null; nextMaterialNodes: MasteryLevelMaterial[] }
+interface MasterySkillDetail { index: number; skillId: string; name: string; iconId: string | null; currentMastery?: number | null; levels: MasterySkillLevel[]; nextLevel: MasterySkillLevel | null; nextMaterialNodes: MasteryLevelMaterial[] }
 export interface MasteryOperatorDetail {
   id: string; name: string; nameForMaa: string; role: string | null; rarity: number; profession: string; professionId: string
   currentElite: number; currentLevel: number; owned: boolean; ownedStateKnown: boolean; skills: MasterySkillDetail[]; clientType: string

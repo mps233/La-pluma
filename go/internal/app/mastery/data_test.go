@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
 func TestNormalizeMasteryData(t *testing.T) {
@@ -258,5 +259,43 @@ func TestPreflight(t *testing.T) {
 	}
 	if missing.Supported || missing.MasteryData.Available || missing.MasteryData.Error == nil {
 		t.Fatalf("expected missing data error: %+v", missing)
+	}
+}
+
+func TestCatalogAndDetailExposeSkillMasteryLevels(t *testing.T) {
+	fixture := newTestFixture(t, nil)
+	if err := jsonstore.Write(fixture.paths.OperBoxPath(), map[string]any{
+		"timestamp": "2026-11-05T00:00:00.000Z",
+		"data": []any{
+			map[string]any{
+				"id": "char_test", "name": "测试干员", "rarity": 6, "elite": 2, "level": 90, "own": true,
+				"skills": []any{
+					map[string]any{"id": "skchr_test_1", "level": 0},
+					map[string]any{"id": "skchr_test_2", "level": 3},
+				},
+			},
+		},
+	}, true); err != nil {
+		t.Fatalf("write operbox with skills: %v", err)
+	}
+
+	catalog, err := fixture.service.Catalog(CatalogOptions{Status: CandidateStatusEligible})
+	if err != nil {
+		t.Fatalf("catalog: %v", err)
+	}
+	if len(catalog.Operators) != 1 || len(catalog.Operators[0].Skills) != 2 {
+		t.Fatalf("expected 1 operator with 2 skill summaries: %+v", catalog.Operators)
+	}
+	s1, s2 := catalog.Operators[0].Skills[0], catalog.Operators[0].Skills[1]
+	if s1.CurrentMastery == nil || *s1.CurrentMastery != 0 || s2.CurrentMastery == nil || *s2.CurrentMastery != 3 {
+		t.Fatalf("unexpected catalog skill mastery: %+v %+v", s1, s2)
+	}
+
+	detail, err := fixture.service.OperatorDetail("char_test", OperatorDetailOptions{})
+	if err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	if detail.Skills[0].CurrentMastery == nil || *detail.Skills[0].CurrentMastery != 0 || detail.Skills[1].CurrentMastery == nil || *detail.Skills[1].CurrentMastery != 3 {
+		t.Fatalf("unexpected detail skill mastery: %+v", detail.Skills)
 	}
 }

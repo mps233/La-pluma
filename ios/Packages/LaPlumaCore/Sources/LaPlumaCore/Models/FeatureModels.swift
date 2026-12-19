@@ -818,6 +818,43 @@ public struct NotificationTestResponse: Decodable, Sendable {
 
 // MARK: - Operator Mastery Catalog & Detail
 
+public struct MasterySkillSummary: Codable, Sendable, Equatable, Identifiable {
+    public let index: Int
+    public let skillId: String
+    public let name: String
+    public let iconId: String?
+    public let currentMastery: Int?
+
+    public var id: String { "\(index)-\(skillId)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case index, skillId, name, iconId, currentMastery
+    }
+
+    public init(index: Int, skillId: String, name: String, iconId: String? = nil, currentMastery: Int? = nil) {
+        self.index = index
+        self.skillId = skillId
+        self.name = name
+        self.iconId = iconId
+        self.currentMastery = currentMastery
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.index = Int((try? c.decode(Double.self, forKey: .index)) ?? 1)
+        self.skillId = (try? c.decode(String.self, forKey: .skillId)) ?? ""
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? "技能 \(self.index)"
+        self.iconId = try? c.decode(String.self, forKey: .iconId)
+        if let v = try? c.decode(Int.self, forKey: .currentMastery) {
+            self.currentMastery = max(0, min(3, v))
+        } else if let d = try? c.decode(Double.self, forKey: .currentMastery) {
+            self.currentMastery = max(0, min(3, Int(d)))
+        } else {
+            self.currentMastery = nil
+        }
+    }
+}
+
 public struct MasteryCandidate: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -827,12 +864,13 @@ public struct MasteryCandidate: Codable, Sendable, Equatable, Identifiable {
     public let currentLevel: Int
     public let owned: Bool
     public let skillCount: Int
+    public let skills: [MasterySkillSummary]
     public let eligible: Bool
     public let disabledReason: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, rarity, profession, currentElite, currentLevel
-        case owned, skillCount, eligible, disabledReason
+        case owned, skillCount, skills, eligible, disabledReason
     }
 
     public init(from decoder: Decoder) throws {
@@ -845,6 +883,7 @@ public struct MasteryCandidate: Codable, Sendable, Equatable, Identifiable {
         self.currentLevel = Int((try? c.decode(Double.self, forKey: .currentLevel)) ?? 1)
         self.owned = (try? c.decode(Bool.self, forKey: .owned)) ?? false
         self.skillCount = (try? c.decode(Int.self, forKey: .skillCount)) ?? 0
+        self.skills = (try? c.decode([MasterySkillSummary].self, forKey: .skills)) ?? []
         self.eligible = (try? c.decode(Bool.self, forKey: .eligible)) ?? false
         self.disabledReason = try? c.decode(String.self, forKey: .disabledReason)
     }
@@ -911,6 +950,7 @@ public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
     public let skillId: String
     public let name: String
     public let iconId: String?
+    public let currentMastery: Int?
     public let levels: [MasteryLevelDetail]
     public let nextMaterialNodes: [MasteryMaterialNode]
 
@@ -925,7 +965,7 @@ public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case index, skillId, name, iconId, levels, nextMaterialNodes
+        case index, skillId, name, iconId, currentMastery, levels, nextMaterialNodes
     }
 
     public init(from decoder: Decoder) throws {
@@ -934,6 +974,13 @@ public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
         self.skillId = (try? c.decode(String.self, forKey: .skillId)) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? "技能 \(self.index)"
         self.iconId = try? c.decode(String.self, forKey: .iconId)
+        if let v = try? c.decode(Int.self, forKey: .currentMastery) {
+            self.currentMastery = max(0, min(3, v))
+        } else if let d = try? c.decode(Double.self, forKey: .currentMastery) {
+            self.currentMastery = max(0, min(3, Int(d)))
+        } else {
+            self.currentMastery = nil
+        }
         self.levels = (try? c.decode([MasteryLevelDetail].self, forKey: .levels)) ?? []
         self.nextMaterialNodes = (try? c.decode([MasteryMaterialNode].self, forKey: .nextMaterialNodes)) ?? []
     }

@@ -55,11 +55,16 @@ type Notifier interface {
 	Notify(ctx context.Context, title, content, level string) error
 }
 
+type SkillMasteryProvider interface {
+	SkillMasteryLevels() map[string]map[string]int
+}
+
 type ServiceOptions struct {
 	Paths             config.Paths
 	Logger            *slog.Logger
 	Now               func() time.Time
 	Material          *MaterialDatabase
+	SkillMastery      SkillMasteryProvider
 	Executor          Executor
 	Versions          VersionProvider
 	Logs              LogReader
@@ -79,7 +84,7 @@ type Service struct {
 }
 
 func NewService(o ServiceOptions) *Service {
-	data := NewDataService(DataOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, Material: o.Material})
+	data := NewDataService(DataOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, Material: o.Material, SkillMastery: o.SkillMastery})
 	queue := NewQueueService(QueueOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now})
 	runs := NewRunService(RunOptions{Executor: o.Executor, Versions: o.Versions, Logs: o.Logs, GameState: o.GameState, Logger: o.Logger, StepTimeout: o.StepTimeout})
 	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training})

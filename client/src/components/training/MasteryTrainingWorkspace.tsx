@@ -38,9 +38,49 @@ const CAMPAIGN_LABELS: Record<string, string> = {
   running: '自动执行中', paused: '已暂停', blocked: '待处理', completed: '已完成', interrupted: '待复核',
 }
 const STATUS_FILTER_OPTIONS = [{ value: 'eligible', label: '可专精' }, { value: 'owned', label: '已拥有' }, { value: 'all', label: '全部' }]
+const MASTERY_FILTER_OPTIONS = [
+  { value: 'all', label: '全部专精' },
+  { value: 'incomplete', label: '未满专' },
+  { value: 'unmastered', label: '完全未专' },
+  { value: 'mastered', label: '已有专精' },
+  { value: 'maxed', label: '已全专三' },
+]
 const PROBE_INTERVAL_OPTIONS = [{ value: '60', label: '每小时检查' }, { value: '120', label: '每 2 小时检查' }, { value: '360', label: '每 6 小时检查' }]
 const BLOCKED_POLICY_OPTIONS = [{ value: 'skip', label: '跳过并继续' }, { value: 'pause', label: '暂停队列' }]
 const CURRENT_LEVEL_OPTIONS = [0, 1, 2].map(l => ({ value: String(l), label: `当前 M${l}` }))
+const MASTERY_LEVEL_LABELS = ['未专精', '专一', '专二', '专三'] as const
+
+function MasteryPips({ level, size = 12 }: { level: number; size?: number }) {
+  const clamped = Math.max(0, Math.min(3, Math.floor(level)))
+  const dot = Math.max(3, Math.round(size * 0.31))
+  const lit = 'bg-current'
+  const dim = 'bg-current opacity-20'
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-block shrink-0"
+      style={{ width: size, height: size }}
+    >
+      <span
+        className={`absolute rounded-full ${clamped >= 1 ? lit : dim}`}
+        style={{ width: dot, height: dot, left: '50%', top: 0, transform: 'translateX(-50%)' }}
+      />
+      <span
+        className={`absolute rounded-full ${clamped >= 2 ? lit : dim}`}
+        style={{ width: dot, height: dot, left: 0, bottom: 0 }}
+      />
+      <span
+        className={`absolute rounded-full ${clamped >= 3 ? lit : dim}`}
+        style={{ width: dot, height: dot, right: 0, bottom: 0 }}
+      />
+    </span>
+  )
+}
+
+function resolveSkillMastery(skill: { skillId: string; currentMastery?: number | null }, knownLevels: Map<string, number>): number | undefined {
+  if (typeof skill.currentMastery === 'number') return Math.max(0, Math.min(3, skill.currentMastery))
+  return knownLevels.get(skill.skillId)
+}
 
 const phaseTone = (p: MasteryItemPhase) =>
   p === 'completed' ? 'status-success'
@@ -91,13 +131,14 @@ function FreshnessNote({ dataFreshness }: { dataFreshness: MasteryOperatorDetail
 
 function buildDrafts(detail: MasteryOperatorDetail, queuedItems: MasteryQueueItem[], knownLevels: Map<string, number>) {
   const queuedBySkill = new Map(queuedItems.map(i => [i.skillIndex, i]))
-  const firstAvail = detail.skills.find(s => !queuedBySkill.has(s.index) && knownLevels.get(s.skillId) !== 3)
+  const firstAvail = detail.skills.find(s => !queuedBySkill.has(s.index) && resolveSkillMastery(s, knownLevels) !== 3)
   const drafts: Record<number, SkillDraft> = {}
   for (const s of detail.skills) {
     const existing = queuedBySkill.get(s.index)
+    const known = resolveSkillMastery(s, knownLevels)
     drafts[s.index] = {
       selected: s.index === firstAvail?.index,
-      currentLevel: Math.min(existing ? existing.confirmedLevel : (knownLevels.get(s.skillId) ?? 0), 2),
+      currentLevel: Math.min(existing ? existing.confirmedLevel : (known ?? 0), 2),
       targetLevel: 3,
     }
   }
@@ -130,7 +171,7 @@ function MasteryTargetModal({
   }
   const isQueued = (idx: number) => detail ? queuedKeys.has(`${detail.id}:${idx}`) : false
   const selectedSkills = detail
-    ? detail.skills.filter(s => drafts[s.index]?.selected && !isQueued(s.index) && knownLevels.get(s.skillId) !== 3)
+    ? detail.skills.filter(s => drafts[s.index]?.selected && !isQueued(s.index) && resolveSkillMastery(s, knownLevels) !== 3)
     : []
   const canSubmit = !loading && Boolean(candidate && detail) && selectedSkills.length > 0 && selectedSkills.every(s => {
     const d = drafts[s.index]
@@ -199,7 +240,7 @@ function MasteryTargetModal({
               const nextLevel = skill.levels.find(l => l.level === draft.currentLevel + 1) || null
               const targetOptions = [1, 2, 3].filter(l => l > draft.currentLevel).map(l => ({ value: String(l), label: `M${l}` }))
               const queuedItem = queuedBySkill.get(skill.index)
-              const knownLevel = knownLevels.get(skill.skillId)
+              const knownLevel = resolveSkillMastery(skill, knownLevels)
               const alreadyQueued = isQueued(skill.index)
               const maxed = knownLevel === 3
               const showControls = draft.selected && !alreadyQueued && !maxed
@@ -213,15 +254,24 @@ function MasteryTargetModal({
                       className="min-w-0"
                       onChange={checked => updateDraft(skill.index, { ...draft, selected: checked })}
                     />
-                    {queuedItem ? (
-                      <span className={`shrink-0 text-xs ${queuedItem.phase === 'completed' ? 'inline-flex items-center rounded-full px-2 py-0.5 font-medium status-success' : 'text-tertiary'}`}>
-                        {queuedItem.phase === 'completed' ? `已完成 M${queuedItem.confirmedLevel}` : `${PHASE_LABELS[queuedItem.phase]} · M${queuedItem.confirmedLevel}→M${queuedItem.targetLevel}`}
-                      </span>
-                    ) : knownLevel !== undefined ? (
-                      <span className={`shrink-0 text-xs ${knownLevel > 0 ? 'inline-flex items-center rounded-full px-2 py-0.5 font-medium status-success' : 'text-tertiary'}`}>{knownLevel > 0 ? `已专精 M${knownLevel}` : '未专精'}</span>
-                    ) : (
-                      <span className="shrink-0 text-xs text-tertiary">未记录</span>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {knownLevel !== undefined && (
+                        <span className={knownLevel === 3 ? 'text-[var(--app-warning-text)]' : knownLevel > 0 ? 'brand-text' : 'text-tertiary'}>
+                          <MasteryPips level={knownLevel} size={13} />
+                        </span>
+                      )}
+                      {queuedItem ? (
+                        <span className={`text-xs ${queuedItem.phase === 'completed' ? 'inline-flex items-center rounded-full px-2 py-0.5 font-medium status-success' : 'text-tertiary'}`}>
+                          {queuedItem.phase === 'completed' ? `已完成 M${queuedItem.confirmedLevel}` : `${PHASE_LABELS[queuedItem.phase]} · M${queuedItem.confirmedLevel}→M${queuedItem.targetLevel}`}
+                        </span>
+                      ) : knownLevel !== undefined ? (
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${knownLevel === 3 ? 'status-warning' : knownLevel > 0 ? 'brand-chip' : 'text-tertiary'}`}>
+                          {knownLevel === 3 ? '专三 · 已满' : knownLevel > 0 ? `已${MASTERY_LEVEL_LABELS[knownLevel]} (M${knownLevel})` : '未专精'}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-tertiary">未同步</span>
+                      )}
+                    </div>
                   </div>
                   <SpringPresence show={showControls} preset="collapse">
                     <div className="mt-2.5 space-y-2.5 border-t border-[var(--app-border)] pt-2.5">
@@ -280,6 +330,7 @@ export default function MasteryTrainingWorkspace() {
   const [search, setSearch] = useState('')
   const [rarity, setRarity] = useState('')
   const [statusFilter, setStatusFilter] = useState<'eligible' | 'owned' | 'all'>('eligible')
+  const [masteryFilter, setMasteryFilter] = useState<'all' | 'incomplete' | 'unmastered' | 'mastered' | 'maxed'>('all')
   const [visibleCount, setVisibleCount] = useState(48)
   const [candidateOpen, setCandidateOpen] = useState(false)
   const [selectedCandidate, setSelectedCandidate] = useState<MasteryCandidate | null>(null)
@@ -440,6 +491,25 @@ export default function MasteryTrainingWorkspace() {
     return map
   }, [sklandSnapshot])
 
+  const filteredCatalog = useMemo(() => {
+    if (masteryFilter === 'all') return catalog
+    return catalog.filter(c => {
+      const snap = knownMastery.get(c.id)
+      const levels = (c.skills && c.skills.length > 0)
+        ? c.skills.map(s => (typeof s.currentMastery === 'number' ? s.currentMastery : snap?.get(s.skillId))).filter((v): v is number => typeof v === 'number')
+        : (snap ? [...snap.values()] : [])
+      if (levels.length === 0) return masteryFilter === 'incomplete'
+      const allMaxed = levels.every(v => v >= 3)
+      const anyMastered = levels.some(v => v > 0)
+      switch (masteryFilter) {
+        case 'incomplete': return !allMaxed
+        case 'unmastered': return !anyMastered
+        case 'mastered': return anyMastered
+        case 'maxed': return allMaxed
+      }
+    })
+  }, [catalog, knownMastery, masteryFilter])
+
   const campaignStatus = pollStatus
   const canResume = campaignStatus === 'paused' || campaignStatus === 'blocked'
   const canStart = Boolean(status && queueItems.some(i => i.enabled && i.phase !== 'completed' && i.phase !== 'skipped'))
@@ -470,13 +540,14 @@ export default function MasteryTrainingWorkspace() {
             {sklandStatus?.configured ? '同步森空岛' : '森空岛'}
           </Button>
         )}
-        catalogCountText={catalogLoading ? '读取中' : `${catalog.length} 名可专精`}
+        catalogCountText={catalogLoading ? '读取中' : `${filteredCatalog.length} 名可专精`}
         filterBarRef={catalogTopRef}
         filterBar={(
           <>
             <Input type="text" aria-label="搜索干员名称" placeholder="搜索干员" value={search} onChange={v => { setSearch(v); setVisibleCount(48) }} icon={<Search size={17} strokeWidth={1.9} aria-hidden="true" />} className="min-w-0" />
             <Select aria-label="稀有度" value={rarity} onChange={v => { setRarity(v); setVisibleCount(48) }} options={TRAINING_RARITY_OPTIONS} />
             <Select aria-label="干员范围" value={statusFilter} onChange={v => { setStatusFilter(v as 'eligible' | 'owned' | 'all'); setVisibleCount(48) }} options={STATUS_FILTER_OPTIONS} />
+            <Select aria-label="专精进度" value={masteryFilter} onChange={v => { setMasteryFilter(v as 'all' | 'incomplete' | 'unmastered' | 'mastered' | 'maxed'); setVisibleCount(48) }} options={MASTERY_FILTER_OPTIONS} />
           </>
         )}
         catalogContent={(
@@ -492,41 +563,99 @@ export default function MasteryTrainingWorkspace() {
                   <div className="flex items-center gap-2"><AlertTriangle size={16} aria-hidden="true" />{catalogError}</div>
                   <Button variant="secondary" size="sm" className="mt-3" onClick={() => void loadCatalog()}>重新加载</Button>
                 </div>
-              ) : !catalog.length ? (
+              ) : !filteredCatalog.length ? (
                 <EmptyState
                   compact
                   icon={<GraduationCap size={21} strokeWidth={1.8} />}
-                  title="暂无可专精干员"
-                  description={statusFilter === 'eligible' ? '仅已精二干员可专精' : undefined}
+                  title="暂无符合条件的干员"
+                  description={statusFilter === 'eligible' && masteryFilter === 'all' ? '仅已精二干员可专精' : undefined}
                   action={(
-                    <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setRarity(''); setStatusFilter('all'); setVisibleCount(48) }}>
-                      {search || rarity || statusFilter !== 'eligible' ? '清除筛选' : '查看全部干员'}
+                    <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setRarity(''); setStatusFilter('all'); setMasteryFilter('all'); setVisibleCount(48) }}>
+                      {search || rarity || statusFilter !== 'eligible' || masteryFilter !== 'all' ? '清除筛选' : '查看全部干员'}
                     </Button>
                   )}
                 />
               ) : (
                 <TrainingOperatorGrid dimmed={catalogLoading}>
-                  {catalog.slice(0, visibleCount).map((c, idx) => {
+                  {filteredCatalog.slice(0, visibleCount).map((c, idx) => {
                     const items = queuedByOperator.get(c.id) || []
                     const snap = knownMastery.get(c.id)
-                    const snapVals = snap ? [...snap.values()] : []
+                    const resolvedSkills = (c.skills && c.skills.length > 0)
+                      ? c.skills.map(s => ({
+                        index: s.index,
+                        skillId: s.skillId,
+                        name: s.name,
+                        level: typeof s.currentMastery === 'number' ? s.currentMastery : snap?.get(s.skillId),
+                      }))
+                      : (snap ? [...snap.entries()].map(([skillId, level], i) => ({
+                        index: i + 1,
+                        skillId,
+                        name: `技能 ${i + 1}`,
+                        level,
+                      })) : [])
+                    const knownSkillLevels = resolvedSkills.map(s => s.level).filter((v): v is number => typeof v === 'number')
+                    const hasKnown = knownSkillLevels.length > 0
+                    const masteredCount = knownSkillLevels.filter(l => l > 0).length
+                    const allMaxed = hasKnown && knownSkillLevels.length === resolvedSkills.length && knownSkillLevels.every(l => l >= 3)
                     const disabledLabel = DISABLED_REASON_LABELS[c.disabledReason || ''] || '不可专精'
+                    const badgeText = !c.eligible
+                      ? disabledLabel
+                      : allMaxed
+                        ? '全专三'
+                        : items.length
+                          ? `队列 ${items.length} · ${c.skillCount} 技能`
+                          : hasKnown
+                            ? (masteredCount > 0 ? `已专 ${masteredCount}/${resolvedSkills.length}` : '未专精')
+                            : `精二 · ${c.skillCount} 技能`
+                    const badgeClassName = !c.eligible
+                      ? 'surface-panel text-tertiary'
+                      : allMaxed
+                        ? 'status-warning'
+                        : hasKnown && masteredCount === 0 && items.length === 0
+                          ? 'surface-soft text-secondary'
+                          : 'brand-chip'
                     return (
                       <TrainingOperatorCard
                         key={c.id}
                         operatorId={c.id}
                         name={c.name}
                         subtitle={`${c.profession} · ${c.rarity}★`}
-                        badgeText={c.eligible ? (items.length ? `队列 ${items.length} · ${c.skillCount} 技能` : `精二 · ${c.skillCount} 技能`) : disabledLabel}
-                        badgeClassName={c.eligible ? 'brand-chip' : 'surface-panel text-tertiary'}
-                        meta={snap && snap.size > 0 ? `专精 ${snapVals.filter(l => l > 0).length}/${snap.size} · 最高 M${Math.max(...snapVals)}` : null}
-                        footer={items.length > 0 ? (
-                          <span className="mt-1.5 flex w-full flex-wrap justify-center gap-1 sm:mt-2">
-                            {items.map(item => (
-                              <span key={item.id} className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums sm:text-xs ${item.phase === 'completed' ? 'status-success' : 'surface-soft text-secondary'}`} title={`技能 ${item.skillIndex} · ${item.skillName}`}>
-                                {item.phase === 'completed' ? `技能 ${item.skillIndex} · M${item.confirmedLevel}` : `技能 ${item.skillIndex} · M${item.confirmedLevel}→M${item.targetLevel}`}
+                        badgeText={badgeText}
+                        badgeClassName={badgeClassName}
+                        meta={null}
+                        footer={(hasKnown || items.length > 0) ? (
+                          <span className="mt-1.5 flex w-full flex-col items-center gap-1 sm:mt-2">
+                            {hasKnown && (
+                              <span className="flex flex-wrap items-center justify-center gap-1">
+                                {resolvedSkills.map(sk => {
+                                  const lv = sk.level ?? 0
+                                  const pillClass = lv === 3
+                                    ? 'status-warning'
+                                    : lv > 0
+                                      ? 'brand-chip'
+                                      : 'surface-soft text-tertiary'
+                                  return (
+                                    <span
+                                      key={sk.index}
+                                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${pillClass}`}
+                                      title={`技能 ${sk.index} · ${sk.name}：${sk.level !== undefined ? MASTERY_LEVEL_LABELS[lv] : '未同步'}`}
+                                    >
+                                      <span>{sk.index}</span>
+                                      <MasteryPips level={lv} size={10} />
+                                    </span>
+                                  )
+                                })}
                               </span>
-                            ))}
+                            )}
+                            {items.length > 0 && (
+                              <span className="flex w-full flex-wrap justify-center gap-1">
+                                {items.map(item => (
+                                  <span key={item.id} className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums sm:text-xs ${item.phase === 'completed' ? 'status-success' : 'surface-soft text-secondary'}`} title={`技能 ${item.skillIndex} · ${item.skillName}`}>
+                                    {item.phase === 'completed' ? `技能 ${item.skillIndex} · M${item.confirmedLevel}` : `技能 ${item.skillIndex} · M${item.confirmedLevel}→M${item.targetLevel}`}
+                                  </span>
+                                ))}
+                              </span>
+                            )}
                           </span>
                         ) : null}
                         interactive={c.eligible}
@@ -540,7 +669,7 @@ export default function MasteryTrainingWorkspace() {
                 </TrainingOperatorGrid>
               )}
             </SkeletonGate>
-            <TrainingCatalogPagination visibleCount={visibleCount} totalCount={catalog.length} batchSize={48} onLoadMore={() => setVisibleCount(n => n + 48)} />
+            <TrainingCatalogPagination visibleCount={visibleCount} totalCount={filteredCatalog.length} batchSize={48} onLoadMore={() => setVisibleCount(n => n + 48)} />
           </>
         )}
         queueIcon={<Sparkles size={16} className="brand-text" aria-hidden="true" />}

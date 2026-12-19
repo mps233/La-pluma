@@ -417,6 +417,30 @@ struct LaPlumaCoreTests {
         )
         #expect(autoMasterySettings.probeIntervalMinutes == 120)
         #expect(autoMasterySettings.autoCloseGame == false)
+
+        let candidateJSON = """
+        {
+          "id": "char_172_svrash",
+          "name": "银灰",
+          "rarity": 6,
+          "profession": "近卫",
+          "currentElite": 2,
+          "currentLevel": 90,
+          "owned": true,
+          "skillCount": 3,
+          "eligible": true,
+          "skills": [
+            {"index": 1, "skillId": "skchr_svrash_1", "name": "强力击·γ型", "currentMastery": 0},
+            {"index": 2, "skillId": "skchr_svrash_2", "name": "雪境生存法则", "currentMastery": 1},
+            {"index": 3, "skillId": "skchr_svrash_3", "name": "真银斩", "currentMastery": 3}
+          ]
+        }
+        """.data(using: .utf8)!
+        let decodedCand = try JSONDecoder().decode(MasteryCandidate.self, from: candidateJSON)
+        #expect(decodedCand.skills.count == 3)
+        #expect(decodedCand.skills[0].currentMastery == 0)
+        #expect(decodedCand.skills[1].currentMastery == 1)
+        #expect(decodedCand.skills[2].currentMastery == 3)
     }
 
     @Test("P1 models decode Skland multi-accounts, DeviceDiscovery, AutoUpdate, AuditEvent, and ScheduleSummary")

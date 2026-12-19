@@ -32,10 +32,11 @@ var (
 )
 
 type DataOptions struct {
-	Paths    config.Paths
-	Logger   *slog.Logger
-	Now      func() time.Time
-	Material *MaterialDatabase
+	Paths        config.Paths
+	Logger       *slog.Logger
+	Now          func() time.Time
+	Material     *MaterialDatabase
+	SkillMastery SkillMasteryProvider
 }
 
 type DataService struct {
@@ -43,6 +44,7 @@ type DataService struct {
 	logger           *slog.Logger
 	now              func() time.Time
 	materialOverride *MaterialDatabase
+	skillMastery     SkillMasteryProvider
 }
 
 type BattleRecord struct{ Name, NameEN, NameJP, NameKR, NameTW *string }
@@ -65,6 +67,7 @@ type operBoxOperator struct {
 	ID, Name             string
 	Rarity, Elite, Level *float64
 	OwnTrue, OwnNotFalse bool
+	Skills               map[string]int
 }
 
 type operBoxFile struct {
@@ -78,7 +81,7 @@ type depotFile struct {
 }
 
 func NewDataService(o DataOptions) *DataService {
-	s := &DataService{paths: o.Paths, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() }, materialOverride: o.Material}
+	s := &DataService{paths: o.Paths, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() }, materialOverride: o.Material, skillMastery: o.SkillMastery}
 	if o.Logger != nil {
 		s.logger = o.Logger
 	}
@@ -196,9 +199,27 @@ func (s *DataService) loadOperBox() (*operBoxFile, error) {
 			continue
 		}
 		ownRaw, hasOwn := r["own"]
+		var skills map[string]int
+		if rawSkills, ok := r["skills"].([]any); ok && len(rawSkills) > 0 {
+			skills = make(map[string]int, len(rawSkills))
+			for _, rawSkill := range rawSkills {
+				sr := jsval.Record(rawSkill)
+				sid := jsval.Text(sr["id"])
+				if sid == "" {
+					continue
+				}
+				lvl := 0
+				if v, ok := jsval.FiniteNumberOrNull(sr["level"]); ok {
+					lvl = int(v)
+				} else if v, ok := jsval.FiniteNumberOrNull(sr["specializeLevel"]); ok {
+					lvl = int(v)
+				}
+				skills[sid] = min(max(lvl, 0), 3)
+			}
+		}
 		res.Data = append(res.Data, operBoxOperator{
 			ID: id, Name: jsval.Text(r["name"]), Rarity: optPresentNum(r, "rarity"), Elite: optPresentNum(r, "elite"), Level: optPresentNum(r, "level"),
-			OwnTrue: hasOwn && ownRaw == true, OwnNotFalse: !(hasOwn && ownRaw == false),
+			OwnTrue: hasOwn && ownRaw == true, OwnNotFalse: !(hasOwn && ownRaw == false), Skills: skills,
 		})
 	}
 	for _, e := range doc.AllOpers {
@@ -351,6 +372,46 @@ func resolveOwnedFromMaps(op OperatorMastery, details map[string]operBoxOperator
 	return st, nil
 }
 
+func (s *DataService) loadSklandSkillLevels() map[string]map[string]int {
+	if s.skillMastery == nil {
+		return nil
+	}
+	return s.skillMastery.SkillMasteryLevels()
+}
+
+func resolveSkillLevels(opID string, details map[string]operBoxOperator, sklandLevels map[string]map[string]int) map[string]int {
+	if sklandLevels != nil {
+		if m := sklandLevels[opID]; len(m) > 0 {
+			return m
+		}
+	}
+	if d, ok := details[opID]; ok && len(d.Skills) > 0 {
+		return d.Skills
+	}
+	return nil
+}
+
+func buildSkillSummaries(skills []OperatorSkill, known map[string]int) []MasterySkillSummary {
+	out := make([]MasterySkillSummary, 0, len(skills))
+	for _, sk := range skills {
+		var cm *int
+		if known != nil {
+			if lvl, ok := known[sk.SkillID]; ok {
+				v := min(max(lvl, 0), 3)
+				cm = &v
+			}
+		}
+		out = append(out, MasterySkillSummary{
+			Index:          int(sk.Index),
+			SkillID:        sk.SkillID,
+			Name:           sk.Name,
+			IconID:         sk.IconID,
+			CurrentMastery: cm,
+		})
+	}
+	return out
+}
+
 func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateList, error) {
 	masteryData, err := s.LoadMasteryData()
 	if err != nil {
@@ -365,6 +426,7 @@ func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateLis
 		return MasteryCandidateList{}, err
 	}
 	battleChars := s.loadBattleData()
+	sklandLevels := s.loadSklandSkillLevels()
 	details, ownedIDs := make(map[string]operBoxOperator, len(operBox.Data)), map[string]bool{}
 	for _, o := range operBox.Data {
 		details[o.ID] = o
@@ -407,7 +469,8 @@ func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateLis
 		cand := MasteryCandidate{
 			ID: op.ID, Name: st.name, Rarity: st.rarity, Profession: op.Profession, ProfessionID: op.ProfessionID,
 			CurrentElite: st.elite, CurrentLevel: st.level, Owned: st.owned, OwnedStateKnown: st.ownedStateKnown,
-			SkillCount: len(op.Skills), Eligible: reason == nil, DisabledReason: reason,
+			SkillCount: len(op.Skills), Skills: buildSkillSummaries(op.Skills, resolveSkillLevels(op.ID, details, sklandLevels)),
+			Eligible: reason == nil, DisabledReason: reason,
 		}
 		if (search != "" && !strings.Contains(strings.ToLower(cand.Name), search) && !strings.Contains(strings.ToLower(cand.ID), search)) ||
 			(options.Rarity != nil && *options.Rarity != 0 && cand.Rarity != float64(*options.Rarity)) ||
@@ -491,11 +554,23 @@ func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetai
 		maaName = *rec.Name
 	}
 	declared := min(max(options.DeclaredLevel, 0), 3)
+	detailsByID := make(map[string]operBoxOperator, len(operBox.Data))
+	for _, o := range operBox.Data {
+		detailsByID[o.ID] = o
+	}
+	knownSkillLevels := resolveSkillLevels(operatorID, detailsByID, s.loadSklandSkillLevels())
 	skills := make([]MasterySkillDetail, 0, len(op.Skills))
 	for _, sk := range op.Skills {
 		levels := make([]MasteryLevelDetail, 0, len(sk.Mastery))
 		for _, lvl := range sk.Mastery {
 			levels = append(levels, MasteryLevelDetail{Level: lvl.Level, Materials: lvl.Materials, Unlock: lvl.Unlock, MaterialNodes: MaterialNodesForLevel(lvl, depot.Items, matDB)})
+		}
+		var cm *int
+		if knownSkillLevels != nil {
+			if lvl, ok := knownSkillLevels[sk.SkillID]; ok {
+				v := min(max(lvl, 0), 3)
+				cm = &v
+			}
 		}
 		var nextLvl *MasteryLevelDetail
 		nextNodes := []MasteryMaterialNode{}
@@ -507,7 +582,7 @@ func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetai
 			}
 		}
 		skills = append(skills, MasterySkillDetail{
-			Index: sk.Index, SkillID: sk.SkillID, Name: sk.Name, IconID: sk.IconID,
+			Index: sk.Index, SkillID: sk.SkillID, Name: sk.Name, IconID: sk.IconID, CurrentMastery: cm,
 			Mastery: sk.Mastery, Levels: levels, NextLevel: nextLvl, NextMaterialNodes: nextNodes,
 		})
 	}

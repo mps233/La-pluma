@@ -68,19 +68,28 @@ type MasteryDataFile struct {
 	Metadata  map[string]any
 }
 
+type MasterySkillSummary struct {
+	Index          int     `json:"index"`
+	SkillID        string  `json:"skillId"`
+	Name           string  `json:"name"`
+	IconID         *string `json:"iconId,omitempty"`
+	CurrentMastery *int    `json:"currentMastery"`
+}
+
 type MasteryCandidate struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Rarity          float64 `json:"rarity"`
-	Profession      string  `json:"profession"`
-	ProfessionID    string  `json:"professionId"`
-	CurrentElite    float64 `json:"currentElite"`
-	CurrentLevel    float64 `json:"currentLevel"`
-	Owned           bool    `json:"owned"`
-	OwnedStateKnown bool    `json:"ownedStateKnown"`
-	SkillCount      int     `json:"skillCount"`
-	Eligible        bool    `json:"eligible"`
-	DisabledReason  *string `json:"disabledReason"`
+	ID              string                `json:"id"`
+	Name            string                `json:"name"`
+	Rarity          float64               `json:"rarity"`
+	Profession      string                `json:"profession"`
+	ProfessionID    string                `json:"professionId"`
+	CurrentElite    float64               `json:"currentElite"`
+	CurrentLevel    float64               `json:"currentLevel"`
+	Owned           bool                  `json:"owned"`
+	OwnedStateKnown bool                  `json:"ownedStateKnown"`
+	SkillCount      int                   `json:"skillCount"`
+	Skills          []MasterySkillSummary `json:"skills,omitempty"`
+	Eligible        bool                  `json:"eligible"`
+	DisabledReason  *string               `json:"disabledReason"`
 }
 
 type MasteryMaterialNode struct {
@@ -105,6 +114,7 @@ type MasterySkillDetail struct {
 	SkillID           string                `json:"skillId"`
 	Name              string                `json:"name"`
 	IconID            *string               `json:"iconId"`
+	CurrentMastery    *int                  `json:"currentMastery,omitempty"`
 	Mastery           []MasteryLevel        `json:"mastery"`
 	Levels            []MasteryLevelDetail  `json:"levels"`
 	NextLevel         *MasteryLevelDetail   `json:"nextLevel"`

@@ -309,11 +309,11 @@ describe('MasteryTrainingWorkspace', () => {
       },
     })
     const view = renderWorkspace()
-    await waitFor(() => expect(view.container.textContent).toContain('专精 1/2 · 最高 M2'))
+    await waitFor(() => expect(view.container.textContent).toContain('已专 1/2'))
 
     const candidateButton = await findCandidateButton()
     await user.click(candidateButton)
-    await waitFor(() => expect(document.body.textContent).toContain('已专精 M2'))
+    await waitFor(() => expect(document.body.textContent).toContain('已专二 (M2)'))
   })
 
   it('renders the mastery picker and empty queue', async () => {
@@ -446,5 +446,45 @@ describe('MasteryTrainingWorkspace', () => {
 
     await user.click(autoCloseSwitch)
     await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoCloseGame: false }))
+  })
+
+  it('shows per-skill mastery indicators on operator cards and disables M3 skills in target modal', async () => {
+    const user = userEvent.setup({ delay: null })
+    mocks.getMasteryCatalog.mockResolvedValue({
+      success: true,
+      data: {
+        operators: [
+          {
+            ...candidate,
+            skills: [
+              { index: 1, skillId: 'skchr_test_1', name: '测试技能一', currentMastery: 0 },
+              { index: 2, skillId: 'skchr_test_2', name: '测试技能二', currentMastery: 3 },
+            ],
+          },
+        ],
+        total: 1,
+      },
+    })
+    mocks.getMasteryOperator.mockResolvedValue({
+      success: true,
+      data: {
+        ...detail,
+        skills: [
+          { ...detail.skills[0], currentMastery: 0 },
+          { ...detail.skills[1], currentMastery: 3 },
+        ],
+      },
+    })
+    renderWorkspace()
+
+    const card = await findCandidateButton()
+    expect(card.textContent).toContain('已专 1/2')
+    await user.click(card)
+
+    const targetDialog = await screen.findByRole('dialog', { name: '设置专精目标' })
+    expect(targetDialog.textContent).toContain('专三 · 已满')
+    expect(targetDialog.textContent).toContain('未专精')
+    const skill2Checkbox = within(targetDialog).getByRole('checkbox', { name: /技能 2/ }) as HTMLInputElement
+    expect(skill2Checkbox.disabled).toBe(true)
   })
 })

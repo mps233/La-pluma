@@ -600,6 +600,33 @@ func (p masteryTrainingProbe) TrainingState(ctx context.Context) (mastery.Traini
 	return mastery.TrainingState{TraineeID: s.TraineeID, TraineeName: s.TraineeName, RemainSecs: s.RemainSecs, SlotState: s.SlotState}, true
 }
 
+func (p masteryTrainingProbe) SkillMasteryLevels() map[string]map[string]int {
+	if p.service == nil {
+		return nil
+	}
+	snap, ok, err := p.service.Snapshot()
+	if err != nil || !ok || len(snap.Characters) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]int, len(snap.Characters))
+	for _, ch := range snap.Characters {
+		if ch.ID == "" || len(ch.Skills) == 0 {
+			continue
+		}
+		m := make(map[string]int, len(ch.Skills))
+		for _, sk := range ch.Skills {
+			if sk.ID == "" {
+				continue
+			}
+			m[sk.ID] = sk.Level
+		}
+		if len(m) > 0 {
+			out[ch.ID] = m
+		}
+	}
+	return out
+}
+
 func syncRecognitionFromSkland(recogSvc *recognition.Service, snap skland.Snapshot, logger *slog.Logger) {
 	if recogSvc == nil {
 		return
@@ -639,9 +666,9 @@ func syncRecognitionFromSkland(recogSvc *recognition.Service, snap skland.Snapsh
 	}
 }
 
-func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe mastery.TrainingProbe) *mastery.Service {
+func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe masteryTrainingProbe) *mastery.Service {
 	svc := mastery.NewService(mastery.ServiceOptions{
-		Paths: cfg.Paths, Logger: logger, Executor: execAdapter,
+		Paths: cfg.Paths, Logger: logger, Executor: execAdapter, SkillMastery: probe,
 		Versions: masteryVersionProvider{path: cfg.MAAExecutable()}, Logs: masteryLogReader{path: asstLogPath(cfg.Paths)},
 		ExternalExecution: masteryExternalExecution{execution: execMgr}, Notifier: masteryNotifier{notifications: notifSvc},
 		Training: probe, TickInterval: cfg.Tuning.MasteryTick,
