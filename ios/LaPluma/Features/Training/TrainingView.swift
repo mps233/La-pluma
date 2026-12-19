@@ -66,6 +66,7 @@ struct TrainingView: View {
     @State private var currentPlan: TrainingPlanResponse?
     @State private var isGeneratingPlan = false
     @State private var isApplyingPlan = false
+    @State private var planRequestToken = 0
     @State private var showPlanDetailSheet = false
     @State private var showEliteCatalogSheet = false
 
@@ -137,6 +138,9 @@ struct TrainingView: View {
         .onChange(of: masteryStatusFilter) { _, _ in
             masteryVisibleCount = 18
             Task { await loadMasteryCatalog() }
+        }
+        .onChange(of: planMode) { _, _ in
+            Task { await refreshPlanSilently() }
         }
         .sheet(isPresented: $showEliteCatalogSheet) {
             eliteCatalogSheet
@@ -448,7 +452,7 @@ struct TrainingView: View {
                     }
                 }
 
-                // Inline Recommended Plan Preview
+                // Inline Recommended Plan Preview (auto-calculated)
                 if let plan = currentPlan {
                     Divider()
                     VStack(alignment: .leading, spacing: 9) {
@@ -458,14 +462,20 @@ struct TrainingView: View {
                             }
                             return currentTarget?.displayName ?? "当前目标"
                         }()
-                        HStack {
+                        HStack(spacing: 8) {
                             Text("今日推荐 · \(planFocusName)")
                                 .font(.caption.weight(.bold))
                                 .lineLimit(1)
                             Spacer()
-                            Text("约 \(plan.totalSanity ?? 0) 理智")
+                            Text(isGeneratingPlan ? "更新中…" : "约 \(plan.totalSanity ?? 0) 理智")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                            Button("材料详情") {
+                                showPlanDetailSheet = true
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .buttonStyle(.plain)
                         }
 
                         if openStages.isEmpty {
@@ -481,35 +491,18 @@ struct TrainingView: View {
                                     .background(Color.accentColor.opacity(0.14), in: Capsule())
                             }
                         }
-
-                        HStack(spacing: 8) {
-                            Button {
-                                hapticTrigger.toggle()
-                                Task { await applyCurrentPlan() }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    if isApplyingPlan { ProgressView().tint(.white).scaleEffect(0.7) }
-                                    Label(isApplyingPlan ? "应用中" : "加入今日流程", systemImage: "checkmark")
-                                        .font(.system(size: 12, weight: .semibold))
-                                }
-                                .frame(height: 28)
-                                .padding(.horizontal, 10)
-                            }
-                            .buttonStyle(.glassProminent)
-                            .tint(.green)
-                            .disabled(isApplyingPlan || openStages.isEmpty)
-
-                            Button {
-                                showPlanDetailSheet = true
-                            } label: {
-                                Text("材料与完整详情")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .frame(height: 28)
-                                    .padding(.horizontal, 10)
-                            }
-                            .buttonStyle(.glass)
-                        }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                } else if isGeneratingPlan && !trainingQueue.isEmpty {
+                    Divider()
+                    HStack(spacing: 8) {
+                        ProgressView().scaleEffect(0.75)
+                        Text("正在计算今日推荐关卡…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
                 }
@@ -561,7 +554,7 @@ struct TrainingView: View {
 
                 Divider()
 
-                // Plan Mode + Generate Plan Footer
+                // Plan Mode + Apply to Today Flow Footer
                 HStack(spacing: 8) {
                     Menu {
                         ForEach(PlanModeOption.allCases) { opt in
@@ -591,20 +584,20 @@ struct TrainingView: View {
 
                     Button {
                         hapticTrigger.toggle()
-                        Task { await generatePlan() }
+                        Task { await applyCurrentPlan() }
                     } label: {
                         HStack(spacing: 5) {
-                            if isGeneratingPlan { ProgressView().tint(.white).scaleEffect(0.75) }
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text(isGeneratingPlan ? "生成中" : "生成计划")
+                            if isApplyingPlan { ProgressView().tint(.white).scaleEffect(0.75) }
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12.5, weight: .bold))
+                            Text(isApplyingPlan ? "应用中" : "加入今日流程")
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .padding(.horizontal, 14)
                         .frame(height: 32)
                     }
                     .buttonStyle(.glassProminent)
-                    .disabled(isGeneratingPlan || trainingQueue.isEmpty)
+                    .disabled(isApplyingPlan || isGeneratingPlan || trainingQueue.isEmpty || openStages.isEmpty)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
@@ -1548,6 +1541,7 @@ struct TrainingView: View {
         if let qRes = try? await appState.client.fetchTrainingQueueFull() {
             trainingQueue = qRes.queue
             if let s = qRes.settings { trainingSettings = s }
+            await refreshPlanSilently()
         }
     }
 
@@ -1616,6 +1610,7 @@ struct TrainingView: View {
         trainingQueue.insert(moved, at: to)
         do {
             try await appState.client.reorderTrainingQueue(operatorIds: trainingQueue.map(\.operatorId))
+            await refreshPlanSilently()
         } catch {
             trainingQueue = backup
             appState.showToast("排序失败：\(error.localizedDescription)", isError: true)
@@ -1633,23 +1628,39 @@ struct TrainingView: View {
         }
     }
 
-    private func generatePlan() async {
-        guard !isGeneratingPlan else { return }
+    private func refreshPlanSilently() async {
+        planRequestToken += 1
+        let token = planRequestToken
+        guard !trainingQueue.isEmpty else {
+            currentPlan = nil
+            isGeneratingPlan = false
+            return
+        }
         isGeneratingPlan = true
-        defer { isGeneratingPlan = false }
-        do {
-            currentPlan = try await appState.client.generateTrainingPlan(mode: planMode.rawValue)
-            appState.showToast("刷图计划已生成")
-        } catch {
-            appState.showToast("生成计划失败：\(error.localizedDescription)", isError: true)
+        defer {
+            if token == planRequestToken {
+                isGeneratingPlan = false
+            }
+        }
+        if let plan = try? await appState.client.generateTrainingPlan(mode: planMode.rawValue),
+           token == planRequestToken {
+            currentPlan = plan
         }
     }
 
     private func applyCurrentPlan() async {
-        guard let plan = currentPlan, !isApplyingPlan else { return }
+        guard !trainingQueue.isEmpty, !isApplyingPlan else { return }
         isApplyingPlan = true
         defer { isApplyingPlan = false }
         do {
+            let plan: TrainingPlanResponse
+            if let existing = currentPlan {
+                plan = existing
+            } else {
+                let fetched = try await appState.client.generateTrainingPlan(mode: planMode.rawValue)
+                currentPlan = fetched
+                plan = fetched
+            }
             let res = try await appState.client.applyTrainingPlan(plan)
             let count = res.stageCount ?? res.totalStages ?? 0
             appState.showToast(count > 0 ? "已将 \(count) 个推荐关卡加入今日流程" : "已将推荐关卡加入今日流程")

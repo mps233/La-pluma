@@ -554,4 +554,37 @@ describe('OperatorTraining async interactions', () => {
       'warning',
     )
   })
+
+  it('auto-computes today plan on load and scope switch without a manual generate button', async () => {
+    const user = userEvent.setup()
+    mocks.getTrainingQueue.mockResolvedValue({
+      success: true,
+      data: { queue: [queueItem('char_current', '阿米娅')], settings },
+    })
+    mocks.generateTrainingPlan.mockResolvedValue({
+      success: true,
+      data: {
+        totalSanity: 120,
+        stages: [{ stage: '1-7', totalTimes: 10, isOpen: true, materials: [{ name: '固源岩', count: 10 }] }],
+        openStages: [{ stage: '1-7', totalTimes: 10, isOpen: true, materials: [{ name: '固源岩', count: 10 }] }],
+      },
+    })
+    mocks.applyTrainingPlan.mockResolvedValue({ success: true, data: { stageCount: 1 } })
+
+    await renderComponent()
+
+    await waitFor(() => expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'current' }))
+    expect(document.body.textContent).toContain('1-7 ×10')
+    expect(document.body.textContent).not.toContain('生成计划')
+
+    const planModeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="计划范围"]')
+    await user.selectOptions(planModeSelect!, 'all')
+    await waitFor(() => expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'all' }))
+
+    const applyButton = Array.from(container.querySelectorAll('button'))
+      .find(btn => btn.textContent?.includes('加入今日流程')) as HTMLButtonElement | undefined
+    expect(applyButton).toBeDefined()
+    await user.click(applyButton!)
+    await waitFor(() => expect(mocks.applyTrainingPlan).toHaveBeenCalledOnce())
+  })
 })
