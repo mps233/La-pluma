@@ -616,93 +616,107 @@ struct FullscreenPreviewView: View {
     @State private var navHaptic = false
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { geo in
+            let fullW = geo.size.width
+            let fullH = geo.size.height
+            let videoAspect: CGFloat = (session.videoWidth > 0 && session.videoHeight > 0)
+                ? CGFloat(session.videoWidth) / CGFloat(session.videoHeight)
+                : (16.0 / 9.0)
+            let fittedVideoW = min(fullW, fullH * videoAspect)
+            let sideMarginW = max(0, (fullW - fittedVideoW) / 2)
+            let dockW: CGFloat = 48
+            let trailingPad: CGFloat = sideMarginW >= dockW + 8
+                ? max(8, (sideMarginW - dockW) / 2)
+                : 10
 
-            // True edge-to-edge full-bleed video canvas (no safe-area gap, no corner radius)
             ZStack {
-                #if canImport(WebRTC)
-                if session.remoteVideoTrack != nil {
-                    MetalVideoCanvas(session: session)
-                        .opacity(session.state == .connected ? 1 : 0.01)
-                }
-                #endif
+                Color.black
 
-                if session.state != .connected {
-                    VStack(spacing: 10) {
-                        if session.state.isBusy {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 24))
-                                .foregroundStyle(.orange)
+                // True edge-to-edge full-bleed video canvas (no safe-area gap, no corner radius)
+                ZStack {
+                    #if canImport(WebRTC)
+                    if session.remoteVideoTrack != nil {
+                        MetalVideoCanvas(session: session)
+                            .opacity(session.state == .connected ? 1 : 0.01)
+                    }
+                    #endif
+
+                    if session.state != .connected {
+                        VStack(spacing: 10) {
+                            if session.state.isBusy {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 24))
+                                    .foregroundStyle(.orange)
+                            }
+                            Text(session.errorMessage ?? (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.85))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            if !session.state.isBusy {
+                                Button("重新连接") {
+                                    Task { await session.start(using: appState.client) }
+                                }
+                                .buttonStyle(.glassProminent)
+                            }
                         }
-                        Text(session.errorMessage ?? (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.85))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                        if !session.state.isBusy {
-                            Button("重新连接") {
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .overlay(alignment: .trailing) {
+                // Grouped Liquid Glass dock centered cleanly in the right black margin
+                GlassEffectContainer(spacing: 12) {
+                    VStack(spacing: 12) {
+                        VStack(spacing: 2) {
+                            dockNavButton(.back) {
+                                session.sendNavKey(4, client: appState.client) { msg in
+                                    appState.showToast(msg, isError: true)
+                                }
+                            }
+                            Rectangle()
+                                .fill(Color.white.opacity(0.14))
+                                .frame(width: 18, height: 0.65)
+                            dockNavButton(.home) {
+                                session.sendNavKey(3, client: appState.client) { msg in
+                                    appState.showToast(msg, isError: true)
+                                }
+                            }
+                            Rectangle()
+                                .fill(Color.white.opacity(0.14))
+                                .frame(width: 18, height: 0.65)
+                            dockNavButton(.recents) {
+                                session.sendNavKey(187, client: appState.client) { msg in
+                                    appState.showToast(msg, isError: true)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+
+                        VStack(spacing: 4) {
+                            dockSymbolButton("arrow.clockwise") {
                                 Task { await session.start(using: appState.client) }
                             }
-                            .buttonStyle(.glassProminent)
+                            Rectangle()
+                                .fill(Color.white.opacity(0.14))
+                                .frame(width: 18, height: 0.65)
+                            dockSymbolButton("arrow.down.right.and.arrow.up.left") {
+                                isPresented = false
+                            }
                         }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                        .glassEffect(.regular.interactive(), in: Capsule())
                     }
                 }
+                .padding(.trailing, trailingPad)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
         }
-        .overlay(alignment: .trailing) {
-            // Native iOS 26/27 grouped Liquid Glass dock floating on trailing edge
-            GlassEffectContainer(spacing: 12) {
-                VStack(spacing: 12) {
-                    VStack(spacing: 2) {
-                        dockNavButton(.back) {
-                            session.sendNavKey(4, client: appState.client) { msg in
-                                appState.showToast(msg, isError: true)
-                            }
-                        }
-                        Rectangle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 18, height: 0.65)
-                        dockNavButton(.home) {
-                            session.sendNavKey(3, client: appState.client) { msg in
-                                appState.showToast(msg, isError: true)
-                            }
-                        }
-                        Rectangle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 18, height: 0.65)
-                        dockNavButton(.recents) {
-                            session.sendNavKey(187, client: appState.client) { msg in
-                                appState.showToast(msg, isError: true)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 6)
-                    .glassEffect(.regular.interactive(), in: Capsule())
-
-                    VStack(spacing: 4) {
-                        dockSymbolButton("arrow.clockwise") {
-                            Task { await session.start(using: appState.client) }
-                        }
-                        Rectangle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 18, height: 0.65)
-                        dockSymbolButton("arrow.down.right.and.arrow.up.left") {
-                            isPresented = false
-                        }
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 6)
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                }
-            }
-            .padding(.trailing, 12)
-        }
+        .ignoresSafeArea()
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
