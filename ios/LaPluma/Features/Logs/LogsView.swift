@@ -19,10 +19,15 @@ struct LogsView: View {
     @State private var logFiles: [LogFileInfo] = []
     @State private var showFilesSheet = false
     @State private var isLoading = false
+    @State private var emptyPollCount = 0
 
     private var filteredEntries: [RealtimeLogEntry] {
         entries.filter { entry in
-            if let filterLevel, entry.level != filterLevel { return false }
+            if let filterLevel {
+                if entry.level != filterLevel { return false }
+            } else if contentMode == .summary && entry.level == .debug {
+                return false
+            }
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !q.isEmpty {
                 let text = contentMode == .raw ? entry.rawMessage : entry.message
@@ -215,8 +220,13 @@ struct LogsView: View {
     }
 
     private func pollMore() async {
-        let lastSeq = entries.compactMap(\.sequence).max() ?? 0
-        if let fresh = try? await appState.client.fetchRecentLogs(lines: 120, afterSequence: lastSeq), !fresh.isEmpty {
+        let shouldResetSeq = emptyPollCount >= 20
+        let lastSeq = shouldResetSeq ? 0 : (entries.compactMap(\.sequence).max() ?? 0)
+        guard let fresh = try? await appState.client.fetchRecentLogs(lines: 120, afterSequence: lastSeq) else {
+            return
+        }
+        if !fresh.isEmpty {
+            emptyPollCount = 0
             if lastSeq > 0 {
                 let existing = Set(entries.map(\.id))
                 entries.append(contentsOf: fresh.filter { !existing.contains($0.id) })
@@ -224,6 +234,10 @@ struct LogsView: View {
             } else {
                 entries = fresh
             }
+        } else if lastSeq > 0 {
+            emptyPollCount += 1
+        } else {
+            emptyPollCount = 0
         }
     }
 }
@@ -234,11 +248,19 @@ private struct HistoryLogFilesSheet: View {
     let files: [LogFileInfo]
     @State private var selectedContent: String?
     @State private var selectedTitle: String?
+    @State private var isReadingFile = false
+    @State private var readError: String?
 
     var body: some View {
         NavigationStack {
             Group {
-                if let content = selectedContent {
+                if isReadingFile {
+                    VStack {
+                        ProgressView("读取日志文件…")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { LaPlumaBackdrop() }
+                } else if let content = selectedContent {
                     ScrollView {
                         Text(content)
                             .font(.system(size: 11, design: .monospaced))
@@ -247,7 +269,7 @@ private struct HistoryLogFilesSheet: View {
                             .padding(14)
                     }
                     .scrollEdgeEffectStyle(.soft, for: .all)
-        .background { LaPlumaBackdrop() }
+                    .background { LaPlumaBackdrop() }
                     .navigationTitle(selectedTitle ?? "日志内容")
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button("返回列表") { selectedContent = nil } }
@@ -255,12 +277,26 @@ private struct HistoryLogFilesSheet: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 10) {
+                            if let readError {
+                                LaPlumaCard(cornerRadius: 14, padding: 12) {
+                                    Text("读取失败：\(readError)")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
                             ForEach(files) { file in
                                 Button {
                                     Task {
-                                        if let res = try? await appState.client.readLogFile(path: file.path) {
+                                        isReadingFile = true
+                                        readError = nil
+                                        defer { isReadingFile = false }
+                                        do {
+                                            let res = try await appState.client.readLogFile(path: file.path)
                                             selectedTitle = file.name
                                             selectedContent = res.content
+                                        } catch {
+                                            readError = error.localizedDescription
                                         }
                                     }
                                 } label: {
@@ -268,7 +304,14 @@ private struct HistoryLogFilesSheet: View {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(file.name).font(.subheadline.weight(.semibold))
-                                                if let mod = file.modified { Text(mod).font(.caption).foregroundStyle(.secondary) }
+                                                HStack(spacing: 8) {
+                                                    if let mod = file.modified { Text(mod).font(.caption).foregroundStyle(.secondary) }
+                                                    if let size = file.size, size > 0 {
+                                                        Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+                                                            .font(.caption2.monospacedDigit())
+                                                            .foregroundStyle(.secondary)
+                                                    }
+                                                }
                                             }
                                             Spacer()
                                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -281,7 +324,7 @@ private struct HistoryLogFilesSheet: View {
                         .padding(16)
                     }
                     .scrollEdgeEffectStyle(.soft, for: .all)
-        .background { LaPlumaBackdrop() }
+                    .background { LaPlumaBackdrop() }
                     .navigationTitle("历史日志文件")
                 }
             }

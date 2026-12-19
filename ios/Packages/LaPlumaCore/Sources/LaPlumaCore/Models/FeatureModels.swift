@@ -5,6 +5,7 @@ import Foundation
 public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var commandId: String?
+    public var taskType: String?
     public var name: String?
     public var enabled: Bool
     public var params: [String: JSONValue]
@@ -92,25 +93,28 @@ public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
     public init(
         id: String,
         commandId: String? = nil,
+        taskType: String? = nil,
         name: String? = nil,
         enabled: Bool = true,
         params: [String: JSONValue] = [:]
     ) {
         self.id = id
         self.commandId = commandId
+        self.taskType = taskType
         self.name = name
         self.enabled = enabled
         self.params = params
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, commandId, name, enabled, params
+        case id, commandId, taskType, name, enabled, params
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
         self.commandId = try? c.decode(String.self, forKey: .commandId)
+        self.taskType = try? c.decode(String.self, forKey: .taskType)
         self.name = try? c.decode(String.self, forKey: .name)
         self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? true
         self.params = (try? c.decode([String: JSONValue].self, forKey: .params)) ?? [:]
@@ -518,6 +522,32 @@ public struct TrainingMaterialNode: Codable, Sendable, Equatable, Identifiable {
     public let have: Int?
     public let needed: Int?
     public let stillNeeded: Int?
+
+    public var resolvedIconID: String? {
+        if let iconId, !iconId.isEmpty { return iconId }
+        return id.isEmpty ? nil : id
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, iconId, count, have, needed, stillNeeded
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        if let s = try? c.decode(String.self, forKey: .iconId), !s.isEmpty {
+            self.iconId = s
+        } else if let n = try? c.decode(Int.self, forKey: .iconId) {
+            self.iconId = String(n)
+        } else {
+            self.iconId = nil
+        }
+        self.count = (try? c.decode(Double.self, forKey: .count)).map { Int($0.rounded()) }
+        self.have = (try? c.decode(Double.self, forKey: .have)).map { Int($0.rounded()) }
+        self.needed = (try? c.decode(Double.self, forKey: .needed)).map { Int($0.rounded()) }
+        self.stillNeeded = (try? c.decode(Double.self, forKey: .stillNeeded)).map { Int($0.rounded()) }
+    }
 }
 
 public struct TrainingOperatorMeta: Codable, Sendable, Equatable {
@@ -556,6 +586,31 @@ public struct DropStatTotal: Codable, Sendable, Equatable {
 public struct DropStatItemEntry: Codable, Sendable, Equatable {
     public let count: Int
     public let iconId: String?
+
+    private enum CodingKeys: String, CodingKey { case count, iconId }
+
+    public init(count: Int, iconId: String? = nil) {
+        self.count = count
+        self.iconId = iconId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let n = try? c.decode(Int.self, forKey: .count) {
+            self.count = n
+        } else if let d = try? c.decode(Double.self, forKey: .count) {
+            self.count = Int(d.rounded())
+        } else {
+            self.count = 0
+        }
+        if let s = try? c.decode(String.self, forKey: .iconId), !s.isEmpty {
+            self.iconId = s
+        } else if let n = try? c.decode(Int.self, forKey: .iconId) {
+            self.iconId = String(n)
+        } else {
+            self.iconId = nil
+        }
+    }
 }
 
 public struct DropStatStageEntry: Codable, Sendable, Equatable {
@@ -812,17 +867,44 @@ public struct MasteryMaterialNode: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct MasteryLevelDetail: Codable, Sendable, Equatable {
+    public let level: Int
+    public let materialNodes: [MasteryMaterialNode]
+
+    private enum CodingKeys: String, CodingKey { case level, materialNodes }
+
+    public init(level: Int, materialNodes: [MasteryMaterialNode] = []) {
+        self.level = level
+        self.materialNodes = materialNodes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.level = Int((try? c.decode(Double.self, forKey: .level)) ?? 1)
+        self.materialNodes = (try? c.decode([MasteryMaterialNode].self, forKey: .materialNodes)) ?? []
+    }
+}
+
 public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
     public let index: Int
     public let skillId: String
     public let name: String
     public let iconId: String?
+    public let levels: [MasteryLevelDetail]
     public let nextMaterialNodes: [MasteryMaterialNode]
 
     public var id: String { "\(index)-\(skillId)" }
 
+    public func materialNodes(forDeclaredLevel declaredLevel: Int) -> [MasteryMaterialNode] {
+        let targetNext = min(3, max(1, declaredLevel + 1))
+        if let match = levels.first(where: { $0.level == targetNext }), !match.materialNodes.isEmpty {
+            return match.materialNodes
+        }
+        return nextMaterialNodes
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case index, skillId, name, iconId, nextMaterialNodes
+        case index, skillId, name, iconId, levels, nextMaterialNodes
     }
 
     public init(from decoder: Decoder) throws {
@@ -831,6 +913,7 @@ public struct MasterySkillDetail: Codable, Sendable, Equatable, Identifiable {
         self.skillId = (try? c.decode(String.self, forKey: .skillId)) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? "技能 \(self.index)"
         self.iconId = try? c.decode(String.self, forKey: .iconId)
+        self.levels = (try? c.decode([MasteryLevelDetail].self, forKey: .levels)) ?? []
         self.nextMaterialNodes = (try? c.decode([MasteryMaterialNode].self, forKey: .nextMaterialNodes)) ?? []
     }
 }
@@ -990,26 +1073,89 @@ public struct TrainingOperatorsListResponse: Decodable, Sendable {
     }
 }
 
+public struct TrainingPlanStageMaterial: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let count: Int
+
+    private enum CodingKeys: String, CodingKey { case id, name, count }
+
+    public init(id: String, name: String, count: Int) {
+        self.id = id
+        self.name = name
+        self.count = count
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.count = Int(((try? c.decode(Double.self, forKey: .count)) ?? 0).rounded())
+    }
+}
+
 public struct TrainingPlanStage: Codable, Sendable, Equatable, Identifiable {
     public let stage: String
     public let stageName: String?
     public let totalTimes: Int?
+    public let times: Int?
+    public let sanity: Int?
     public let sanityPerRun: Int?
     public let isOpen: Bool?
+    public let openReason: String?
+    public let materials: [TrainingPlanStageMaterial]
 
     public var id: String { stage }
+    public var resolvedTimes: Int { times ?? totalTimes ?? 0 }
+    public var resolvedSanity: Int { sanity ?? (sanityPerRun.map { $0 * max(1, resolvedTimes) }) ?? 0 }
+
+    private struct StageOpenObj: Decodable {
+        let isOpen: Bool?
+        let reason: String?
+        let stageName: String?
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case stage, stageName, totalTimes, times, sanity, sanityPerRun, isOpen, openReason, materials
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.stage = (try? c.decode(String.self, forKey: .stage)) ?? ""
+        self.totalTimes = (try? c.decode(Double.self, forKey: .totalTimes)).map { Int($0.rounded()) }
+        self.times = (try? c.decode(Double.self, forKey: .times)).map { Int($0.rounded()) }
+        self.sanity = (try? c.decode(Double.self, forKey: .sanity)).map { Int($0.rounded()) }
+        self.sanityPerRun = (try? c.decode(Double.self, forKey: .sanityPerRun)).map { Int($0.rounded()) }
+        self.materials = (try? c.decode([TrainingPlanStageMaterial].self, forKey: .materials)) ?? []
+
+        var parsedName = try? c.decode(String.self, forKey: .stageName)
+        var parsedReason = try? c.decode(String.self, forKey: .openReason)
+        if let openBool = try? c.decode(Bool.self, forKey: .isOpen) {
+            self.isOpen = openBool
+        } else if let openObj = try? c.decode(StageOpenObj.self, forKey: .isOpen) {
+            self.isOpen = openObj.isOpen
+            if parsedName == nil || parsedName?.isEmpty == true { parsedName = openObj.stageName }
+            if parsedReason == nil { parsedReason = openObj.reason }
+        } else {
+            self.isOpen = nil
+        }
+        self.stageName = parsedName
+        self.openReason = parsedReason
+    }
 }
 
 public struct TrainingPlanSummary: Codable, Sendable, Equatable {
     public let totalStages: Int?
     public let totalTimes: Int?
     public let totalSanity: Int?
+    public let backlogCount: Int?
     public let openStageCount: Int?
     public let closedStageCount: Int?
 }
 
 public struct TrainingPlanResponse: Codable, Sendable, Equatable {
     public let mode: String?
+    public let operators: [JSONValue]?
     public let stages: [TrainingPlanStage]?
     public let openStages: [TrainingPlanStage]?
     public let closedStages: [TrainingPlanStage]?
@@ -1017,6 +1163,29 @@ public struct TrainingPlanResponse: Codable, Sendable, Equatable {
     public let estimatedTime: String?
     public let warnings: [String]?
     public let summary: TrainingPlanSummary?
+
+    private enum CodingKeys: String, CodingKey {
+        case mode, operators, stages, openStages, closedStages, totalSanity, estimatedTime, warnings, summary
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.mode = try? c.decode(String.self, forKey: .mode)
+        self.operators = try? c.decode([JSONValue].self, forKey: .operators)
+        self.stages = try? c.decode([TrainingPlanStage].self, forKey: .stages)
+        self.openStages = try? c.decode([TrainingPlanStage].self, forKey: .openStages)
+        self.closedStages = try? c.decode([TrainingPlanStage].self, forKey: .closedStages)
+        self.totalSanity = (try? c.decode(Double.self, forKey: .totalSanity)).map { Int($0.rounded()) }
+        if let s = try? c.decode(String.self, forKey: .estimatedTime) {
+            self.estimatedTime = s
+        } else if let mins = try? c.decode(Int.self, forKey: .estimatedTime), mins > 0 {
+            self.estimatedTime = mins >= 60 ? "约 \(mins / 60) 小时 \(mins % 60) 分钟" : "约 \(mins) 分钟"
+        } else {
+            self.estimatedTime = nil
+        }
+        self.warnings = try? c.decode([String].self, forKey: .warnings)
+        self.summary = try? c.decode(TrainingPlanSummary.self, forKey: .summary)
+    }
 }
 
 public struct ApplyTrainingPlanResponse: Codable, Sendable, Equatable {
@@ -1131,6 +1300,15 @@ extension JSONValue {
     public var stringArrayValue: [String]? {
         if case .array(let arr) = self {
             return arr.compactMap(\.stringValue)
+        }
+        return nil
+    }
+
+    /// Reads either a comma/newline-separated string or a JSON string array as a comma-joined string.
+    public var commaJoinedString: String? {
+        if case .string(let s) = self { return s }
+        if case .array(let arr) = self {
+            return arr.compactMap(\.stringValue).joined(separator: ",")
         }
         return nil
     }

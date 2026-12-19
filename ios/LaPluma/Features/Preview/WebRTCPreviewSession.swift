@@ -212,7 +212,7 @@ final class WebRTCPreviewSession: NSObject {
         #endif
     }
 
-    func sendNavKey(_ keycode: Int) {
+    func sendNavKey(_ keycode: Int, client fallbackClient: LaPlumaClient? = nil, onError: ((String) -> Void)? = nil) {
         if wsOpened, webSocketTask != nil, state == .connected {
             let reqID = UUID().uuidString.prefix(8)
             sendJSON([
@@ -223,8 +223,17 @@ final class WebRTCPreviewSession: NSObject {
             ])
             return
         }
-        guard let client = activeClient else { return }
-        Task { try? await client.sendPreviewKeyEvent(keycode: keycode) }
+        guard let client = fallbackClient ?? activeClient else {
+            onError?("尚未连接到服务端")
+            return
+        }
+        Task {
+            do {
+                try await client.sendPreviewKeyEvent(keycode: keycode)
+            } catch {
+                onError?("按键发送失败：\(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Signaling Transport
@@ -404,6 +413,7 @@ final class WebRTCPreviewSession: NSObject {
                     "max_bitrate": quality.bitrate,
                     "bwe": true,
                     "audio": false,
+                    "stay_awake": true,
                     "snapshot_interval": 10,
                 ],
             ])

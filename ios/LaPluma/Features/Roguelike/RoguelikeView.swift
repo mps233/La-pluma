@@ -38,9 +38,12 @@ struct RoguelikeView: View {
         (5, "刷坍缩范式（萨米）"),
     ]
 
-    private let reclamationModes: [(Int, String)] = [
+    private let talesReclamationModes: [(Int, String)] = [
         (0, "沙洲：刷繁荣度"),
         (1, "沙洲：制作工具刷繁荣度"),
+    ]
+
+    private let relaunchReclamationModes: [(Int, String)] = [
         (16, "重启锚点：RA-1"),
         (32, "重启锚点：RA-15"),
         (48, "重启锚点：RA-4"),
@@ -58,6 +61,15 @@ struct RoguelikeView: View {
     @State private var stopWhenInvestmentFull = false
     @State private var stopAtMaxLevel = false
     @State private var useNonfriendSupport = false
+    // Reclamation-specific params
+    @State private var reclamationTheme = "Tales"
+    @State private var reclamationMode = 1
+    @State private var toolsToCraft = "荧光棒"
+    @State private var clearStore = false
+    @State private var incrementMode = 0
+    @State private var numCraftBatches = 16
+    @State private var configLoaded = false
+    @State private var saveTask: Task<Void, Never>?
     @State private var taskStatus: TaskStatusSnapshot?
     @State private var isLaunching = false
     @State private var hapticTrigger = false
@@ -66,8 +78,23 @@ struct RoguelikeView: View {
         mode == .roguelike ? roguelikeThemes : reclamationThemes
     }
 
+    private var activeSelectedTheme: String {
+        mode == .roguelike ? selectedTheme : reclamationTheme
+    }
+
+    private var activeModes: [(Int, String)] {
+        if mode == .roguelike { return roguelikeModes }
+        return reclamationTheme == "RelaunchAnchor" ? relaunchReclamationModes : talesReclamationModes
+    }
+
+    private var activeRunMode: Int {
+        mode == .roguelike ? runMode : reclamationMode
+    }
+
     private var isRoguelikeRunning: Bool {
-        (taskStatus?.isRunning == true) || appState.isFlowRunning
+        guard taskStatus?.isRunning == true else { return false }
+        let tt = taskStatus?.taskType?.lowercased() ?? ""
+        return tt == "roguelike" || tt == "reclamation" || taskStatus?.roguelikeProgress != nil
     }
 
     var body: some View {
@@ -79,17 +106,8 @@ struct RoguelikeView: View {
                     label: { $0.rawValue },
                     icon: { $0.icon }
                 )
-                .onChange(of: mode) { _, newMode in
-                    if newMode == .roguelike {
-                        if !roguelikeThemes.contains(where: { $0.id == selectedTheme }) { selectedTheme = "Sarkaz" }
-                        runMode = 0
-                    } else {
-                        if !reclamationThemes.contains(where: { $0.id == selectedTheme }) { selectedTheme = "Tales" }
-                        runMode = 1
-                    }
-                }
 
-                if let prog = taskStatus?.roguelikeProgress, taskStatus?.isRunning == true {
+                if let prog = taskStatus?.roguelikeProgress, isRoguelikeRunning {
                     liveProgressCard(prog)
                 }
 
@@ -102,9 +120,20 @@ struct RoguelikeView: View {
                 ) {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                         ForEach(activeThemes) { theme in
-                            let active = selectedTheme == theme.id
+                            let active = activeSelectedTheme == theme.id
                             Button(theme.label) {
-                                withAnimation(.spring(duration: 0.25)) { selectedTheme = theme.id }
+                                withAnimation(.spring(duration: 0.25)) {
+                                    if mode == .roguelike {
+                                        selectedTheme = theme.id
+                                    } else {
+                                        reclamationTheme = theme.id
+                                        let valid = theme.id == "RelaunchAnchor" ? relaunchReclamationModes : talesReclamationModes
+                                        if !valid.contains(where: { $0.0 == reclamationMode }) {
+                                            reclamationMode = valid.first?.0 ?? 0
+                                        }
+                                    }
+                                }
+                                scheduleSaveConfig()
                             }
                             .font(.system(size: 13, weight: .semibold))
                             .frame(maxWidth: .infinity)
@@ -133,10 +162,15 @@ struct RoguelikeView: View {
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.secondary)
                             VStack(spacing: 6) {
-                                ForEach(mode == .roguelike ? roguelikeModes : reclamationModes, id: \.0) { val, title in
-                                    let active = runMode == val
+                                ForEach(activeModes, id: \.0) { val, title in
+                                    let active = activeRunMode == val
                                     Button {
-                                        runMode = val
+                                        if mode == .roguelike {
+                                            runMode = val
+                                        } else {
+                                            reclamationMode = val
+                                        }
+                                        scheduleSaveConfig()
                                     } label: {
                                         HStack {
                                             Text(title)
@@ -177,6 +211,17 @@ struct RoguelikeView: View {
                             LaPlumaToggleRow(title: "投资满后自动停止", isOn: $stopWhenInvestmentFull)
                             LaPlumaToggleRow(title: "等级满后自动停止", isOn: $stopAtMaxLevel)
                             LaPlumaToggleRow(title: "允许非好友助战", isOn: $useNonfriendSupport)
+                        } else {
+                            if reclamationTheme == "Tales" && reclamationMode == 1 {
+                                LaPlumaTextField(label: "制作工具名称", placeholder: "荧光棒", text: $toolsToCraft)
+                                LaPlumaPillStepper(title: "制作批次数量", value: $numCraftBatches, range: 1...64)
+                                Picker("增减方式", selection: $incrementMode) {
+                                    Text("点按").tag(0)
+                                    Text("长按").tag(1)
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            LaPlumaToggleRow(title: "清空商店", isOn: $clearStore)
                         }
                     }
                 }
@@ -261,8 +306,10 @@ struct RoguelikeView: View {
     }
 
     private func loadSavedConfig() async {
+        defer { configLoaded = true }
         guard let cfg = try? await appState.client.loadRoguelikeConfig() else { return }
         if let savedTheme = cfg.taskInputs?["roguelike"], !savedTheme.isEmpty { selectedTheme = savedTheme }
+        if let savedRecTheme = cfg.taskInputs?["reclamation"], !savedRecTheme.isEmpty { reclamationTheme = savedRecTheme }
         if let adv = cfg.advancedParams?["roguelike"] {
             if let m = adv["mode"]?.intValue { runMode = m }
             if let sq = adv["squad"]?.stringValue { squad = sq }
@@ -275,15 +322,69 @@ struct RoguelikeView: View {
             if let sMax = adv["stopAtMaxLevel"]?.boolValue { stopAtMaxLevel = sMax }
             if let nf = adv["useNonfriendSupport"]?.boolValue { useNonfriendSupport = nf }
         }
+        if let recAdv = cfg.advancedParams?["reclamation"] {
+            if let m = recAdv["mode"]?.intValue { reclamationMode = m }
+            if let t = recAdv["toolsToCraft"]?.stringValue, !t.isEmpty { toolsToCraft = t }
+            if let cs = recAdv["clearStore"]?.boolValue { clearStore = cs }
+            if let inc = recAdv["incrementMode"]?.intValue { incrementMode = inc }
+            if let batches = recAdv["numCraftBatches"]?.intValue, batches > 0 { numCraftBatches = batches }
+        }
+        let validRec = reclamationTheme == "RelaunchAnchor" ? relaunchReclamationModes : talesReclamationModes
+        if !validRec.contains(where: { $0.0 == reclamationMode }) {
+            reclamationMode = validRec.first?.0 ?? 0
+        }
+    }
+
+    private func buildSavedConfigPayload() -> RoguelikeUserConfigPayload {
+        RoguelikeUserConfigPayload(
+            taskInputs: [
+                "roguelike": selectedTheme,
+                "reclamation": reclamationTheme,
+            ],
+            advancedParams: [
+                "roguelike": [
+                    "mode": .number(Double(runMode)),
+                    "squad": .string(squad),
+                    "roles": .string(roles),
+                    "coreChar": .string(coreChar),
+                    "difficulty": .string(difficulty),
+                    "startCount": .string(startCount),
+                    "investmentEnabled": .bool(investmentEnabled),
+                    "stopWhenInvestmentFull": .bool(stopWhenInvestmentFull),
+                    "stopAtMaxLevel": .bool(stopAtMaxLevel),
+                    "useNonfriendSupport": .bool(useNonfriendSupport),
+                ],
+                "reclamation": [
+                    "mode": .number(Double(reclamationMode)),
+                    "toolsToCraft": .string(toolsToCraft),
+                    "clearStore": .bool(clearStore),
+                    "incrementMode": .number(Double(incrementMode)),
+                    "numCraftBatches": .number(Double(numCraftBatches)),
+                ],
+            ]
+        )
+    }
+
+    private func scheduleSaveConfig() {
+        guard configLoaded else { return }
+        let payload = buildSavedConfigPayload()
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            try? await appState.client.saveRoguelikeConfig(payload)
+        }
     }
 
     private func startRoguelike() async {
         isLaunching = true
         defer { isLaunching = false }
 
+        try? await appState.client.saveRoguelikeConfig(buildSavedConfigPayload())
+
         var params: [String: JSONValue] = [
-            "theme": .string(selectedTheme),
-            "mode": .number(Double(runMode)),
+            "theme": .string(activeSelectedTheme),
+            "mode": .number(Double(activeRunMode)),
         ]
         if mode == .roguelike {
             params["roles"] = .string(roles.isEmpty ? "稳扎稳打" : roles)
@@ -295,13 +396,21 @@ struct RoguelikeView: View {
             params["stop_when_investment_full"] = .bool(stopWhenInvestmentFull)
             params["stop_at_max_level"] = .bool(stopAtMaxLevel)
             params["use_nonfriend_support"] = .bool(useNonfriendSupport)
+        } else {
+            params["clear_store"] = .bool(clearStore)
+            if reclamationTheme == "Tales" && reclamationMode == 1 {
+                let tool = toolsToCraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tool.isEmpty { params["tools_to_craft"] = .string(tool) }
+                params["increment_mode"] = .number(Double(incrementMode))
+                params["num_craft_batches"] = .number(Double(numCraftBatches))
+            }
         }
 
         let cmd = mode == .roguelike ? "roguelike" : "reclamation"
         let typeName = mode == .roguelike ? "Roguelike" : "Reclamation"
         do {
             try await appState.client.runRoguelikeTask(command: cmd, name: mode.rawValue, type: typeName, params: params)
-            appState.showToast("已启动\(mode.rawValue)（\(selectedTheme)）")
+            appState.showToast("已启动\(mode.rawValue)（\(activeSelectedTheme)）")
             taskStatus = try? await appState.client.fetchTaskStatus()
             await appState.refreshDashboard()
         } catch {

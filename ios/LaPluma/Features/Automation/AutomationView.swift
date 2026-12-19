@@ -12,7 +12,7 @@ struct AutomationView: View {
     @State private var taskFlow: [AutomationTaskItem] = []
     @State private var editingTaskSheet: EditingTaskSheetID?
     @State private var scheduleEnabled = false
-    @State private var scheduleTimes: [String] = []
+    @State private var scheduleEntries: [AutomationScheduleEntry] = []
     @State private var notifications = NotificationSettingsModel()
 
     @State private var isLoading = false
@@ -1096,7 +1096,7 @@ struct AutomationView: View {
         )
 
         let fiammettaTargetsBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["fiammetta_targets"]?.stringValue ?? "") : "" },
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["fiammetta_targets"]?.commaJoinedString ?? "") : "" },
             set: {
                 guard taskFlow.indices.contains(index) else { return }
                 taskFlow[index].params["fiammetta_targets"] = .string($0)
@@ -1200,17 +1200,39 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func recruitParamsFormSections(index: Int) -> some View {
+        let preserveRobotBinding = Binding<Bool>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return true }
+                if let tags = taskFlow[index].params["preserve_tags"]?.stringArrayValue {
+                    return tags.contains("支援机械")
+                }
+                if let raw = taskFlow[index].params["preserve_tags"]?.stringValue {
+                    return raw.contains("支援机械")
+                }
+                return taskFlow[index].params["skip_robot"]?.boolValue ?? true
+            },
+            set: { enabled in
+                guard taskFlow.indices.contains(index) else { return }
+                var tags = taskFlow[index].params["preserve_tags"]?.stringArrayValue
+                    ?? (taskFlow[index].params["preserve_tags"]?.stringValue?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [])
+                tags.removeAll { $0 == "支援机械" || $0.isEmpty }
+                if enabled { tags.append("支援机械") }
+                taskFlow[index].params["preserve_tags"] = .array(tags.map { .string($0) })
+                taskFlow[index].params["skip_robot"] = .bool(enabled)
+                isDirty = true
+            }
+        )
         Section("公招设置") {
             Toggle("自动刷新 3 星词条", isOn: boolParamBinding(index: index, key: "refresh", default: true))
             Toggle("使用加急许可", isOn: boolParamBinding(index: index, key: "expedite", default: false))
-            Toggle("保留支援机械词条", isOn: boolParamBinding(index: index, key: "skip_robot", default: true))
+            Toggle("保留支援机械词条", isOn: preserveRobotBinding)
         }
     }
 
     @ViewBuilder
     private func mallParamsFormSections(index: Int) -> some View {
         let buyFirstBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["buy_first"]?.stringValue ?? "") : "" },
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["buy_first"]?.commaJoinedString ?? "") : "" },
             set: {
                 guard taskFlow.indices.contains(index) else { return }
                 taskFlow[index].params["buy_first"] = .string($0)
@@ -1218,7 +1240,7 @@ struct AutomationView: View {
             }
         )
         let blacklistBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["blacklist"]?.stringValue ?? "") : "" },
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["blacklist"]?.commaJoinedString ?? "") : "" },
             set: {
                 guard taskFlow.indices.contains(index) else { return }
                 taskFlow[index].params["blacklist"] = .string($0)
@@ -1265,7 +1287,18 @@ struct AutomationView: View {
     @ViewBuilder
     private func startupParamsFormSections(index: Int) -> some View {
         let clientTypeBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["clientType"]?.stringValue ?? "Official") : "Official" },
+            get: {
+                guard taskFlow.indices.contains(index),
+                      let raw = taskFlow[index].params["clientType"]?.stringValue,
+                      !raw.isEmpty
+                else { return "Official" }
+                switch raw {
+                case "YoStarEN": return "YostarEN"
+                case "YoStarJP": return "YostarJP"
+                case "YoStarKR": return "YostarKR"
+                default: return raw
+                }
+            },
             set: {
                 guard taskFlow.indices.contains(index) else { return }
                 taskFlow[index].params["clientType"] = .string($0)
@@ -1305,7 +1338,7 @@ struct AutomationView: View {
         Section("奖励领取") {
             Toggle("领取日常 / 周常任务奖励", isOn: boolParamBinding(index: index, key: "award", default: true))
             Toggle("领取邮件奖励", isOn: boolParamBinding(index: index, key: "mail", default: true))
-            Toggle("免费单抽 / 签到活动", isOn: boolParamBinding(index: index, key: "signinevent", default: true))
+            Toggle("免费单抽 / 签到活动", isOn: boolParamBinding(index: index, key: "signinevent", default: false))
         }
     }
 
@@ -1337,19 +1370,33 @@ struct AutomationView: View {
             .tint(Color.accentColor)
         } bodyContent: {
             VStack(alignment: .leading, spacing: 12) {
-                if scheduleTimes.isEmpty {
+                if scheduleEntries.isEmpty {
                     Text("尚未设置触发时间点")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(scheduleTimes, id: \.self) { time in
+                            ForEach(scheduleEntries) { entry in
                                 HStack(spacing: 6) {
-                                    Text(time)
-                                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                                     Button {
-                                        scheduleTimes.removeAll { $0 == time }
+                                        if let idx = scheduleEntries.firstIndex(where: { $0.time == entry.time }) {
+                                            scheduleEntries[idx].enabled.toggle()
+                                            isDirty = true
+                                        }
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Circle()
+                                                .fill(entry.enabled ? Color.accentColor : Color.secondary.opacity(0.4))
+                                                .frame(width: 6, height: 6)
+                                            Text(entry.time)
+                                                .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                                                .foregroundStyle(entry.enabled ? .primary : .secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    Button {
+                                        scheduleEntries.removeAll { $0.time == entry.time }
                                         isDirty = true
                                     } label: {
                                         Image(systemName: "xmark.circle.fill")
@@ -1362,6 +1409,7 @@ struct AutomationView: View {
                                 .padding(.vertical, 7)
                                 .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
                                 .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                                .opacity(entry.enabled ? 1 : 0.65)
                             }
                         }
                     }
@@ -1398,9 +1446,12 @@ struct AutomationView: View {
                         let df = DateFormatter()
                         df.dateFormat = "HH:mm"
                         let formatted = df.string(from: newScheduleDate)
-                        if !scheduleTimes.contains(formatted) {
-                            scheduleTimes.append(formatted)
-                            scheduleTimes.sort()
+                        if let idx = scheduleEntries.firstIndex(where: { $0.time == formatted }) {
+                            scheduleEntries[idx].enabled = true
+                            isDirty = true
+                        } else {
+                            scheduleEntries.append(AutomationScheduleEntry(time: formatted, enabled: true))
+                            scheduleEntries.sort { $0.time < $1.time }
                             isDirty = true
                         }
                         showAddTimeSheet = false
@@ -1422,10 +1473,24 @@ struct AutomationView: View {
         )
     }
 
+    private func defaultTaskType(for commandID: String) -> String {
+        switch commandID {
+        case "startup": return "StartUp"
+        case "fight": return "Fight"
+        case "infrast": return "Infrast"
+        case "recruit": return "Recruit"
+        case "mall": return "Mall"
+        case "award": return "Award"
+        case "closedown": return "CloseDown"
+        default: return commandID
+        }
+    }
+
     private func addTask(commandID: String) {
         let item = AutomationTaskItem(
             id: "\(commandID)-\(Int(Date().timeIntervalSince1970))",
             commandId: commandID,
+            taskType: defaultTaskType(for: commandID),
             name: AutomationTaskItem.defaultName(for: commandID),
             enabled: true,
             params: [:]
@@ -1469,7 +1534,7 @@ struct AutomationView: View {
         if let a {
             taskFlow = a.taskFlow
             scheduleEnabled = a.schedule?.enabled == true
-            scheduleTimes = a.schedule?.normalizedEntries.filter(\.enabled).map(\.time) ?? []
+            scheduleEntries = a.schedule?.normalizedEntries ?? []
             isDirty = false
         }
         if let n {
@@ -1481,15 +1546,15 @@ struct AutomationView: View {
     private func saveFlowAndSchedule() async {
         isSaving = true
         defer { isSaving = false }
-        let entries = scheduleTimes.map { AutomationScheduleEntry(time: $0, enabled: true) }
+        let enabledTimes = scheduleEntries.filter(\.enabled).map(\.time)
         let payload = AutomationConfigPayload(
             taskFlow: taskFlow,
-            schedule: AutomationScheduleConfig(enabled: scheduleEnabled, times: scheduleTimes, entries: entries)
+            schedule: AutomationScheduleConfig(enabled: scheduleEnabled, times: enabledTimes, entries: scheduleEntries)
         )
         do {
             try await appState.client.saveAutomationConfig(payload)
-            if scheduleEnabled && !scheduleTimes.isEmpty {
-                try await appState.client.setupSchedule(times: scheduleTimes, taskFlow: taskFlow)
+            if scheduleEnabled && !enabledTimes.isEmpty {
+                try await appState.client.setupSchedule(times: enabledTimes, taskFlow: taskFlow)
             } else {
                 try? await appState.client.stopSchedule()
             }

@@ -273,13 +273,16 @@ struct ConfigView: View {
             LaPlumaSectionCard(
                 icon: PrtsGlyph.packageBox.assetName,
                 title: "MAA 运行时版本",
-                subtitle: "服务端当前核心与资源包状态",
+                subtitle: versionInfo?.resource?.message ?? "服务端当前核心与资源包状态",
                 tint: .blue
             ) {
+                let resStatus = versionInfo?.resource?.status
+                let badgeText = resStatus == "current" ? "最新" : (resStatus == "stale" ? "需要同步" : "未知")
+                let badgeTint: Color = resStatus == "current" ? .green : (resStatus == "stale" ? .orange : .secondary)
                 LaPlumaBadge(
-                    text: versionInfo?.resource?.status == "current" ? "最新" : "已就绪",
-                    dotColor: .green,
-                    tint: .green
+                    text: badgeText,
+                    dotColor: badgeTint,
+                    tint: badgeTint
                 )
             } bodyContent: {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -489,14 +492,28 @@ private struct SklandBindSheet: View {
     }
 
     private func submit() async {
+        let trimmedAccount = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCred = cred.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mode == .password {
+            guard !trimmedAccount.isEmpty, !password.isEmpty else {
+                errorMessage = "请填写鹰角账号和密码"
+                return
+            }
+        } else {
+            guard !trimmedCred.isEmpty, !trimmedToken.isEmpty else {
+                errorMessage = "请填写 Cred 和 Token"
+                return
+            }
+        }
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
         do {
             if mode == .password {
-                _ = try await appState.client.loginSkland(account: account, password: password, uid: uid)
+                _ = try await appState.client.loginSkland(account: trimmedAccount, password: password, uid: uid)
             } else {
-                _ = try await appState.client.saveSklandCredentials(cred: cred, token: token, uid: uid)
+                _ = try await appState.client.saveSklandCredentials(cred: trimmedCred, token: trimmedToken, uid: uid)
             }
             appState.showToast("森空岛账号绑定成功")
             onBound()

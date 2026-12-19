@@ -10,6 +10,7 @@ struct AccountSecurityView: View {
     @State private var issuedToken: String?
     @State private var currentPassword = ""
     @State private var newPassword = ""
+    @State private var confirmPassword = ""
     @State private var isLoading = false
 
     var body: some View {
@@ -49,8 +50,13 @@ struct AccountSecurityView: View {
                                     if session.current != true {
                                         Button("注销") {
                                             Task {
-                                                try? await appState.client.revokeAuthSession(id: session.id)
-                                                await loadAll()
+                                                do {
+                                                    try await appState.client.revokeAuthSession(id: session.id)
+                                                    appState.showToast("已注销该设备会话")
+                                                    await loadAll()
+                                                } catch {
+                                                    appState.showToast("注销失败：\(error.localizedDescription)", isError: true)
+                                                }
                                             }
                                         }
                                         .font(.caption.weight(.semibold))
@@ -66,12 +72,16 @@ struct AccountSecurityView: View {
                             }
                         }
 
-                        if sessions.count > 1 {
+                        if sessions.contains(where: { $0.current != true }) {
                             Button {
                                 Task {
-                                    try? await appState.client.revokeOtherSessions()
-                                    appState.showToast("已注销其他设备会话")
-                                    await loadAll()
+                                    do {
+                                        try await appState.client.revokeOtherSessions()
+                                        appState.showToast("已注销其他设备会话")
+                                        await loadAll()
+                                    } catch {
+                                        appState.showToast("注销失败：\(error.localizedDescription)", isError: true)
+                                    }
                                 }
                             } label: {
                                 Text("注销其他所有设备")
@@ -139,7 +149,7 @@ struct AccountSecurityView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(tok.name).font(.system(size: 13.5, weight: .semibold))
-                                    Text("\(tok.prefix ?? "lp_***") · \(tok.createdAt ?? "-")")
+                                    Text("\(tok.prefix ?? "lp_***") · 创建 \(formatSessionTime(tok.createdAt))\(tok.expiresAt != nil ? " · 到期 \(formatSessionTime(tok.expiresAt))" : "")")
                                         .font(.caption2.monospaced())
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -147,9 +157,13 @@ struct AccountSecurityView: View {
                                 Spacer()
                                 Button("吊销") {
                                     Task {
-                                        try? await appState.client.revokeAuthToken(id: tok.id)
-                                        appState.showToast("已吊销令牌")
-                                        await loadAll()
+                                        do {
+                                            try await appState.client.revokeAuthToken(id: tok.id)
+                                            appState.showToast("已吊销令牌")
+                                            await loadAll()
+                                        } catch {
+                                            appState.showToast("吊销失败：\(error.localizedDescription)", isError: true)
+                                        }
                                     }
                                 }
                                 .font(.caption.weight(.semibold))
@@ -173,7 +187,14 @@ struct AccountSecurityView: View {
                 ) {
                     VStack(spacing: 12) {
                         LaPlumaTextField(label: "当前密码", placeholder: "输入当前密码", text: $currentPassword, isSecure: true)
-                        LaPlumaTextField(label: "新密码（至少 8 位）", placeholder: "输入新密码", text: $newPassword, isSecure: true)
+                        LaPlumaTextField(label: "新密码（至少 6 位）", placeholder: "输入新密码", text: $newPassword, isSecure: true)
+                        LaPlumaTextField(label: "确认新密码", placeholder: "再次输入新密码", text: $confirmPassword, isSecure: true)
+                        if !confirmPassword.isEmpty && confirmPassword != newPassword {
+                            Text("两次输入的新密码不一致")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         Button {
                             Task { await changePassword() }
                         } label: {
@@ -183,7 +204,7 @@ struct AccountSecurityView: View {
                                 .frame(height: 30)
                         }
                         .buttonStyle(.glassProminent)
-                        .disabled(currentPassword.isEmpty || newPassword.count < 8)
+                        .disabled(currentPassword.isEmpty || newPassword.count < 6 || newPassword != confirmPassword)
                     }
                 }
             }
@@ -239,10 +260,15 @@ struct AccountSecurityView: View {
     }
 
     private func changePassword() async {
+        guard newPassword == confirmPassword else {
+            appState.showToast("两次输入的新密码不一致", isError: true)
+            return
+        }
         do {
             try await appState.client.changeAuthPassword(currentPassword: currentPassword, newPassword: newPassword)
             currentPassword = ""
             newPassword = ""
+            confirmPassword = ""
             appState.showToast("密码已修改")
         } catch {
             appState.showToast("修改失败：\(error.localizedDescription)", isError: true)

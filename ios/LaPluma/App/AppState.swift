@@ -384,6 +384,7 @@ final class AppState {
             }
         }
         pollTask = Task { [weak self] in
+            var lastStatsFetch = Date.distantPast
             while !Task.isCancelled {
                 let interval: Duration = (self?.isFlowRunning == true) ? .seconds(2) : .seconds(15)
                 try? await Task.sleep(for: interval)
@@ -395,6 +396,13 @@ final class AppState {
                     self.serviceOnline = true
                     if wasRunning && !self.isFlowRunning {
                         await self.refreshDashboard(forceSklandSync: true)
+                    }
+                }
+                let now = Date()
+                if now.timeIntervalSince(lastStatsFetch) >= 15 {
+                    lastStatsFetch = now
+                    if let stats = try? await self.client.fetchDeviceStats() {
+                        self.snapshot.deviceStats = stats
                     }
                 }
             }

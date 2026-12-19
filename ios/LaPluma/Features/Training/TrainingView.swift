@@ -197,7 +197,7 @@ struct TrainingView: View {
                         HStack(spacing: 7) {
                             ForEach(missing.prefix(6)) { mat in
                                 HStack(spacing: 5) {
-                                    if let iconId = mat.iconId,
+                                    if let iconId = mat.resolvedIconID,
                                        let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
                                         AsyncImage(url: url) { phase in
                                             if let img = phase.image {
@@ -249,8 +249,12 @@ struct TrainingView: View {
                             Button("暂停") {
                                 hapticTrigger.toggle()
                                 Task {
-                                    masteryStatus = try? await appState.client.pauseMastery()
-                                    appState.showToast("已暂停自动专精")
+                                    do {
+                                        masteryStatus = try await appState.client.pauseMastery()
+                                        appState.showToast("已暂停自动专精")
+                                    } catch {
+                                        appState.showToast("暂停失败：\(error.localizedDescription)", isError: true)
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -260,20 +264,28 @@ struct TrainingView: View {
                             Button("停止") {
                                 hapticTrigger.toggle()
                                 Task {
-                                    masteryStatus = try? await appState.client.stopMastery()
-                                    appState.showToast("已停止自动专精")
+                                    do {
+                                        masteryStatus = try await appState.client.stopMastery()
+                                        appState.showToast("已停止自动专精")
+                                    } catch {
+                                        appState.showToast("停止失败：\(error.localizedDescription)", isError: true)
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 30)
                             .buttonStyle(.glassProminent)
                             .tint(.red)
-                        } else if campaignStatus == "paused" {
+                        } else if ["paused", "blocked", "interrupted"].contains(campaignStatus) {
                             Button("恢复运行") {
                                 hapticTrigger.toggle()
                                 Task {
-                                    masteryStatus = try? await appState.client.resumeMastery()
-                                    appState.showToast("已恢复自动专精")
+                                    do {
+                                        masteryStatus = try await appState.client.resumeMastery()
+                                        appState.showToast("已恢复自动专精")
+                                    } catch {
+                                        appState.showToast("恢复失败：\(error.localizedDescription)", isError: true)
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -283,8 +295,12 @@ struct TrainingView: View {
                             Button("停止") {
                                 hapticTrigger.toggle()
                                 Task {
-                                    masteryStatus = try? await appState.client.stopMastery()
-                                    appState.showToast("已停止自动专精")
+                                    do {
+                                        masteryStatus = try await appState.client.stopMastery()
+                                        appState.showToast("已停止自动专精")
+                                    } catch {
+                                        appState.showToast("停止失败：\(error.localizedDescription)", isError: true)
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -466,8 +482,13 @@ struct TrainingView: View {
                         Spacer(minLength: 4)
                         Button("重试") {
                             Task {
-                                masteryStatus = try? await appState.client.retryMasteryItem(id: item.id)
-                                appState.showToast("已重新排队")
+                                do {
+                                    _ = try await appState.client.retryMasteryItem(id: item.id)
+                                    appState.showToast("已重新排队")
+                                    await loadAll()
+                                } catch {
+                                    appState.showToast("重试失败：\(error.localizedDescription)", isError: true)
+                                }
                             }
                         }
                         .font(.caption.weight(.semibold))
@@ -647,8 +668,9 @@ private struct AddMasteryTargetSheet: View {
             }
         } else {
             LazyVStack(spacing: 8) {
-                ForEach(filtered.prefix(80)) { op in
+                ForEach(Array(filtered.prefix(80))) { op in
                     Button {
+                        guard op.eligible else { return }
                         Task { await selectCandidate(op) }
                     } label: {
                         LaPlumaCard(cornerRadius: 16, padding: 12) {
@@ -670,18 +692,22 @@ private struct AddMasteryTargetSheet: View {
                                             .font(.caption2.bold())
                                             .foregroundStyle(.orange)
                                     }
-                                    Text("\(op.profession) · 精\(op.currentElite) Lv.\(op.currentLevel)")
+                                    Text(op.eligible ? "\(op.profession) · 精\(op.currentElite) Lv.\(op.currentLevel)" : (op.disabledReason ?? "暂不满足专精条件"))
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(op.eligible ? Color.secondary : Color.orange)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
+                                if op.eligible {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
+                            .opacity(op.eligible ? 1 : 0.58)
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(!op.eligible)
                 }
             }
         }
@@ -726,10 +752,11 @@ private struct AddMasteryTargetSheet: View {
                                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                         .foregroundStyle(selected ? Color.accentColor : .secondary)
                                 }
-                                if !skill.nextMaterialNodes.isEmpty {
+                                let nodes = skill.materialNodes(forDeclaredLevel: declaredLevel)
+                                if !nodes.isEmpty {
                                     ScrollView(.horizontal, showsIndicators: false) {
                                         HStack(spacing: 6) {
-                                            ForEach(skill.nextMaterialNodes.prefix(4)) { mat in
+                                            ForEach(nodes.prefix(4)) { mat in
                                                 Text("\(mat.name) \(mat.have)/\(mat.needed)")
                                                     .font(.system(size: 10.5, weight: .medium))
                                                     .foregroundStyle(mat.stillNeeded > 0 ? .orange : .green)
@@ -863,11 +890,17 @@ private struct MasterySettingsSheet: View {
                         tint: .purple
                     ) {
                         VStack(alignment: .leading, spacing: 14) {
-                            LaPlumaPillStepper(
-                                title: "训练室巡检间隔（分钟）",
-                                value: $settings.probeIntervalMinutes,
-                                range: 5...180
-                            )
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("训练室巡检间隔")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Picker("巡检间隔", selection: $settings.probeIntervalMinutes) {
+                                    Text("60 分钟").tag(60)
+                                    Text("120 分钟").tag(120)
+                                    Text("360 分钟").tag(360)
+                                }
+                                .pickerStyle(.segmented)
+                            }
 
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("遇到材料不足 / 阻塞时")
@@ -1041,6 +1074,7 @@ private struct TrainingPlanSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var plan: TrainingPlanResponse?
+    @State private var loadError: String?
     @State private var isLoading = false
     @State private var isApplying = false
 
@@ -1054,6 +1088,19 @@ private struct TrainingPlanSheet: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 32)
                         }
+                    } else if let loadError {
+                        LaPlumaCard {
+                            VStack(spacing: 10) {
+                                Text("规划生成失败：\(loadError)")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                    .multilineTextAlignment(.center)
+                                Button("重试") { Task { await fetchPlan() } }
+                                    .buttonStyle(.glass)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 20)
+                        }
                     } else if let plan {
                         LaPlumaSectionCard(
                             icon: PrtsGlyph.mastery.assetName,
@@ -1063,7 +1110,20 @@ private struct TrainingPlanSheet: View {
                         ) {
                             HStack(spacing: 12) {
                                 statChip(title: "总理智", value: "\(plan.totalSanity ?? plan.summary?.totalSanity ?? 0)")
-                                statChip(title: "今日可刷", value: "\(plan.openStages?.count ?? plan.stages?.count ?? 0) 关")
+                                statChip(title: "今日可刷", value: "\(plan.openStages?.count ?? plan.summary?.openStageCount ?? plan.stages?.count ?? 0) 关")
+                            }
+                        }
+
+                        if let warnings = plan.warnings, !warnings.isEmpty {
+                            LaPlumaCard(cornerRadius: 14, padding: 12) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(warnings, id: \.self) { w in
+                                        Text("• \(w)")
+                                            .font(.caption)
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
 
@@ -1073,15 +1133,32 @@ private struct TrainingPlanSheet: View {
                                 VStack(spacing: 8) {
                                     ForEach(stages) { st in
                                         HStack {
-                                            Text(st.stage)
-                                                .font(.system(size: 14, weight: .bold, design: .rounded))
-                                            if let name = st.stageName, !name.isEmpty {
-                                                Text(name).font(.caption).foregroundStyle(.secondary)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack(spacing: 6) {
+                                                    Text(st.stage)
+                                                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                                                    if let name = st.stageName, !name.isEmpty {
+                                                        Text(name).font(.caption).foregroundStyle(.secondary)
+                                                    }
+                                                }
+                                                if !st.materials.isEmpty {
+                                                    Text(st.materials.map { "\($0.name) ×\($0.count)" }.joined(separator: " · "))
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
                                             }
                                             Spacer()
-                                            Text("×\(st.totalTimes ?? 0)")
-                                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(Color.accentColor)
+                                            VStack(alignment: .trailing, spacing: 2) {
+                                                Text("×\(st.resolvedTimes)")
+                                                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                                    .foregroundStyle(Color.accentColor)
+                                                if st.resolvedSanity > 0 {
+                                                    Text("\(st.resolvedSanity) 理智")
+                                                        .font(.caption2.monospacedDigit())
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
                                         }
                                         .padding(10)
                                         .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -1102,23 +1179,38 @@ private struct TrainingPlanSheet: View {
                             }
                             .buttonStyle(.glassProminent)
                             .disabled(isApplying)
+                        } else {
+                            LaPlumaCard {
+                                Text("当前所需材料已足够或今日无开放对应关卡")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 20)
+                            }
                         }
                     }
                 }
                 .padding(16)
             }
             .scrollEdgeEffectStyle(.soft, for: .all)
-        .background { LaPlumaBackdrop() }
+            .background { LaPlumaBackdrop() }
             .navigationTitle("刷图规划")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
             }
-            .task {
-                isLoading = true
-                defer { isLoading = false }
-                plan = try? await appState.client.generateTrainingPlan()
-            }
+            .task { await fetchPlan() }
+        }
+    }
+
+    private func fetchPlan() async {
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            plan = try await appState.client.generateTrainingPlan()
+        } catch {
+            loadError = error.localizedDescription
         }
     }
 

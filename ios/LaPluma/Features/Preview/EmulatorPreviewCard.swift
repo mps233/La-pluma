@@ -340,7 +340,9 @@ struct EmulatorPreviewCard: View {
     private func navButton(kind: AndroidNavGlyphKind, label: String, keycode: Int) -> some View {
         Button {
             navHaptic.toggle()
-            session.sendNavKey(keycode)
+            session.sendNavKey(keycode, client: appState.client) { msg in
+                appState.showToast(msg, isError: true)
+            }
         } label: {
             AndroidNavGlyph(kind: kind, size: 15, lineWidth: 1.75)
                 .foregroundStyle(.primary.opacity(0.88))
@@ -482,15 +484,27 @@ struct FullscreenPreviewView: View {
                 GlassEffectContainer(spacing: 12) {
                     VStack(spacing: 12) {
                         VStack(spacing: 2) {
-                            dockNavButton(.back) { session.sendNavKey(4) }
+                            dockNavButton(.back) {
+                                session.sendNavKey(4, client: appState.client) { msg in
+                                    appState.showToast(msg, isError: true)
+                                }
+                            }
                             Rectangle()
                                 .fill(Color.white.opacity(0.14))
                                 .frame(width: 18, height: 0.65)
-                            dockNavButton(.home) { session.sendNavKey(3) }
+                            dockNavButton(.home) {
+                                session.sendNavKey(3, client: appState.client) { msg in
+                                    appState.showToast(msg, isError: true)
+                                }
+                            }
                             Rectangle()
                                 .fill(Color.white.opacity(0.14))
                                 .frame(width: 18, height: 0.65)
-                            dockNavButton(.recents) { session.sendNavKey(187) }
+                            dockNavButton(.recents) {
+                                session.sendNavKey(187, client: appState.client) { msg in
+                                    appState.showToast(msg, isError: true)
+                                }
+                            }
                         }
                         .padding(.vertical, 8)
                         .padding(.horizontal, 6)

@@ -261,7 +261,7 @@ struct LaPlumaCoreTests {
           "campaign": {
             "status": "running",
             "settings": {
-              "probeIntervalMinutes": 45,
+              "probeIntervalMinutes": 120,
               "onItemBlocked": "pause",
               "autoStartGame": true,
               "notifyOnComplete": true,
@@ -288,7 +288,7 @@ struct LaPlumaCoreTests {
         """.data(using: .utf8)!
         let mastery = try JSONDecoder().decode(MasteryQueueStatus.self, from: masteryJSON)
         #expect(mastery.isRunning == true)
-        #expect(mastery.campaign.settings?.probeIntervalMinutes == 45)
+        #expect(mastery.campaign.settings?.probeIntervalMinutes == 120)
         #expect(mastery.items?.first?.targetLevel == 3)
         #expect(mastery.items?.first?.skillIndex == 3)
     }
@@ -361,5 +361,53 @@ struct LaPlumaCoreTests {
         #expect(CopilotInputHelper.normalizeSingleToken("https://prts.plus/set/56593") == "prts://s56593")
         #expect(CopilotInputHelper.isLinkOrPathInput("EX-8") == false)
         #expect(CopilotInputHelper.isLinkOrPathInput("prts://s56593") == true)
+    }
+
+    @Test("TrainingPlanResponse decodes Go StageOpenInfo object and integer estimatedTime; AutomationTaskItem preserves taskType")
+    func trainingPlanAndAutomationRoundTrip() throws {
+        let planJSON = """
+        {
+          "mode": "current",
+          "operators": [{"id": "char_421_crow", "name": "羽毛笔"}],
+          "stages": [
+            {
+              "stage": "1-7",
+              "times": 12,
+              "sanity": 72,
+              "isOpen": {"isOpen": true, "stageName": "固源岩"},
+              "materials": [{"id": "30012", "name": "固源岩", "count": 15}]
+            }
+          ],
+          "totalSanity": 72,
+          "estimatedTime": 18,
+          "summary": {"backlogCount": 1, "openStageCount": 1, "closedStageCount": 0}
+        }
+        """.data(using: .utf8)!
+        let plan = try JSONDecoder().decode(TrainingPlanResponse.self, from: planJSON)
+        #expect(plan.stages?.first?.isOpen == true)
+        #expect(plan.stages?.first?.stageName == "固源岩")
+        #expect(plan.stages?.first?.resolvedTimes == 12)
+        #expect(plan.stages?.first?.resolvedSanity == 72)
+        #expect(plan.estimatedTime == "约 18 分钟")
+        #expect(plan.operators?.count == 1)
+
+        let taskJSON = """
+        {"id":"fight-1","commandId":"fight","taskType":"Fight","name":"理智作战","enabled":true,"params":{"fiammetta_targets":["令","棘刺"]}}
+        """.data(using: .utf8)!
+        let task = try JSONDecoder().decode(AutomationTaskItem.self, from: taskJSON)
+        #expect(task.taskType == "Fight")
+        #expect(task.params["fiammetta_targets"]?.commaJoinedString == "令,棘刺")
+        let encoded = try JSONEncoder().encode(task)
+        let roundTripped = try JSONDecoder().decode(AutomationTaskItem.self, from: encoded)
+        #expect(roundTripped.taskType == "Fight")
+
+        let dropItemJSON = """
+        {"count": 4, "iconId": 30012}
+        """.data(using: .utf8)!
+        let dropItem = try JSONDecoder().decode(DropStatItemEntry.self, from: dropItemJSON)
+        #expect(dropItem.iconId == "30012")
+
+        let badMasterySettings = try JSONDecoder().decode(MasterySettings.self, from: "{\"probeIntervalMinutes\": 30}".data(using: .utf8)!)
+        #expect(badMasterySettings.probeIntervalMinutes == 60)
     }
 }

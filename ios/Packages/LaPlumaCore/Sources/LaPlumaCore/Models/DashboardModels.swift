@@ -394,20 +394,26 @@ public struct CurrentRunSnapshot: Codable, Sendable, Equatable {
 // MARK: - Mastery
 
 public struct MasterySettings: Codable, Sendable, Equatable {
+    public static let allowedProbeIntervals: [Int] = [60, 120, 360]
+
     public var probeIntervalMinutes: Int
     public var onItemBlocked: String
     public var autoStartGame: Bool
     public var notifyOnComplete: Bool
     public var notifyOnBlocked: Bool
 
+    public static func normalizedProbeInterval(_ raw: Int) -> Int {
+        allowedProbeIntervals.contains(raw) ? raw : 60
+    }
+
     public init(
-        probeIntervalMinutes: Int = 30,
+        probeIntervalMinutes: Int = 60,
         onItemBlocked: String = "skip",
         autoStartGame: Bool = true,
         notifyOnComplete: Bool = true,
         notifyOnBlocked: Bool = true
     ) {
-        self.probeIntervalMinutes = probeIntervalMinutes
+        self.probeIntervalMinutes = Self.normalizedProbeInterval(probeIntervalMinutes)
         self.onItemBlocked = onItemBlocked
         self.autoStartGame = autoStartGame
         self.notifyOnComplete = notifyOnComplete
@@ -420,7 +426,8 @@ public struct MasterySettings: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.probeIntervalMinutes = (try? c.decode(Int.self, forKey: .probeIntervalMinutes)) ?? 30
+        let rawInterval = (try? c.decode(Int.self, forKey: .probeIntervalMinutes)) ?? 60
+        self.probeIntervalMinutes = Self.normalizedProbeInterval(rawInterval)
         self.onItemBlocked = (try? c.decode(String.self, forKey: .onItemBlocked)) ?? "skip"
         self.autoStartGame = (try? c.decode(Bool.self, forKey: .autoStartGame)) ?? true
         self.notifyOnComplete = (try? c.decode(Bool.self, forKey: .notifyOnComplete)) ?? true

@@ -7,9 +7,11 @@ struct CustomToolsView: View {
     @State private var tools: [CustomToolInfo] = []
     @State private var selectedToolID: String?
     @State private var isLoading = false
+    @State private var loadError: String?
     @State private var runningID: String?
     @State private var useNormalToken = false
     @State private var blacklistText = ""
+    @State private var dryRunPreview: String?
     @State private var hapticTrigger = false
 
     private var selectedTool: CustomToolInfo? {
@@ -45,6 +47,16 @@ struct CustomToolsView: View {
                 ) {
                     if isLoading && tools.isEmpty {
                         ProgressView("加载工具列表…").frame(maxWidth: .infinity).padding(.vertical, 20)
+                    } else if let loadError, tools.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("加载失败：\(loadError)")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            Button("重试") { Task { await loadTools() } }
+                                .buttonStyle(.glass)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
                     } else if tools.isEmpty {
                         Text("服务端暂无可用自定义工具").font(.caption).foregroundStyle(.secondary)
                     } else {
@@ -91,10 +103,34 @@ struct CustomToolsView: View {
                         tint: .accentColor
                     ) {
                         VStack(alignment: .leading, spacing: 12) {
-                            if tool.id == "auto-raise-potential" {
+                            if tool.id == "pixel-paint" {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "info.circle.fill")
+                                        .foregroundStyle(.orange)
+                                    Text("24×24 像素画板需要在 Web 端绘制颜色分组后再执行。")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            } else if tool.id == "auto-raise-potential" {
                                 LaPlumaToggleRow(title: "同时使用通用信物", isOn: $useNormalToken)
                             } else if tool.id == "event-shop-blacklist" {
-                                LaPlumaTextField(label: "商店黑名单物品（逗号或换行分隔）", placeholder: "家具零件, 芯片助剂", text: $blacklistText)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text("商店黑名单物品（逗号或换行分隔，最多 100 项）")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    TextField("家具零件\n芯片助剂", text: $blacklistText, axis: .vertical)
+                                        .lineLimit(3...6)
+                                        .font(.system(size: 13.5))
+                                        .padding(10)
+                                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                }
+                            } else {
+                                Text("该工具无需额外参数，可直接干跑检查或执行。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
 
                             HStack(spacing: 10) {
@@ -108,7 +144,7 @@ struct CustomToolsView: View {
                                         .frame(height: 30)
                                 }
                                 .buttonStyle(.glass)
-                                .disabled(runningID != nil)
+                                .disabled(runningID != nil || tool.id == "pixel-paint")
 
                                 Button {
                                     hapticTrigger.toggle()
@@ -123,7 +159,28 @@ struct CustomToolsView: View {
                                     .frame(height: 30)
                                 }
                                 .buttonStyle(.glassProminent)
-                                .disabled(runningID != nil || !appState.serviceOnline)
+                                .disabled(runningID != nil || !appState.serviceOnline || tool.id == "pixel-paint")
+                            }
+
+                            if let dryRunPreview {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("干跑计划输出")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Button("清除") { self.dryRunPreview = nil }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                            .buttonStyle(.plain)
+                                    }
+                                    Text(dryRunPreview)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(10)
+                                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
                             }
                         }
                     }
@@ -189,10 +246,14 @@ struct CustomToolsView: View {
 
     private func loadTools() async {
         isLoading = true
+        loadError = nil
         defer { isLoading = false }
-        if let list = try? await appState.client.listCustomTools() {
+        do {
+            let list = try await appState.client.listCustomTools()
             tools = list
             if selectedToolID == nil { selectedToolID = list.first?.id }
+        } catch {
+            loadError = error.localizedDescription
         }
     }
 
@@ -210,8 +271,18 @@ struct CustomToolsView: View {
             params["blacklist"] = .array(items.map { .string($0) })
         }
         do {
-            try await appState.client.runCustomTool(toolId: tool.id, params: params, dryRun: dryRun)
-            appState.showToast(dryRun ? "「\(tool.name)」参数检查通过" : "已开始执行「\(tool.name)」")
+            let result = try await appState.client.runCustomTool(toolId: tool.id, params: params, dryRun: dryRun)
+            if dryRun {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                if let data = try? encoder.encode(result), let text = String(data: data, encoding: .utf8) {
+                    dryRunPreview = text
+                }
+                appState.showToast("「\(tool.name)」干跑检查完成")
+            } else {
+                dryRunPreview = nil
+                appState.showToast("已开始执行「\(tool.name)」")
+            }
         } catch {
             appState.showToast("执行失败：\(error.localizedDescription)", isError: true)
         }

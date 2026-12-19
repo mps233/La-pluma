@@ -17,33 +17,49 @@ struct DeviceTelemetryGrid: View {
                 title: "CPU",
                 value: stats.cpuPct.map { "\(Int($0.rounded()))%" } ?? "--",
                 detail: stats.load1m.map { String(format: "负载 %.1f", $0) },
-                fraction: (stats.cpuPct ?? 0) / 100
+                fraction: (stats.cpuPct ?? 0) / 100,
+                tone: percentTone(stats.cpuPct),
+                badge: percentBadge(stats.cpuPct)
             )
             metricTile(
                 icon: "memorychip",
                 title: "内存",
                 value: stats.memPct.map { "\(Int($0.rounded()))%" } ?? "--",
                 detail: [stats.memUsed, stats.memTotal].compactMap { $0 }.joined(separator: " / "),
-                fraction: (stats.memPct ?? 0) / 100
+                fraction: (stats.memPct ?? 0) / 100,
+                tone: percentTone(stats.memPct),
+                badge: percentBadge(stats.memPct)
             )
             metricTile(
                 icon: "internaldrive",
                 title: "磁盘",
                 value: stats.diskPct.map { "\(Int($0.rounded()))%" } ?? "--",
                 detail: [stats.diskUsed, stats.diskTotal].compactMap { $0 }.joined(separator: " / "),
-                fraction: (stats.diskPct ?? 0) / 100
+                fraction: (stats.diskPct ?? 0) / 100,
+                tone: percentTone(stats.diskPct),
+                badge: percentBadge(stats.diskPct)
             )
             metricTile(
                 icon: "thermometer.medium",
                 title: "温度",
                 value: stats.temp.map { "\(Int($0.rounded()))°C" } ?? "--",
                 detail: nil,
-                fraction: min(1, max(0, ((stats.temp ?? 0) - 20) / 70))
+                fraction: min(1, max(0, ((stats.temp ?? 20) - 20) / 40)),
+                tone: tempTone(stats.temp),
+                badge: tempBadge(stats.temp)
             )
         }
     }
 
-    private func metricTile(icon: String, title: String, value: String, detail: String?, fraction: Double) -> some View {
+    private func metricTile(
+        icon: String,
+        title: String,
+        value: String,
+        detail: String?,
+        fraction: Double,
+        tone: Color,
+        badge: String?
+    ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
@@ -55,6 +71,14 @@ struct DeviceTelemetryGrid: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tone)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(tone.opacity(0.14), in: Capsule())
+                }
             }
 
             HStack(alignment: .firstTextBaseline) {
@@ -74,7 +98,7 @@ struct DeviceTelemetryGrid: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color(.quaternarySystemFill))
                     Capsule()
-                        .fill(barColor(fraction))
+                        .fill(tone)
                         .frame(width: max(4, geo.size.width * min(1, max(0, fraction))))
                 }
             }
@@ -88,9 +112,31 @@ struct DeviceTelemetryGrid: View {
         )
     }
 
-    private func barColor(_ f: Double) -> Color {
-        if f >= 0.85 { return .red }
-        if f >= 0.7 { return .orange }
+    private func percentTone(_ pct: Double?) -> Color {
+        guard let pct else { return .accentColor }
+        if pct >= 90 { return .red }
+        if pct >= 75 { return .orange }
         return .accentColor
+    }
+
+    private func percentBadge(_ pct: Double?) -> String? {
+        guard let pct else { return nil }
+        if pct >= 90 { return "紧张" }
+        if pct >= 75 { return "偏高" }
+        return nil
+    }
+
+    private func tempTone(_ temp: Double?) -> Color {
+        guard let temp else { return .accentColor }
+        if temp >= 50 { return .red }
+        if temp >= 45 { return .orange }
+        return .accentColor
+    }
+
+    private func tempBadge(_ temp: Double?) -> String? {
+        guard let temp else { return nil }
+        if temp >= 50 { return "高温" }
+        if temp >= 45 { return "偏热" }
+        return nil
     }
 }

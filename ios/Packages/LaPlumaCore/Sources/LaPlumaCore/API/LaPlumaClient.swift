@@ -657,8 +657,13 @@ public actor LaPlumaClient {
         try await requestJSON(method: "GET", path: "/api/agent/logs/files")
     }
 
-    public func readLogFile(path filePath: String, lines: Int = 400) async throws -> LogFileContent {
-        let encoded = filePath.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filePath
+    public func fetchDeviceStats() async throws -> DeviceStats {
+        try await requestJSON(method: "GET", path: "/api/agent/device-stats")
+    }
+
+    public func readLogFile(path filePath: String, lines: Int = 1000) async throws -> LogFileContent {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?"))
+        let encoded = filePath.addingPercentEncoding(withAllowedCharacters: allowed) ?? filePath
         return try await requestJSON(method: "GET", path: "/api/agent/logs/files/\(encoded)?lines=\(lines)")
     }
 
@@ -693,9 +698,10 @@ public actor LaPlumaClient {
         return try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/catalog?\(params.joined(separator: "&"))")
     }
 
-    public func fetchMasteryOperatorDetail(operatorId: String) async throws -> MasteryOperatorDetail {
+    public func fetchMasteryOperatorDetail(operatorId: String, declaredLevel: Int? = nil) async throws -> MasteryOperatorDetail {
         let encoded = operatorId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? operatorId
-        return try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/operators/\(encoded)")
+        let qs = declaredLevel.map { "?declaredLevel=\($0)" } ?? ""
+        return try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/operators/\(encoded)\(qs)")
     }
 
     public func addMasteryItems(_ items: [MasteryAddItemInput]) async throws {
@@ -726,7 +732,7 @@ public actor LaPlumaClient {
         let _: EmptyPayload = try await requestJSON(method: "PUT", path: "/api/agent/operator-mastery/items/order", body: Body(order: order))
     }
 
-    public func retryMasteryItem(id: String) async throws -> MasteryQueueStatus {
+    public func retryMasteryItem(id: String) async throws -> MasteryQueueItem {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         return try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/items/\(encoded)/retry", body: EmptyPayload())
     }
@@ -887,14 +893,14 @@ public actor LaPlumaClient {
         return resp.tools
     }
 
-    public func runCustomTool(toolId: String, params: [String: JSONValue] = [:], dryRun: Bool = false) async throws {
+    public func runCustomTool(toolId: String, params: [String: JSONValue] = [:], dryRun: Bool = false) async throws -> JSONValue {
         struct ToolBody: Encodable {
             let toolId: String
             let params: [String: JSONValue]
             let dryRun: Bool
             let waitForCompletion: Bool
         }
-        let _: EmptyPayload = try await requestJSON(
+        return try await requestJSON(
             method: "POST",
             path: "/api/agent/actions/run-custom-tool",
             body: ToolBody(toolId: toolId, params: params, dryRun: dryRun, waitForCompletion: false)
@@ -902,11 +908,71 @@ public actor LaPlumaClient {
     }
 
     public func runDepotRecognition() async throws {
-        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/actions/depot-recognition", body: EmptyPayload())
+        struct TaskConfigBody: Encodable {
+            let name: String
+            let type: String
+            let params: [String: Bool]
+        }
+        struct RunBody: Encodable {
+            let command: String
+            let args: [String]
+            let taskConfig: TaskConfigBody
+            let taskName: String
+            let taskType: String
+            let waitForCompletion: Bool
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/run-task",
+            body: RunBody(
+                command: "depot",
+                args: [],
+                taskConfig: TaskConfigBody(name: "仓库识别", type: "Depot", params: ["enable": true]),
+                taskName: "仓库识别",
+                taskType: "statistics",
+                waitForCompletion: true
+            ),
+            longRunning: true
+        )
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/depot-recognition",
+            body: EmptyPayload()
+        )
     }
 
     public func runOperBoxRecognition() async throws {
-        let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/actions/operbox-recognition", body: EmptyPayload())
+        struct TaskConfigBody: Encodable {
+            let name: String
+            let type: String
+            let params: [String: Bool]
+        }
+        struct RunBody: Encodable {
+            let command: String
+            let args: [String]
+            let taskConfig: TaskConfigBody
+            let taskName: String
+            let taskType: String
+            let waitForCompletion: Bool
+        }
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/run-task",
+            body: RunBody(
+                command: "operbox",
+                args: [],
+                taskConfig: TaskConfigBody(name: "干员识别", type: "OperBox", params: ["enable": true]),
+                taskName: "干员识别",
+                taskType: "statistics",
+                waitForCompletion: true
+            ),
+            longRunning: true
+        )
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/operbox-recognition",
+            body: EmptyPayload()
+        )
     }
 
     public func fetchTrainingOperators(status: String = "trainable", rarity: Int? = nil) async throws -> [TrainingOperatorCandidate] {

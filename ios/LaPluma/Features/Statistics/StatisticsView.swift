@@ -21,6 +21,7 @@ struct StatisticsView: View {
     @State private var period: Period = .week
     @State private var stats: DropStatisticsResponse?
     @State private var isLoading = false
+    @State private var loadError: String?
 
     var body: some View {
         ScrollView {
@@ -32,6 +33,27 @@ struct StatisticsView: View {
                         ProgressView("统计掉落数据…")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 28)
+                    }
+                } else if let loadError, stats == nil {
+                    LaPlumaCard {
+                        VStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(.orange)
+                            Text("加载掉落统计失败")
+                                .font(.headline)
+                            Text(loadError)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("重试") {
+                                Task { await loadStats() }
+                            }
+                            .buttonStyle(.glassProminent)
+                            .controlSize(.small)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
                     }
                 } else if let stats {
                     kpiGrid(stats.total)
@@ -183,7 +205,15 @@ struct StatisticsView: View {
 
     private func loadStats() async {
         isLoading = true
+        loadError = nil
         defer { isLoading = false }
-        stats = try? await appState.client.fetchDropStatistics(days: period.rawValue)
+        do {
+            stats = try await appState.client.fetchDropStatistics(days: period.rawValue)
+        } catch {
+            loadError = error.localizedDescription
+            if stats != nil {
+                appState.showToast("刷新掉落统计失败：\(error.localizedDescription)", isError: true)
+            }
+        }
     }
 }
