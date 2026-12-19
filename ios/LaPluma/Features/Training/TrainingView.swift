@@ -629,7 +629,7 @@ struct TrainingView: View {
                 highlighted: isCurrent
             )
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.displayName)
                         .font(.system(size: 14.5, weight: .semibold))
@@ -637,24 +637,19 @@ struct TrainingView: View {
                     if isCurrent {
                         LaPlumaBadge(text: "当前目标", tint: .accentColor)
                     }
-                    Spacer(minLength: 4)
-                    Text("\(item.rarity)★")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("精\(item.currentElite ?? 0) → 精\(item.targetElite ?? 2)")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
                     Text("·")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
-                    Text("\(Int(pct.rounded()))%")
-                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    Text("\(item.rarity)★")
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(pct >= 100 ? Color.green : Color.accentColor)
+                        .foregroundStyle(.secondary)
                     if isCurrent {
                         Text("·")
                             .font(.caption2)
@@ -664,10 +659,7 @@ struct TrainingView: View {
                             .foregroundStyle(missing.isEmpty ? Color.green : Color.secondary)
                     }
                 }
-
-                ProgressView(value: pct, total: 100)
-                    .tint(pct >= 100 ? .green : Color.accentColor)
-                    .scaleEffect(x: 1, y: 0.78, anchor: .center)
+                .lineLimit(1)
 
                 if !visibleMissing.isEmpty {
                     FlowPillWrap(items: visibleMissing) { mat in
@@ -685,6 +677,7 @@ struct TrainingView: View {
                         .background(LaPlumaPalette.cardFill(colorScheme), in: Capsule())
                         .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75))
                     }
+                    .padding(.top, 2)
                     if hiddenMissing > 0 {
                         Text("另有 \(hiddenMissing) 种材料不足")
                             .font(.caption2)
@@ -692,6 +685,10 @@ struct TrainingView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Compact circular progress ring + percentage (replaces noisy horizontal bar)
+            compactProgressIndicator(pct: pct)
 
             Menu {
                 if index > 0 {
@@ -777,6 +774,42 @@ struct TrainingView: View {
                 Label("移出队列", systemImage: "trash")
             }
         }
+    }
+
+    private func compactProgressIndicator(pct: Double) -> some View {
+        let clamped = max(0, min(100, pct))
+        let isComplete = clamped >= 100
+        let tint: Color = isComplete ? .green : Color.accentColor
+
+        return HStack(spacing: 5) {
+            if isComplete {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.green)
+                Text("已齐")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.green)
+            } else {
+                ZStack {
+                    Circle()
+                        .stroke(tint.opacity(0.22), lineWidth: 2.2)
+                    Circle()
+                        .trim(from: 0, to: clamped / 100.0)
+                        .stroke(tint, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 15, height: 15)
+
+                Text("\(Int(clamped.rounded()))%")
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(LaPlumaPalette.cardFill(colorScheme), in: Capsule())
+        .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75))
     }
 
     private func settingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
