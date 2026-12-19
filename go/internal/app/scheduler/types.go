@@ -28,6 +28,9 @@ type ConfigSource interface {
 	Load(configType string) (map[string]any, error)
 }
 type SmartStagesUpdater interface{ UpdateSmartTrainingStages() error }
+type SmartStageProgressRecorder interface {
+	RecordSmartStageProgress(stage string, completedRuns int) error
+}
 type DepotRecognizer interface {
 	RecognizeDepot(ctx context.Context) error
 }

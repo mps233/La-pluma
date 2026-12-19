@@ -1201,9 +1201,31 @@ func (s *Service) runFightAttempt(ctx context.Context, e *flowExecution, task ma
 	summary := s.recordSummary(e, displayName, stdout)
 	summary = s.mergeFightCallbacks(e, ctx, checkpoint, displayName, summary)
 	s.recordDrops(summary, e.scheduleID)
+	s.recordSmartStageProgress(stage, summary)
 	action := buildFightAction(displayName, stage, summary, stdout+stderr, nil, "")
 	e.addFightAction(action)
 	return false, action.SanityDepleted
+}
+
+func (s *Service) recordSmartStageProgress(stage string, summary *TaskSummary) {
+	if summary == nil || s.options.SmartStagesUpdater == nil {
+		return
+	}
+	rec, ok := s.options.SmartStagesUpdater.(SmartStageProgressRecorder)
+	if !ok {
+		return
+	}
+	runs, err := strconv.Atoi(strings.TrimSpace(summary.Times))
+	if err != nil || runs <= 0 {
+		return
+	}
+	targetStage := firstNonEmptyString(stage, summary.Stage)
+	if targetStage == "" {
+		return
+	}
+	if err := rec.RecordSmartStageProgress(targetStage, runs); err != nil {
+		s.logger.Warn("扣减智能养成关卡剩余次数失败", "stage", targetStage, "runs", runs, "error", err)
+	}
 }
 
 func (s *Service) recordSummary(e *flowExecution, name, stdout string) *TaskSummary {

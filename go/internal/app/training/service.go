@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -522,6 +523,10 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 	}
 
 	materialNeeds, needOrder := map[string]float64{}, []string{}
+	remainingDepot := maps.Clone(depot.Items)
+	if remainingDepot == nil {
+		remainingDepot = map[string]float64{}
+	}
 	operators := make([]PlanOperator, 0, len(toProcess))
 	for _, item := range toProcess {
 		data := materialsData[item.OperatorID]
@@ -529,12 +534,15 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 			continue
 		}
 		curElite, tgtElite := numberOr(item.CurrentElite, 0), numberOr(item.TargetElite, 2)
-		calc := s.calculateOperatorMaterials(data, curElite, tgtElite, depot.Items)
+		calc := s.calculateOperatorMaterials(data, curElite, tgtElite, remainingDepot)
 		if calc.IsComplete {
 			continue
 		}
 		remaining := make([]CalculatedMaterial, 0, len(calc.Materials))
 		for _, m := range calc.Materials {
+			if m.Needed > 0 && remainingDepot[m.ID] > 0 {
+				remainingDepot[m.ID] = max(remainingDepot[m.ID]-m.Needed, 0)
+			}
 			if m.StillNeeded > 0 {
 				remaining = append(remaining, m)
 				if _, ok := materialNeeds[m.ID]; !ok {
@@ -558,12 +566,11 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 
 	farmable, farmableOrder := map[string]float64{}, []string{}
 	for _, id := range needOrder {
-		s.expandMaterialTree(id, materialNeeds[id], depot.Items, database, farmable, &farmableOrder)
+		s.expandMaterialTree(id, materialNeeds[id], remainingDepot, database, farmable, &farmableOrder)
 	}
 	_, weekday := gameDay(s.now(), clientType)
 	hierarchy := make([]MaterialHierarchyNode, 0, len(farmableOrder))
 	stages, stageIndex, warnings := make([]TrainingStage, 0, len(farmableOrder)), map[string]int{}, []string{}
-	totalSanity := 0
 
 	for _, id := range farmableOrder {
 		needed, mat := farmable[id], database.Materials[id]
@@ -597,11 +604,17 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 		}
 		entry := &stages[pos]
 		entry.Materials = append(entry.Materials, StageMaterialNeed{ID: id, Name: mat.Name, Count: needed})
-		timesNeeded := int(math.Ceil(needed / 0.5))
-		totalTimes := derefFloat(entry.TotalTimes) + float64(timesNeeded)
+	}
+
+	totalSanity := 0
+	for i := range stages {
+		entry := &stages[i]
+		runs := estimateStageRuns(entry.Stage, entry.Materials)
+		totalTimes := float64(runs)
+		sanityCost := runs * stageSanityCost(entry.Stage)
 		entry.TotalTimes = &totalTimes
-		entry.Sanity += float64(timesNeeded * 18)
-		totalSanity += timesNeeded * 18
+		entry.Sanity = float64(sanityCost)
+		totalSanity += sanityCost
 	}
 
 	openStages, closedStages := make([]TrainingStage, 0, len(stages)), []TrainingStage{}
@@ -703,6 +716,13 @@ func (s *Service) ApplyPlanToTasks(plan TrainingPlan, settings map[string]any) (
 	if series, ok := curParams["series"]; !ok || !jsval.Truthy(series) {
 		nextParams["series"] = 0
 	}
+	planMode := strings.TrimSpace(plan.Mode)
+	if planMode != "all" {
+		planMode = "current"
+	}
+	nextParams["smartPlanMode"] = planMode
+	nextParams["smartDepotTimestamp"] = derefStr(s.loadDepot().Timestamp)
+	nextParams["smartProgressRecorded"] = false
 	fightTask["params"] = nextParams
 	cfg["taskFlow"] = taskFlow
 	if err := jsonstore.Write(s.automationTaskPath(), cfg, true); err != nil {
@@ -712,12 +732,83 @@ func (s *Service) ApplyPlanToTasks(plan TrainingPlan, settings map[string]any) (
 	return ApplyPlanResult{Success: true, StageCount: len(smart), TotalStages: len(newStages), HasFallback: fallbackStage != ""}, nil
 }
 
+// RecordSmartStageProgress decrements the remaining target count of a smart
+// training stage immediately after MAA completes battles on that stage.
+func (s *Service) RecordSmartStageProgress(stage string, completedRuns int) error {
+	stage = strings.TrimSpace(stage)
+	if stage == "" || completedRuns <= 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.loadAutomationConfig()
+	if err != nil {
+		return err
+	}
+	for _, raw := range jsval.Array(cfg["taskFlow"]) {
+		task := jsval.Record(raw)
+		if task == nil || task["commandId"] != "fight" {
+			continue
+		}
+		params := jsval.Record(task["params"])
+		if params == nil {
+			continue
+		}
+		origStages := jsval.Array(params["stages"])
+		if len(origStages) == 0 {
+			continue
+		}
+		changed := false
+		nextStages := make([]any, 0, len(origStages))
+		for _, stageRaw := range origStages {
+			st := jsval.Record(stageRaw)
+			if st == nil || !jsval.Truthy(st["smart"]) || !strings.EqualFold(strings.TrimSpace(jsval.Text(st["stage"])), stage) {
+				nextStages = append(nextStages, stageRaw)
+				continue
+			}
+			curTimes, ok := parsePositiveStageTimes(st["times"])
+			if !ok {
+				nextStages = append(nextStages, stageRaw)
+				continue
+			}
+			changed = true
+			remaining := curTimes - completedRuns
+			if remaining > 0 {
+				updated := maps.Clone(st)
+				updated["times"] = strconv.Itoa(remaining)
+				nextStages = append(nextStages, updated)
+				s.logger.Info("已扣减智能养成关卡剩余次数", "stage", stage, "completed", completedRuns, "remaining", remaining)
+			} else {
+				s.logger.Info("智能养成关卡已完成目标次数，已自动移除", "stage", stage, "completed", completedRuns)
+			}
+		}
+		if !changed {
+			return nil
+		}
+		params["stages"] = nextStages
+		params["smartProgressRecorded"] = true
+		if err := jsonstore.Write(s.automationTaskPath(), cfg, true); err != nil {
+			return apperrors.WithStatus("AGENT_TRAINING_PROGRESS_UPDATE_FAILED", "更新智能关卡剩余次数失败", http.StatusInternalServerError, false, map[string]any{"path": s.automationTaskPath(), "error": err.Error()})
+		}
+		return nil
+	}
+	return nil
+}
+
 func (s *Service) UpdateSmartTrainingStages() error {
 	cfg, err := s.loadAutomationConfig()
 	if err != nil {
 		return err
 	}
 	if !configHasSmartStages(cfg) {
+		return nil
+	}
+	planMode, prevDepotTS, progressRecorded := fightSmartMetadata(cfg)
+	curDepotTS := derefStr(s.loadDepot().Timestamp)
+	if progressRecorded && prevDepotTS != "" && curDepotTS == prevDepotTS {
+		// Battle counts were already decremented in real time and depot.json
+		// has not been refreshed yet; preserve the decremented counts instead
+		// of overwriting them with stale depot data.
 		return nil
 	}
 	s.mu.Lock()
@@ -729,7 +820,7 @@ func (s *Service) UpdateSmartTrainingStages() error {
 	if len(queue.Queue) == 0 {
 		return s.clearSmartTrainingStages()
 	}
-	plan, err := s.GenerateTrainingPlan("current", "")
+	plan, err := s.GenerateTrainingPlan(planMode, "")
 	if err != nil {
 		return err
 	}
@@ -741,7 +832,7 @@ func (s *Service) UpdateSmartTrainingStages() error {
 	if !ok {
 		autoSwitch = true
 	}
-	if autoSwitch && len(queue.Queue) > 1 {
+	if planMode == "current" && autoSwitch && len(queue.Queue) > 1 {
 		s.mu.Lock()
 		queue, err = s.loadTrainingQueue()
 		if err == nil && len(queue.Queue) > 1 {
@@ -809,6 +900,9 @@ func (s *Service) clearSmartTrainingStages() error {
 			remaining = append(remaining, stageRaw)
 		}
 		params["stages"] = remaining
+		delete(params, "smartPlanMode")
+		delete(params, "smartDepotTimestamp")
+		delete(params, "smartProgressRecorded")
 		if err := jsonstore.Write(s.automationTaskPath(), cfg, true); err != nil {
 			return apperrors.WithStatus("AGENT_TRAINING_CLEAR_STAGES_FAILED", "清除智能关卡失败", http.StatusInternalServerError, false, map[string]any{"path": s.automationTaskPath(), "error": err.Error()})
 		}
@@ -940,7 +1034,11 @@ func (s *Service) expandMaterialTree(materialID string, needed float64, depot ma
 		s.logger.Debug("材料不存在", "materialId", materialID)
 		return
 	}
-	still := max(needed-depot[materialID], 0)
+	have := depot[materialID]
+	still := max(needed-have, 0)
+	if have > 0 && needed > 0 {
+		depot[materialID] = max(have-needed, 0)
+	}
 	if still == 0 {
 		return
 	}
@@ -1294,6 +1392,83 @@ func chipStage(name string) string {
 		}
 	}
 	return ""
+}
+
+func isChipStage(stage string) bool {
+	switch strings.ToUpper(strings.TrimSpace(stage)) {
+	case "PR-A-1", "PR-A-2", "PR-B-1", "PR-B-2", "PR-C-1", "PR-C-2", "PR-D-1", "PR-D-2":
+		return true
+	default:
+		return false
+	}
+}
+
+func stageSanityCost(stage string) int {
+	switch strings.ToUpper(strings.TrimSpace(stage)) {
+	case "PR-A-2", "PR-B-2", "PR-C-2", "PR-D-2":
+		return 36
+	default:
+		return 18
+	}
+}
+
+// estimateStageRuns estimates expected runs for a stage. Chip stages drop one
+// of two profession chips per run (50%/50%), so needing both chips in the same
+// stage shares runs: expected runs = ceil(max(need_i) / 0.5) rather than
+// summing ceil(need_i / 0.5) for each chip independently.
+func estimateStageRuns(stage string, materials []StageMaterialNeed) int {
+	if isChipStage(stage) {
+		maxNeed := 0.0
+		for _, m := range materials {
+			if m.Count > maxNeed {
+				maxNeed = m.Count
+			}
+		}
+		if maxNeed <= 0 {
+			return 0
+		}
+		return int(math.Ceil(maxNeed / 0.5))
+	}
+	total := 0
+	for _, m := range materials {
+		if m.Count > 0 {
+			total += int(math.Ceil(m.Count / 0.5))
+		}
+	}
+	return total
+}
+
+func parsePositiveStageTimes(v any) (int, bool) {
+	if n, ok := jsval.FiniteNumber(v); ok && n > 0 {
+		return int(math.Round(n)), true
+	}
+	if s := strings.TrimSpace(jsval.Text(v)); s != "" {
+		if n, err := strconv.Atoi(s); err == nil && n > 0 {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func fightSmartMetadata(cfg map[string]any) (planMode, depotTimestamp string, progressRecorded bool) {
+	planMode = "current"
+	for _, raw := range jsval.Array(cfg["taskFlow"]) {
+		task := jsval.Record(raw)
+		if task == nil || task["commandId"] != "fight" {
+			continue
+		}
+		params := jsval.Record(task["params"])
+		if params == nil {
+			continue
+		}
+		if strings.TrimSpace(jsval.Text(params["smartPlanMode"])) == "all" {
+			planMode = "all"
+		}
+		depotTimestamp = strings.TrimSpace(jsval.Text(params["smartDepotTimestamp"]))
+		progressRecorded = jsval.Truthy(params["smartProgressRecorded"])
+		return planMode, depotTimestamp, progressRecorded
+	}
+	return planMode, depotTimestamp, progressRecorded
 }
 
 func convertStageCode(stageCode any) string {

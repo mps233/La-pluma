@@ -632,6 +632,9 @@ func (h *Handler) depotRecognition(w http.ResponseWriter, r *http.Request) {
 	h.runRecognition(w, r, "depot_recognition", "depot-recognition", "update_local_depot_cache", "仓库识别", "AGENT_DEPOT_RECOGNITION_FAILED", "仓库识别失败",
 		func(ctx context.Context) (any, error) {
 			res, err := h.app.Recognition.RecognizeDepot(ctx)
+			if err == nil && h.app.Training != nil {
+				_ = h.app.Training.UpdateSmartTrainingStages()
+			}
 			return res.Data, err
 		})
 }

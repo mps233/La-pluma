@@ -145,6 +145,11 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		DefaultUserID: authSvc.FirstAdminUserID,
 		OnSync: func(snap skland.Snapshot) {
 			syncRecognitionFromSkland(recogSvc, snap, logger)
+			if len(snap.Items) > 0 && trainingSvc != nil {
+				if err := trainingSvc.UpdateSmartTrainingStages(); err != nil {
+					logger.Warn("森空岛同步后更新智能养成关卡失败", "error", err)
+				}
+			}
 		},
 	})
 	sklandSvc.StartAutoSync(context.Background())

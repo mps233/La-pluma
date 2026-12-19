@@ -378,8 +378,8 @@ func TestGenerateTrainingPlanCurrent(t *testing.T) {
 	if len(plan.MaterialHierarchy) != 2 {
 		t.Fatalf("expected expanded hierarchy of 2, got %+v", plan.MaterialHierarchy)
 	}
-	if plan.MaterialHierarchy[0].ID != "30011" || plan.MaterialHierarchy[0].Needed != 13 ||
-		plan.MaterialHierarchy[0].Have != 5 || plan.MaterialHierarchy[0].StillNeeded != 13 {
+	if plan.MaterialHierarchy[0].ID != "30011" || plan.MaterialHierarchy[0].Needed != 17 ||
+		plan.MaterialHierarchy[0].Have != 5 || plan.MaterialHierarchy[0].StillNeeded != 17 {
 		t.Fatalf("unexpected hierarchy node: %+v", plan.MaterialHierarchy[0])
 	}
 	if plan.MaterialHierarchy[1].ID != "3251" || plan.MaterialHierarchy[1].Needed != 4 {
@@ -389,17 +389,17 @@ func TestGenerateTrainingPlanCurrent(t *testing.T) {
 		t.Fatalf("expected two stages, got %+v", plan.Stages)
 	}
 	stage := plan.Stages[0]
-	if stage.Stage != "1-7" || stage.TotalTimes == nil || *stage.TotalTimes != 26 || stage.Sanity != 468 {
+	if stage.Stage != "1-7" || stage.TotalTimes == nil || *stage.TotalTimes != 34 || stage.Sanity != 612 {
 		t.Fatalf("unexpected 1-7 stage: %+v", stage)
 	}
 	chipStage := plan.Stages[1]
 	if chipStage.Stage != "PR-B-1" || chipStage.TotalTimes == nil || *chipStage.TotalTimes != 8 || chipStage.Sanity != 144 {
 		t.Fatalf("unexpected chip stage: %+v", chipStage)
 	}
-	if plan.TotalSanity != 612 {
+	if plan.TotalSanity != 756 {
 		t.Fatalf("unexpected total sanity: %d", plan.TotalSanity)
 	}
-	if plan.EstimatedTime == nil || *plan.EstimatedTime != 153 {
+	if plan.EstimatedTime == nil || *plan.EstimatedTime != 189 {
 		t.Fatalf("unexpected estimated time: %+v", plan.EstimatedTime)
 	}
 	if plan.Mode != "current" || plan.FocusOperator == nil || plan.FocusOperator.ID != "char_alpha" {
@@ -672,7 +672,7 @@ func TestApplyPlanToTasks(t *testing.T) {
 			t.Fatalf("stage %d: expected %s, got %v", index, expected, stage["stage"])
 		}
 	}
-	if times := stages[1].(map[string]any)["times"]; times != "26" {
+	if times := stages[1].(map[string]any)["times"]; times != "34" {
 		t.Fatalf("unexpected smart times: %v", times)
 	}
 	if times := stages[2].(map[string]any)["times"]; times != "8" {
@@ -895,5 +895,128 @@ func TestUpdateSmartTrainingStagesRegeneratesPlan(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("smart stages were not regenerated: %v", stages)
+	}
+}
+
+func TestGenerateTrainingPlanDualChipStageAndSharedDepot(t *testing.T) {
+	service := newTestService(t)
+	writeJSON(t, filepath.Join(fixtureResourceDir(t, service), "item_index.json"), map[string]any{
+		"3222": map[string]any{"name": "近卫芯片组"},
+		"3282": map[string]any{"name": "特种芯片组"},
+		"3223": map[string]any{"name": "近卫双芯片", "formula": map[string]any{"3222": 2}},
+		"3283": map[string]any{"name": "特种双芯片", "formula": map[string]any{"3282": 2}},
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "operator-materials.json"), map[string]any{
+		"operators": map[string]any{
+			"char_guard_1": map[string]any{
+				"id": "char_guard_1", "name": "近卫甲", "rarity": 6, "profession": "近卫",
+				"elite2": map[string]any{"chips": []any{map[string]any{"id": "3223", "name": "近卫双芯片", "count": 4}}},
+			},
+			"char_guard_2": map[string]any{
+				"id": "char_guard_2", "name": "近卫乙", "rarity": 6, "profession": "近卫",
+				"elite2": map[string]any{"chips": []any{map[string]any{"id": "3223", "name": "近卫双芯片", "count": 4}}},
+			},
+			"char_spec_1": map[string]any{
+				"id": "char_spec_1", "name": "特种丙", "rarity": 6, "profession": "特种",
+				"elite2": map[string]any{"chips": []any{map[string]any{"id": "3283", "name": "特种双芯片", "count": 4}}},
+			},
+		},
+	})
+	// Depot has 2 Guard Dual Chips (shared across char_guard_1 + char_guard_2 -> total need 8 - 2 = 6 dual = 12 Guard Chip Packs)
+	// Specialist has 0 in depot -> 4 dual = 8 Specialist Chip Packs
+	// PR-D-2 drops Guard or Specialist 50%/50%, so expected runs = ceil(max(12, 8) / 0.5) = 24 (NOT 24 + 16 = 40!)
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{
+		"items":     []any{map[string]any{"id": "3223", "count": 2}},
+		"timestamp": "2026-12-20T00:00:00.000Z",
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "training-queue.json"), map[string]any{
+		"queue": []any{
+			map[string]any{"operatorId": "char_guard_1", "currentElite": 1, "targetElite": 2, "priority": 1},
+			map[string]any{"operatorId": "char_guard_2", "currentElite": 1, "targetElite": 2, "priority": 2},
+			map[string]any{"operatorId": "char_spec_1", "currentElite": 1, "targetElite": 2, "priority": 3},
+		},
+		"settings": map[string]any{"autoSwitch": true},
+	})
+
+	plan, err := service.GenerateTrainingPlan("all", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Stages) != 1 || plan.Stages[0].Stage != "PR-D-2" {
+		t.Fatalf("expected single PR-D-2 stage, got %+v", plan.Stages)
+	}
+	if plan.Stages[0].TotalTimes == nil || *plan.Stages[0].TotalTimes != 24 {
+		t.Fatalf("expected 24 shared dual-drop runs for PR-D-2, got %+v", plan.Stages[0].TotalTimes)
+	}
+	if plan.Stages[0].Sanity != 24*36 {
+		t.Fatalf("expected 36 sanity/run for PR-D-2 (%d), got %v", 24*36, plan.Stages[0].Sanity)
+	}
+}
+
+func TestRecordSmartStageProgressDecrementsAndRespectsDepotFreshness(t *testing.T) {
+	service := newTestService(t)
+	writeTrainingFixtures(t, service)
+
+	plan, err := service.GenerateTrainingPlan("current", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ApplyPlanToTasks(plan, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate completing 6 runs of 1-7 (was 34 -> should become 28)
+	if err := service.RecordSmartStageProgress("1-7", 6); err != nil {
+		t.Fatal(err)
+	}
+	getTimes := func(stageName string) (string, bool) {
+		cfg := decodeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"))
+		fight := cfg["taskFlow"].([]any)[1].(map[string]any)
+		for _, raw := range fight["params"].(map[string]any)["stages"].([]any) {
+			st := raw.(map[string]any)
+			if st["smart"] == true && st["stage"] == stageName {
+				return jsval.StringOrNullish(st["times"]), true
+			}
+		}
+		return "", false
+	}
+	if got, ok := getTimes("1-7"); !ok || got != "28" {
+		t.Fatalf("expected 1-7 decremented to 28, got %q (found=%v)", got, ok)
+	}
+
+	// Unchanged depot.json timestamp -> UpdateSmartTrainingStages preserves decremented count 28
+	if err := service.UpdateSmartTrainingStages(); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := getTimes("1-7"); !ok || got != "28" {
+		t.Fatalf("stale depot should not clobber decremented count 28, got %q (found=%v)", got, ok)
+	}
+
+	// Completing remaining runs removes the smart stage completely
+	if err := service.RecordSmartStageProgress("1-7", 28); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := getTimes("1-7"); ok {
+		t.Fatalf("completed smart stage 1-7 should be removed, still has %q", got)
+	}
+
+	// Re-apply then update depot.json with a newer timestamp (e.g. Depot Recognition / Skland sync):
+	// UpdateSmartTrainingStages recalculates fresh counts from the updated inventory.
+	if _, err := service.ApplyPlanToTasks(plan, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{
+		"items": []any{
+			map[string]any{"id": "30011", "count": 15},
+			map[string]any{"id": "4001", "count": 100},
+		},
+		"timestamp": "2026-12-20T01:00:00.000Z",
+	})
+	if err := service.UpdateSmartTrainingStages(); err != nil {
+		t.Fatal(err)
+	}
+	// elite1 needs 30012 x2 (4 of 30011) + elite2 needs 30013 x3 (18 of 30011) = 22 total - 15 in depot = 7 -> ceil(7 / 0.5) = 14 runs
+	if got, ok := getTimes("1-7"); !ok || got != "14" {
+		t.Fatalf("fresh depot should recalculate 1-7 to 14, got %q (found=%v)", got, ok)
 	}
 }

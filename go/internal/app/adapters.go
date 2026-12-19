@@ -367,6 +367,13 @@ func (u trainingSmartStagesUpdater) UpdateSmartTrainingStages() error {
 	return u.service.UpdateSmartTrainingStages()
 }
 
+func (u trainingSmartStagesUpdater) RecordSmartStageProgress(stage string, completedRuns int) error {
+	if u.service == nil {
+		return nil
+	}
+	return u.service.RecordSmartStageProgress(stage, completedRuns)
+}
+
 type depotRecognizerAdapter struct{ service *recognition.Service }
 
 func (a depotRecognizerAdapter) RecognizeDepot(ctx context.Context) error {
