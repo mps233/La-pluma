@@ -9,7 +9,16 @@ struct DashboardView: View {
 
     private let gap: CGFloat = 10
     private let topHeight: CGFloat = 136
-    private let bottomHeight: CGFloat = 144
+
+    private var bottomHeight: CGFloat {
+        let count = appState.snapshot.openStages.count
+        let estimatedRows = max(1, (count + 2) / 3)
+        switch estimatedRows {
+        case ...2: return 146
+        case 3: return 172
+        default: return 172 + CGFloat(estimatedRows - 3) * 24
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -221,11 +230,11 @@ struct DashboardView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    FlowPillWrap(items: Array(appState.snapshot.openStages.prefix(5))) { item in
+                    FlowPillWrap(items: appState.snapshot.openStages) { item in
                         Text(item.stage)
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 3)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
                             .background(Color(.tertiarySystemFill), in: Capsule())
                     }
                 }
@@ -764,7 +773,7 @@ struct FlowPillWrap<Data: RandomAccessCollection, Content: View>: View where Dat
     @ViewBuilder let content: (Data.Element) -> Content
 
     var body: some View {
-        FlowWrapLayout(horizontalSpacing: 5, verticalSpacing: 5) {
+        FlowWrapLayout(horizontalSpacing: 4.5, verticalSpacing: 4.5) {
             ForEach(items) { item in
                 content(item)
             }
