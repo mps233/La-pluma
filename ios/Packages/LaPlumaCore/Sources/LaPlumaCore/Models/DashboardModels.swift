@@ -802,7 +802,11 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
     public let items: [DropItemSummary]?
 
     public var id: String { "\(resolvedStage)-\(resolvedItems.count)" }
-    public var resolvedStage: String { stageCode ?? stageName ?? stage ?? "未知关卡" }
+    public var resolvedStage: String {
+        [stageCode, stageName, stage]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? "未知关卡"
+    }
     public var resolvedItems: [DropItemSummary] { drops ?? items ?? [] }
 }
 

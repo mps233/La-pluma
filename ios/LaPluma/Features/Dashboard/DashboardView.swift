@@ -608,22 +608,23 @@ struct DashboardView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(recentDrops) { record in
-                            HStack(spacing: 6) {
+                            HStack(alignment: .center, spacing: 6) {
                                 Text(record.resolvedStage)
-                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(Color.accentColor)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
                                     .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 6.5)
+                                    .padding(.vertical, 2.5)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
                                 if record.resolvedItems.isEmpty {
                                     Text("暂无材料明细")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 } else {
-                                    HStack(spacing: 5) {
+                                    HStack(alignment: .center, spacing: 5) {
                                         ForEach(Array(record.resolvedItems.prefix(4))) { drop in
                                             dropIcon(drop)
                                         }
@@ -662,9 +663,9 @@ struct DashboardView: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                HStack(alignment: .center, spacing: 16) {
+                HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(count)")
+                        Text(verbatim: "\(count)")
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(tint)
@@ -672,6 +673,7 @@ struct DashboardView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     content()
                     Spacer(minLength: 0)
                 }
@@ -736,34 +738,67 @@ struct DashboardView: View {
         }
     }
 
-    private func dropIcon(_ drop: DropItemSummary) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            if let iconId = drop.iconId, let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
-                AsyncImage(url: url) { phase in
-                    if let img = phase.image {
-                        img.resizable().scaledToFit()
-                    } else {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color(.tertiarySystemFill))
-                            .overlay(Text(String(drop.name.prefix(2))).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))
-                    }
-                }
-                .frame(width: 38, height: 38)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(.tertiarySystemFill))
-                    .frame(width: 38, height: 38)
-                    .overlay(Text(String(drop.name.prefix(2))).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))
-            }
-            Text("×\(drop.count)")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(.black.opacity(0.75), in: Capsule())
-                .offset(x: 3, y: 2)
+    private func formatDropBadgeCount(_ count: Int) -> String {
+        if count >= 10_000 {
+            let wan = Double(count) / 10_000.0
+            return wan.truncatingRemainder(dividingBy: 1) < 0.05
+                ? "×\(Int(wan))w"
+                : String(format: "×%.1fw", wan)
         }
+        return "×\(count)"
+    }
+
+    @ViewBuilder
+    private func dropFallbackView(for name: String) -> some View {
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower == "furni" || lower == "furn" || lower == "furniture" || name == "家具" {
+            Image(systemName: "sofa.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.secondary)
+        } else {
+            let label = lower == "furn_part" ? "零件" : String(name.prefix(2))
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func dropIcon(_ drop: DropItemSummary) -> some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+            .overlay {
+                if let iconId = drop.iconId, let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
+                    AsyncImage(url: url) { phase in
+                        if let img = phase.image {
+                            img.resizable().scaledToFit()
+                        } else {
+                            dropFallbackView(for: drop.name)
+                        }
+                    }
+                    .padding(3)
+                } else {
+                    dropFallbackView(for: drop.name)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
+            )
+            .overlay(alignment: .bottomTrailing) {
+                Text(verbatim: formatDropBadgeCount(drop.count))
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 3.5)
+                    .padding(.vertical, 1)
+                    .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .padding(2)
+            }
+            .frame(width: 40, height: 40)
+            .accessibilityLabel("\(drop.name) 数量 \(drop.count)")
     }
 }
 

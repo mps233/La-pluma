@@ -666,10 +666,25 @@ struct StatisticsView: View {
                                 } else {
                                     RoundedRectangle(cornerRadius: 10)
                                         .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+                                        .overlay {
+                                            let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                            if lower == "furni" || lower == "furn" || lower == "furniture" || name == "家具" {
+                                                Image(systemName: "sofa.fill")
+                                                    .font(.system(size: 16, weight: .medium))
+                                                    .foregroundStyle(.secondary)
+                                            } else {
+                                                Text(String(name.prefix(2)))
+                                                    .font(.system(size: 11, weight: .bold))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
                                         .frame(width: 44, height: 44)
                                 }
-                                Text("×\(entry.count)")
+                                Text(verbatim: "×\(entry.count)")
                                     .font(.system(size: 10, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .fixedSize()
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)

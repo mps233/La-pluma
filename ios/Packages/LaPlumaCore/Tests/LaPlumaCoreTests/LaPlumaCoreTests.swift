@@ -308,6 +308,12 @@ struct LaPlumaCoreTests {
         #expect(drop.name == "固源岩")
         #expect(drop.count == 3)
         #expect(drop.iconId == "30012")
+
+        let emptyStageRecord = try JSONDecoder().decode(
+            DropRecordSummary.self,
+            from: #"{"stage": "  ", "items": [{"name": "furni", "count": 1}]}"#.data(using: .utf8)!
+        )
+        #expect(emptyStageRecord.resolvedStage == "未知关卡")
     }
 
     @Test("CombatUserConfig decodes Web combat-tasks schema and builds --loop-times args accurately")
