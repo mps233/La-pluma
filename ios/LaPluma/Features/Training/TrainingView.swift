@@ -2224,6 +2224,159 @@ private struct MasteryPipsView: View {
     }
 }
 
+private struct MasteryRangeSlider: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Binding var currentLevel: Int
+    @Binding var targetLevel: Int
+    var onTargetChanged: ((Int) -> Void)? = nil
+
+    @State private var activeThumb: Thumb? = nil
+
+    private enum Thumb {
+        case current
+        case target
+    }
+
+    private let labels = ["7级", "专一", "专二", "专三"]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                let pad: CGFloat = 14
+                let usable = max(1, geo.size.width - pad * 2)
+                let step = usable / 3.0
+                let curX = pad + CGFloat(currentLevel) * step
+                let tgtX = pad + CGFloat(targetLevel) * step
+
+                ZStack(alignment: .leading) {
+                    // Base rail
+                    Capsule()
+                        .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+                        .frame(height: 6)
+                        .padding(.horizontal, pad)
+
+                    // Active range fill
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.accentColor.opacity(0.75), Color.accentColor],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(6, tgtX - curX), height: 6)
+                        .offset(x: curX)
+
+                    // Stop dots on the rail
+                    ForEach(0..<4, id: \.self) { idx in
+                        let inRange = idx >= currentLevel && idx <= targetLevel
+                        Circle()
+                            .fill(inRange ? Color.accentColor : Color.secondary.opacity(0.32))
+                            .frame(width: 8, height: 8)
+                            .position(x: pad + CGFloat(idx) * step, y: geo.size.height / 2)
+                    }
+
+                    // Left thumb (currentLevel)
+                    Circle()
+                        .fill(colorScheme == .dark ? Color(white: 0.16) : Color.white)
+                        .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2.5))
+                        .shadow(color: Color.black.opacity(0.22), radius: 4, y: 2)
+                        .frame(width: 24, height: 24)
+                        .scaleEffect(activeThumb == .current ? 1.12 : 1.0)
+                        .position(x: curX, y: geo.size.height / 2)
+
+                    // Right thumb (targetLevel)
+                    Circle()
+                        .fill(Color.accentColor)
+                        .overlay(
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 8, height: 8)
+                        )
+                        .shadow(color: Color.accentColor.opacity(0.4), radius: 6, y: 2)
+                        .frame(width: 26, height: 26)
+                        .scaleEffect(activeThumb == .target ? 1.12 : 1.0)
+                        .position(x: tgtX, y: geo.size.height / 2)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let x = value.location.x
+                            let chosen: Thumb
+                            if let existing = activeThumb {
+                                chosen = existing
+                            } else {
+                                chosen = abs(x - curX) <= abs(x - tgtX) ? .current : .target
+                                activeThumb = chosen
+                            }
+                            let rawStop = Int(round((x - pad) / step))
+                            let stop = max(0, min(3, rawStop))
+                            switch chosen {
+                            case .current:
+                                let clamped = min(stop, targetLevel - 1)
+                                if clamped >= 0 && clamped != currentLevel {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        currentLevel = clamped
+                                    }
+                                }
+                            case .target:
+                                let clamped = max(stop, currentLevel + 1)
+                                if clamped <= 3 && clamped != targetLevel {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        targetLevel = clamped
+                                    }
+                                    onTargetChanged?(clamped)
+                                }
+                            }
+                        }
+                        .onEnded { _ in
+                            withAnimation(.snappy(duration: 0.18)) {
+                                activeThumb = nil
+                            }
+                        }
+                )
+            }
+            .frame(height: 32)
+
+            HStack {
+                ForEach(0..<4, id: \.self) { idx in
+                    let isEndpoint = idx == currentLevel || idx == targetLevel
+                    let isTarget = idx == targetLevel
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            if idx < currentLevel {
+                                currentLevel = idx
+                            } else if idx > targetLevel {
+                                targetLevel = idx
+                                onTargetChanged?(idx)
+                            } else if idx == currentLevel || idx == targetLevel {
+                                // already selected endpoint
+                            } else {
+                                // Between current and target: snap closer thumb
+                                if idx - currentLevel <= targetLevel - idx {
+                                    currentLevel = idx
+                                } else {
+                                    targetLevel = idx
+                                    onTargetChanged?(idx)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(labels[idx])
+                            .font(.system(size: 11, weight: isEndpoint ? .semibold : .regular))
+                            .foregroundStyle(isTarget ? Color.accentColor : (isEndpoint ? Color.primary : Color.secondary))
+                            .frame(maxWidth: .infinity, alignment: idx == 0 ? .leading : (idx == 3 ? .trailing : .center))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .sensoryFeedback(.selection, trigger: currentLevel * 10 + targetLevel)
+    }
+}
+
 private struct MasteryTargetPickerSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
@@ -2268,39 +2421,66 @@ private struct MasteryTargetPickerSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     if isLoading {
                         LaPlumaCard {
                             ProgressView("正在读取技能和材料…")
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 28)
+                                .padding(.vertical, 32)
                         }
                     } else if let detail {
-                        LaPlumaCard(cornerRadius: 18, padding: 14) {
-                            HStack(spacing: 12) {
-                                if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: detail.id) {
-                                    AsyncImage(url: url) { phase in
-                                        if let img = phase.image { img.resizable().scaledToFill() }
-                                        else { RoundedRectangle(cornerRadius: 12).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
+                        // Clean Operator Hero Header
+                        HStack(spacing: 12) {
+                            if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: detail.id) {
+                                AsyncImage(url: url) { phase in
+                                    if let img = phase.image { img.resizable().scaledToFill() }
+                                    else { RoundedRectangle(cornerRadius: 13).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
+                                }
+                                .frame(width: 50, height: 50)
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
+                                )
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(detail.name)
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(.primary)
+                                Text("\(detail.profession) · \(detail.rarity)★ · 精二")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            // Compact per-skill mastery summary pips
+                            if detail.skills.contains(where: { $0.currentMastery != nil }) {
+                                HStack(spacing: 4) {
+                                    ForEach(detail.skills) { sk in
+                                        let lv = sk.currentMastery ?? 0
+                                        HStack(spacing: 2.5) {
+                                            Text("\(sk.index)")
+                                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                                .monospacedDigit()
+                                                .foregroundStyle(lv == 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
+                                            MasteryPipsView(level: lv, size: 11)
+                                        }
+                                        .padding(.horizontal, 5.5)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            lv == 3
+                                                ? Color.orange.opacity(0.14)
+                                                : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardFill(colorScheme)),
+                                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        )
                                     }
-                                    .frame(width: 46, height: 46)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(detail.name)
-                                        .font(.system(size: 16, weight: .bold))
-                                    Text("\(detail.profession) · \(detail.rarity)★ · 精二")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
                             }
                         }
-
-                        Text("当前等级仅作材料估算，实际以游戏内为准。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 2)
 
                         ForEach(detail.skills) { skill in
                             skillCard(skill)
@@ -2310,24 +2490,16 @@ private struct MasteryTargetPickerSheet: View {
                             Text(errorMessage)
                                 .font(.caption)
                                 .foregroundStyle(.red)
-                                .padding(10)
+                                .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
 
-                        Button {
-                            Task { await submit() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isSubmitting { ProgressView().tint(.white).scaleEffect(0.75) }
-                                Text(isSubmitting ? "加入中…" : "加入专精队列\(selectedInputs.isEmpty ? "" : " (\(selectedInputs.count))")")
-                                    .font(.system(size: 14, weight: .semibold))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .disabled(isSubmitting || selectedInputs.isEmpty)
+                        Text("当前等级仅作材料估算，实际专精等级以游戏内识别为准。")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 2)
                     } else if let errorMessage {
                         LaPlumaCard {
                             VStack(spacing: 10) {
@@ -2343,10 +2515,31 @@ private struct MasteryTargetPickerSheet: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
             }
+            .scrollIndicators(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .all)
+            .safeAreaInset(edge: .bottom) {
+                if detail != nil && !isLoading {
+                    Button {
+                        Task { await submit() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSubmitting { ProgressView().tint(.white).scaleEffect(0.78) }
+                            Text(isSubmitting ? "加入中…" : (selectedInputs.isEmpty ? "请选择要专精的技能" : "加入专精队列 (\(selectedInputs.count))"))
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(isSubmitting || selectedInputs.isEmpty)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+                }
+            }
             .background { LaPlumaBackdrop() }
             .navigationTitle("设置专精目标")
             .navigationBarTitleDisplayMode(.inline)
@@ -2365,135 +2558,159 @@ private struct MasteryTargetPickerSheet: View {
         let isMaxed = knownLevel == 3
         let isDisabled = queuedItem != nil || isMaxed
         let draft = drafts[skill.index] ?? SkillDraft(selected: false, currentLevel: min(2, knownLevel ?? 0), targetLevel: 3)
+        let isSelected = draft.selected && !isDisabled
         let nodes = skill.materialNodes(forDeclaredLevel: draft.currentLevel)
-        let defaultPreview = isMaxed ? 3 : (draft.selected ? draft.targetLevel : 3)
+        let defaultPreview = isMaxed ? 3 : (isSelected ? draft.targetLevel : 3)
         let activePreviewLevel = previewLevels[skill.index] ?? defaultPreview
         let activeDetail = skill.levelDetails.first(where: { $0.masteryLevel == activePreviewLevel })
             ?? skill.levelDetails.last
+        let typeSubtitle = Self.skillTypeSubtitle(skill: skill)
 
-        return LaPlumaCard(cornerRadius: 16, padding: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 9) {
-                    Button {
-                        guard !isDisabled else { return }
-                        var next = draft
-                        next.selected.toggle()
-                        drafts[skill.index] = next
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: isMaxed ? "checkmark.seal.fill" : (draft.selected ? "checkmark.circle.fill" : "circle"))
-                                .foregroundStyle(isMaxed ? Color.orange : (queuedItem != nil ? Color.secondary : (draft.selected ? Color.accentColor : Color.secondary)))
-
-                            if let rawURL = skill.iconUrl, let url = URL(string: rawURL) {
-                                AsyncImage(url: url) { phase in
-                                    if let img = phase.image {
-                                        img.resizable().scaledToFill()
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(LaPlumaPalette.cardMutedFill(colorScheme))
-                                            .overlay {
-                                                Image(systemName: "sparkles")
-                                                    .font(.system(size: 13))
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                    }
-                                }
-                                .frame(width: 34, height: 34)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-
-                            Text("技能 \(skill.index) · \(skill.name)")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isDisabled)
-
-                    Spacer(minLength: 4)
-
-                    if let knownLevel {
-                        MasteryPipsView(level: knownLevel, size: 14)
-                    }
-
-                    if let q = queuedItem {
-                        LaPlumaBadge(text: "队列中 M\(q.confirmedLevel)→M\(q.targetLevel)", tint: .purple)
-                    } else if let knownLevel {
-                        switch knownLevel {
-                        case 3:
-                            LaPlumaBadge(text: "专三 · 已满", tint: .orange)
-                        case 2:
-                            LaPlumaBadge(text: "已专二 (M2)", tint: .accentColor)
-                        case 1:
-                            LaPlumaBadge(text: "已专一 (M1)", tint: .accentColor)
-                        default:
-                            Text("未专精")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+        return VStack(alignment: .leading, spacing: 12) {
+            // 1. Clean Skill Header (Tap entire header to toggle selection)
+            Button {
+                guard !isDisabled else { return }
+                withAnimation(.snappy(duration: 0.22)) {
+                    var next = draft
+                    next.selected.toggle()
+                    drafts[skill.index] = next
                 }
-
-                if let activeDetail {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 5) {
-                            let metaTags = Self.skillMetaTags(skill: skill, detail: activeDetail)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 4) {
-                                    ForEach(metaTags, id: \.self) { tag in
-                                        Text(tag)
-                                            .font(.system(size: 10.5, weight: .medium))
-                                            .monospacedDigit()
+            } label: {
+                HStack(spacing: 11) {
+                    // Official 44x44 skill icon
+                    if let rawURL = skill.iconUrl, let url = URL(string: rawURL) {
+                        AsyncImage(url: url) { phase in
+                            if let img = phase.image {
+                                img.resizable().scaledToFill()
+                            } else {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+                                    .overlay {
+                                        Image(systemName: "sparkles")
+                                            .font(.system(size: 15))
                                             .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2.5)
-                                            .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     }
-                                }
                             }
+                        }
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
+                        )
+                    }
 
-                            if skill.levelDetails.count > 1 {
-                                HStack(spacing: 2) {
-                                    ForEach(skill.levelDetails) { lv in
-                                        let isSelected = lv.masteryLevel == activeDetail.masteryLevel
-                                        Button {
-                                            previewLevels[skill.index] = lv.masteryLevel
-                                        } label: {
-                                            Text(Self.previewLevelLabel(lv.masteryLevel))
-                                                .font(.system(size: 10, weight: isSelected ? .bold : .medium))
-                                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                                                .padding(.horizontal, 5.5)
-                                                .padding(.vertical, 3)
-                                                .background(
-                                                    isSelected ? Color.accentColor.opacity(0.16) : Color.clear,
-                                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(2)
-                                .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(skill.name)
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        HStack(spacing: 5) {
+                            Text("\(skill.index)技能")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.accentColor)
+                            if !typeSubtitle.isEmpty {
+                                Text("·").foregroundStyle(.tertiary)
+                                Text(typeSubtitle)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    // Mastery status + selection indicator
+                    HStack(spacing: 8) {
+                        if let q = queuedItem {
+                            LaPlumaBadge(text: "队列 M\(q.confirmedLevel)→M\(q.targetLevel)", tint: .purple)
+                        } else if let knownLevel {
+                            HStack(spacing: 4) {
+                                MasteryPipsView(level: knownLevel, size: 13)
+                                Text(Self.masteryStatusShort(knownLevel))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(knownLevel == 3 ? Color.orange : (knownLevel > 0 ? Color.accentColor : Color.secondary))
                             }
                         }
 
-                        if !activeDetail.description.isEmpty {
-                            Text(activeDetail.description)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .lineSpacing(2.5)
-                                .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: isMaxed ? "checkmark.seal.fill" : (isSelected ? "checkmark.circle.fill" : "circle"))
+                            .font(.system(size: 21))
+                            .foregroundStyle(isMaxed ? Color.orange : (queuedItem != nil ? Color.secondary.opacity(0.5) : (isSelected ? Color.accentColor : Color.secondary.opacity(0.45))))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isDisabled)
+
+            // 2. Skill Effect & Native Segmented Level Preview (No nested grey boxes!)
+            if let activeDetail {
+                VStack(alignment: .leading, spacing: 8) {
+                    if skill.levelDetails.count > 1 {
+                        Picker("等级预览", selection: Binding(
+                            get: { activeDetail.masteryLevel },
+                            set: { lv in previewLevels[skill.index] = lv }
+                        )) {
+                            ForEach(skill.levelDetails) { lv in
+                                Text(Self.previewLevelLabel(lv.masteryLevel)).tag(lv.masteryLevel)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // Clean inline SP & Duration strip
+                    let stats = Self.skillStatItems(skill: skill, detail: activeDetail)
+                    if !stats.isEmpty {
+                        HStack(spacing: 12) {
+                            ForEach(stats, id: \.label) { st in
+                                HStack(spacing: 4) {
+                                    Image(systemName: st.icon)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(st.tint)
+                                    Text(st.label)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 0)
                         }
                     }
-                    .padding(9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
 
-                if draft.selected && !isDisabled {
-                    HStack(spacing: 10) {
-                        Picker("当前", selection: Binding(
+                    if !activeDetail.description.isEmpty {
+                        Text(activeDetail.description)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.primary.opacity(0.86))
+                            .lineSpacing(3.5)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            // 3. Selected State: Dual-Thumb Mastery Range Slider + Material Row
+            if isSelected {
+                Rectangle()
+                    .fill(LaPlumaPalette.divider(colorScheme))
+                    .frame(height: 0.75)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("专精区间")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Self.previewLevelLabel(draft.currentLevel)) → \(Self.previewLevelLabel(draft.targetLevel))")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    }
+
+                    MasteryRangeSlider(
+                        currentLevel: Binding(
                             get: { draft.currentLevel },
                             set: { lv in
                                 drafts[skill.index] = SkillDraft(
@@ -2502,63 +2719,89 @@ private struct MasteryTargetPickerSheet: View {
                                     targetLevel: max(lv + 1, min(draft.targetLevel, 3))
                                 )
                             }
-                        )) {
-                            Text("当前 M0").tag(0)
-                            Text("当前 M1").tag(1)
-                            Text("当前 M2").tag(2)
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                        Picker("目标", selection: Binding(
+                        ),
+                        targetLevel: Binding(
                             get: { draft.targetLevel },
                             set: { lv in
-                                drafts[skill.index] = SkillDraft(selected: true, currentLevel: draft.currentLevel, targetLevel: lv)
+                                drafts[skill.index] = SkillDraft(
+                                    selected: true,
+                                    currentLevel: min(draft.currentLevel, lv - 1),
+                                    targetLevel: lv
+                                )
                             }
-                        )) {
-                            ForEach((draft.currentLevel + 1)...3, id: \.self) { lv in
-                                Text("目标 M\(lv)").tag(lv)
-                            }
+                        ),
+                        onTargetChanged: { newTarget in
+                            previewLevels[skill.index] = newTarget
                         }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
+                    )
+                }
 
-                    if !nodes.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("M\(draft.currentLevel) → M\(draft.currentLevel + 1) 本级材料")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            FlowPillWrap(items: nodes) { mat in
-                                HStack(spacing: 4) {
+                if !nodes.isEmpty {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("M\(draft.currentLevel) → M\(draft.currentLevel + 1) 本级所需材料")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 8) {
+                            ForEach(nodes) { mat in
+                                HStack(spacing: 6) {
                                     if let iconID = mat.iconId,
                                        let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconID) {
                                         AsyncImage(url: url) { phase in
                                             if let img = phase.image { img.resizable().scaledToFit() }
                                         }
-                                        .frame(width: 16, height: 16)
+                                        .frame(width: 24, height: 24)
                                     }
-                                    Text(mat.name)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                    Text(mat.stillNeeded > 0 ? "缺 \(mat.stillNeeded)" : "齐")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(mat.stillNeeded > 0 ? Color.red : Color.green)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(mat.name)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(mat.stillNeeded > 0 ? "缺 \(mat.stillNeeded)" : "已齐 \(mat.needed)")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(mat.stillNeeded > 0 ? Color.red : Color.green)
+                                    }
                                 }
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4)
-                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         }
                     }
                 }
             }
         }
-        .opacity(queuedItem != nil ? 0.62 : (isMaxed ? 0.78 : 1))
+        .padding(14)
+        .background(
+            LaPlumaPalette.cardFill(colorScheme),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(
+                    isSelected ? Color.accentColor.opacity(0.6) : LaPlumaPalette.cardBorder(colorScheme),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
+        )
+        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 10, y: 4)
+        .opacity(queuedItem != nil ? 0.6 : (isMaxed ? 0.76 : 1))
+    }
+
+    private struct SkillStatItem {
+        let icon: String
+        let label: String
+        let tint: Color
+    }
+
+    private static func masteryStatusShort(_ level: Int) -> String {
+        switch level {
+        case 3: return "专三"
+        case 2: return "专二"
+        case 1: return "专一"
+        default: return "未专精"
+        }
     }
 
     private static func previewLevelLabel(_ level: Int) -> String {
@@ -2571,8 +2814,7 @@ private struct MasteryTargetPickerSheet: View {
         }
     }
 
-    private static func skillMetaTags(skill: MasterySkillDetail, detail: MasterySkillDetailLevel) -> [String] {
-        var tags: [String] = []
+    private static func skillTypeSubtitle(skill: MasterySkillDetail) -> String {
         let spText: String = {
             switch skill.spType ?? "" {
             case "auto": return "自动回复"
@@ -2590,29 +2832,31 @@ private struct MasteryTargetPickerSheet: View {
             default: return ""
             }
         }()
-        let combined = [spText, typeText].filter { !$0.isEmpty }.joined(separator: " · ")
-        if !combined.isEmpty { tags.append(combined) }
+        return [spText, typeText].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private static func skillStatItems(skill: MasterySkillDetail, detail: MasterySkillDetailLevel) -> [SkillStatItem] {
+        var items: [SkillStatItem] = []
         if skill.spType != "passive" && detail.spCost > 0 {
-            if detail.initSp > 0 {
-                tags.append("初始 \(detail.initSp) / 消耗 \(detail.spCost)")
-            } else {
-                tags.append("消耗 \(detail.spCost)")
-            }
+            let spLabel = detail.initSp > 0 ? "初始 \(detail.initSp) · 消耗 \(detail.spCost)" : "消耗 \(detail.spCost)"
+            items.append(SkillStatItem(icon: "bolt.fill", label: spLabel, tint: .orange))
         }
         if let charge = detail.maxChargeTime, charge > 1 {
-            tags.append("充能 ×\(charge)")
+            items.append(SkillStatItem(icon: "square.stack.3d.up.fill", label: "充能 ×\(charge)", tint: .accentColor))
         }
         if skill.skillType != "passive" {
+            let durLabel: String
             if detail.duration < 0 {
-                tags.append("持续无限")
+                durLabel = "持续无限"
             } else if detail.duration == 0 {
-                tags.append("瞬发")
+                durLabel = "瞬发"
             } else {
                 let durStr = detail.duration.rounded() == detail.duration ? "\(Int(detail.duration))s" : String(format: "%.1fs", detail.duration)
-                tags.append("持续 \(durStr)")
+                durLabel = "持续 \(durStr)"
             }
+            items.append(SkillStatItem(icon: "clock", label: durLabel, tint: .secondary))
         }
-        return tags
+        return items
     }
 
     private func loadDetail() async {

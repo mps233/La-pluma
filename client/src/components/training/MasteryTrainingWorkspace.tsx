@@ -47,7 +47,6 @@ const MASTERY_FILTER_OPTIONS = [
 ]
 const PROBE_INTERVAL_OPTIONS = [{ value: '60', label: '每小时检查' }, { value: '120', label: '每 2 小时检查' }, { value: '360', label: '每 6 小时检查' }]
 const BLOCKED_POLICY_OPTIONS = [{ value: 'skip', label: '跳过并继续' }, { value: 'pause', label: '暂停队列' }]
-const CURRENT_LEVEL_OPTIONS = [0, 1, 2].map(l => ({ value: String(l), label: `当前 M${l}` }))
 const MASTERY_LEVEL_LABELS = ['未专精', '专一', '专二', '专三'] as const
 const SKILL_PREVIEW_LEVELS = [
   { level: 0, label: '7级' },
@@ -55,6 +54,132 @@ const SKILL_PREVIEW_LEVELS = [
   { level: 2, label: '专二' },
   { level: 3, label: '专三' },
 ] as const
+
+function MasteryRangeSlider({
+  skillIndex,
+  currentLevel,
+  targetLevel,
+  onChange,
+}: {
+  skillIndex: number
+  currentLevel: number
+  targetLevel: number
+  onChange: (nextCurrent: number, nextTarget: number, targetChanged: boolean) => void
+}) {
+  const railRef = useRef<HTMLDivElement | null>(null)
+  const draggingRef = useRef<'current' | 'target' | null>(null)
+
+  const stopFromClientX = (clientX: number) => {
+    const rect = railRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0) return 0
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+    return Math.round(ratio * 3)
+  }
+
+  const applyStop = (thumb: 'current' | 'target', stop: number) => {
+    if (thumb === 'current') {
+      const clamped = Math.max(0, Math.min(stop, targetLevel - 1))
+      if (clamped !== currentLevel) onChange(clamped, targetLevel, false)
+    } else {
+      const clamped = Math.min(3, Math.max(stop, currentLevel + 1))
+      if (clamped !== targetLevel) onChange(currentLevel, clamped, true)
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const stop = stopFromClientX(e.clientX)
+    const distCur = Math.abs(stop - currentLevel)
+    const distTgt = Math.abs(stop - targetLevel)
+    const chosen: 'current' | 'target' = distCur <= distTgt ? 'current' : 'target'
+    draggingRef.current = chosen
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    applyStop(chosen, stop)
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return
+    applyStop(draggingRef.current, stopFromClientX(e.clientX))
+  }
+
+  const handlePointerUp = () => {
+    draggingRef.current = null
+  }
+
+  const curPct = (currentLevel / 3) * 100
+  const tgtPct = (targetLevel / 3) * 100
+
+  return (
+    <div className="space-y-1.5 select-none">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-secondary">专精区间</span>
+        <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums brand-chip">
+          {SKILL_PREVIEW_LEVELS[currentLevel]?.label ?? `M${currentLevel}`} → {SKILL_PREVIEW_LEVELS[targetLevel]?.label ?? `M${targetLevel}`}
+        </span>
+      </div>
+      <div
+        ref={railRef}
+        role="group"
+        aria-label={`技能 ${skillIndex} 专精区间滑条`}
+        className="relative mx-2.5 flex h-7 cursor-pointer items-center touch-none"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+      >
+        <div className="h-1.5 w-full rounded-full surface-panel" />
+        <div
+          className="absolute h-1.5 rounded-full bg-[var(--app-accent)] transition-all duration-150"
+          style={{ left: `${curPct}%`, width: `${Math.max(0, tgtPct - curPct)}%` }}
+        />
+        {[0, 1, 2, 3].map(idx => {
+          const inRange = idx >= currentLevel && idx <= targetLevel
+          return (
+            <span
+              key={idx}
+              className={`pointer-events-none absolute h-2 w-2 -translate-x-1/2 rounded-full ${inRange ? 'bg-[var(--app-accent)]' : 'bg-current opacity-20'}`}
+              style={{ left: `${(idx / 3) * 100}%` }}
+            />
+          )
+        })}
+        <span
+          aria-label={`当前等级 ${SKILL_PREVIEW_LEVELS[currentLevel]?.label}`}
+          className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 rounded-full border-2 border-[var(--app-accent)] bg-[var(--app-surface-solid)] shadow-sm transition-all duration-150"
+          style={{ left: `${curPct}%` }}
+        />
+        <span
+          aria-label={`目标等级 ${SKILL_PREVIEW_LEVELS[targetLevel]?.label}`}
+          className="pointer-events-none absolute flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-[var(--app-accent)] shadow-sm transition-all duration-150"
+          style={{ left: `${tgtPct}%` }}
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--app-surface-solid)]" />
+        </span>
+      </div>
+      <div className="grid grid-cols-4 text-[11px]">
+        {SKILL_PREVIEW_LEVELS.map(stop => {
+          const isCur = stop.level === currentLevel
+          const isTgt = stop.level === targetLevel
+          return (
+            <button
+              key={stop.level}
+              type="button"
+              onClick={() => {
+                if (stop.level < currentLevel) onChange(stop.level, targetLevel, false)
+                else if (stop.level > targetLevel) onChange(currentLevel, stop.level, true)
+                else if (stop.level > currentLevel && stop.level < targetLevel) {
+                  if (stop.level - currentLevel <= targetLevel - stop.level) onChange(stop.level, targetLevel, false)
+                  else onChange(currentLevel, stop.level, true)
+                }
+              }}
+              className={`cursor-pointer py-0.5 transition-colors ${stop.level === 0 ? 'text-left' : stop.level === 3 ? 'text-right' : 'text-center'} ${isTgt ? 'font-semibold brand-text' : isCur ? 'font-semibold text-primary' : 'text-tertiary hover:text-primary'}`}
+            >
+              {stop.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 const SP_TYPE_LABELS: Record<string, string> = {
   auto: '自动回复',
   attack: '攻击回复',
@@ -263,11 +388,10 @@ function MasteryTargetModal({
             当前等级仅作材料估算，实际以游戏内为准。
           </p>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             {detail.skills.map(skill => {
               const draft = drafts[skill.index] || { selected: false, currentLevel: 0, targetLevel: 3 }
               const nextLevel = skill.levels.find(l => l.level === draft.currentLevel + 1) || null
-              const targetOptions = [1, 2, 3].filter(l => l > draft.currentLevel).map(l => ({ value: String(l), label: `M${l}` }))
               const queuedItem = queuedBySkill.get(skill.index)
               const knownLevel = resolveSkillMastery(skill, knownLevels)
               const alreadyQueued = isQueued(skill.index)
@@ -283,17 +407,20 @@ function MasteryTargetModal({
               const spLabel = skill.spType ? SP_TYPE_LABELS[skill.spType] : ''
               const typeLabel = skill.skillType ? SKILL_TYPE_LABELS[skill.skillType] : ''
               return (
-                <div key={skill.index} className={`rounded-2xl border border-[var(--app-border)] surface-soft px-3 py-2.5 ${alreadyQueued ? 'opacity-60' : ''}`}>
-                  <div className="flex items-center justify-between gap-2">
+                <div
+                  key={skill.index}
+                  className={`rounded-2xl border px-3.5 py-3 surface-soft transition-colors ${showControls ? 'border-[var(--app-accent)]' : 'border-[var(--app-border)]'} ${alreadyQueued ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
                       {skill.iconUrl && (
-                        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg surface-panel text-tertiary">
-                          <Sparkles size={14} aria-hidden="true" />
+                        <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--app-border)] surface-panel text-tertiary">
+                          <Sparkles size={15} aria-hidden="true" />
                           <img
                             src={skill.iconUrl}
                             alt=""
-                            width={36}
-                            height={36}
+                            width={40}
+                            height={40}
                             className="absolute inset-0 h-full w-full object-cover"
                             onError={e => {
                               const el = e.currentTarget
@@ -307,13 +434,20 @@ function MasteryTargetModal({
                           />
                         </span>
                       )}
-                      <Checkbox
-                        label={`技能 ${skill.index} · ${skill.name}`}
-                        checked={draft.selected}
-                        disabled={alreadyQueued || maxed}
-                        className="min-w-0"
-                        onChange={checked => updateDraft(skill.index, { ...draft, selected: checked })}
-                      />
+                      <div className="min-w-0">
+                        <Checkbox
+                          label={`技能 ${skill.index} · ${skill.name}`}
+                          checked={draft.selected}
+                          disabled={alreadyQueued || maxed}
+                          className="min-w-0"
+                          onChange={checked => updateDraft(skill.index, { ...draft, selected: checked })}
+                        />
+                        {(spLabel || typeLabel) && (
+                          <div className="mt-0.5 pl-6 text-[11px] text-tertiary">
+                            {[spLabel, typeLabel].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       {knownLevel !== undefined && (
@@ -335,74 +469,54 @@ function MasteryTargetModal({
                     </div>
                   </div>
                   {activeDetail && (
-                    <div className="mt-2 rounded-xl border border-[var(--app-border)] surface-panel px-2.5 py-2">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-tertiary">
-                          {(spLabel || typeLabel) && (
-                            <span className="rounded-md surface-soft px-1.5 py-0.5 font-medium text-secondary">
-                              {[spLabel, typeLabel].filter(Boolean).join(' · ')}
-                            </span>
-                          )}
-                          {skill.spType !== 'passive' && activeDetail.spCost > 0 && (
-                            <span className="rounded-md surface-soft px-1.5 py-0.5 tabular-nums">
-                              {activeDetail.initSp > 0 ? `初始 ${activeDetail.initSp} / 消耗 ${activeDetail.spCost}` : `消耗 ${activeDetail.spCost}`}
-                            </span>
-                          )}
-                          {activeDetail.maxChargeTime && activeDetail.maxChargeTime > 1 && (
-                            <span className="rounded-md surface-soft px-1.5 py-0.5 tabular-nums">
-                              充能 ×{activeDetail.maxChargeTime}
-                            </span>
-                          )}
-                          {skill.skillType !== 'passive' && (
-                            <span className="rounded-md surface-soft px-1.5 py-0.5 tabular-nums">
-                              {formatSkillDuration(activeDetail.duration)}
-                            </span>
-                          )}
+                    <div className="mt-2.5 space-y-2">
+                      {levelDetails.length > 1 && (
+                        <div className="grid grid-cols-4 gap-1 rounded-xl surface-panel p-0.5" role="group" aria-label={`技能 ${skill.index} 等级预览`}>
+                          {SKILL_PREVIEW_LEVELS.filter(t => levelDetails.some(d => d.masteryLevel === t.level)).map(t => (
+                            <button
+                              key={t.level}
+                              type="button"
+                              onClick={() => setPreviewLevels(prev => ({ ...prev, [previewKey]: t.level }))}
+                              className={`rounded-lg py-1 text-xs font-medium transition-colors ${activeDetail.masteryLevel === t.level ? 'brand-chip' : 'text-tertiary hover:text-primary'}`}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
                         </div>
-                        {levelDetails.length > 1 && (
-                          <div className="flex items-center gap-0.5 rounded-lg surface-soft p-0.5" role="group" aria-label={`技能 ${skill.index} 等级预览`}>
-                            {SKILL_PREVIEW_LEVELS.filter(t => levelDetails.some(d => d.masteryLevel === t.level)).map(t => (
-                              <button
-                                key={t.level}
-                                type="button"
-                                onClick={() => setPreviewLevels(prev => ({ ...prev, [previewKey]: t.level }))}
-                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors ${activeDetail.masteryLevel === t.level ? 'brand-chip' : 'text-tertiary hover:text-primary'}`}
-                              >
-                                {t.label}
-                              </button>
-                            ))}
-                          </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-tertiary tabular-nums">
+                        {skill.spType !== 'passive' && activeDetail.spCost > 0 && (
+                          <span>
+                            {activeDetail.initSp > 0 ? `初始 ${activeDetail.initSp} · 消耗 ${activeDetail.spCost}` : `消耗 ${activeDetail.spCost}`}
+                          </span>
+                        )}
+                        {activeDetail.maxChargeTime && activeDetail.maxChargeTime > 1 && (
+                          <span>充能 ×{activeDetail.maxChargeTime}</span>
+                        )}
+                        {skill.skillType !== 'passive' && (
+                          <span>{formatSkillDuration(activeDetail.duration)}</span>
                         )}
                       </div>
                       {activeDetail.description && (
-                        <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-secondary">
+                        <p className="whitespace-pre-line text-xs leading-relaxed text-primary/85">
                           {activeDetail.description}
                         </p>
                       )}
                     </div>
                   )}
                   <SpringPresence show={showControls} preset="collapse">
-                    <div className="mt-2.5 space-y-2.5 border-t border-[var(--app-border)] pt-2.5">
-                      <div className="grid grid-cols-2 gap-2">
-                        <Select
-                          aria-label={`技能 ${skill.index} 当前等级`}
-                          value={String(draft.currentLevel)}
-                          onChange={v => {
-                            const currentLevel = Number(v)
-                            updateDraft(skill.index, { ...draft, currentLevel, targetLevel: Math.max(currentLevel + 1, Math.min(draft.targetLevel, 3)) })
-                          }}
-                          options={CURRENT_LEVEL_OPTIONS}
-                          className="w-full"
-                        />
-                        <Select
-                          aria-label={`技能 ${skill.index} 目标等级`}
-                          value={String(draft.targetLevel)}
-                          onChange={v => updateDraft(skill.index, { ...draft, targetLevel: Number(v) })}
-                          options={targetOptions}
-                          className="w-full"
-                          disabled={!draft.selected || alreadyQueued || maxed}
-                        />
-                      </div>
+                    <div className="mt-3 space-y-3 border-t border-[var(--app-border)] pt-3">
+                      <MasteryRangeSlider
+                        skillIndex={skill.index}
+                        currentLevel={draft.currentLevel}
+                        targetLevel={draft.targetLevel}
+                        onChange={(nextCurrent, nextTarget, targetChanged) => {
+                          updateDraft(skill.index, { ...draft, currentLevel: nextCurrent, targetLevel: nextTarget })
+                          if (targetChanged) {
+                            setPreviewLevels(prev => ({ ...prev, [previewKey]: nextTarget }))
+                          }
+                        }}
+                      />
                       <div>
                         <div className="mb-1.5 text-xs text-tertiary">{nextLevel ? `M${draft.currentLevel} → M${nextLevel.level} 本级材料` : '当前等级已满'}</div>
                         <MaterialPreview nodes={nextLevel?.materialNodes || []} />

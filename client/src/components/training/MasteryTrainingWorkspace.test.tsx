@@ -495,7 +495,9 @@ describe('MasteryTrainingWorkspace', () => {
     expect(targetDialog.textContent).toContain('未专精')
     expect(targetDialog.textContent).toContain('攻击力+200%')
     expect(targetDialog.textContent).toContain('自动回复 · 手动触发')
-    await user.click(within(targetDialog).getByRole('button', { name: '7级' }))
+    expect(within(targetDialog).getByRole('group', { name: '技能 1 专精区间滑条' })).toBeTruthy()
+    const previewGroup = within(targetDialog).getByRole('group', { name: '技能 1 等级预览' })
+    await user.click(within(previewGroup).getByRole('button', { name: '7级' }))
     expect(targetDialog.textContent).toContain('攻击力+140%')
     const skill2Checkbox = within(targetDialog).getByRole('checkbox', { name: /技能 2/ }) as HTMLInputElement
     expect(skill2Checkbox.disabled).toBe(true)
