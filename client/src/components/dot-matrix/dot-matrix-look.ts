@@ -12,7 +12,7 @@ export type CellLook = Readonly<{
 }>;
 
 export const LOOK = {
-  floor: { light: 0.12, dark: 0.14, smallLight: 0.08, smallDark: 0.1, smallPitch: 5 },
+  floor: { light: 0.18, dark: 0.22, smallLight: 0.2, smallDark: 0.24, smallPitch: 5 },
   core: { light: 0.7, dark: 0.25 },
   halo: {
     tight: { reach: 0.35, light: 0.3, dark: 0.9 },

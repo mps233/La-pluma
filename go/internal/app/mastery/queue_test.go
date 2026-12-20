@@ -708,6 +708,34 @@ func TestAutoRunByDefaultAndAutoCloseGameSetting(t *testing.T) {
 	}
 }
 
+func TestResumeCampaignRequeuesBlockedAndFailedItems(t *testing.T) {
+	fixture := newTestFixture(t, nil)
+	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
+	id := added.Items[0].ID
+
+	// Simulate the sole item becoming failed/blocked and moving the campaign to blocked.
+	if _, err := fixture.service.Queue.MarkTrainingInterrupted(id, "训练室被中断"); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+	advanced, err := fixture.service.Queue.AdvanceCampaign()
+	if err != nil || advanced.Campaign.Status != CampaignBlocked {
+		t.Fatalf("expected campaign blocked: %+v %v", advanced.Campaign, err)
+	}
+
+	// Resuming from blocked must requeue the blocked/failed item instead of returning HTTP 409.
+	resumed, err := fixture.service.Queue.ResumeCampaign()
+	if err != nil {
+		t.Fatalf("resume from blocked failed: %v", err)
+	}
+	if resumed.Campaign.Status != CampaignRunning || resumed.Campaign.ActiveItemID == nil || *resumed.Campaign.ActiveItemID != id {
+		t.Fatalf("expected running on %s, got: %+v", id, resumed.Campaign)
+	}
+	item, err := fixture.service.Queue.GetItem(id)
+	if err != nil || item == nil || item.Phase != PhaseQueued || item.Blocked != nil || item.ConsecutiveFailures != 0 {
+		t.Fatalf("expected item requeued cleanly, got: %+v %v", item, err)
+	}
+}
+
 func floatPtr(value float64) *float64 { return &value }
 
 func stringPtrValue(value string) *string { return &value }

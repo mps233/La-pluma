@@ -259,17 +259,20 @@ export function GlassSearch({
   const glass = useMemo<GlassOptics>(() => ({ ...OPTICS, ...optics, dark: { ...OPTICS.dark, ...optics?.dark } }), [optics])
   const [controller] = useState(createCommandController)
   const [query, setQuery] = useState('')
+  const revision = useRef(0)
   const [layer, setLayer] = useState<string | null>(defaultLayer)
   const chosen = layers.find((l) => l.value === layer) ?? null
   // Looking: something is typed, or one layer is chosen (it lists what it has).
   const active = query !== '' || chosen !== null
 
   const pick = (next: string | null) => {
+    revision.current++
     setLayer(next)
     onLayerChange?.(next)
     controller.focus()
   }
   const type = (next: string) => {
+    revision.current++
     setQuery(next)
     onQueryChange?.(next)
   }
@@ -521,10 +524,13 @@ export function GlassSearch({
       onAction={(value: string) => {
         const row = rows.find((r) => r.key === value)
         if (!row) return
+        const selected = ++revision.current
         const result = onAction?.(row.item, row.layer)
         // The result is found: the field empties once its action has settled (a failed one keeps the text).
         Promise.resolve(result).then(
-          () => type(''),
+          () => {
+            if (selected === revision.current) type('')
+          },
           () => {},
         )
         return result
@@ -614,7 +620,8 @@ export function GlassSearch({
             )}
           </div>
           <div ref={body}>
-            {(open || leaving) && <div aria-hidden className="mx-4 h-px bg-current/10" />}
+            {/* The line under the field goes with the last letter: it fades, it does not wait for the glass to shut. */}
+            {(open || leaving) && <div aria-hidden className={`mx-4 h-px bg-current/10 transition-opacity duration-200 ease-out ${open ? 'opacity-100' : 'opacity-0'}`} />}
             {(open || leaving) && shown.chips.length > 1 && (
               <div className="flex gap-1.5 overflow-x-auto px-3 pt-2.5 [scrollbar-width:none]">
                 {shown.chips.map((l) => (

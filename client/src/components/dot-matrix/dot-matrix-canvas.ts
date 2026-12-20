@@ -77,7 +77,7 @@ function spriteFor(
 ): HTMLCanvasElement {
   const { dpr } = view;
   const { dot, glow } = view.scene;
-  const key = [part, ...color, paint.dark, dot, glow, view.pitch, dpr].join(":");
+  const key = [part, ...color, paint.dark, dot, glow, paint.floor, view.pitch, dpr].join(":");
   const hit = SPRITES.get(key);
   if (hit !== undefined) {
     return hit;

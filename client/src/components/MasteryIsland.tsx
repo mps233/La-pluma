@@ -46,14 +46,14 @@ function MasteryActivity({ status, outcome }: { status: MasteryQueueStatus | nul
         },
       }
     }
-    const compactRing = <IslandDotRing value={progress.value} color={color} size={22} />
+    const compactRing = <IslandDotRing value={progress.value} color={color} size={24} />
     return {
       id: MASTERY_ACTIVITY_ID, priority: 1, onPress: () => island.expand(MASTERY_ACTIVITY_ID),
       label: `技能专精：${masteryTitle(status)}，${stateText}，已确认 ${progress.percent}%`,
-      compact: withBubble({ leading: <IslandDotLead pattern="sparkle" color={color} size={22} />, trailing: compactRing }, compactRing),
+      compact: withBubble({ leading: <IslandDotLead pattern="orbit" color={color} size={24} />, trailing: compactRing }, compactRing),
       minimal: compactRing,
       expanded: {
-        leading: <MediaLead><IslandDotLead pattern="sparkle" color={color} size={mediaRow.lead} /></MediaLead>,
+        leading: <MediaLead><IslandDotLead pattern="orbit" color={color} size={mediaRow.lead} /></MediaLead>,
         center: <MediaText line={skillLine} title={`${stateText} · 已确认 ${progress.done}/${progress.total} 级`} />,
         trailing: <MediaTrail><IslandDotRing value={progress.value} color={color} size={mediaRow.ring} mark="count" /></MediaTrail>,
         bottom: <ExpandedBottom gap={4}><ExpandedSubtitle>{timing}</ExpandedSubtitle></ExpandedBottom>,

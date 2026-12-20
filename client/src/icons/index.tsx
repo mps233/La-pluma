@@ -222,35 +222,69 @@ export function MenuBars({ size = 18, className, strokeWidth: _sw, absoluteStrok
 }
 MenuBars.displayName = 'MenuBars'
 
-/** Classic Android 3-button navigation Back triangle (◁). */
+/** Refined Android 3-button navigation Back chevron (<), aligned with iOS AndroidNavGlyph. */
 export function AndroidNavBack({ size = 16, className, strokeWidth = 1.85, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
   return (
     <svg viewBox="0 0 18 18" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...rest}>
-      <path d="M13 3.6L4.6 9L13 14.4Z" />
+      <path d="M11.6 3.5L5.4 9L11.6 14.5" />
     </svg>
   )
 }
 AndroidNavBack.displayName = 'AndroidNavBack'
 
-/** Classic Android 3-button navigation Home circle (○). */
+/** Refined Android 3-button navigation Home circle (○), aligned with iOS AndroidNavGlyph. */
 export function AndroidNavHome({ size = 16, className, strokeWidth = 1.85, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
   return (
     <svg viewBox="0 0 18 18" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} {...rest}>
-      <circle cx="9" cy="9" r="5.35" />
+      <circle cx="9" cy="9" r="5.4" />
     </svg>
   )
 }
 AndroidNavHome.displayName = 'AndroidNavHome'
 
-/** Classic Android 3-button navigation Recents square (□). */
+/** Refined Android 3-button navigation Recents rounded square (□), aligned with iOS AndroidNavGlyph. */
 export function AndroidNavRecents({ size = 16, className, strokeWidth = 1.85, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
   return (
     <svg viewBox="0 0 18 18" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} {...rest}>
-      <rect x="3.9" y="3.9" width="10.2" height="10.2" rx="1.9" />
+      <rect x="3.9" y="3.9" width="10.2" height="10.2" rx="2.6" />
     </svg>
   )
 }
 AndroidNavRecents.displayName = 'AndroidNavRecents'
+
+/** Landscape device glyph matching iOS SF Symbol `iphone.landscape`. */
+export function SmartphoneLandscape({ size = 16, className, strokeWidth = 1.75, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 20 14" width={size} height={Math.round((Number(size) || 16) * 14 / 20)} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...rest}>
+      <rect x="1.25" y="1.25" width="17.5" height="11.5" rx="2.75" />
+      <line x1="4.25" y1="5.25" x2="4.25" y2="8.75" strokeWidth={Math.max(1.5, Number(strokeWidth) || 1.75)} />
+    </svg>
+  )
+}
+SmartphoneLandscape.displayName = 'SmartphoneLandscape'
+
+/** Landscape fullscreen rotate glyph matching iOS SF Symbol `rectangle.landscape.rotate`. */
+export function LandscapeRotate({ size = 16, className, strokeWidth = 1.7, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...rest}>
+      <rect x="2.5" y="5.5" width="15" height="9.5" rx="2.2" />
+      <path d="M13.5 3.1a6.6 6.6 0 0 1 3.7 2.2" />
+      <path d="M17.2 3.1v2.2H15" />
+    </svg>
+  )
+}
+LandscapeRotate.displayName = 'LandscapeRotate'
+
+/** Compact up-down chevron pair matching iOS `chevron.up.chevron.down`. */
+export function ChevronsUpDown({ size = 12, className, strokeWidth = 2, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 14 14" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...rest}>
+      <path d="M4.2 5.2L7 2.5L9.8 5.2" />
+      <path d="M4.2 8.8L7 11.5L9.8 8.8" />
+    </svg>
+  )
+}
+ChevronsUpDown.displayName = 'ChevronsUpDown'
 
 // === Generic System & macOS UI Controls (SF Symbols) ===
 export const AlertCircle = /* @__PURE__ */ createSfIcon(exclamationmark_circle, 'exclamationmark.circle', 'AlertCircle')

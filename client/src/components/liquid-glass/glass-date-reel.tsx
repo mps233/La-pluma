@@ -249,7 +249,7 @@ class Reels {
       reel.wait -= dt
       return true
     }
-    if (this.reduced) {
+    if (this.reduced && reel.motion !== 'wheel') {
       reel.pos = reel.target
       return this.rest(reel)
     }
@@ -265,10 +265,11 @@ class Reels {
     }
     if (reel.motion === 'wheel') {
       reel.wheelIdle += dt
-      if (reel.wheelIdle > 0.15) reel.wheelTarget = this.land(reel, reel.wheelTarget)
-      const moving = stepSpring(reel.spring, reel.wheelTarget, DATE_REEL.wheelSpring, dt)
-      reel.pos = reel.spring.x
-      if (!moving && reel.wheelIdle > 0.15) {
+      const idle = reel.wheelIdle > 0.15
+      if (idle) reel.wheelTarget = this.land(reel, reel.wheelTarget)
+      const moving = !this.reduced && stepSpring(reel.spring, reel.wheelTarget, DATE_REEL.wheelSpring, dt)
+      reel.pos = this.reduced ? this.land(reel, reel.wheelTarget) : reel.spring.x
+      if (!moving && idle) {
         reel.target = reel.wheelTarget
         return this.rest(reel)
       }

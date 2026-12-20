@@ -30,7 +30,7 @@
 // Space or Enter glides it to the end. Colour the fill with `fillClassName`. Without WebGL2
 // or with reduced motion the thumb is a plain white disc that follows the finger. COPY VERBATIM. MIT.
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
@@ -258,7 +258,7 @@ export function GlassSlideToConfirm({
   }, [])
 
   // The thumb's marks are driven by springs: a new state starts them. The shimmer is looked at again too.
-  useEffect(() => controller.current?.wake(), [state, shimmers])
+  useLayoutEffect(() => controller.current?.wake(), [state, shimmers, disabled])
 
   useEffect(() => {
     if (state !== 'success' || !resetAfter) return
@@ -941,6 +941,14 @@ export function GlassSlideToConfirm({
         wake()
       },
       wake: () => {
+        if (live.current.disabled && !arrived && !reopening) {
+          if (finger !== -1 && root.hasPointerCapture(finger)) root.releasePointerCapture(finger)
+          finger = -1
+          trail = []
+          root.style.cursor = ''
+          input = 'none'
+          locked = false
+        }
         syncShimmer()
         wake()
       },

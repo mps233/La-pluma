@@ -1,15 +1,53 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { AndroidNavBack, AndroidNavHome, AndroidNavRecents, Maximize2, Minimize2, Play, Radio, RotateCw, Smartphone } from '@/icons'
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu'
+import {
+  AlertTriangle,
+  AndroidNavBack,
+  AndroidNavHome,
+  AndroidNavRecents,
+  Camera,
+  Check,
+  ChevronsUpDown,
+  ClipboardPaste,
+  Download,
+  LandscapeRotate,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
+  Play,
+  RotateCw,
+  Send,
+  SmartphoneLandscape,
+  X,
+} from '@/icons'
 import { SmoothPanel } from './common'
-import { GlassButton } from '@/components/glass'
+import {
+  GlassButton,
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from '@/components/glass'
 import { SpringPresence, useMediaQuery } from '@/components/motion'
-import PreviewModeControls, { PreviewAutoStartToggle, PreviewQualityControls } from './PreviewModeControls'
 import { captureVideoFrame, waitForVideoFirstFrame } from '../contexts/previewSession'
 import { useDashboardPreview } from '../hooks/useDashboardPreview'
 import { useScrcpyInput } from '../hooks/useScrcpyInput'
 import { maaApi } from '../services/api'
-import { usePreviewStore } from '@/state'
+import { previewQualityPresets, usePreviewStore, type PreviewQuality } from '@/state'
 
 const EMULATOR_NAV_ACTIONS = [
   { label: '返回', keycode: 4, command: 'input keyevent 4', Icon: AndroidNavBack },
@@ -17,17 +55,17 @@ const EMULATOR_NAV_ACTIONS = [
   { label: '多任务', keycode: 187, command: 'input keyevent 187', Icon: AndroidNavRecents },
 ] as const
 
-const accentBtn = (icon: ReactNode, label: string, onClick: () => void, tinted = true, primary = true) => (
-  <GlassButton
-    size="sm"
-    material={tinted ? 'tinted' : undefined}
-    className={tinted ? `lg-host lg-button scrcpy-empty-action min-w-32 ${primary ? 'bg-[var(--app-accent-action)] text-white' : 'bg-[var(--app-surface-muted)] text-[var(--app-text)]'}` : 'scrcpy-empty-action min-w-32'}
-    style={tinted && primary ? { height: 36, color: 'var(--app-on-accent)' } : { height: 36 }}
-    icon={icon} iconPosition="start" onClick={onClick}
-  >
-    {label}
-  </GlassButton>
-)
+const QUALITY_MENU_ITEMS: ReadonlyArray<{
+  key: Exclude<PreviewQuality, 'custom'>
+  label: string
+  subtitle: string
+}> = [
+  { key: 'power', label: previewQualityPresets.power.label, subtitle: '30fps · 720p' },
+  { key: 'smooth', label: previewQualityPresets.smooth.label, subtitle: '60fps · 960p' },
+  { key: 'balanced', label: previewQualityPresets.balanced.label, subtitle: '45fps · 1280p' },
+  { key: 'crisp', label: previewQualityPresets.crisp.label, subtitle: '60fps · 1600p' },
+  { key: 'ultra', label: previewQualityPresets.ultra.label, subtitle: '60fps · 1920p' },
+]
 
 const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   const {
@@ -35,17 +73,30 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
     isConnecting, statusText, headerStatusText, connectionStatus, connectionError, reconnectPreview,
   } = useDashboardPreview()
   const setMode = usePreviewStore(s => s.setMode)
-  const showSettingLabel = !useMediaQuery('(max-width: 1279px)', false)
+  const quality = usePreviewStore(s => s.quality)
+  const setQuality = usePreviewStore(s => s.setQuality)
+  const autoStart = usePreviewStore(s => s.autoStart)
+  const setAutoStart = usePreviewStore(s => s.setAutoStart)
+
   const isPortraitViewport = useMediaQuery('(orientation: portrait)', false)
   const isPortraitMobile = useMediaQuery('(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 767px)', false)
+  const isTouchCompact = useMediaQuery('(pointer: coarse), (max-width: 767px)', false)
+
   const [commandError, setCommandError] = useState<string | null>(null)
   const [immersiveMode, setImmersiveMode] = useState(false)
   const [immersiveRotation, setImmersiveRotation] = useState<'auto' | 0 | 90 | 270>('auto')
   const [immersivePoster, setImmersivePoster] = useState<string | null>(null)
   const [immersiveAspect, setImmersiveAspect] = useState(16 / 9)
+  const [clipboardOpen, setClipboardOpen] = useState(false)
+  const [clipboardText, setClipboardText] = useState('')
+  const [clipboardBusy, setClipboardBusy] = useState(false)
+  const [clipboardNotice, setClipboardNotice] = useState<{ text: string; isError?: boolean } | null>(null)
+  const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null)
+
   const syncImmersiveAspect = useCallback((el: HTMLVideoElement | null) => {
     if (el && el.videoWidth > 0 && el.videoHeight > 0) setImmersiveAspect(el.videoWidth / el.videoHeight)
   }, [])
+
   const pendingKeycodeRef = useRef<number | null>(null)
   const cmdErrTimerRef = useRef<number | null>(null)
   const snapRefreshTimerRef = useRef<number | null>(null)
@@ -54,16 +105,40 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   const prevFocusRef = useRef<HTMLElement | null>(null)
   const bgStateRef = useRef(new Map<HTMLElement, { inert: boolean; ariaHidden: string | null }>())
   const historyEntryRef = useRef(false)
+
   const previewInput = useScrcpyInput({ enabled: mode === 'live' && showLivePreview, inputReady, sendTouch, sendScroll })
   const posterImage = !showLivePreview ? (lastFramePoster || fallbackSnapshot) : null
   const hasFrame = showLivePreview || Boolean(posterImage)
+  const isSnapshotVisible = mode === 'snapshot' && Boolean(posterImage) && !showLivePreview
+  const hasError = mode === 'live' && Boolean(connectionError) && !isConnecting && !showLivePreview
   const effectiveRotation: 0 | 90 | 270 = !isPortraitViewport
     ? 0
     : immersiveRotation === 'auto'
       ? (isPortraitMobile ? 90 : 0)
       : immersiveRotation
   const useLiveSignalingNav = mode === 'live' && connectionStatus === 'connected' && Boolean(sendCommand)
-  const statusDotClass = showLivePreview || Boolean(lastFramePoster) ? 'bg-[var(--app-success)]' : hasFrame ? 'bg-[var(--app-accent)]' : 'bg-[var(--app-text-soft)]'
+
+  const stateToneClass = showLivePreview || Boolean(lastFramePoster)
+    ? 'is-live'
+    : hasError
+      ? 'is-error'
+      : isConnecting
+        ? 'is-connecting'
+        : isSnapshotVisible
+          ? 'is-snapshot'
+          : ''
+
+  const statusDotClass = showLivePreview || Boolean(lastFramePoster)
+    ? 'bg-[var(--app-success)]'
+    : hasError
+      ? 'bg-[var(--app-danger)]'
+      : isConnecting
+        ? 'bg-[var(--app-warning)]'
+        : isSnapshotVisible
+          ? 'bg-[var(--app-accent)]'
+          : 'bg-[var(--app-text-soft)]'
+
+  const qualityLabel = quality === 'custom' ? '自定义' : previewQualityPresets[quality].label
 
   const cycleImmersiveRotation = () => {
     setImmersiveRotation(cur => {
@@ -78,10 +153,16 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   }, [])
 
   const openImmersive = () => {
-    if (!hasFrame) return
-    syncImmersiveAspect(videoRef.current)
-    const transitionPoster = captureLastFrame?.(videoRef.current) || captureVideoFrame(videoRef.current) || lastFramePoster || null
-    setImmersivePoster(transitionPoster)
+    if (mode === 'off') {
+      setMode('live')
+    }
+    if (hasFrame) {
+      syncImmersiveAspect(videoRef.current)
+      const transitionPoster = captureLastFrame?.(videoRef.current) || captureVideoFrame(videoRef.current) || lastFramePoster || null
+      setImmersivePoster(transitionPoster)
+    } else {
+      setImmersivePoster(null)
+    }
     setImmersiveRotation('auto')
     prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!historyEntryRef.current) {
@@ -221,17 +302,70 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
     })()
   }
 
-  const emptyState = mode === 'off'
-    ? { title: '预览已关闭', description: '', action: accentBtn(<Play className="h-3.5 w-3.5" strokeWidth={1.8} />, '启动预览', () => setMode('live')) }
-    : mode === 'snapshot'
-      ? { title: '等待画面快照', description: '每 10\u00A0秒刷新，仅查看', action: accentBtn(<Radio className="h-3.5 w-3.5" strokeWidth={1.8} />, '改用实时', () => setMode('live'), true, false) }
-      : connectionError
-        ? { title: '预览连接失败', description: connectionError, action: accentBtn(<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} />, '重试预览', reconnectPreview) }
-        : isConnecting
-          ? { title: '正在连接实时画面', description: '', action: undefined }
-          : { title: '等待实时画面', description: '设备息屏时请先唤醒', action: accentBtn(<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} />, '重试预览', reconnectPreview, false) }
+  const triggerSnapshotMode = () => {
+    if (mode === 'snapshot') refreshSnapshot()
+    else setMode('snapshot')
+  }
 
-  const liveClass = showLivePreview ? 'is-live' : isConnecting ? 'is-connecting' : ''
+  const handlePullClipboard = async () => {
+    if (clipboardBusy) return
+    setClipboardBusy(true)
+    setClipboardNotice(null)
+    try {
+      const res = await maaApi.getClipboard()
+      if (!res.success) throw new Error(maaApi.getErrorMessage(res))
+      const text = res.data?.text ?? ''
+      setClipboardText(text)
+      if (text) {
+        try { await navigator.clipboard?.writeText(text) } catch { /* ignore clipboard permission */ }
+        setClipboardNotice({ text: '已读取模拟器剪贴板' })
+      } else {
+        setClipboardNotice({ text: '模拟器剪贴板为空' })
+      }
+    } catch (err: unknown) {
+      setClipboardNotice({ text: err instanceof Error ? err.message : '读取失败', isError: true })
+    } finally {
+      setClipboardBusy(false)
+    }
+  }
+
+  const handleReadLocalClipboard = async () => {
+    try {
+      const text = await navigator.clipboard?.readText()
+      if (text) {
+        setClipboardText(text)
+        setClipboardNotice({ text: '已从本机剪贴板填入' })
+      } else {
+        setClipboardNotice({ text: '本机剪贴板为空', isError: true })
+      }
+    } catch {
+      setClipboardNotice({ text: '浏览器未授予读取剪贴板权限，请直接粘贴到输入框', isError: true })
+    }
+  }
+
+  const handlePushClipboard = async () => {
+    if (clipboardBusy || !clipboardText) return
+    setClipboardBusy(true)
+    setClipboardNotice(null)
+    try {
+      const res = await maaApi.setClipboard(clipboardText, true)
+      if (!res.success) throw new Error(maaApi.getErrorMessage(res))
+      setClipboardNotice({ text: '已发送并粘贴到模拟器' })
+      setClipboardOpen(false)
+    } catch (err: unknown) {
+      setClipboardNotice({ text: err instanceof Error ? err.message : '发送失败', isError: true })
+    } finally {
+      setClipboardBusy(false)
+    }
+  }
+
+  const handleQualitySelect = (next: Exclude<PreviewQuality, 'custom'>) => {
+    if (quality === next) return
+    setQuality(next)
+    if (mode === 'live') reconnectPreview()
+  }
+
+  const fullscreenLabel = isTouchCompact ? '横屏全屏' : '全屏预览'
 
   return (
     <>
@@ -240,39 +374,130 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
         data-preview-connection={connectionStatus} data-preview-error={connectionError ?? ''}
         className="dashboard-preview-card" surfaceClassName="automation-monitor-surface dashboard-preview-surface" aria-busy={isConnecting}
       >
-      <div className="task-monitor-panel is-compact">
-        <div className="scrcpy-device-layout is-compact">
-          <div className="space-y-3 min-w-0">
-            <div className="scrcpy-view-header dashboard-preview-header is-compact flex items-center justify-between gap-2.5">
-              <div className="scrcpy-view-title-row flex min-w-0 items-center gap-2.5">
-                <span className={`dashboard-preview-mark ${liveClass}`} aria-hidden="true"><Smartphone className="h-5 w-5" strokeWidth={2} /></span>
-                <div className="min-w-0 flex-1">
-                  <div className="dashboard-preview-title-line">
+        <div className="task-monitor-panel is-compact">
+          <div className="scrcpy-device-layout is-compact">
+            <div className="dashboard-preview-stack min-w-0">
+              {/* iOS-aligned compact header */}
+              <div className="scrcpy-view-header dashboard-preview-header is-compact flex items-center justify-between gap-2">
+                <div className="scrcpy-view-title-row flex min-w-0 items-center gap-2">
+                  <span className={`dashboard-preview-mark ${stateToneClass}`} aria-hidden="true">
+                    <SmartphoneLandscape size={14} strokeWidth={1.85} />
+                  </span>
+                  <div className="dashboard-preview-title-line min-w-0">
                     <h2 className="scrcpy-view-title dashboard-preview-title truncate text-primary">模拟器画面</h2>
-                    <span className={`dashboard-preview-status-chip ${liveClass}`} role="status" aria-live="polite" title={statusText}>
-                      <span className={`scrcpy-view-status-dot h-1.5 w-1.5 rounded-full ${statusDotClass}`} aria-hidden="true" />
+                    <span className={`dashboard-preview-status-chip ${stateToneClass}`} role="status" aria-live="polite" title={statusText}>
+                      <span className={`scrcpy-view-status-dot rounded-full ${statusDotClass}`} aria-hidden="true" />
                       <span>{headerStatusText}</span>
                     </span>
                   </div>
                 </div>
-              </div>
-              <div className="dashboard-preview-header-actions flex shrink-0 items-center gap-1.5">
-                {mode === 'live' && !showLivePreview && (
-                  <button type="button" onClick={reconnectPreview} title="重连预览" aria-label="重连预览" className="dashboard-preview-reconnect">
-                    <RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} />
-                  </button>
-                )}
-                <SpringPresence show={mode !== 'off'} preset="scaleFade" spring="snappy" as="span" className="inline-flex">
-                  <PreviewAutoStartToggle />
-                </SpringPresence>
-              </div>
-            </div>
 
-            <div className="dashboard-preview-viewport">
-              <div className={`dashboard-preview-device-shell${hasFrame ? ' has-frame' : ''}`}>
+                <div ref={setMenuContainer} className="dashboard-preview-header-actions relative flex shrink-0 items-center gap-1.5">
+                  <Menu container={menuContainer}>
+                    <MenuTrigger
+                      aria-label={`画质预设：${qualityLabel}`}
+                      title="画质预设与辅助工具"
+                      className="dashboard-preview-quality-pill"
+                    >
+                      <span>{qualityLabel}</span>
+                      <ChevronsUpDown size={10} strokeWidth={2.2} aria-hidden="true" />
+                    </MenuTrigger>
+                    <MenuContent
+                      align="end"
+                      side="bottom"
+                      sideOffset={8}
+                      aria-label="预览选项"
+                      className="la-pluma-plain-menu-content dashboard-preview-menu-content min-w-52 rounded-3xl p-1.5 text-[14px] text-[var(--app-text)] outline-none"
+                    >
+                      <MenuGroup className="flex flex-col">
+                        <MenuGroupLabel className="dashboard-preview-menu-label">画质预设</MenuGroupLabel>
+                        <MenuRadioGroup
+                          value={quality === 'custom' ? '' : quality}
+                          onValueChange={val => handleQualitySelect(val as Exclude<PreviewQuality, 'custom'>)}
+                          className="flex flex-col"
+                        >
+                          {QUALITY_MENU_ITEMS.map(item => (
+                            <MenuRadioItem
+                              key={item.key}
+                              value={item.key}
+                              className="dashboard-preview-menu-item"
+                            >
+                              <span className="dashboard-preview-menu-item-main">
+                                <span>{item.label}</span>
+                                <span className="dashboard-preview-menu-item-sub">{item.subtitle}</span>
+                              </span>
+                              <MenuItemIndicator className="dashboard-preview-menu-check">
+                                <Check size={14} strokeWidth={2.3} aria-hidden="true" />
+                              </MenuItemIndicator>
+                            </MenuRadioItem>
+                          ))}
+                        </MenuRadioGroup>
+                      </MenuGroup>
+
+                      <MenuSeparator className="dashboard-preview-menu-sep" />
+
+                      <MenuGroup className="flex flex-col">
+                        <MenuGroupLabel className="dashboard-preview-menu-label">预览偏好</MenuGroupLabel>
+                        <MenuCheckboxItem
+                          value="auto-start"
+                          checked={autoStart}
+                          onCheckedChange={checked => setAutoStart(Boolean(checked))}
+                          className="dashboard-preview-menu-item"
+                        >
+                          <span>打开时自动恢复预览</span>
+                          <MenuItemIndicator className="dashboard-preview-menu-check">
+                            <Check size={14} strokeWidth={2.3} aria-hidden="true" />
+                          </MenuItemIndicator>
+                        </MenuCheckboxItem>
+                      </MenuGroup>
+
+                      <MenuSeparator className="dashboard-preview-menu-sep" />
+
+                      <MenuGroup className="flex flex-col">
+                        <MenuGroupLabel className="dashboard-preview-menu-label">辅助工具</MenuGroupLabel>
+                        <MenuItem onSelect={triggerSnapshotMode} className="dashboard-preview-menu-item">
+                          <Camera size={15} strokeWidth={1.8} aria-hidden="true" />
+                          <span>刷新单帧快照</span>
+                        </MenuItem>
+                        <MenuItem
+                          onSelect={() => {
+                            setClipboardNotice(null)
+                            setClipboardOpen(true)
+                          }}
+                          className="dashboard-preview-menu-item"
+                        >
+                          <ClipboardPaste size={15} strokeWidth={1.8} aria-hidden="true" />
+                          <span>模拟器剪贴板</span>
+                        </MenuItem>
+                        {mode === 'live' && (
+                          <MenuItem onSelect={reconnectPreview} className="dashboard-preview-menu-item">
+                            <RotateCw size={15} strokeWidth={1.8} aria-hidden="true" />
+                            <span>重新连接画面</span>
+                          </MenuItem>
+                        )}
+                      </MenuGroup>
+                    </MenuContent>
+                  </Menu>
+
+                  {mode !== 'off' && (
+                    <button
+                      type="button"
+                      onClick={() => setMode('off')}
+                      title="关闭预览"
+                      aria-label="关闭预览"
+                      className="dashboard-preview-close-btn"
+                    >
+                      <X size={12} strokeWidth={2.4} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Standalone 16:9 Viewport matching iOS viewportArea */}
+              <div className="dashboard-preview-viewport">
                 <div
                   data-dashboard-preview-frame
-                  className={`scrcpy-video-frame status-border-beam relative flex aspect-video w-full items-center justify-center overflow-hidden ${isConnecting ? 'is-active ' : ''}${hasFrame ? 'is-connected bg-black' : 'is-empty'}`}
+                  className={`scrcpy-video-frame dashboard-preview-frame status-border-beam relative flex aspect-video w-full items-center justify-center overflow-hidden ${isConnecting ? 'is-active ' : ''}${hasFrame ? 'is-connected bg-black' : 'is-empty'}`}
                   aria-busy={isConnecting}
                 >
                   <video
@@ -293,6 +518,29 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       className="absolute inset-0 h-full w-full select-none object-contain pointer-events-none"
                     />
                   )}
+
+                  {/* Snapshot floating bottom-right glass actions (iOS parity) */}
+                  {isSnapshotVisible && (
+                    <div className="dashboard-preview-snapshot-actions">
+                      <button
+                        type="button"
+                        onClick={refreshSnapshot}
+                        className="dashboard-preview-overlay-pill"
+                      >
+                        <RotateCw size={12} strokeWidth={2} aria-hidden="true" />
+                        <span>刷新快照</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMode('live')}
+                        className="dashboard-preview-overlay-pill is-primary"
+                      >
+                        <Play size={11} strokeWidth={2} aria-hidden="true" />
+                        <span>切至实时</span>
+                      </button>
+                    </div>
+                  )}
+
                   <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
                     <SpringPresence
                       show={mode === 'live' && showLivePreview && !inputReady}
@@ -304,76 +552,166 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       触控连接中
                     </SpringPresence>
                   </div>
+
+                  {/* Idle / Connecting / Error state matching iOS */}
                   <SpringPresence
                     show={!hasFrame}
                     preset="scaleFade"
                     spring="presence"
                     className="scrcpy-empty-state absolute inset-0 flex items-center justify-center px-4 text-center"
-                    role={mode === 'live' && connectionError ? 'alert' : 'status'}
+                    role={hasError ? 'alert' : 'status'}
                   >
-                    <div className="scrcpy-empty-content w-full max-w-sm">
-                      <div className="device-preview-empty-icon mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg"><Smartphone className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" /></div>
-                      <div className="scrcpy-empty-title mb-1 text-sm font-semibold text-primary">{emptyState.title}</div>
-                      {emptyState.description && <div className="scrcpy-empty-description mx-auto max-w-md text-xs leading-5 text-secondary">{emptyState.description}</div>}
-                      {emptyState.action && <div className="scrcpy-empty-actions mt-3 flex justify-center gap-2">{emptyState.action}</div>}
+                    <div className="dashboard-preview-idle-stack">
+                      {isConnecting ? (
+                        <>
+                          <LoaderCircle className="dashboard-preview-spinner motion-safe:animate-spin" size={24} strokeWidth={2} aria-hidden="true" />
+                          <div className="dashboard-preview-idle-label">正在连接实时画面...</div>
+                        </>
+                      ) : (
+                        <>
+                          <div className={`device-preview-empty-icon ${hasError ? 'is-error' : ''}`} aria-hidden="true">
+                            {hasError
+                              ? <AlertTriangle size={22} strokeWidth={1.9} />
+                              : <SmartphoneLandscape size={22} strokeWidth={1.8} />}
+                          </div>
+
+                          {hasError ? (
+                            <div className="dashboard-preview-idle-error">{connectionError}</div>
+                          ) : (
+                            <div className="dashboard-preview-idle-label">
+                              {mode === 'snapshot' ? '等待画面快照' : '预览已关闭'}
+                            </div>
+                          )}
+
+                          <div className="dashboard-preview-idle-actions">
+                            <GlassButton
+                              size="sm"
+                              material="tinted"
+                              className="lg-host lg-button dashboard-preview-cta-primary bg-[var(--app-accent-action)] text-white"
+                              style={{ height: 32, color: 'var(--app-on-accent)' }}
+                              icon={hasError
+                                ? <RotateCw size={13} strokeWidth={2} aria-hidden="true" />
+                                : <Play size={12} strokeWidth={2} aria-hidden="true" />}
+                              iconPosition="start"
+                              onClick={() => {
+                                if (mode === 'live') reconnectPreview()
+                                else setMode('live')
+                              }}
+                            >
+                              {hasError ? '重新连接' : '启动预览'}
+                            </GlassButton>
+                            <GlassButton
+                              size="sm"
+                              className="dashboard-preview-cta-secondary"
+                              style={{ height: 32 }}
+                              icon={<Camera size={13} strokeWidth={1.9} aria-hidden="true" />}
+                              iconPosition="start"
+                              onClick={triggerSnapshotMode}
+                            >
+                              快照
+                            </GlassButton>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </SpringPresence>
                 </div>
+              </div>
 
-                <div className="dashboard-preview-nav-bar" role="toolbar" aria-label="模拟器导航">
-                  <div className="dashboard-preview-nav-keys">
-                    {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
-                      <button
-                        key={label}
-                        type="button"
-                        className="dashboard-preview-nav-btn"
-                        aria-label={label}
-                        title={label}
-                        onClick={() => triggerNavCommand(keycode, command)}
-                      >
-                        <Icon size={14} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
-                  {hasFrame && (
+              {commandError && (
+                <p className="dashboard-preview-nav-error" role="alert" aria-live="polite">{commandError}</p>
+              )}
+
+              {/* Bottom Liquid Glass Control Bar matching iOS controlBar */}
+              <div className="dashboard-preview-control-bar">
+                <div className="dashboard-preview-nav-capsule" role="toolbar" aria-label="模拟器导航">
+                  {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
                     <button
+                      key={label}
                       type="button"
-                      className="dashboard-preview-nav-btn dashboard-preview-nav-fullscreen"
-                      onClick={openImmersive}
-                      title="全屏"
-                      aria-label="全屏"
+                      className="dashboard-preview-nav-btn"
+                      aria-label={label}
+                      title={label}
+                      onClick={() => triggerNavCommand(keycode, command)}
                     >
-                      <Maximize2 size={13.5} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                      <Icon size={15} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
                     </button>
-                  )}
+                  ))}
                 </div>
-              </div>
-            </div>
-            {commandError && (
-              <p className="dashboard-preview-nav-error" role="alert" aria-live="polite">{commandError}</p>
-            )}
 
-            <div className="dashboard-preview-settings">
-              <div className="dashboard-preview-setting-row">
-                <SpringPresence show={showSettingLabel} preset="inlineLabel" spring="snappy" as="span" className="dashboard-preview-setting-label">
-                  预览模式
-                </SpringPresence>
-                <PreviewModeControls />
+                <button
+                  type="button"
+                  className="dashboard-preview-fullscreen-pill"
+                  onClick={openImmersive}
+                  title={fullscreenLabel}
+                  aria-label={fullscreenLabel}
+                >
+                  {isTouchCompact
+                    ? <LandscapeRotate size={15} className="shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    : <Maximize2 size={13.5} className="shrink-0" strokeWidth={1.9} aria-hidden="true" />}
+                  <span>{fullscreenLabel}</span>
+                </button>
               </div>
-              <SpringPresence show={mode === 'live'} preset="collapse" spring="collapse" presenceKey="dashboard-preview-quality-row">
-                <div className="dashboard-preview-setting-row">
-                  <SpringPresence show={showSettingLabel} preset="inlineLabel" spring="snappy" as="span" className="dashboard-preview-setting-label">
-                    画面帧率
-                  </SpringPresence>
-                  <PreviewQualityControls />
-                </div>
-              </SpringPresence>
             </div>
           </div>
         </div>
-      </div>
       </SmoothPanel>
 
+      {/* Emulator Clipboard Dialog (iOS parity) */}
+      <GlassDialog open={clipboardOpen} onOpenChange={setClipboardOpen}>
+        <GlassDialogContent className="dashboard-preview-clipboard-dialog">
+          <GlassDialogTitle>模拟器剪贴板</GlassDialogTitle>
+          <div className="flex flex-col gap-3">
+            <textarea
+              value={clipboardText}
+              onChange={e => setClipboardText(e.target.value)}
+              rows={4}
+              placeholder="输入要粘贴到模拟器的文本…"
+              aria-label="模拟器剪贴板文本"
+              className="dashboard-preview-clipboard-textarea"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={clipboardBusy}
+                onClick={() => void handlePullClipboard()}
+                className="dashboard-preview-clipboard-util"
+              >
+                <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>读取模拟器</span>
+              </button>
+              <button
+                type="button"
+                disabled={clipboardBusy}
+                onClick={() => void handleReadLocalClipboard()}
+                className="dashboard-preview-clipboard-util"
+              >
+                <ClipboardPaste size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>从本机填入</span>
+              </button>
+            </div>
+            {clipboardNotice && (
+              <p className={`text-xs ${clipboardNotice.isError ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`} role="status">
+                {clipboardNotice.text}
+              </p>
+            )}
+          </div>
+          <GlassDialogFooter>
+            <GlassDialogClose variant="quiet">关闭</GlassDialogClose>
+            <button
+              type="button"
+              disabled={clipboardBusy || !clipboardText}
+              onClick={() => void handlePushClipboard()}
+              className="dashboard-preview-clipboard-send"
+            >
+              <Send size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span>发送并粘贴</span>
+            </button>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
+
+      {/* Immersive Fullscreen Overlay matching iOS FullscreenPreviewView */}
       {immersiveMode && createPortal(
         <div
           ref={immersiveDialogRef}
@@ -413,6 +751,29 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 {!showLivePreview && posterImage && (
                   <img src={posterImage} alt="模拟器沉浸快照" width={1280} height={720} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
                 )}
+                {!hasFrame && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-white/85">
+                    {isConnecting ? (
+                      <>
+                        <LoaderCircle className="motion-safe:animate-spin text-white" size={24} strokeWidth={2} aria-hidden="true" />
+                        <span className="text-sm font-medium">正在连接实时画面...</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="text-[var(--app-warning)]" size={24} strokeWidth={2} aria-hidden="true" />
+                        <span className="max-w-sm text-sm">{connectionError || '等待画面连接'}</span>
+                        <button
+                          type="button"
+                          onClick={reconnectPreview}
+                          className="dashboard-preview-overlay-pill is-primary mt-1"
+                        >
+                          <RotateCw size={12} strokeWidth={2} aria-hidden="true" />
+                          <span>重新连接</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
                 {mode === 'live' && showLivePreview && !inputReady && (
                   <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
                     触控连接中
@@ -425,40 +786,64 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 )}
               </div>
             </div>
-            <div className="dashboard-preview-immersive-bar" role="toolbar" aria-label="沉浸预览控制">
-              {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
+
+            {/* Grouped Liquid Glass dock matching iOS FullscreenPreviewView */}
+            <div className="dashboard-preview-immersive-dock" role="toolbar" aria-label="沉浸预览控制">
+              <div className="dashboard-preview-immersive-capsule">
+                {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }, idx) => (
+                  <span key={label} className="contents">
+                    {idx > 0 && <span className="dashboard-preview-immersive-divider" aria-hidden="true" />}
+                    <button
+                      type="button"
+                      className="dashboard-preview-immersive-btn"
+                      aria-label={label}
+                      title={label}
+                      onClick={() => triggerNavCommand(keycode, command)}
+                    >
+                      <Icon size={16.5} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              <div className="dashboard-preview-immersive-capsule">
                 <button
-                  key={label}
                   type="button"
                   className="dashboard-preview-immersive-btn"
-                  aria-label={label}
-                  title={label}
-                  onClick={() => triggerNavCommand(keycode, command)}
-                >
-                  <Icon size={16} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                </button>
-              ))}
-              <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
-              {isPortraitViewport && (
-                <button
-                  type="button"
-                  className="dashboard-preview-immersive-btn"
-                  onClick={cycleImmersiveRotation}
-                  title="旋转画面"
-                  aria-label="旋转画面"
+                  onClick={() => {
+                    if (mode === 'snapshot') refreshSnapshot()
+                    else reconnectPreview()
+                  }}
+                  title={mode === 'snapshot' ? '刷新快照' : '重连预览'}
+                  aria-label={mode === 'snapshot' ? '刷新快照' : '重连预览'}
                 >
                   <RotateCw size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
                 </button>
-              )}
-              <button
-                type="button"
-                className="dashboard-preview-immersive-btn"
-                onClick={exitImmersive}
-                title="退出全屏"
-                aria-label="退出全屏"
-              >
-                <Minimize2 size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
-              </button>
+                {isPortraitViewport && (
+                  <>
+                    <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
+                    <button
+                      type="button"
+                      className="dashboard-preview-immersive-btn"
+                      onClick={cycleImmersiveRotation}
+                      title="旋转画面"
+                      aria-label="旋转画面"
+                    >
+                      <LandscapeRotate size={15.5} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+                <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="dashboard-preview-immersive-btn"
+                  onClick={exitImmersive}
+                  title="退出全屏"
+                  aria-label="退出全屏"
+                >
+                  <Minimize2 size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
         </div>,

@@ -35,7 +35,7 @@ export function IslandDotGlyph({
   speed = 1,
   value,
 }: IslandDotGlyphProps) {
-  const grid = size <= 24 ? 7 : size <= 36 ? 9 : 11;
+  const grid = size <= 24 ? 5 : size <= 36 ? 7 : 9;
   return (
     <span
       aria-hidden
@@ -53,7 +53,7 @@ export function IslandDotGlyph({
         size={size}
         color={color}
         value={value}
-        look={{ grid, floor: 0.18, glow: 0.48, dot: "round", speed, morph: "wave" }}
+        look={{ grid, floor: 1, glow: 0.24, dot: "square", speed, morph: "wave" }}
         aria-hidden="true"
       />
     </span>
@@ -105,9 +105,9 @@ export function IslandDotRing({
     return <IslandDotLead pattern="check" color={color} size={size} />;
   }
   const large = size > 30;
-  const grid = large ? 11 : 7;
+  const grid = large ? 9 : 5;
   const percent = Math.floor(clamped * 100);
-  const visualValue = Math.max(0.1, clamped);
+  const visualValue = Math.max(0.12, clamped);
 
   return (
     <span
@@ -127,7 +127,7 @@ export function IslandDotRing({
         size={size}
         color={color}
         value={visualValue}
-        look={{ grid, floor: 0.22, glow: 0.45, dot: "round", speed: 0.9, morph: "wave" }}
+        look={{ grid, floor: 1, glow: 0.22, dot: "square", speed: 0.9, morph: "wave" }}
         aria-hidden="true"
       />
       {large && mark === "count" && (

@@ -348,6 +348,20 @@ func (s *QueueService) resetInterruptedLocked(data *MasteryQueueData) {
 	}
 }
 
+func (s *QueueService) resetBlockedAndFailedLocked(data *MasteryQueueData) {
+	now := s.nowISO()
+	for i := range data.Items {
+		it := &data.Items[i]
+		if !it.Enabled {
+			continue
+		}
+		if it.Phase == PhaseBlocked || it.Phase == PhaseFailed {
+			it.Phase, it.Recovery, it.Blocked, it.NextProbeAt, it.ActiveRunID = PhaseQueued, nil, nil, nil, nil
+			it.ConsecutiveFailures, it.LastErrorCode, it.StartedLevel, it.TrainingStartedAt, it.UpdatedAt = 0, nil, nil, nil, now
+		}
+	}
+}
+
 func (s *QueueService) autoStartCampaignLocked(data *MasteryQueueData) bool {
 	switch data.Campaign.Status {
 	case CampaignIdle, CampaignCompleted, CampaignInterrupted:
@@ -593,6 +607,10 @@ func (s *QueueService) StartCampaign(ctx CampaignContext) (MasteryQueueStatus, e
 		s.resetInterruptedLocked(data)
 		a := firstActionable(data.Items, &data.Campaign)
 		if a == nil {
+			s.resetBlockedAndFailedLocked(data)
+			a = firstActionable(data.Items, &data.Campaign)
+		}
+		if a == nil {
 			return apperrors.WithStatus("AGENT_MASTERY_QUEUE_EMPTY", "没有可执行的专精目标", http.StatusConflict, false, nil)
 		}
 		data.Campaign.Status, data.Campaign.ActiveItemID, data.Campaign.ActiveStepRunID, data.Campaign.PausedReason = CampaignRunning, &a.ID, nil, nil
@@ -632,12 +650,24 @@ func (s *QueueService) ResumeCampaign() (MasteryQueueStatus, error) {
 	data, err := s.mutate(func(data *MasteryQueueData) error {
 		switch data.Campaign.Status {
 		case CampaignPaused, CampaignBlocked, CampaignInterrupted, CampaignIdle:
+			wasBlocked := data.Campaign.Status == CampaignBlocked
 			s.resetInterruptedLocked(data)
+			if wasBlocked {
+				s.resetBlockedAndFailedLocked(data)
+			}
 			a := firstActionable(data.Items, &data.Campaign)
+			if a == nil {
+				s.resetBlockedAndFailedLocked(data)
+				a = firstActionable(data.Items, &data.Campaign)
+			}
 			if a == nil {
 				return apperrors.WithStatus("AGENT_MASTERY_QUEUE_EMPTY", "没有可执行的专精目标", http.StatusConflict, false, nil)
 			}
-			data.Campaign.Status, data.Campaign.ActiveItemID, data.Campaign.PausedReason = CampaignRunning, &a.ID, nil
+			data.Campaign.Status, data.Campaign.ActiveItemID, data.Campaign.ActiveStepRunID, data.Campaign.PausedReason = CampaignRunning, &a.ID, nil, nil
+			if data.Campaign.StartedAt == nil {
+				now := s.nowISO()
+				data.Campaign.StartedAt = &now
+			}
 		}
 		return nil
 	})

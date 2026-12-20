@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DashboardPreviewEntry from './DashboardPreviewEntry'
+import { usePreviewStore } from '@/state'
 
 afterEach(cleanup)
 
@@ -16,14 +17,18 @@ const preview = vi.hoisted(() => ({
   isConnecting: false,
   inputReady: true,
   connectionStatus: 'idle',
+  connectionError: null as string | null,
   sendTouch: vi.fn(() => true),
   sendScroll: vi.fn(() => true),
   sendCommand: vi.fn(() => Promise.resolve({ success: true })),
   refreshSnapshot: vi.fn(),
+  reconnectPreview: vi.fn(),
 }))
 
 const apiMock = vi.hoisted(() => ({
   sendPreviewKeyevent: vi.fn(() => Promise.resolve({ success: true, data: { keycode: 4, via: 'adb' } })),
+  getClipboard: vi.fn(() => Promise.resolve({ success: true, data: { text: 'emu-clip' } })),
+  setClipboard: vi.fn(() => Promise.resolve({ success: true })),
   getErrorMessage: vi.fn((res: { error?: string; message?: string }) => res.error || res.message || '按键发送失败'),
 }))
 
@@ -42,20 +47,16 @@ vi.mock('../hooks/useDashboardPreview', () => ({
     showLivePreview: preview.showLivePreview,
     inputReady: preview.inputReady,
     connectionStatus: preview.connectionStatus,
+    connectionError: preview.connectionError,
     sendTouch: preview.sendTouch,
     sendScroll: preview.sendScroll,
     sendCommand: preview.sendCommand,
     refreshSnapshot: preview.refreshSnapshot,
+    reconnectPreview: preview.reconnectPreview,
     isConnecting: preview.isConnecting,
     statusText: '快照可用',
-    headerStatusText: '已连接',
+    headerStatusText: preview.mode === 'off' ? '已关闭' : '已连接',
   }),
-}))
-
-vi.mock('./PreviewModeControls', () => ({
-  default: () => <div>预览模式</div>,
-  PreviewAutoStartToggle: () => <div>自动恢复</div>,
-  PreviewQualityControls: () => <div>画面帧率</div>,
 }))
 
 vi.mock('./common', () => ({
@@ -74,6 +75,7 @@ vi.mock('./common', () => ({
 
 describe('DashboardPreviewEntry', () => {
   beforeEach(() => {
+    usePreviewStore.setState({ mode: 'off', quality: 'smooth', autoStart: false })
     preview.mode = 'snapshot'
     preview.mediaStream = null
     preview.fallbackSnapshot = 'data:image/png;base64,c25hcHNob3Q='
@@ -84,20 +86,29 @@ describe('DashboardPreviewEntry', () => {
     preview.isConnecting = false
     preview.inputReady = true
     preview.connectionStatus = 'idle'
+    preview.connectionError = null
     preview.sendTouch.mockClear()
     preview.sendScroll.mockClear()
     preview.sendCommand.mockClear()
     preview.refreshSnapshot.mockClear()
+    preview.reconnectPreview.mockClear()
     apiMock.sendPreviewKeyevent.mockClear()
     apiMock.sendPreviewKeyevent.mockResolvedValue({ success: true, data: { keycode: 4, via: 'adb' } })
+    apiMock.getClipboard.mockClear()
+    apiMock.setClipboard.mockClear()
   })
 
-  it('renders the snapshot without navigating away from the overview', () => {
+  it('renders the snapshot with floating refresh and switch-to-live actions', () => {
     const { container } = render(<DashboardPreviewEntry />)
 
     expect(screen.getByAltText('模拟器画面快照')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '打开模拟器画面快照' })).toBeNull()
     expect(container.querySelector('video')?.getAttribute('aria-hidden')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新快照' }))
+    expect(preview.refreshSnapshot).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '切至实时' }))
+    expect(usePreviewStore.getState().mode).toBe('live')
   })
 
   it('renders a live video frame when available', () => {
@@ -137,21 +148,30 @@ describe('DashboardPreviewEntry', () => {
     expect(video.className).toContain('pointer-events-none')
   })
 
-  it('keeps the auto-start toggle anchored after the reconnect control', () => {
-    preview.mode = 'live'
-    preview.showLivePreview = false
-    const { container } = render(<DashboardPreviewEntry />)
+  it('renders iOS-style header quality pill and hides close button while preview is off', () => {
+    preview.mode = 'off'
+    preview.fallbackSnapshot = null
+    render(<DashboardPreviewEntry />)
 
-    const group = container.querySelector<HTMLElement>('.scrcpy-view-header > div:last-child')!
-    expect(within(group).getByRole('button', { name: '重连预览' })).toBeTruthy()
-    expect(group.lastElementChild?.textContent).toBe('自动恢复')
+    expect(screen.getByRole('button', { name: '画质预设：流畅' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '关闭预览' })).toBeNull()
+    expect(screen.getByText('预览已关闭')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '启动预览' }))
+    expect(usePreviewStore.getState().mode).toBe('live')
+
+    fireEvent.click(screen.getByRole('button', { name: '快照' }))
+    expect(usePreviewStore.getState().mode).toBe('snapshot')
   })
 
-  it('does not mount the glass auto-start toggle while preview is off', () => {
-    preview.mode = 'off'
-    const { container } = render(<DashboardPreviewEntry />)
+  it('shows close button when active and sets mode to off on click', () => {
+    preview.mode = 'live'
+    preview.showLivePreview = true
+    usePreviewStore.setState({ mode: 'live' })
+    render(<DashboardPreviewEntry />)
 
-    expect(container.textContent).not.toContain('自动恢复')
+    fireEvent.click(screen.getByRole('button', { name: '关闭预览' }))
+    expect(usePreviewStore.getState().mode).toBe('off')
   })
 
   it('activates the border beam only during WebRTC connection', () => {
@@ -224,7 +244,7 @@ describe('DashboardPreviewEntry', () => {
 
     render(<DashboardPreviewEntry />)
 
-    const fullscreenButton = screen.getByRole('button', { name: '全屏' })
+    const fullscreenButton = screen.getByRole('button', { name: /全屏/ })
     fireEvent.click(fullscreenButton)
 
     const dialog = screen.getByRole('dialog', { name: '模拟器沉浸预览' })
@@ -246,6 +266,16 @@ describe('DashboardPreviewEntry', () => {
     expect(screen.queryByRole('dialog', { name: '模拟器沉浸预览' })).toBeNull()
   })
 
+  it('starts live mode automatically when clicking fullscreen while preview is off', () => {
+    preview.mode = 'off'
+    preview.fallbackSnapshot = null
+    render(<DashboardPreviewEntry />)
+
+    fireEvent.click(screen.getByRole('button', { name: /全屏/ }))
+    expect(usePreviewStore.getState().mode).toBe('live')
+    expect(screen.getByRole('dialog', { name: '模拟器沉浸预览' })).toBeTruthy()
+  })
+
   it('holds the last rendered frame while switching back to live view and clears fullscreen poster after loadeddata', async () => {
     const fakeStream = { id: 'live-stream-2' } as unknown as MediaStream
     preview.mode = 'live'
@@ -263,7 +293,7 @@ describe('DashboardPreviewEntry', () => {
     preview.captureLastFrame.mockReturnValueOnce('data:image/jpeg;base64,ZnVsbHNjcmVlbg==')
     rerender(<DashboardPreviewEntry />)
 
-    fireEvent.click(screen.getByRole('button', { name: '全屏' }))
+    fireEvent.click(screen.getByRole('button', { name: /全屏/ }))
     const dialog = screen.getByRole('dialog', { name: '模拟器沉浸预览' })
     expect(within(dialog).getByAltText('模拟器过渡画面').getAttribute('src')).toBe('data:image/jpeg;base64,ZnVsbHNjcmVlbg==')
 
@@ -275,7 +305,7 @@ describe('DashboardPreviewEntry', () => {
   it('auto-rotates immersive fullscreen to 90deg on portrait mobile and cycles rotation via button', () => {
     const origMatchMedia = window.matchMedia
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes('orientation: portrait'),
+      matches: query.includes('orientation: portrait') || query.includes('pointer: coarse'),
       media: query,
       onchange: null,
       addListener: vi.fn(),
@@ -293,7 +323,7 @@ describe('DashboardPreviewEntry', () => {
       preview.mediaStream = fakeStream
 
       render(<DashboardPreviewEntry />)
-      fireEvent.click(screen.getByRole('button', { name: '全屏' }))
+      fireEvent.click(screen.getByRole('button', { name: '横屏全屏' }))
 
       const dialog = screen.getByRole('dialog', { name: '模拟器沉浸预览' })
       const video = within(dialog).getByLabelText('模拟器沉浸画面') as HTMLVideoElement

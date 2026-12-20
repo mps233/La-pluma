@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="screenshots/hero-light.png" alt="La Pluma in the light theme" width="100%">
+  <img src="screenshots/hero-light.png" alt="La Pluma 亮色主题下的 Mac 控制台" width="100%">
   <br />
-  <img src="screenshots/hero-dark.png" alt="La Pluma in the dark theme" width="100%">
+  <img src="screenshots/hero-dark.png" alt="La Pluma 暗色主题下的 Mac 控制台" width="100%">
 </p>
 
 <h1 align="center">La Pluma</h1>
 
-<p align="center">A local web console for Arknights automation.</p>
+<p align="center">《明日方舟》本地自动化控制台（macOS 桌面端 · Web / PWA · iOS 原生客户端）。</p>
 
-<p align="center"><a href="README.zh.md">中文</a></p>
+<p align="center"><a href="README.en.md">English</a></p>
 
 <p align="center">
   <a href="https://hub.docker.com/r/miaona/la-pluma"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/miaona/la-pluma"></a>
@@ -20,124 +20,136 @@
   <a href="https://awesomemygo.dev/apps/la-pluma"><img alt="Listed on Awesome MyGo" src="https://awesomemygo.dev/badge.svg"></a>
 </p>
 
-## Overview
+## 简介
 
-La Pluma is a self-hosted web console for Arknights automation. It puts the `maa` CLI, ADB and a Pion WebRTC preview behind one interface: compose a daily task flow, run copilot plans and roguelike runs, schedule the routine, and watch the emulator from a browser. Configuration, run history, drop records and operator data stay on the machine that runs the server.
+La Pluma 是一个自托管的《明日方舟》自动化控制台，提供 macOS 桌面客户端、响应式 Web / PWA 以及原生 iOS 客户端。它把 `maa` CLI、ADB 与 Pion WebRTC 实时预览收进同一个界面：编排日常任务流、执行作业与肉鸽、管理干员精英化与自动技能专精、设置定时运行，并在桌面端或手机上实时查看与操作模拟器画面。配置、运行记录、掉落数据和干员数据全部留在运行服务的主机上。
 
-Beyond the UI, `/api/agent` exposes the same capabilities as a semantic manifest and OpenAPI surface, so scripts and AI agents can discover actions, read status, dry-run a plan and follow a run to its terminal state.
+除界面外，`/api/agent` 以语义化的 manifest 与 OpenAPI 暴露同一批能力，脚本和 AI Agent 可以查询动作、读取状态、预演计划并跟踪任务到终态。
 
-The project is named after La Pluma, the five-star Guard in Arknights.
+项目名来自《明日方舟》五星近卫干员 La Pluma（羽毛笔）。
 
-## Features
+## 核心特性
 
-### Console
+### 控制台
 
-- **Today at a glance** — current event with a remaining-time progress bar, today's open and closed resource and chip stages, the current run and last result, training queue, today's drops, and ADB device health (CPU, memory, `/data` disk, battery temperature).
-- **One-click routine** — run the saved daily flow from the dashboard, or prepare a matching copilot plan for the current event without starting combat.
-- **Optional preview** — keep the preview off, refresh a snapshot every 10 seconds, or open a live WebRTC view. Snapshot mode falls back to ADB screenshots, and the console keeps its last successful data when a refresh fails. Touch control is available in the device preview on the task workspaces.
-- **Responsive shell** — desktop sidebar with workspace search, mobile bottom bar with a secondary sheet, light/dark/system themes, and an iOS-style material shell. The PWA can be installed and updated from the UI.
-- **Live activity island** — a Dynamic Island-style pill in the navbar ([islandcn](https://islandcn.dev)) reports what is running: the automation run with its ring and current step, MAA component updates with elapsed time, and the account's sanity regenerating. It expands on long-press for details, surfaces a failed run or update, and is a desktop/tablet surface only: phones keep the workspace title and do not render the island.
-- **Operator growth** — plan elite-promotion materials and, in the same 养成 workspace, queue operator skills with a current/target mastery level. The server scheduler starts one OperProgress level at a time, pauses on blocked targets, and keeps the queue state across browser sessions. MAA does not farm mastery materials; missing materials block the target. While a campaign runs, the navbar activity island shows the current operator, confirmed-level progress and next check.
+- **今日总览** — 森空岛实时理智液面卡片与回满倒计时；当前活动与剩余时间进度条；今日开放的资源本和芯片本；当前任务与最近结果；养成队列；今日掉落；ADB 设备健康度（CPU、内存、`/data` 磁盘、电池温度）。
+- **一键日常** — 从控制台直接运行已保存的日常流程；「打当前活动」只准备匹配的作业，不会立即开战。
+- **实时与快照预览** — 支持关闭、单帧快照或 WebRTC 低延迟实时画面（含画质预设、三大金刚导航、模拟器剪贴板与横屏沉浸全屏）。快照失败时回退 ADB 截图；刷新失败时保留上一份成功数据。
+- **多端原生体验** — macOS 桌面外壳支持工作区搜索；Web / PWA 与 SwiftUI 原生 iOS 客户端共享 Liquid Glass 视觉语言，提供亮色、暗色、跟随系统三档主题。
+- **活动岛** — 导航栏中央的 Dynamic Island 式胶囊（[islandcn](https://islandcn.dev)）实时显示正在发生的事：自动化任务的环形进度与当前步骤、技能专精托管状态、MAA 组件更新进度，以及理智恢复情况。长按展开详情，任务或更新失败时会主动展开。仅在桌面与平板上显示，手机端保留工作区标题。
+- **干员养成与自动专精** — 在「养成」工作区维护精英化队列与技能专精队列，支持从森空岛读取已有干员专精进度与技能详情；服务端调度器逐级推进 OperProgress 并全自动续跑，缺材料时自动暂停提示。
 
-### Daily automation
+### 日常自动化
 
-- **Composable flow** — Start Game, Fight, Infrastructure, Auto Recruit, Credit Store, Awards and Close Game. Reorder by drag or keyboard, enable individual tasks, add another instance from the picker, undo deletions, and let the flow auto-save.
-- **Fight planning** — multiple stages with per-stage run counts, pinned stages, smart stages generated from the training queue, sanity medicine and expiring medicine, originium, series `-1` to `10`, drop targets, drop server and report upload.
-- **Runtime awareness** — resource stages are skipped on closed days, later stages stop when sanity runs out, current event codes replace `HD-N`, and Annihilation is treated as a skip when its entry is unavailable. Expiring-medicine days, a drop server or series 7–10 switch to a dynamic MAA task, where these per-stage checks no longer apply.
-- **Per-task options** — base shift modes with facility and drone settings, recruit star/tag/time rules, credit-store priority and blacklist, seven award categories, and an optional depot scan before closing the game.
-- **Scheduling** — up to six daily times per flow, each enabled separately, and restored after a restart. Only one flow runs at a time.
-- **Run feedback** — step progress and elapsed time, stop by `runId`, per-task success/failure/skip counts, and expandable drops, reports, errors and warnings. Ordinary task failures continue the flow; a Start Game failure that exhausts its retries ends it.
-- **Resume after a restart** — a scheduled flow cut off by a server or desktop restart continues from its first unfinished top-level task under a new linked Run. Completed tasks are kept, the task that was in flight runs again from its start, and flows the user stopped are not resumed.
+- **可编排流程** — 启动游戏、理智作战、基建换班、自动公招、信用收支、领取奖励、关闭游戏。支持拖动或方向键排序、单项启停、从选择器再次添加同类任务、撤销删除，并自动保存。
+- **理智作战计划** — 多关卡与逐关次数、置顶关卡、由养成队列生成的智能关卡、理智药与临期药、源石、连战 `-1` 到 `10`、掉落目标、掉落服务器和上报。
+- **运行期判断** — 资源本按开放日跳过未开放关卡；理智耗尽后停止后续关卡；当前活动代号替换 `HD-N`；剿灭入口不可用时按跳过处理。选择临期药天数、掉落服务器或 7–10 倍连战时，任务会改为动态 MAA 任务，上述逐关检查不再参与。
+- **任务参数** — 基建换班模式与设施、无人机设置；公招星级、标签与时长规则；信用商店优先购买与黑名单；七类奖励；关游戏前可选识别仓库。
+- **定时运行** — 每条流程最多 6 个每日时间点，可逐项启停，重启后恢复。同一时间只运行一条流程。
+- **执行反馈** — 步骤进度与已用时；按 `runId` 终止；逐任务成功、失败、跳过统计；可展开掉落、上报、错误与警告。普通任务失败后会继续执行后续任务；启动游戏在重试耗尽后失败会结束整条流程。
+- **重启后续跑** — 服务或桌面端重启打断的定时流程，会从第一个未完成的一级任务继续，并挂在一个新的关联 Run 下。已完成的任务不会重跑；重启时正在执行的任务从头重跑；用户手动停止的流程不会恢复。
 
-### Combat
+### 作业
 
-- **Copilot and copilot sets** — single plans use `prts://<id>`, sets use `prts://s<id>`. Search by link or stage name and preview the stage, squad and recommendation before running.
-- **Set progress** — select stages, persist completed stages separately for normal and challenge mode, resume from the next stage, or reset progress.
-- **Modes and options** — normal, challenge or both; preset squads are normal-only. Options include loop count, squad 1–4, trust fill, sanity medicine, ignoring level/skill requirements, support mode and a named support operator.
-- **Execution feedback** — per-stage status, progress, kill count from battle OCR and elapsed time. Sets can run continuously or pause after each stage; a manual session survives a page refresh.
-- **Automatic event navigation and substitution** — ordinary event stages and EX/special stages whose chapter is present in the game data restart the game, open the event and select those stages first, so they can start from a closed game. Each selected copilot is checked against the local operator box; an incompatible stage is replaced by a compatible copilot for the same stage from PRTS, and a stage with no candidate is skipped and left pending while the rest continue. Chapter names come from the game data, so new events only need a data refresh, not code changes.
-- **Current event** — discover the best matching set or per-stage fallback, validate MAA navigation resources, filter candidates against the local operator box, and track completion on the dashboard. A plan with two or more missing operators is skipped; a single missing operator can be covered when the support mode allows it.
-- **SSS and Paradox Simulation** — run one SSS plan with a loop count, or search Paradox plans by operator with popularity and recommended results.
+- **单作业与作业集** — 单作业使用 `prts://<id>`，作业集使用 `prts://s<id>`。可按链接或关卡名搜索，执行前预览关卡、干员与推荐项。
+- **作业集进度** — 逐关勾选，普通与突袭进度分别保存，自动跳过已完成关卡，也可重置进度。
+- **模式与参数** — 普通、突袭或两者；预设编队作业仅适用于普通。可设置循环次数、编队 1–4、按信赖补位、理智药、忽略等级与技能要求、助战模式与指定助战干员。
+- **执行反馈** — 逐关状态、进度、战斗 OCR 击杀数与已用时。作业集可连续执行，也可每关暂停；手动会话在刷新页面后仍可继续。
+- **活动自动导航与作业替换** — 普通活动关卡和游戏数据能识别章节的 EX/特殊关卡，连续执行时会先重启游戏、进入活动并选中关卡，游戏处于关闭状态也能直接开始。执行前按本地干员 Box 检查所选作业；某关不兼容时自动在作业站找一份同关卡、适合当前 Box 的作业继续，找不到则跳过该关并保持待执行，不会整单中断。章节名来自游戏数据，新活动只需刷新游戏数据，不需要改代码。
+- **当前活动** — 自动发现最佳作业集或逐关候选，校验 MAA 导航资源，按本地干员 Box 过滤，并在控制台记录通关进度。缺 2 名及以上干员的计划会跳过，缺 1 名时需助战模式允许才可补位。
+- **保全派驻与悖论模拟** — 保全派驻一次执行一个作业并支持循环次数；悖论模拟可按干员搜索，显示热度与推荐结果。
 
-### Roguelike and Reclamation
+### 肉鸽与生息演算
 
-- **Six Integrated Strategies themes** — Phantom, Mizuki, Sami, Sarkaz, JieGarden and Blackflow, plus a custom theme code.
-- **Theme-aware modes** — score and ingot farming, first-floor reset, monthly squad and deep investigation, with additional modes for Sami, Sarkaz, JieGarden and Blackflow. The mode list follows the selected theme.
-- **Starting lineup and strategy** — theme-specific squads and role groups, up to three starting operators with support per slot, difficulty, run count, stop conditions, investment options and theme-specific settings.
-- **Reclamation Algorithm** — Tales Within the Sand and Restart Anchor with RA-1, RA-15 and RA-4 modes and their own parameters.
-- **Draft-safe editing** — settings save after a short debounce, fall back to a local draft when the server is unavailable, and a running task is restored and polled every two seconds.
+- **六个集成战略主题** — 傀影、水月、萨米、萨卡兹、界园、黑流树海，也可手输自定义主题代号。
+- **主题感知模式** — 刷分、刷源石锭、凹开局、月度小队、深入调查，以及萨米、萨卡兹、界园和黑流树海的专属模式。模式列表随主题变化。
+- **开局与策略** — 主题专属分队与职业组；最多 3 位开局干员并逐位设置助战；难度、运行次数、停止条件、投资选项和主题专属设置。
+- **生息演算** — 沙洲遗闻与重启锚点，支持 RA-1、RA-15、RA-4 及各自参数。
+- **草稿与恢复** — 设置短暂防抖后保存；服务端不可用时保留本地草稿；运行中的任务会在页面重新打开后恢复，并每 2 秒轮询。
 
-### Operators, depot and drops
+### 干员、仓库与掉落
 
-- **Operator box** — run MAA OperBox recognition and keep owned/all counts, collection rate, elite, level and potential. Filter by ownership, rarity, class, elite and potential; Amiya's three forms count as one owned operator.
-- **Depot** — run Depot recognition, see totals and category summaries, and browse the full inventory with icons and quantities.
-- **Training plans** — build a queue, view the current target's material gap, and generate a farming plan for the current target or the whole queue. The plan lists open and closed stages, estimated runs and sanity, and can be applied to the daily flow as smart stages.
-- **Drop records** — 3, 7, 14 or 30 day windows with total and average sanity, battle count, medicine, originium, top materials and per-stage details.
-- **Material data** — refresh the local material, formula and operator-material JSON from the public ArknightsGameData repository when game data changes; training plans read MaaResource item data separately.
+- **干员 Box** — 运行 MAA OperBox 识别，保存已拥有与全干员数量、收集率、精英化、等级与潜能。可按拥有状态、星级、职业、精英化、潜能筛选；阿米娅的三种形态计为同一名已拥有干员。
+- **仓库** — 运行仓库识别，查看库存总量与分类汇总，并按图标和数量浏览完整清单。
+- **养成计划** — 维护精英化与技能专精队列，查看当前目标材料缺口与刷取计划，并可直接作为智能关卡加入日常流程。
+- **掉落记录** — 3、7、14、30 天周期，统计总理智与平均理智、战斗次数、理智药、源石、主要材料与逐关明细。
+- **材料数据** — 游戏数据变化时，可从公开的 ArknightsGameData 仓库刷新材料、配方与干员材料 JSON；养成计划另外读取 MaaResource 的物品数据。
 
-### Custom tools
+### 小工具
 
-- **Five focused tools** — pixel-art filling, automatic potential upgrades, missing-material synthesis, Phantom crown farming and event-shop exchange.
-- **Pixel editor** — a 24×24 grid with colors 0–39, drag filling, per-cell delay and a confirmed clear.
-- **Check before running** — parameter check returns the plan without starting MAA. A real run starts immediately and changes game or account state.
+- **五个工具** — 像素画填色、自动提升潜能、缺口材料合成、刷傀影皇冠、活动商店兑换。
+- **像素画编辑器** — 24×24 点阵、0–39 色，支持拖动填色、逐格延迟和带确认的清空。
+- **先检查再执行** — 参数检查只返回计划，不启动 MAA；真实执行会立即开始并改变游戏或账号状态。
 
-### Notifications and remote control
+### 通知与远程控制
 
-- **Telegram completion reports** — off by default. Turn on the channel, save a bot token and chat ID, and receive a summary with per-task results, drops, reports, warnings, skips and failures. A screenshot is attached only when the flow ran the Awards step; images over 10 MB or failed image sends fall back to text.
-- **Bot commands** — `/status`, `/screenshot`, `/startup`, `/closedown`, `/fight`, `/roguelike`, `/copilot`, `/stop`, `/run` for saved flows, direct `prts://` links, and Chinese keyword aliases. Only the configured chat or user IDs are accepted.
-- **Local secrets** — the bot token and chat ID are stored in the local notification config. The desktop app generates and persists an access token (change or copy it under Settings → Access token); set `LA_PLUMA_TOKEN` to override it, and keep the console off untrusted networks when it is reachable beyond localhost.
+- **Telegram 完成通知** — 默认关闭。开启渠道并保存 Bot Token 与 Chat ID 后，会收到逐任务结果、掉落、上报、警告、跳过与失败汇总。只有流程执行过领取奖励步骤时才附带截图；图片超过 10 MB 或发送失败时回退为文字。
+- **Bot 命令** — `/status`、`/screenshot`、`/startup`、`/closedown`、`/fight`、`/roguelike`、`/copilot`、`/stop`、`/run`（运行已保存流程）；也可直接发送 `prts://` 链接，或使用中文关键词别名。只接受配置的 Chat ID 或用户 ID。
+- **本地凭据** — Bot Token 与 Chat ID 保存在本地通知配置中。桌面版会生成并保存访问令牌（可在「配置 → 访问令牌」修改或复制）；设置 `LA_PLUMA_TOKEN` 可覆盖它。控制台若可被 localhost 以外访问，请避免暴露到不可信网络。
 
 ### Agent API
 
-- **Discoverable surface** — `/api/agent/manifest` and `/api/agent/openapi.json` are generated from one registry. The manifest advertises 40 public actions with risk, dry-run, polling and stop metadata; the OpenAPI document includes all registered operations.
-- **Semantic actions** — status, connection test, device discovery, current-event preflight, start game, fight, daily flow, screenshots, recent logs, WebRTC preview, a custom-tool runner for five whitelisted tools, and an operator-mastery queue that runs OperProgress one level at a time, alongside a whitelisted `run-task` escape hatch.
-- **Tracked runs** — consequential actions return a `runId`, `run`, `pollUrl` and `stopUrl`; background work returns HTTP 202. Runs and idempotency records are persisted before the external side effect starts, become non-retryable `interrupted` after a restart, and are retained for up to 24 hours or 500 records.
-- **Safe execution** — `dryRun` returns the plan without starting MAA, `Idempotency-Key` replays the original run, and the shared MAA lease returns HTTP 409 when another La Pluma execution holds the device.
+- **可发现接口** — `/api/agent/manifest` 与 `/api/agent/openapi.json` 由同一份注册表生成。Manifest 公开 40 个动作及其风险、dry-run、轮询与停止信息；OpenAPI 文档包含全部已注册操作。
+- **语义化动作** — 状态、连接测试、设备发现、当前活动预检、启动游戏、理智作战、日常流程、截图、最近日志、WebRTC 预览、干员技能专精队列调度，以及可运行五个白名单工具的小工具入口，另有白名单 `run-task` 通用入口。
+- **可跟踪 Run** — 有副作用的动作返回 `runId`、`run`、`pollUrl` 与 `stopUrl`；后台执行返回 HTTP 202。Run 与幂等记录在外部副作用开始前持久化，重启后未完成的 Run 变为不可重试的 `interrupted`，终态最多保留 24 小时或 500 条。
+- **安全执行** — `dryRun` 只返回计划，不启动 MAA；`Idempotency-Key` 会重放原 Run；另一条 La Pluma 执行持有 MAA 租约时返回 HTTP 409。
 
-### Interface and deployment
+### 界面与部署
 
-- **Stack** — React 19, TypeScript, Vite, Tailwind CSS, Framer Motion and Zustand on the client; Go 1.27 with `net/http`, Pion WebRTC and an embedded TURN server on the backend.
-- **Deployment** — a single Go binary or the multi-arch Docker image (`linux/amd64`, `linux/arm64`), optional HTTPS, and subpath hosting.
-- **PWA** — installable on HTTPS or localhost, with an offline UI shell. Automation and device control always require the backend.
-- **Language** — the interface is currently in Chinese.
+- **技术栈** — 前端 React 19、TypeScript、Vite、Tailwind CSS、Framer Motion、Zustand；后端 Go 1.27，使用 `net/http`、Pion WebRTC 与内嵌 TURN；iOS 端使用原生 SwiftUI 与 Metal WebRTC。
+- **部署** — 单个 Go 二进制、macOS 桌面应用或多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）、可选 HTTPS 与子路径托管。
+- **PWA** — 可在 HTTPS 或 localhost 安装，离线时能打开界面壳层；自动化与设备控制始终需要后端。
+- **语言** — 界面目前为中文。
 
-## Screenshots
+## 界面截图
+
+### Mac 桌面端 · 自动化工作台
 
 <p align="center">
-  <img src="screenshots/automation-light.png" alt="Automation workspace in the light theme" width="92%">
+  <img src="screenshots/automation-light.png" alt="亮色主题下的自动化工作台" width="92%">
   <br />
-  <img src="screenshots/automation-dark.png" alt="Automation workspace in the dark theme" width="92%">
+  <img src="screenshots/automation-dark.png" alt="暗色主题下的自动化工作台" width="92%">
   <br />
-  <em>The automation workspace in both themes</em>
+  <em>自动化工作台在亮色与暗色主题下的界面</em>
 </p>
 
-## Quick start
+### iOS 原生客户端
 
-### Requirements
+<p align="center">
+  <img src="screenshots/ios-light.png" alt="iOS 亮色主题下的控制台、自动化与作业页面" width="100%">
+  <br />
+  <img src="screenshots/ios-dark.png" alt="iOS 暗色主题下的控制台、自动化与作业页面" width="100%">
+  <br />
+  <em>iOS 端控制台、自动化流程与作业集在亮色与暗色主题下的界面</em>
+</p>
 
-- **Go 1.27+** — builds the backend and the MyGo desktop shell.
-- **Node.js 22.12+** — only for the React client build and tests; the running server does not use Node.
-- **maa CLI with MaaCore** — install the CLI, then run `maa install` once. On macOS: `brew install MaaAssistantArknights/tap/maa-cli`.
-- **ADB** — a system install or the copy bundled with your emulator. Point **Config → Connection** at it; the default path is the macOS Homebrew location.
-- **Host** — macOS, Linux or Docker.
+## 快速开始
 
-### Run locally
+### 环境要求
+
+- **Go 1.27+** — 构建后端与 MyGo 桌面外壳。
+- **Node.js 22.12+** — 仅用于 React 客户端的构建与测试；运行中的服务端不依赖 Node。
+- **maa CLI 与 MaaCore** — 安装 CLI 后执行一次 `maa install`。macOS：`brew install MaaAssistantArknights/tap/maa-cli`。
+- **ADB** — 系统安装或模拟器自带均可；请在 **配置 → 连接** 中指向实际路径，默认值是 macOS Homebrew 的位置。
+- **运行环境** — macOS、Linux 或 Docker。
+
+### 本地运行
 
 ```bash
 git clone https://github.com/mps233/La-pluma.git
 cd La-pluma
 npm run install:all
 
-# Terminal 1: Go backend on http://localhost:3000
+# 终端 1：Go 后端，监听 http://localhost:3000
 cd go && go run ./cmd/server
 
-# Terminal 2: Vite client on http://localhost:5173
+# 终端 2：Vite 客户端，监听 http://localhost:5173
 cd .. && npm run dev:client
 ```
 
-Open http://localhost:5173. Vite proxies `/api` and `/webrtc-signaling` to the Go server on port 3000.
+打开 http://localhost:5173。Vite 会把 `/api` 与 `/webrtc-signaling` 代理到 3000 端口的 Go 服务。
 
-For a production build served by the Go backend:
+由 Go 后端提供正式构建时：
 
 ```bash
 npm run build
@@ -145,7 +157,7 @@ cd go
 LA_PLUMA_CLIENT_DIST=../client/dist go run ./cmd/server
 ```
 
-### Run with Docker
+### Docker 运行
 
 ```bash
 docker pull miaona/la-pluma:latest
@@ -161,145 +173,146 @@ docker run -d \
   miaona/la-pluma:latest
 ```
 
-Open http://localhost:3055. `ADB_ADDRESS` must point at the host or emulator from inside the container; with the default bridge network, `127.0.0.1` refers to the container itself. The image already installs ADB at `/usr/bin/adb` and sets `ADB_PATH` to it; override the variable only when ADB lives elsewhere in the image. The Go image is built from `go/Dockerfile`.
+打开 http://localhost:3055。`ADB_ADDRESS` 必须是容器内可访问的宿主机或模拟器地址；默认 bridge 网络下，`127.0.0.1` 指向容器自身。镜像已把 ADB 安装在 `/usr/bin/adb` 并设置 `ADB_PATH`；仅当 ADB 位于镜像内其他位置时才需要覆盖。
 
-The image installs MaaCore on first start when it is missing. `docker-compose.yml` is also included; edit its host paths and ADB address before running `docker compose up -d` (the image supplies `ADB_PATH`).
+镜像首次启动时若缺少 MaaCore 会自动安装。Go 镜像由 `go/Dockerfile` 构建。仓库也提供 `docker-compose.yml`；运行 `docker compose up -d` 前请先修改其中的宿主机路径与 ADB 地址（`ADB_PATH` 由镜像提供）。
 
-## Configuration
+## 配置
 
-Connection settings live in **Config → Connection**: ADB path and address, client type, touch mode, auto-reconnect and connection presets. **Find emulator** scans ADB and common local ports.
+连接设置在 **配置 → 连接**：ADB 路径与地址、客户端类型、触控模式、自动重连和连接预设。**查找模拟器** 会扫描 ADB 与常见本机端口。
 
-Key environment variables:
+关键环境变量：
 
-| Variable | Purpose | Default |
+| 变量 | 用途 | 默认值 |
 | --- | --- | --- |
-| `PORT` | HTTP port | `3000` |
-| `LA_PLUMA_MAX_REALTIME_LOGS` | Realtime log buffer size (100–1000000) | `5000` |
-| `LA_PLUMA_HOST` | Listen address (headless; the desktop app also honors it, default `127.0.0.1` — set `0.0.0.0` for LAN access) | `0.0.0.0` headless / `127.0.0.1` desktop |
-| `LA_PLUMA_DATA_DIR` | Config, run store and MAA task files | `<working-dir>/server/data` |
-| `LA_PLUMA_CLIENT_DIST` | Built React client | `<working-dir>/client/dist` |
-| `LA_PLUMA_TOKEN` | Require a bearer token or `X-La-Pluma-Token` on `/api` and the WebRTC ticket endpoint (headless; overrides the desktop token) | empty: auth off for headless, persisted desktop token for the app |
-| `LA_PLUMA_BASE_PATH` | Runtime mount path; must match the build-time `VITE_BASE_PATH` | `/` |
-| `LA_PLUMA_HTTPS_CERT_PATH` | Certificate chain; set together with the key | empty, HTTP |
-| `LA_PLUMA_HTTPS_KEY_PATH` | Private key; set together with the chain | empty, HTTP |
-| `ADB_PATH` | ADB executable | platform default (`/opt/homebrew/bin/adb` on macOS, `adb` elsewhere) |
-| `ADB_ADDRESS` | Default ADB device address | `127.0.0.1:16384` |
-| `MAA_CLI_PATH` | `maa` executable | `maa`; Docker uses `/usr/local/bin/maa` |
-| `MAA_CONFIG_DIR` | MAA profiles and task files | platform MAA config directory |
-| `LA_PLUMA_WEBRTC_TURN_PORT` | Embedded TURN/STUN UDP port | `3478` |
-| `LA_PLUMA_WEBRTC_TURN_PUBLIC_IP` | Relay address advertised to browsers | detected LAN IPv4 |
-| `LA_PLUMA_WEBRTC_TURN_USERNAME` / `..._PASSWORD` | TURN credentials | `la-pluma` / generated |
-| `LA_PLUMA_WEBRTC_TURN_DISABLED` | Disable the embedded TURN server | unset |
+| `PORT` | HTTP 端口 | `3000` |
+| `LA_PLUMA_MAX_REALTIME_LOGS` | 实时日志内存缓存上限（100–1000000） | `5000` |
+| `LA_PLUMA_HOST` | 监听地址（headless；桌面版也读取，默认 `127.0.0.1`，设为 `0.0.0.0` 可允许局域网访问） | `0.0.0.0` headless / `127.0.0.1` 桌面版 |
+| `LA_PLUMA_DATA_DIR` | 配置、Run 存储与 MAA 任务文件 | `<工作目录>/server/data` |
+| `LA_PLUMA_CLIENT_DIST` | 构建后的 React 客户端 | `<工作目录>/client/dist` |
+| `LA_PLUMA_TOKEN` | 要求 `/api` 与 WebRTC 票据接口携带令牌（headless；覆盖桌面端令牌） | 空：headless 关闭鉴权，桌面版使用已保存的令牌 |
+| `LA_PLUMA_BASE_PATH` | 运行时挂载路径；需与构建时 `VITE_BASE_PATH` 一致 | `/` |
+| `LA_PLUMA_HTTPS_CERT_PATH` | 证书链；与私钥同时设置 | 空，HTTP |
+| `LA_PLUMA_HTTPS_KEY_PATH` | 私钥；与证书链同时设置 | 空，HTTP |
+| `ADB_PATH` | ADB 可执行文件 | 平台默认（macOS 为 `/opt/homebrew/bin/adb`，其它为 `adb`） |
+| `ADB_ADDRESS` | 默认 ADB 设备地址 | `127.0.0.1:16384` |
+| `MAA_CLI_PATH` | `maa` 可执行文件 | `maa`；Docker 使用 `/usr/local/bin/maa` |
+| `MAA_CONFIG_DIR` | MAA profiles 与任务文件 | 平台 MAA 配置目录 |
+| `LA_PLUMA_WEBRTC_TURN_PORT` | 内嵌 TURN/STUN UDP 端口 | `3478` |
+| `LA_PLUMA_WEBRTC_TURN_PUBLIC_IP` | 向浏览器通告的中继地址 | 自动检测局域网 IPv4 |
+| `LA_PLUMA_WEBRTC_TURN_USERNAME` / `..._PASSWORD` | TURN 凭据 | `la-pluma` / 自动生成 |
+| `LA_PLUMA_WEBRTC_TURN_DISABLED` | 关闭内嵌 TURN | 未设置 |
 
-Advanced and integration variables:
+高级与集成变量：
 
-| Variable | Purpose | Default |
+| 变量 | 用途 | 默认 |
 | --- | --- | --- |
-| `LA_PLUMA_CACHE_DIR` | Cache root for assets and conversions | platform cache directory |
-| `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | MAA Core data, state and cache roots | platform MAA directories |
-| `MAA_CLIENT_TYPE` | Default client type for new connections | `Official` |
-| `LA_PLUMA_SCRCPY_SERVER_PATH` | scrcpy-server jar path | bundled `go/resources/scrcpy-server` |
-| `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy server protocol version | `5.0.1` |
-| `LA_PLUMA_WEBRTC_DEVICE_ID` | Device id the preview negotiates | `mumu-la-pluma` |
-| `LA_PLUMA_ASSET_WEBP_GO` | Set `0` to serve original PNGs instead of WebP | enabled |
-| `LA_PLUMA_ASSET_WEBP_CONCURRENCY` | Parallel WebP encoders (clamped to 16) | `4` |
-| `LA_PLUMA_BATTLE_OCR` | Battle-progress OCR sampling; `0` disables | enabled |
-| `LA_PLUMA_BATTLE_OCR_INTERVAL_MS` | Battle OCR interval (2–60 s) | `5000` |
-| `LA_PLUMA_MASTERY_TICK_MS` | Mastery scheduler tick | `60000` |
-| `LA_PLUMA_DROP_STATS_TTL_MS` | Drop-statistics cache TTL | `30000` |
-| `TZ` | Business timezone fallback for drop dates | `Asia/Shanghai` |
-| `DOCKER_ENV` | Marks a container when `/.dockerenv` is unavailable | unset |
-| `VITE_API_TARGET` | Vite dev-server proxy target | `http://localhost:3000` |
+| `LA_PLUMA_CACHE_DIR` | 资源与转换缓存根目录 | 平台缓存目录 |
+| `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | MaaCore 数据、状态与缓存目录 | 平台 MAA 目录 |
+| `MAA_CLIENT_TYPE` | 新连接的默认客户端类型 | `Official` |
+| `LA_PLUMA_SCRCPY_SERVER_PATH` | scrcpy-server jar 路径 | 内置 `go/resources/scrcpy-server` |
+| `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy 服务端协议版本 | `5.0.1` |
+| `LA_PLUMA_WEBRTC_DEVICE_ID` | 预览协商使用的设备标识 | `mumu-la-pluma` |
+| `LA_PLUMA_ASSET_WEBP_GO` | 设为 `0` 时改为返回原始 PNG | 启用 |
+| `LA_PLUMA_ASSET_WEBP_CONCURRENCY` | WebP 并行编码数（上限 16） | `4` |
+| `LA_PLUMA_BATTLE_OCR` | 作战进度 OCR 采样；`0` 关闭 | 启用 |
+| `LA_PLUMA_BATTLE_OCR_INTERVAL_MS` | 作战 OCR 间隔（2–60 秒） | `5000` |
+| `LA_PLUMA_MASTERY_TICK_MS` | 专精调度 tick | `60000` |
+| `LA_PLUMA_DROP_STATS_TTL_MS` | 掉落统计缓存 TTL | `30000` |
+| `TZ` | 掉落日期使用的业务时区回退 | `Asia/Shanghai` |
+| `DOCKER_ENV` | 无 `/.dockerenv` 时标记容器环境 | 未设置 |
+| `VITE_API_TARGET` | Vite 开发代理目标 | `http://localhost:3000` |
 
 <details>
-<summary>HTTPS, subpath hosting and WebRTC notes</summary>
+<summary>HTTPS、子路径与 WebRTC 说明</summary>
 
-**HTTPS.** Set both `LA_PLUMA_HTTPS_CERT_PATH` and `LA_PLUMA_HTTPS_KEY_PATH` to start the server over HTTPS; setting only one aborts startup. PWA installation and offline caching require HTTPS or `localhost`. If TLS terminates at a reverse proxy, forward `/api`, `/health` and `/webrtc-signaling`, including the WebSocket upgrade for the last one.
+**HTTPS。** 同时设置 `LA_PLUMA_HTTPS_CERT_PATH` 与 `LA_PLUMA_HTTPS_KEY_PATH` 才会以 HTTPS 启动；只设置一项会中止启动。PWA 安装与离线缓存需要 HTTPS 或 `localhost`。若由反向代理终止 TLS，请转发 `/api`、`/health` 与 `/webrtc-signaling`，并为最后一项允许 WebSocket Upgrade。
 
-**Subpath.** Build with `VITE_BASE_PATH=/la-pluma/` and run with `LA_PLUMA_BASE_PATH=/la-pluma/`. Docker accepts the build argument `VITE_BASE_PATH`. The API, health check and signaling gateway stay at the origin root.
+**子路径。** 构建时设置 `VITE_BASE_PATH=/la-pluma/`，运行时设置 `LA_PLUMA_BASE_PATH=/la-pluma/`。Docker 可通过构建参数 `VITE_BASE_PATH` 传入。`/api`、`/health` 与信令网关仍位于源站根路径。
 
-**WebRTC.** Browser preview uses the same-origin `/webrtc-signaling` gateway, so the upstream admin credential stays in the backend. The signaling ticket is single-use and expires after 15 seconds. Component install and upgrade download a GitHub release, verify its SHA256, preserve `data/` and `certs/`, and back up the previous directory. Stop the service before installing. Device agents older than `v0.4.3` are reported as outdated.
+**WebRTC。** 浏览器预览统一走同源 `/webrtc-signaling` 网关，上游管理凭据只保存在后端。信令票据一次性使用，15 秒后过期。组件安装与升级会从 GitHub Release 下载、校验 SHA256、保留 `data/` 与 `certs/`，并备份旧目录；安装前需要先停止服务。低于 `v0.4.3` 的设备端 Agent 会显示为过旧。
 
 </details>
 
-## Usage
+## 使用方式
 
-1. Configure the emulator connection in **Config**.
-2. Add tasks to the flow in **Automation**, then run it once or add daily times.
-3. Use **Combat** for copilot plans and **Roguelike** for Integrated Strategies or Reclamation.
-4. Watch progress in **Logs**, or keep **Console** open for status, drops and the optional preview.
+1. 在「配置」中设置模拟器连接。
+2. 在「自动化」中编排流程，立即执行或添加每日时间。
+3. 在「作业」执行作业，在「肉鸽」执行集成战略或生息演算。
+4. 在「日志」查看进度，或让「控制台」保持打开以查看状态、掉落和可选预览。
 
 ### Agent API
 
 ```bash
-# Discover actions and read a compact status
+# 查询动作清单与紧凑状态
 curl http://localhost:3000/api/agent/manifest
 curl http://localhost:3000/api/agent/status
 
-# Check a fight plan without starting MAA
+# 预演理智作战，不启动 MAA
 curl -X POST http://localhost:3000/api/agent/actions/fight \
   -H 'Content-Type: application/json' \
   -d '{"stages":[{"stage":"1-7","times":3}],"dryRun":true}'
 
-# Run the saved daily flow with idempotency
+# 幂等运行已保存的日常流程
 curl -X POST http://localhost:3000/api/agent/actions/run-daily-flow \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: daily-flow-20261104-01' \
   -d '{}'
 
-# Poll the current run, then stop a specific run when needed
+# 轮询当前 Run，必要时终止指定 Run
 curl 'http://localhost:3000/api/agent/runs/current?lines=80'
 curl -X POST http://localhost:3000/api/agent/runs/<runId>/stop
 ```
 
-When `LA_PLUMA_TOKEN` is set, send `Authorization: Bearer <token>` or `X-La-Pluma-Token`. `/health` and the read-only `/api/maa-assets` image routes stay public so the UI can load item and avatar images.
+设置 `LA_PLUMA_TOKEN` 后，请发送 `Authorization: Bearer <token>` 或 `X-La-Pluma-Token`。`/health` 与只读的 `/api/maa-assets` 图片路由保持公开，以便界面加载物品和干员头像。
 
-The Go asset routes negotiate WebP automatically when the client sends `Accept: image/webp`: item icons use lossless WebP, avatars use lossy WebP at Q90 with alpha preserved. Conversions are cached in memory and any encoding failure falls back to the original PNG. Set `LA_PLUMA_ASSET_WEBP_GO=0` to disable WebP for a deployment.
+当客户端发送 `Accept: image/webp` 时，Go 图片路由会自动协商 WebP：物品图标使用无损 WebP，干员头像使用保留透明通道的 Q90 有损 WebP；转换结果会在内存中缓存，失败时自动回退为原始 PNG。设置 `LA_PLUMA_ASSET_WEBP_GO=0` 可关闭 WebP 转换。
 
-## Project structure
+## 项目结构
 
 ```text
 La-pluma/
-├─ client/                 React + TypeScript + Vite frontend
-│  ├─ src/components/      Dashboard, automation, combat, roguelike, training, data, tools
-│  ├─ src/components/islandcn/  Activity island content kit (islandcn)
-│  ├─ src/lib/island/      Activity island engine (islandcn)
-│  ├─ src/hooks/           Backend, run, preview, sanity and update monitors
-│  ├─ src/services/api.ts  /api/agent client
-│  ├─ src/state/           Zustand stores
-│  └─ public/              PWA icons and logo
-├─ go/                     Go backend and MyGo desktop shell
-│  ├─ cmd/server/          headless HTTP server
-│  ├─ main.go              MyGo desktop entry
-│  ├─ internal/app/        MAA, scheduler, runs, WebRTC, training, notifications
-│  ├─ internal/infra/      ADB, MAA, scrcpy and WebRTC adapters
-│  └─ internal/transport/  HTTP, Agent API and signaling
-├─ screenshots/            README images
-├─ docs/                   MAA integration notes
+├─ client/                 React + TypeScript + Vite 前端
+│  ├─ src/components/      控制台、自动化、作业、肉鸽、养成、数据、小工具
+│  ├─ src/components/islandcn/  活动岛内容组件（islandcn）
+│  ├─ src/lib/island/      活动岛引擎（islandcn）
+│  ├─ src/hooks/           后端、Run、预览、理智与更新状态监控
+│  ├─ src/services/api.ts  /api/agent 客户端
+│  ├─ src/state/           Zustand 状态
+│  └─ public/              PWA 图标与 Logo
+├─ go/                     Go 后端与 MyGo 桌面外壳
+│  ├─ cmd/server/          headless HTTP 服务
+│  ├─ main.go              MyGo 桌面入口
+│  ├─ internal/app/        MAA、调度、Run、WebRTC、养成、通知
+│  ├─ internal/infra/      ADB、MAA、scrcpy 与 WebRTC 适配
+│  └─ internal/transport/  HTTP、Agent API 与信令
+├─ ios/                    SwiftUI 原生 iOS 客户端
+├─ screenshots/            README 图片
+├─ docs/                   MAA 集成说明
 ├─ go/Dockerfile
 ├─ docker-compose.yml
-└─ package.json            client build/test scripts only
+└─ package.json            仅客户端构建/测试脚本
 ```
 
-## Documentation
+## 文档
 
-| Document | Contents |
+| 文档 | 内容 |
 | --- | --- |
-| `README.md` | English overview, setup, deployment and Agent API |
-| `README.zh.md` | Chinese version of this file |
-| `AGENTS.md` | Repository rules and verification commands for coding agents |
-| `DESIGN.md` | Visual and component specification |
-| `client/src/components/common/README.md` | Shared component props and examples |
-| `go/README.md` | Go backend setup, status and known gaps |
-| `docs/maa.md` | MAA CLI/Core integration status, boundaries and known gaps |
+| `README.md` | 中文概览、安装部署与 Agent API（本文件） |
+| `README.en.md` | English documentation |
+| `AGENTS.md` | 仓库规则与编码 Agent 的验证命令 |
+| `DESIGN.md` | 视觉与组件规范 |
+| `client/src/components/common/README.md` | 通用组件 props 与示例 |
+| `go/README.md` | Go 后端安装、状态与已知缺口 |
+| `docs/maa.md` | MAA CLI/Core 集成现状、边界与已知缺口 |
 
-## License
+## 许可证
 
-MIT License.
+MIT 许可证。
 
-## Acknowledgements
+## 致谢
 
-- [MAA (MaaAssistantArknights)](https://github.com/MaaAssistantArknights/MaaAssistantArknights) — the automation engine.
-- [maa-cli](https://github.com/MaaAssistantArknights/maa-cli) — the command-line interface La Pluma drives.
-- [Pion WebRTC](https://github.com/pion/webrtc) — browser preview transport; scrcpy provides the device stream.
-- [PenguinStats](https://penguin-stats.io/) and [PRTS](https://prts.maa.plus/) — drop data and copilot plans.
+- [MAA (MaaAssistantArknights)](https://github.com/MaaAssistantArknights/MaaAssistantArknights) — 自动化引擎。
+- [maa-cli](https://github.com/MaaAssistantArknights/maa-cli) — La Pluma 驱动的命令行接口。
+- [Pion WebRTC](https://github.com/pion/webrtc) — 浏览器预览传输；设备画面由 scrcpy 提供。
+- [PenguinStats](https://penguin-stats.io/) 与 [PRTS](https://prts.maa.plus/) — 掉落数据与作业。

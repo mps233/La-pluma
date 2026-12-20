@@ -107,8 +107,8 @@ export function DashboardPageSkeleton() {
                 <div className="skel-card-body">
                   <SkelBlock width="100%" height="100%" radius="lg" className="aspect-video min-h-[11rem]" />
                   <div className="flex items-center justify-between gap-3 pt-1">
-                    <SkelBar width="4.5rem" height="0.75rem" />
-                    <SkelPill width="100%" height="2.25rem" className="max-w-[14rem]" />
+                    <SkelPill width="9rem" height="2.25rem" />
+                    <SkelPill width="6.25rem" height="2.25rem" />
                   </div>
                 </div>
               </Card>
