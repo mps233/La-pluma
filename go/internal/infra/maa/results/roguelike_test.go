@@ -75,3 +75,17 @@ func TestLatestRoguelikeProgressParsesSettlementAndIgnoresNonRoguelikeLogs(t *te
 		t.Fatalf("difficulty = %+v", got.Settlement.Difficulty)
 	}
 }
+
+func TestLatestRoguelikeProgressMarksTaskChainStopped(t *testing.T) {
+	log := strings.Join([]string{
+		`Assistant::append_callback | TaskChainStart {"what":"TaskChainStart","taskchain":"Roguelike","details":{"theme":"Phantom"}}`,
+		`Assistant::append_callback | TaskChainStopped {"what":"TaskChainStopped","taskchain":"Roguelike","details":{}}`,
+	}, "\n")
+	got, ok := LatestRoguelikeProgress(log)
+	if !ok {
+		t.Fatal("expected roguelike progress")
+	}
+	if got.Status != "stopped" || got.Theme != "Phantom" {
+		t.Fatalf("stopped progress = %+v", got)
+	}
+}

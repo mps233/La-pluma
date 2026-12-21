@@ -190,6 +190,10 @@ func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 			if isRoguelikeChain(p.Taskchain) {
 				progress.Status = "failed"
 			}
+		case "TaskChainStopped":
+			if isRoguelikeChain(p.Taskchain) {
+				progress.Status = "stopped"
+			}
 		case "SubTaskStart":
 			if task := stripRoguelikeTaskPrefix(lookupString(d, "task", "subtask")); task != "" {
 				progress.CurrentTask = task

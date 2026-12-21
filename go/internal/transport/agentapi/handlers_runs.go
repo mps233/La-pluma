@@ -159,13 +159,33 @@ func (h *Handler) taskStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if progress, ok, err := h.app.MAAService.LatestRoguelikeProgress(r.Context()); err == nil && ok {
 		taskType, _ := payload["taskType"].(string)
-		isRoguelikeRunning := (task.IsRunning || schedule.IsRunning) && strings.EqualFold(taskType, "roguelike")
+		isRoguelikeRunning := (task.IsRunning || schedule.IsRunning) && maaapp.IsLongTask(taskType, "")
 		if !isRoguelikeRunning && progress.Status == "running" {
-			progress.Status = "completed"
+			progress.Status = terminalRoguelikeProgressStatus(h.app)
 		}
 		payload["roguelikeProgress"] = progress
 	}
 	httpx.Success(w, http.StatusOK, payload, "", nil)
+}
+
+func terminalRoguelikeProgressStatus(application *app.App) string {
+	last, ok := application.LatestTerminalRun()
+	if !ok {
+		return "completed"
+	}
+	meta, _ := last.Metadata.(map[string]any)
+	taskType, _ := meta["taskType"].(string)
+	if !maaapp.IsLongTask(taskType, "") {
+		return "completed"
+	}
+	switch last.State {
+	case agentrun.StatusFailed, agentrun.StatusInterrupted:
+		return "failed"
+	case agentrun.StatusStopped:
+		return "stopped"
+	default:
+		return "completed"
+	}
 }
 
 func runStatusTaskName(task app.TaskStatus, schedule scheduler.ExecutionStatus, run agentrun.DTO, hasRun bool) string {
@@ -263,9 +283,7 @@ func (h *Handler) startGame(w http.ResponseWriter, r *http.Request) {
 	if v, ok := body["startGameEnabled"].(bool); ok {
 		startEnabled = v
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
-	defer cancel()
-	run, replayed, err := h.app.MAAService.StartGameWithOptions(ctx, maaapp.StartGameOptions{
+	run, replayed, err := h.app.MAAService.StartGameWithOptions(context.Background(), maaapp.StartGameOptions{
 		ClientType: conn.ClientType, Address: conn.Address, AccountName: accountName,
 		StartGameEnabled: startEnabled, Wait: wait, IdempotencyKey: idempotencyKey(r),
 	})
@@ -303,9 +321,7 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 				rec["client_type"] = conn.ClientType
 			}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
-		defer cancel()
-		run, replayed, err := h.app.MAAService.RunTaskWithOptions(ctx, taskConfig, wait, idempotencyKey(r), maaapp.RunTaskOptions{Address: conn.Address})
+		run, replayed, err := h.app.MAAService.RunTaskWithOptions(context.Background(), taskConfig, wait, idempotencyKey(r), maaapp.RunTaskOptions{Address: conn.Address})
 		if err != nil {
 			writeError(w, err)
 			return
@@ -323,14 +339,14 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	runCtx := context.Background()
 	if _, query := agentQueryCommandSet[command]; query {
 		wait = true
+		runCtx = r.Context()
 	}
 	taskName := firstNonEmpty(stringField(body, "taskName"), "Agent: "+command)
 	taskType := firstNonEmpty(stringField(body, "taskType"), "agent")
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
-	defer cancel()
-	run, replayed, err := h.app.MAAService.Run(ctx, maaapp.RunRequest{
+	run, replayed, err := h.app.MAAService.Run(runCtx, maaapp.RunRequest{
 		OperationID: "run_task", Command: command, Args: args, TaskName: taskName, TaskType: taskType,
 		Wait: wait, Input: body, Metadata: map[string]any{"taskName": taskName, "taskType": taskType}, IdempotencyKey: idempotencyKey(r),
 	})
@@ -372,9 +388,7 @@ func (h *Handler) fight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	effectiveWait := wait || len(stages) > 1
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
-	defer cancel()
-	run, replayed, err := h.app.MAAService.RunTaskWithOptions(ctx, taskConfig, effectiveWait, idempotencyKey(r), maaapp.RunTaskOptions{Address: conn.Address})
+	run, replayed, err := h.app.MAAService.RunTaskWithOptions(context.Background(), taskConfig, effectiveWait, idempotencyKey(r), maaapp.RunTaskOptions{Address: conn.Address})
 	if err != nil {
 		writeError(w, err)
 		return

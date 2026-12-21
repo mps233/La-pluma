@@ -61,7 +61,7 @@ export interface RoguelikeSettlementData {
 }
 export interface RoguelikeProgressData {
   taskchain?: string
-  status: 'running' | 'completed' | 'failed' | string
+  status: 'running' | 'completed' | 'failed' | 'stopped' | string
   theme?: string
   floor?: number
   step?: number

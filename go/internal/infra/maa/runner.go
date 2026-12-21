@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -55,14 +56,16 @@ type Result struct {
 	Duration time.Duration
 }
 type Task struct {
-	name      string
-	process   *process.Process
-	logOffset int64
-	startedAt time.Time
-	done      chan struct{}
-	mu        sync.Mutex
-	result    Result
-	stopped   bool
+	name        string
+	process     *process.Process
+	logOffset   int64
+	startedAt   time.Time
+	done        chan struct{}
+	mu          sync.Mutex
+	result      Result
+	stopped     bool
+	ctxErr      error
+	terminating bool
 }
 
 func New(path string) *Runner { return &Runner{path: path} }
@@ -92,6 +95,12 @@ func (r *Runner) Exec(ctx context.Context, command string, args []string, opts E
 	}
 	r.mu.Unlock()
 
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, taskTimeoutError(opts.TaskName, -1, 0, "", "")
+		}
+		return nil, err
+	}
 	stdout, stderr := &boundedBuffer{limit: maxStdoutBytes}, &boundedBuffer{limit: maxStderrBytes}
 	stdoutLog, stderrLog := &lineWriter{stream: "stdout", onLine: opts.OnLine}, &lineWriter{stream: "stderr", onLine: opts.OnLine}
 	logOffset := r.failureLogOffset()
@@ -117,10 +126,18 @@ func (r *Runner) Exec(ctx context.Context, command string, args []string, opts E
 		stderrLog.Close()
 		task.mu.Lock()
 		code := child.ExitCode()
-		task.result = Result{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), Duration: time.Since(task.startedAt), Stopped: task.stopped}
-		if waitErr != nil && code < 0 {
+		dur := time.Since(task.startedAt)
+		ctxErr := task.ctxErr
+		stopped := task.stopped
+		task.result = Result{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), Duration: dur, Stopped: stopped}
+		switch {
+		case errors.Is(ctxErr, context.DeadlineExceeded):
+			task.result.Err = taskTimeoutError(task.name, code, dur, task.result.Stdout, task.result.Stderr)
+		case errors.Is(ctxErr, context.Canceled):
+			task.result.Err = context.Canceled
+		case waitErr != nil && code < 0 && !stopped:
 			task.result.Err = apperrors.WithStatus("MAA_PROCESS_EXITED", "MAA 进程异常退出", 503, true, map[string]any{"error": waitErr.Error()})
-		} else if code != 0 && !task.stopped {
+		case code != 0 && !stopped:
 			f := classifyMAAFailure(code, task.result.Stderr, r.readFailureLog(task.logOffset))
 			details := map[string]any{"exitCode": code, "stdout": task.result.Stdout, "stderr": task.result.Stderr}
 			if f.Kind != "" {
@@ -135,17 +152,17 @@ func (r *Runner) Exec(ctx context.Context, command string, args []string, opts E
 			task.result.Err = apperrors.WithStatus("MAA_COMMAND_FAILED", f.Message, 500, f.Retryable, details)
 		}
 		task.mu.Unlock()
-		close(task.done)
 		r.mu.Lock()
 		if r.current == task {
 			r.current = nil
 		}
 		r.mu.Unlock()
+		close(task.done)
 	}()
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = task.Stop(context.Background(), defaultGrace)
+			task.stopForContext(ctx.Err())
 		case <-task.done:
 		}
 	}()
@@ -195,10 +212,43 @@ func (t *Task) Wait(ctx context.Context) Result {
 	select {
 	case <-t.done:
 	case <-ctx.Done():
+		t.stopForContext(ctx.Err())
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.result
+}
+
+func (t *Task) stopForContext(cause error) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	if !t.stopped && t.ctxErr == nil {
+		t.ctxErr = cause
+	}
+	t.stopped = true
+	shouldTerminate := !t.terminating
+	t.terminating = true
+	t.mu.Unlock()
+	if shouldTerminate && t.Running() {
+		_ = t.process.Terminate(defaultGrace)
+	}
+	<-t.done
+}
+
+func taskTimeoutError(taskName string, exitCode int, dur time.Duration, stdout, stderr string) error {
+	details := map[string]any{
+		"exitCode":   exitCode,
+		"durationMs": dur.Milliseconds(),
+		"timeout":    true,
+		"stdout":     stdout,
+		"stderr":     stderr,
+	}
+	if taskName != "" {
+		details["taskName"] = taskName
+	}
+	return apperrors.WithStatus("MAA_TASK_TIMEOUT", fmt.Sprintf("MAA 任务执行超时（已运行 %s）", dur.Round(time.Second)), 504, true, details)
 }
 func (t *Task) Stop(ctx context.Context, grace time.Duration) error {
 	if t == nil || !t.Running() {

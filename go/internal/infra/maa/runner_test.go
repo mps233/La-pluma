@@ -4,6 +4,7 @@ package maa
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,5 +196,70 @@ exit 1`
 	}
 	if appErr.Retryable {
 		t.Fatalf("copilot config failure must not be retryable: %+v", appErr)
+	}
+}
+
+func TestExecTimeoutWaitsForChildExitAndReturnsTimeoutError(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "exited")
+	script := `trap 'sleep 0.15; echo "Error: Interrupted by user!" >&2; touch "$MAA_EXIT_MARKER"; exit 0' TERM
+echo READY
+sleep 30 &
+wait`
+	runner := New(fakeMAA(t, script))
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	task, err := runner.Exec(ctx, "run", nil, ExecOptions{
+		TaskName: "集成战略",
+		Wait:     true,
+		Env:      append(os.Environ(), "MAA_EXIT_MARKER="+marker),
+	})
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	appErr, ok := apperrors.As(err)
+	if !ok || appErr.Code != "MAA_TASK_TIMEOUT" {
+		t.Fatalf("expected MAA_TASK_TIMEOUT, got %v", err)
+	}
+	if timeoutFlag, _ := appErr.Details["timeout"].(bool); !timeoutFlag {
+		t.Fatalf("expected timeout detail true, got %#v", appErr.Details)
+	}
+	if _, statErr := os.Stat(marker); statErr != nil {
+		t.Fatalf("Exec returned before child exited cleanly: %v", statErr)
+	}
+	if _, active := runner.Current(); active {
+		t.Fatal("runner should be clear after timeout exit")
+	}
+	res := task.Wait(context.Background())
+	if !res.Stopped || errorCode(res.Err) != "MAA_TASK_TIMEOUT" {
+		t.Fatalf("unexpected task result: %+v", res)
+	}
+}
+
+func TestExecCanceledWaitsForChildExitAndReturnsCanceled(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "canceled")
+	script := `trap 'sleep 0.15; touch "$MAA_EXIT_MARKER"; exit 0' TERM
+echo READY
+sleep 30 &
+wait`
+	runner := New(fakeMAA(t, script))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_, err := runner.Exec(ctx, "run", nil, ExecOptions{
+		TaskName: "作战",
+		Wait:     true,
+		Env:      append(os.Environ(), "MAA_EXIT_MARKER="+marker),
+		OnLine: func(_, line string) {
+			if line == "READY" {
+				cancel()
+			}
+		},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if _, statErr := os.Stat(marker); statErr != nil {
+		t.Fatalf("Exec returned before child exited cleanly: %v", statErr)
 	}
 }

@@ -219,6 +219,8 @@ Advanced and integration variables:
 | `LA_PLUMA_BATTLE_OCR_INTERVAL_MS` | Battle OCR interval (2–60 s) | `5000` |
 | `LA_PLUMA_MASTERY_TICK_MS` | Mastery scheduler tick | `60000` |
 | `LA_PLUMA_DROP_STATS_TTL_MS` | Drop-statistics cache TTL | `30000` |
+| `LA_PLUMA_TASK_TIMEOUT_SECONDS` | Default timeout in seconds for ordinary single MAA tasks (`0` disables) | `1800` |
+| `LA_PLUMA_LONG_TASK_TIMEOUT_SECONDS` | Timeout in seconds for long-running tasks such as Roguelike/Reclamation (`0` disables) | `0` |
 | `TZ` | Business timezone fallback for drop dates | `Asia/Shanghai` |
 | `DOCKER_ENV` | Marks a container when `/.dockerenv` is unavailable | unset |
 | `VITE_API_TARGET` | Vite dev-server proxy target | `http://localhost:3000` |

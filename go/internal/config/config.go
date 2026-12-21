@@ -17,6 +17,7 @@ const (
 	OperBoxFile          = "operbox.json"
 	DepotFile            = "depot.json"
 	UserConfigsDir       = "user-configs"
+	DefaultTaskTimeout   = 30 * time.Minute
 	minBattleOCRInterval = 2 * time.Second
 	maxWebPConcurrency   = 16
 )
@@ -38,6 +39,10 @@ type Tuning struct {
 	BattleOCRInterval    time.Duration
 	MasteryTick          time.Duration
 	DropStatsTTL         time.Duration
+	TaskTimeout          time.Duration
+	TaskTimeoutSet       bool
+	LongTaskTimeout      time.Duration
+	LongTaskTimeoutSet   bool
 	TimeZone             string
 	AssetWebPDisabled    bool
 	AssetWebPConcurrency int
@@ -69,10 +74,30 @@ func DefaultTuning() Tuning {
 	}
 	return Tuning{
 		BattleOCRInterval: 5 * time.Second, MasteryTick: 60 * time.Second, DropStatsTTL: 30 * time.Second,
+		TaskTimeout: DefaultTaskTimeout, TaskTimeoutSet: true, LongTaskTimeout: 0, LongTaskTimeoutSet: true,
 		TimeZone: "Asia/Shanghai", AssetWebPConcurrency: 4, ScrcpyServerVersion: "5.0.1",
 		WebRTCDeviceID: "mumu-la-pluma", ADBPath: adbPath, ADBAddress: "127.0.0.1:16384",
 		MAAClientType: "Official", TurnPort: 3478, TurnUsername: "la-pluma",
 	}
+}
+
+func (t Tuning) ResolveTaskTimeout(longTask bool) time.Duration {
+	if longTask {
+		if t.LongTaskTimeout > 0 {
+			return t.LongTaskTimeout
+		}
+		return 0
+	}
+	if t.TaskTimeoutSet {
+		if t.TaskTimeout <= 0 {
+			return 0
+		}
+		return t.TaskTimeout
+	}
+	if t.TaskTimeout > 0 {
+		return t.TaskTimeout
+	}
+	return DefaultTaskTimeout
 }
 
 func LoadTuning(getenv Getenv) Tuning {
@@ -98,6 +123,14 @@ func LoadTuning(getenv Getenv) Tuning {
 	}
 	if v, err := strconv.ParseFloat(read("LA_PLUMA_DROP_STATS_TTL_MS"), 64); err == nil && !math.IsNaN(v) && v >= 0 {
 		t.DropStatsTTL = time.Duration(math.Trunc(v)) * time.Millisecond
+	}
+	if v, err := strconv.ParseFloat(read("LA_PLUMA_TASK_TIMEOUT_SECONDS"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 {
+		t.TaskTimeout = time.Duration(math.Trunc(v)) * time.Second
+		t.TaskTimeoutSet = true
+	}
+	if v, err := strconv.ParseFloat(read("LA_PLUMA_LONG_TASK_TIMEOUT_SECONDS"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 {
+		t.LongTaskTimeout = time.Duration(math.Trunc(v)) * time.Second
+		t.LongTaskTimeoutSet = true
 	}
 	t.AssetWebPDisabled = read("LA_PLUMA_ASSET_WEBP_GO") == "0"
 	if v, err := strconv.ParseFloat(read("LA_PLUMA_ASSET_WEBP_CONCURRENCY"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0 {

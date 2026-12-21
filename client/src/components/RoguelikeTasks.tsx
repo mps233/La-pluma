@@ -157,13 +157,18 @@ const normalizeCoreChars = (v: unknown) => (Array.isArray(v) ? v : [])
   .slice(0, 3)
   .map(e => ({ name: e.name.trim(), use_support: Boolean(e.use_support) }))
 
+const ROGUELIKE_TASK_TYPES = ['roguelike', 'Roguelike', 'reclamation', 'Reclamation', 'ReclamationAlgorithm'] as const
+
+const isRoguelikeTaskType = (taskType?: string | null) =>
+  Boolean(taskType && ROGUELIKE_TASK_TYPES.some(t => t.toLowerCase() === taskType.toLowerCase()))
+
 export default function RoguelikeTasks() {
   const currentRun = useRunStore(s => s.run)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [localExecActive, setLocalExecActive] = useState(false)
   const [roguelikeProgress, setRoguelikeProgress] = useState<RoguelikeProgressData | null>(null)
   const [progressDismissed, setProgressDismissed] = useState(false)
-  const ownedRunActive = useOwnedRunActive({ taskTypes: ['roguelike'] })
+  const ownedRunActive = useOwnedRunActive({ taskTypes: ROGUELIKE_TASK_TYPES })
   const isRunning = isSubmitting || ownedRunActive
   const [isStopping, setIsStopping] = useState(false)
   const stopInFlightRef = useRef(false)
@@ -218,11 +223,11 @@ export default function RoguelikeTasks() {
   const handleStatusUpdate = useCallback((status: TaskStatusData) => {
     if (!status.roguelikeProgress) return
     setRoguelikeProgress(status.roguelikeProgress)
-    if (status.isRunning && status.taskType === 'roguelike') setProgressDismissed(false)
+    if (status.isRunning && isRoguelikeTaskType(status.taskType)) setProgressDismissed(false)
   }, [])
 
   useTaskRestoreMonitor({
-    taskType: 'roguelike', setRunning: setIsSubmitting, setActiveStatus: setIsActiveStatus, setStatusMessage,
+    taskType: ROGUELIKE_TASK_TYPES, setRunning: setIsSubmitting, setActiveStatus: setIsActiveStatus, setStatusMessage,
     unreachableWarning: '暂时无法确认肉鸽任务状态，将继续重试；需要时可手动终止',
     onStatus: handleStatusUpdate,
   })
@@ -561,7 +566,7 @@ export default function RoguelikeTasks() {
 
   const visibleProgress = !progressDismissed && roguelikeProgress ? roguelikeProgress : null
   const progressRunning = Boolean(visibleProgress && (isRunning || visibleProgress.status === 'running'))
-  const progressFailed = visibleProgress?.status === 'failed'
+  const progressFailed = visibleProgress?.status === 'failed' || visibleProgress?.status === 'stopped'
   const progressThemeLabel = visibleProgress?.theme ? (THEME_LABEL_MAP[visibleProgress.theme] || visibleProgress.theme) : ''
   const progressStrategyLabel = visibleProgress?.strategy ? (BLACKFLOW_STRATEGY_LABELS[visibleProgress.strategy] || visibleProgress.strategy) : ''
   const progressMetrics: Array<{ label: string; value: string }> = []

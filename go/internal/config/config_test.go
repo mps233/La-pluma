@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestNormalizeBasePath uses the same fixture as the Vite config test so the
@@ -181,5 +182,50 @@ func TestLoadEnvOverrides(t *testing.T) {
 	}
 	if cfg.Paths.DataDir != "/tmp/la-pluma-data" || cfg.Paths.ClientDist != "/tmp/la-pluma-client" {
 		t.Fatalf("unexpected paths: %+v", cfg.Paths)
+	}
+}
+
+func TestLoadTaskTimeoutTuning(t *testing.T) {
+	def := DefaultTuning()
+	if got := def.ResolveTaskTimeout(false); got != DefaultTaskTimeout {
+		t.Fatalf("default task timeout = %v, want %v", got, DefaultTaskTimeout)
+	}
+	if got := def.ResolveTaskTimeout(true); got != 0 {
+		t.Fatalf("default long task timeout = %v, want 0", got)
+	}
+
+	var zero Tuning
+	if got := zero.ResolveTaskTimeout(false); got != DefaultTaskTimeout {
+		t.Fatalf("zero tuning task timeout = %v, want %v", got, DefaultTaskTimeout)
+	}
+	if got := zero.ResolveTaskTimeout(true); got != 0 {
+		t.Fatalf("zero tuning long task timeout = %v, want 0", got)
+	}
+
+	disabled := LoadTuning(func(k string) string {
+		if k == "LA_PLUMA_TASK_TIMEOUT_SECONDS" {
+			return "0"
+		}
+		return ""
+	})
+	if got := disabled.ResolveTaskTimeout(false); got != 0 {
+		t.Fatalf("disabled task timeout = %v, want 0", got)
+	}
+
+	custom := LoadTuning(func(k string) string {
+		switch k {
+		case "LA_PLUMA_TASK_TIMEOUT_SECONDS":
+			return "900"
+		case "LA_PLUMA_LONG_TASK_TIMEOUT_SECONDS":
+			return "7200"
+		default:
+			return ""
+		}
+	})
+	if got := custom.ResolveTaskTimeout(false); got != 15*time.Minute {
+		t.Fatalf("custom task timeout = %v, want 15m", got)
+	}
+	if got := custom.ResolveTaskTimeout(true); got != 2*time.Hour {
+		t.Fatalf("custom long task timeout = %v, want 2h", got)
 	}
 }

@@ -780,4 +780,25 @@ describe('RoguelikeTasks execution recovery', () => {
     fireEvent.click(dismissButton!)
     expect(container.querySelector('.roguelike-progress-panel')).toBeNull()
   })
+
+  it('shows stopped roguelike progress as interrupted rather than completed', async () => {
+    mocks.getTaskStatus.mockResolvedValueOnce({
+      success: true,
+      data: {
+        isRunning: false,
+        roguelikeProgress: {
+          status: 'stopped',
+          theme: 'Phantom',
+          floor: 1,
+        },
+      },
+    })
+
+    renderView()
+    await flush()
+
+    const panel = container.querySelector('.roguelike-progress-panel')
+    expect(panel?.textContent).toContain('已中断')
+    expect(panel?.textContent).not.toContain('已完成')
+  })
 })

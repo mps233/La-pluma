@@ -66,6 +66,7 @@ type RunRequest struct {
 	Args           []string
 	TaskName       string
 	TaskType       string
+	LongTask       bool
 	Wait           bool
 	Input          any
 	Metadata       any
@@ -222,6 +223,24 @@ func (s *Service) startCopilotModeTracker(ctx context.Context, scope *runapp.Sco
 	return func() { cancel(); <-done }
 }
 
+func IsLongTask(taskType, command string) bool {
+	for _, candidate := range []string{taskType, command} {
+		switch strings.ToLower(strings.TrimSpace(candidate)) {
+		case "roguelike", "reclamation", "reclamationalgorithm":
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) withTaskTimeout(parent context.Context, req RunRequest) (context.Context, context.CancelFunc) {
+	timeout := s.cfg.Tuning.ResolveTaskTimeout(req.LongTask || IsLongTask(req.TaskType, req.Command))
+	if timeout <= 0 {
+		return parent, func() {}
+	}
+	return context.WithTimeout(parent, timeout)
+}
+
 func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool, error) {
 	if strings.TrimSpace(req.Command) == "" {
 		return domainrun.DTO{}, false, apperrors.Validation("MAA_COMMAND_REQUIRED", "MAA 命令不能为空", nil)
@@ -262,10 +281,12 @@ func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool,
 		return dto, false, err
 	}
 	if req.Wait {
-		return exec(ctx)
+		runCtx, cancel := s.withTaskTimeout(ctx, req)
+		defer cancel()
+		return exec(runCtx)
 	}
 	go func() {
-		bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		bgCtx, cancel := s.withTaskTimeout(context.Background(), req)
 		defer cancel()
 		if _, _, err := exec(bgCtx); err != nil {
 			s.logger.Warn("background MAA task failed", "run_id", run.RunID, "error", err)
@@ -349,8 +370,8 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 	}
 	run, replayed, err := s.Run(ctx, RunRequest{
 		OperationID: "run_task", Command: "run", Args: args, TaskName: taskName, TaskType: taskType,
-		Wait: wait, Input: input, Metadata: map[string]any{"taskName": taskName, "taskType": taskType},
-		IdempotencyKey: idempotencyKey, OnFinish: cleanup,
+		LongTask: taskConfigHasLongTask(cfgMap), Wait: wait, Input: input,
+		Metadata: map[string]any{"taskName": taskName, "taskType": taskType}, IdempotencyKey: idempotencyKey, OnFinish: cleanup,
 	})
 	if err != nil || replayed {
 		cleanup()
@@ -633,6 +654,21 @@ func buildTaskFile(input map[string]any) (map[string]any, error) {
 		}
 	}
 	return out, nil
+}
+
+func taskConfigHasLongTask(input map[string]any) bool {
+	if tasks, ok := asAnyArray(input["tasks"]); ok && len(tasks) > 0 {
+		for _, item := range tasks {
+			if rec, ok := item.(map[string]any); ok {
+				if typ, _ := rec["type"].(string); IsLongTask(typ, "") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	typ, _ := input["type"].(string)
+	return IsLongTask(typ, "")
 }
 
 func taskIdentity(input map[string]any) (string, string) {

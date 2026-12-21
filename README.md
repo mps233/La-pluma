@@ -219,6 +219,8 @@ docker run -d \
 | `LA_PLUMA_BATTLE_OCR_INTERVAL_MS` | 作战 OCR 间隔（2–60 秒） | `5000` |
 | `LA_PLUMA_MASTERY_TICK_MS` | 专精调度 tick | `60000` |
 | `LA_PLUMA_DROP_STATS_TTL_MS` | 掉落统计缓存 TTL | `30000` |
+| `LA_PLUMA_TASK_TIMEOUT_SECONDS` | 普通单任务默认超时秒数（`0` 为不限时） | `1800` |
+| `LA_PLUMA_LONG_TASK_TIMEOUT_SECONDS` | 集成战略/生息演算等长任务超时秒数（`0` 为不限时） | `0` |
 | `TZ` | 掉落日期使用的业务时区回退 | `Asia/Shanghai` |
 | `DOCKER_ENV` | 无 `/.dockerenv` 时标记容器环境 | 未设置 |
 | `VITE_API_TARGET` | Vite 开发代理目标 | `http://localhost:3000` |

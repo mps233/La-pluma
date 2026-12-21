@@ -18,6 +18,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
 func newTestService(t *testing.T) (*Service, string) {
@@ -301,5 +302,112 @@ func TestStopTransitionsCurrentRun(t *testing.T) {
 	stopped, ok := service.runs.Get(run.RunID)
 	if !ok || !stopped.State.Terminal() {
 		t.Fatalf("run not terminal after stop: %+v", stopped)
+	}
+}
+
+func TestRunTimeoutMarksRunFailedAndWaitsForChildExit(t *testing.T) {
+	service, root := newTestService(t)
+	service.cfg.Tuning.TaskTimeout = 500 * time.Millisecond
+	service.cfg.Tuning.TaskTimeoutSet = true
+
+	marker := filepath.Join(root, "child-exited")
+	script := filepath.Join(root, "maa")
+	body := "#!/bin/sh\n" +
+		"trap 'sleep 0.15; echo \"Error: Interrupted by user!\" >&2; touch \"" + marker + "\"; exit 0' TERM\n" +
+		"echo READY\n" +
+		"sleep 30 &\nwait\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	run, _, err := service.RunTask(context.Background(), map[string]any{
+		"name": "作战", "type": "Fight", "params": map[string]any{"stage": "1-7"},
+	}, true, nil)
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	appErr, ok := apperrors.As(err)
+	if !ok || appErr.Code != "MAA_TASK_TIMEOUT" {
+		t.Fatalf("expected MAA_TASK_TIMEOUT, got %v", err)
+	}
+	if _, statErr := os.Stat(marker); statErr != nil {
+		t.Fatalf("RunTask returned before child finished exiting: %v", statErr)
+	}
+	if run.State != domainrun.StatusFailed {
+		t.Fatalf("run state = %s, want failed", run.State)
+	}
+	if run.Error == nil || run.Error.Code != "MAA_TASK_TIMEOUT" {
+		t.Fatalf("run error = %+v, want MAA_TASK_TIMEOUT", run.Error)
+	}
+	if _, err := os.Stat(filepath.Join(root, "data", "maa-execution.lock")); !os.IsNotExist(err) {
+		t.Fatalf("lease should be released after child exit: %v", err)
+	}
+}
+
+func TestRunLongTaskNotTruncatedByDefaultTaskTimeout(t *testing.T) {
+	service, root := newTestService(t)
+	service.cfg.Tuning.TaskTimeout = 200 * time.Millisecond
+	service.cfg.Tuning.TaskTimeoutSet = true
+	service.cfg.Tuning.LongTaskTimeout = 0
+	service.cfg.Tuning.LongTaskTimeoutSet = true
+
+	script := filepath.Join(root, "maa")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 0.4\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, taskType := range []string{"Roguelike", "Reclamation"} {
+		run, _, err := service.RunTask(context.Background(), map[string]any{
+			"name": taskType, "type": taskType, "params": map[string]any{"theme": "Phantom"},
+		}, true, nil)
+		if err != nil {
+			t.Fatalf("%s unexpectedly failed: %v", taskType, err)
+		}
+		if run.State != domainrun.StatusSucceeded {
+			t.Fatalf("%s state = %s, want succeeded", taskType, run.State)
+		}
+	}
+
+	// Verify async background execution path also bypasses the normal task timeout for long tasks.
+	bgRun, _, err := service.RunTask(context.Background(), map[string]any{
+		"name": "集成战略", "type": "Roguelike", "params": map[string]any{"theme": "Phantom"},
+	}, false, nil)
+	if err != nil {
+		t.Fatalf("async Roguelike failed to start: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		cur, ok := service.runs.Get(bgRun.RunID)
+		if ok && cur.State.Terminal() {
+			if cur.State != domainrun.StatusSucceeded {
+				t.Fatalf("async Roguelike state = %s (err=%+v), want succeeded", cur.State, cur.Error)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("async Roguelike did not finish: %+v", cur)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestRunTaskTimeoutZeroDisablesOrdinaryTimeout(t *testing.T) {
+	service, root := newTestService(t)
+	service.cfg.Tuning.TaskTimeout = 0
+	service.cfg.Tuning.TaskTimeoutSet = true
+
+	script := filepath.Join(root, "maa")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 0.2\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	run, _, err := service.RunTask(context.Background(), map[string]any{
+		"name": "作战", "type": "Fight", "params": map[string]any{"stage": "1-7"},
+	}, true, nil)
+	if err != nil {
+		t.Fatalf("expected unlimited task to succeed, got %v", err)
+	}
+	if run.State != domainrun.StatusSucceeded {
+		t.Fatalf("state = %s, want succeeded", run.State)
 	}
 }
