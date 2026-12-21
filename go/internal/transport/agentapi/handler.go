@@ -109,6 +109,7 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /skland/select-account":                  h.selectSklandAccount,
 		"POST /skland/select-uid":                      h.selectSklandUID,
 		"GET /version":                                 h.version,
+		"GET /app-update":                              h.appUpdate,
 		"GET /activity":                                h.activity,
 		"GET /activity/preflight":                      h.activityPreflight,
 		"GET /activity/copilot-candidates":             h.activityCandidates,

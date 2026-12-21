@@ -9,6 +9,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app/activity"
 	"github.com/mps233/la-pluma/go/internal/app/agentrun"
+	"github.com/mps233/la-pluma/go/internal/app/appupdate"
 	"github.com/mps233/la-pluma/go/internal/app/auth"
 	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	connectionapp "github.com/mps233/la-pluma/go/internal/app/connection"
@@ -59,6 +60,7 @@ type App struct {
 	CustomTools   *customtools.Service
 	Recognition   *recognition.Service
 	Updates       *updates.Service
+	AppUpdate     *appupdate.Service
 	Mastery       *mastery.Service
 	Skland        *skland.Service
 	Assets        *assets.Service
@@ -171,7 +173,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		MAA: runner, MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
 		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger}),
 		Notifications: notifSvc, Quotes: quotes.New(cfg.Paths, logger), CustomTools: customtools.New(cfg.Paths, maaAdapter),
-		Recognition: recogSvc, Updates: updatesSvc, Mastery: masterySvc, Skland: sklandSvc,
+		Recognition: recogSvc, Updates: updatesSvc, AppUpdate: appupdate.New(appupdate.Options{Repo: cfg.Tuning.UpdateRepo}), Mastery: masterySvc, Skland: sklandSvc,
 		Assets: assets.NewService(cfg.Paths, assetCfg), WebRTC: webrtcapp.New(cfg, logger), instanceLock: lock,
 	}
 	a.Bot = notifications.NewBot(notifications.BotOptions{Paths: cfg.Paths, Connection: cfg.Tuning, Logger: logger, Handler: telegramCommandHandler{app: a}})

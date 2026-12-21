@@ -485,6 +485,18 @@ func (h *Handler) version(w http.ResponseWriter, r *http.Request) {
 	httpx.Success(w, http.StatusOK, info, "", nil)
 }
 
+func (h *Handler) appUpdate(w http.ResponseWriter, r *http.Request) {
+	if h.app == nil || h.app.AppUpdate == nil {
+		writeError(w, apperrors.WithStatus("AGENT_APP_UPDATE_UNAVAILABLE", "应用更新检查服务未启用", http.StatusServiceUnavailable, true, nil))
+		return
+	}
+	force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	status := h.app.AppUpdate.Check(ctx, force)
+	httpx.Success(w, http.StatusOK, status, "", nil)
+}
+
 func (h *Handler) deviceStats(w http.ResponseWriter, r *http.Request) {
 	conn, err := h.resolveRequestConnectionFor(r, nil)
 	if err != nil {

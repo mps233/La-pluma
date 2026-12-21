@@ -9,6 +9,7 @@ import Layout from './Layout'
 
 const mocks = vi.hoisted(() => ({
   loadDailyOperatorQuote: vi.fn(),
+  getAppUpdateStatus: vi.fn(),
   reducedMotion: false,
   animateSpy: vi.fn(),
 }))
@@ -81,6 +82,13 @@ vi.mock('@/services/operatorQuotes', () => ({
     `/api/maa-assets/avatar/${operatorId}`,
   loadDailyOperatorQuote: mocks.loadDailyOperatorQuote,
 }))
+vi.mock('@/services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/api')>()
+  return {
+    ...actual,
+    getAppUpdateStatus: mocks.getAppUpdateStatus,
+  }
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -174,6 +182,16 @@ describe('top-level application navigation', () => {
       operatorId: 'char_172_svrash',
       operator: '银灰',
       quote: '战术安排已就绪',
+    })
+    mocks.getAppUpdateStatus.mockReset()
+    mocks.getAppUpdateStatus.mockResolvedValue({
+      success: true,
+      data: {
+        currentVersion: '1.1.2',
+        latestVersion: '1.1.2',
+        hasUpdate: false,
+        releaseUrl: 'https://github.com/mps233/La-pluma/releases/tag/v1.1.2',
+      },
     })
     useUIStore.setState({ activeTab: 'dashboard' })
   })
@@ -726,5 +744,49 @@ describe('top-level application navigation', () => {
     expect(host.scrollTop).toBe(260)
     host.dispatchEvent(new Event('scroll'))
     expect(tabbar.getAttribute('data-folded')).toBeNull()
+  })
+
+  it('displays the app version in the sidebar footer and hides the download icon when up to date', async () => {
+    renderLayout()
+
+    await waitFor(() => {
+      expect(container.querySelector('.la-pluma-brand-version')?.textContent).toBe('v1.1.2')
+    })
+    expect(container.querySelector('.la-pluma-sidebar-update-circle')).toBeNull()
+  })
+
+  it('shows the circular blue download icon when a newer version is available and opens the update dialog', async () => {
+    const user = userEvent.setup()
+    mocks.getAppUpdateStatus.mockResolvedValue({
+      success: true,
+      data: {
+        currentVersion: '1.1.2',
+        latestVersion: '1.2.0',
+        hasUpdate: true,
+        releaseName: 'v1.2.0',
+        releaseUrl: 'https://github.com/mps233/La-pluma/releases/tag/v1.2.0',
+        downloadUrl: 'https://github.com/mps233/La-pluma/releases/download/v1.2.0/La-Pluma-1.2.0-macOS-arm64.dmg',
+        assetName: 'La-Pluma-1.2.0-macOS-arm64.dmg',
+        assetSize: 40 * 1024 * 1024,
+        notes: '新增侧栏版本更新提示',
+        canAutoInstall: true,
+      },
+    })
+    renderLayout()
+
+    const updateBtn = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('.la-pluma-sidebar-update-circle')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(updateBtn.getAttribute('aria-label')).toContain('v1.2.0')
+
+    await user.click(updateBtn)
+    await waitFor(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      expect(dialog).not.toBeNull()
+      expect(dialog?.textContent).toContain('发现新版本 v1.2.0')
+      expect(dialog?.textContent).toContain('新增侧栏版本更新提示')
+    })
   })
 })

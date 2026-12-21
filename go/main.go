@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +35,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/transport/bootstrap"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
+	appversion "github.com/mps233/la-pluma/go/internal/util/version"
 )
 
 const (
@@ -157,6 +161,9 @@ type desktopRuntime struct {
 }
 
 func startDesktop() {
+	if bundled := appversion.Normalize(mygo.App.Version()); bundled != "" {
+		appversion.Version = bundled
+	}
 	applySavedMAAExecutable()
 	resolveDesktopMAA()
 	logOutput := io.Writer(os.Stderr)
@@ -387,7 +394,142 @@ func (DesktopBridge) Notify(title, body string) error {
 
 func (DesktopBridge) AppInfo() map[string]any {
 	userData, _ := mygo.App.Path(mygo.PathUserData)
-	return map[string]any{"name": "La Pluma", "version": "0.1.0", "platform": runtime.GOOS, "userData": userData}
+	ver := appversion.Normalize(mygo.App.Version())
+	if ver == "" {
+		ver = appversion.Current()
+	}
+	return map[string]any{"name": "La Pluma", "version": ver, "platform": runtime.GOOS, "userData": userData}
+}
+
+func (DesktopBridge) OpenExternal(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return errors.New("无效的外部链接")
+	}
+	return mygo.Shell.OpenExternal(u.String())
+}
+
+func isAllowedUpdateHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return h == "github.com" || strings.HasSuffix(h, ".githubusercontent.com")
+}
+
+func sanitizeUpdateAssetName(name string) (string, error) {
+	base := filepath.Base(strings.TrimSpace(name))
+	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\`) {
+		return "", errors.New("无效的安装包文件名")
+	}
+	lower := strings.ToLower(base)
+	for _, ext := range []string{".dmg", ".zip", ".exe", ".msi", ".appimage"} {
+		if strings.HasSuffix(lower, ext) {
+			return base, nil
+		}
+	}
+	return "", errors.New("不支持的安装包格式")
+}
+
+func (DesktopBridge) DownloadAndOpenUpdate(downloadURL, assetName, checksumsURL string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(downloadURL))
+	if err != nil || u.Scheme != "https" || !isAllowedUpdateHost(u.Hostname()) {
+		return "", errors.New("仅允许从 GitHub Releases 下载更新")
+	}
+	safeName, err := sanitizeUpdateAssetName(assetName)
+	if err != nil {
+		return "", err
+	}
+	downloadsDir, err := mygo.App.Path(mygo.PathDownloads)
+	if err != nil || strings.TrimSpace(downloadsDir) == "" {
+		home, herr := os.UserHomeDir()
+		if herr != nil {
+			return "", fmt.Errorf("无法定位下载目录: %w", herr)
+		}
+		downloadsDir = filepath.Join(home, "Downloads")
+	}
+	if err := os.MkdirAll(downloadsDir, 0o755); err != nil {
+		return "", fmt.Errorf("创建下载目录失败: %w", err)
+	}
+	targetPath := filepath.Join(downloadsDir, safeName)
+	partPath := targetPath + ".part"
+
+	client := &http.Client{Timeout: 5 * time.Minute}
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "La-Pluma/"+appversion.Current())
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("下载更新失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("下载更新失败 (HTTP %d)", resp.StatusCode)
+	}
+
+	out, err := os.OpenFile(partPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", fmt.Errorf("写入安装包失败: %w", err)
+	}
+	hasher := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(out, hasher), resp.Body); err != nil {
+		_ = out.Close()
+		_ = os.Remove(partPath)
+		return "", fmt.Errorf("保存安装包失败: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(partPath)
+		return "", fmt.Errorf("关闭安装包失败: %w", err)
+	}
+
+	if csURL := strings.TrimSpace(checksumsURL); csURL != "" {
+		if expected, err := fetchExpectedSHA256(client, csURL, safeName); err == nil && expected != "" {
+			actual := hex.EncodeToString(hasher.Sum(nil))
+			if !strings.EqualFold(actual, expected) {
+				_ = os.Remove(partPath)
+				return "", errors.New("安装包 SHA256 校验失败，已中止安装")
+			}
+		}
+	}
+
+	if err := os.Rename(partPath, targetPath); err != nil {
+		_ = os.Remove(partPath)
+		return "", fmt.Errorf("保存安装包失败: %w", err)
+	}
+	if err := mygo.Shell.OpenPath(targetPath); err != nil {
+		return targetPath, fmt.Errorf("已下载至 %s，但自动打开失败: %w", targetPath, err)
+	}
+	return targetPath, nil
+}
+
+func fetchExpectedSHA256(client *http.Client, rawURL, assetName string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" || !isAllowedUpdateHost(u.Hostname()) {
+		return "", errors.New("invalid checksums url")
+	}
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "La-Pluma/"+appversion.Current())
+	resp, err := client.Do(req)
+	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return "", errors.New("fetch checksums failed")
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) >= 2 && filepath.Base(fields[1]) == assetName {
+			return fields[0], nil
+		}
+	}
+	return "", nil
 }
 
 func seedDataDir(resources, dataDir string) {

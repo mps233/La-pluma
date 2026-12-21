@@ -58,6 +58,7 @@ type Tuning struct {
 	TurnUsername         string
 	TurnPassword         string
 	TurnPublicIP         string
+	UpdateRepo           string
 }
 
 type Config struct {
@@ -151,6 +152,7 @@ func LoadTuning(getenv Getenv) Tuning {
 	setStr(&t.TurnUsername, "LA_PLUMA_WEBRTC_TURN_USERNAME")
 	setStr(&t.TurnPassword, "LA_PLUMA_WEBRTC_TURN_PASSWORD")
 	setStr(&t.TurnPublicIP, "LA_PLUMA_WEBRTC_TURN_PUBLIC_IP")
+	setStr(&t.UpdateRepo, "LA_PLUMA_UPDATE_REPO")
 	return t
 }
 

@@ -35,4 +35,7 @@ export const desktopBridge = {
   notify: (title: string, body: string) => desktopCall<void>('DesktopBridge.Notify', title, body),
   getAutostart: () => desktopCall<boolean>('DesktopBridge.GetAutostart'),
   setAutostart: (enabled: boolean) => desktopCall<void>('DesktopBridge.SetAutostart', enabled),
+  openExternal: (url: string) => desktopCall<void>('DesktopBridge.OpenExternal', url),
+  downloadAndOpenUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>
+    desktopCall<string>('DesktopBridge.DownloadAndOpenUpdate', downloadUrl, assetName, checksumsUrl),
 }

@@ -217,6 +217,28 @@ const postBumpIcons = async (path: string, body?: unknown): Promise<ApiResponse>
 
 type CopilotSetPayload = { raid: 'normal' | 'raid' | 'both'; selectedIndexes: number[]; options?: Record<string, unknown> }
 
+export interface AppUpdateStatus {
+  currentVersion: string
+  latestVersion?: string
+  hasUpdate: boolean
+  releaseName?: string
+  releaseUrl?: string
+  downloadUrl?: string
+  assetName?: string
+  assetSize?: number
+  checksumsUrl?: string
+  publishedAt?: string
+  notes?: string
+  checkedAt?: string
+  platform?: string
+  arch?: string
+  canAutoInstall?: boolean
+  checkError?: string
+}
+
+export const getAppUpdateStatus = (force = false, signal?: AbortSignal) =>
+  get<AppUpdateStatus>(force ? '/agent/app-update?force=1' : '/agent/app-update', signal)
+
 export const maaApi = {
   getErrorMessage(result?: Partial<ApiResponse> | null, fallback = '未知错误'): string {
     return result?.message || result?.errorInfo?.message || result?.error || fallback

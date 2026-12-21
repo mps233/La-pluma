@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -30,7 +30,11 @@ import { useTabBarFold } from '@/hooks/useTabBarFold'
 import { brandMarkUrl } from '@/utils/brandAssets'
 import { preloadPage } from '@/utils/pagePreload'
 import { DEFAULT_OPERATOR_QUOTE, getOperatorAvatarUrl, loadDailyOperatorQuote } from '@/services/operatorQuotes'
+import { getAppUpdateStatus, type AppUpdateStatus } from '@/services/api'
+import { desktopBridge, isDesktopRuntime } from '@/desktop/bridge'
 import { createSpring, type Spring } from '@/lib/spring'
+
+const AppUpdateDialog = lazy(() => import('./AppUpdateDialog'))
 import { refreshSpringReflowBaselines } from '@/components/motion'
 import {
   COMPACT_RAIL_QUERY,
@@ -86,6 +90,16 @@ function TabIcon({ tab, size = 'h-5 w-5' }: { tab: typeof tabs[number]; size?: s
   return <Icon className={size} strokeWidth={1.9} aria-hidden="true" />
 }
 
+function UpdateDownloadGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="h-[0.9375rem] w-[0.9375rem]" aria-hidden="true">
+      <path d="M12 4.5v10" />
+      <path d="m8 11 4 4 4-4" />
+      <path d="M5 14.5v2.25A2.75 2.75 0 0 0 7.75 19.5h8.5A2.75 2.75 0 0 0 19 16.75V14.5" />
+    </svg>
+  )
+}
+
 function SidebarTabLink({ tab, index, reducedMotion }: { tab: typeof tabs[number]; index: number; reducedMotion: boolean }) {
   const { state } = useSidebar()
   const collapsed = state === 'collapsed'
@@ -128,6 +142,10 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const prefersReducedMotion = Boolean(useReducedMotion())
   const activeTab: AppTab = isAppTab(storedActiveTab) ? storedActiveTab : 'dashboard'
   const [sidebarIdentity, setSidebarIdentity] = useState(DEFAULT_OPERATOR_QUOTE)
+  const [appUpdate, setAppUpdate] = useState<AppUpdateStatus | null>(null)
+  const [fallbackVersion, setFallbackVersion] = useState('')
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
   const pageRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const sidebarPanelRef = useRef<HTMLElement>(null)
@@ -284,6 +302,42 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     let active = true
     void loadDailyOperatorQuote().then(q => { if (active) setSidebarIdentity(q) }).catch(() => undefined)
     return () => { active = false }
+  }, [])
+
+  const checkAppUpdate = useCallback(async (force = false) => {
+    setCheckingUpdate(true)
+    try {
+      const res = await getAppUpdateStatus(force)
+      if (res?.success && res.data) {
+        setAppUpdate(res.data)
+      }
+    } catch {
+      // Ignore network/offline errors on passive update check.
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    if (isDesktopRuntime()) {
+      void desktopBridge.appInfo().then(info => {
+        if (active && info?.version) setFallbackVersion(info.version)
+      }).catch(() => undefined)
+    }
+    const controller = new AbortController()
+    const runCheck = () => {
+      void getAppUpdateStatus(false, controller.signal)
+        .then(res => { if (active && res?.success && res.data) setAppUpdate(res.data) })
+        .catch(() => undefined)
+    }
+    runCheck()
+    const timer = window.setInterval(runCheck, 30 * 60 * 1000)
+    return () => {
+      active = false
+      controller.abort()
+      window.clearInterval(timer)
+    }
   }, [])
 
   const restoreScroll = useCallback((tab: AppTab) => {
@@ -584,11 +638,33 @@ export default function Layout({ children }: { children: (props: { activeTab: st
             </SidebarContent>
 
             <SidebarFooter className="la-pluma-sidebar-footer">
+              {appUpdate?.hasUpdate && appUpdate.latestVersion && sidebarCollapsed && (
+                <motion.button
+                  type="button"
+                  className="la-pluma-sidebar-update-circle is-rail"
+                  aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
+                  title={`发现新版本 v${appUpdate.latestVersion}`}
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  transition={snappyTransition}
+                  onClick={() => setUpdateDialogOpen(true)}
+                >
+                  <UpdateDownloadGlyph />
+                </motion.button>
+              )}
               <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton type="button" className="link la-pluma-brand-link" aria-label="La Pluma 控制台" onClick={() => navigateToTab('dashboard')}>
+                <SidebarMenuItem className="la-pluma-sidebar-brand-row" data-has-update={appUpdate?.hasUpdate ? 'true' : undefined}>
+                  <SidebarMenuButton
+                    type="button"
+                    className="link la-pluma-brand-link"
+                    aria-label="La Pluma 控制台"
+                    title={appUpdate?.currentVersion || fallbackVersion ? `La Pluma v${appUpdate?.currentVersion || fallbackVersion}` : 'La Pluma'}
+                    onClick={() => navigateToTab('dashboard')}
+                  >
                     <img src={brandMark} alt="" width={36} height={36} className="la-pluma-brand-mark" />
                     <motion.span
+                      className="la-pluma-brand-copy"
                       initial={false}
                       animate={sidebarCollapsed
                         ? { opacity: 0, x: -8, scale: 0.95 }
@@ -596,9 +672,29 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                       transition={presenceTransition}
                       aria-hidden={sidebarCollapsed || undefined}
                     >
-                      La Pluma
+                      <strong>La Pluma</strong>
+                      {(appUpdate?.currentVersion || fallbackVersion) && (
+                        <small className="la-pluma-brand-version">
+                          v{appUpdate?.currentVersion || fallbackVersion}
+                        </small>
+                      )}
                     </motion.span>
                   </SidebarMenuButton>
+                  {appUpdate?.hasUpdate && appUpdate.latestVersion && !sidebarCollapsed && (
+                    <motion.button
+                      type="button"
+                      className="la-pluma-sidebar-update-circle"
+                      aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
+                      title={`发现新版本 v${appUpdate.latestVersion}`}
+                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                      transition={snappyTransition}
+                      onClick={() => setUpdateDialogOpen(true)}
+                    >
+                      <UpdateDownloadGlyph />
+                    </motion.button>
+                  )}
                 </SidebarMenuItem>
               </SidebarMenu>
             </SidebarFooter>
@@ -608,6 +704,19 @@ export default function Layout({ children }: { children: (props: { activeTab: st
             <div ref={contentRef} className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
           </main>
         </SidebarProvider>
+
+        {updateDialogOpen && (
+          <Suspense fallback={null}>
+            <AppUpdateDialog
+              isOpen={updateDialogOpen}
+              onClose={() => setUpdateDialogOpen(false)}
+              status={appUpdate}
+              checking={checkingUpdate}
+              onCheckAgain={() => checkAppUpdate(true)}
+              brandMark={brandMark}
+            />
+          </Suspense>
+        )}
 
         <AnimatePresence initial={false}>
           {!isDesktop && (
