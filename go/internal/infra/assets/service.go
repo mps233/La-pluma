@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image/png"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -39,14 +40,19 @@ type WebPEncoder interface {
 }
 
 type Config struct {
-	ResourceDir      string
-	ResourceDirFunc  func() (string, error)
-	LoadItemAssetMap ItemAssetMapLoader
-	Logger           *slog.Logger
-	WebPEncoder      WebPEncoder
-	WebPMaxEntries   int
-	WebPMaxBytes     int64
-	WebPConcurrency  int
+	ResourceDir       string
+	ResourceDirFunc   func() (string, error)
+	LoadItemAssetMap  ItemAssetMapLoader
+	Logger            *slog.Logger
+	WebPEncoder       WebPEncoder
+	WebPMaxEntries    int
+	WebPMaxBytes      int64
+	WebPConcurrency   int
+	ActivityCacheDir  string
+	StagesPath        string
+	HTTPClient        *http.Client
+	GameDataBaseURLs  []string
+	AssetRepoBaseURLs []string
 }
 
 type Service struct {
@@ -55,6 +61,7 @@ type Service struct {
 	resourceDirFunc  func() (string, error)
 	loadItemAssetMap ItemAssetMapLoader
 	cache            *webPCache
+	activityBanners  *activityBannerStore
 }
 
 func NewService(paths config.Paths, cfg Config) *Service {
@@ -73,6 +80,7 @@ func NewService(paths config.Paths, cfg Config) *Service {
 	return &Service{
 		logger: logger, resourceDir: resourceDir, resourceDirFunc: cfg.ResourceDirFunc,
 		loadItemAssetMap: loader, cache: newWebPCache(cfg.WebPEncoder, cfg.WebPMaxEntries, cfg.WebPMaxBytes, cfg.WebPConcurrency),
+		activityBanners: newActivityBannerStore(paths, cfg, logger),
 	}
 }
 

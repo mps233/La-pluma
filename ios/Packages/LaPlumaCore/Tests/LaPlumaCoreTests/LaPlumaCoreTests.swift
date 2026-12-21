@@ -300,6 +300,14 @@ struct LaPlumaCoreTests {
         #expect(avatar?.absoluteString == "http://mps.sgponte:32123/api/maa-assets/avatar/char_421_crow")
         let item = LaPlumaClient.itemIconURL(baseURL: base, iconID: "30012")
         #expect(item?.absoluteString == "http://mps.sgponte:32123/api/maa-assets/item/30012")
+        let banner = LaPlumaClient.activityBannerURL(baseURL: base, code: "OO", name: "直到大地变成一颗酸橙")
+        #expect(banner?.path == "/api/maa-assets/activity-banner")
+        #expect(banner?.query?.contains("code=OO") == true)
+        let logo = LaPlumaClient.activityLogoURL(baseURL: base, code: "OO", name: "直到大地变成一颗酸橙")
+        #expect(logo?.path == "/api/maa-assets/activity-logo")
+        #expect(logo?.query?.contains("code=OO") == true)
+        #expect(LaPlumaClient.activityBannerURL(baseURL: base, code: "  ", name: nil) == nil)
+        #expect(LaPlumaClient.activityLogoURL(baseURL: base, code: "  ", name: nil) == nil)
 
         let dropJSON = """
         {"itemName": "固源岩", "count": 3, "itemId": 30012}

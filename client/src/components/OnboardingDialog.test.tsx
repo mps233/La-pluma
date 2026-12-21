@@ -119,10 +119,10 @@ describe('OnboardingDialog', () => {
     escapeClose.unmount()
 
     const overlayClose = renderDialog()
-    // An outside press is handled by the SDK's top layer, which jsdom cannot
-    // present. Assert the backdrop exists, not a synthesised click on it.
-    expect(document.querySelector('[data-slot="alert-dialog-backdrop"], [data-slot="dialog-backdrop"]')).not.toBeNull()
-    expect(overlayClose.onClose).not.toHaveBeenCalled()
+    const backdrop = document.querySelector('[data-slot="alert-dialog-backdrop"], [data-slot="dialog-backdrop"]')
+    expect(backdrop).not.toBeNull()
+    fireEvent.pointerDown(backdrop!)
+    expect(overlayClose.onClose).toHaveBeenCalledOnce()
   })
 
   it('stores a timestamp when the guide is marked as seen', () => {

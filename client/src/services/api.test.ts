@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE_URL, fetchWithAuth, getItemIconUrl, maaApi } from './api'
+import { API_BASE_URL, fetchWithAuth, getActivityBannerUrl, getActivityLogoUrl, getItemIconUrl, maaApi } from './api'
 
 describe('maaApi WebRTC preview', () => {
   beforeEach(() => {
@@ -35,6 +35,17 @@ describe('local MaaResource assets', () => {
   it('routes item icons through the local asset endpoint', () => {
     expect(getItemIconUrl('MTL_SL_G2')).toBe(`${API_BASE_URL}/maa-assets/item/MTL_SL_G2`)
     expect(getItemIconUrl(30012)).toBe(`${API_BASE_URL}/maa-assets/item/30012`)
+  })
+
+  it('routes activity banners and logos through the local asset endpoint', () => {
+    expect(getActivityBannerUrl('OO', '直到大地变成一颗酸橙')).toBe(
+      `${API_BASE_URL}/maa-assets/activity-banner?code=OO&name=%E7%9B%B4%E5%88%B0%E5%A4%A7%E5%9C%B0%E5%8F%98%E6%88%90%E4%B8%80%E9%A2%97%E9%85%B8%E6%A9%99`,
+    )
+    expect(getActivityLogoUrl('OO', '直到大地变成一颗酸橙')).toBe(
+      `${API_BASE_URL}/maa-assets/activity-logo?code=OO&name=%E7%9B%B4%E5%88%B0%E5%A4%A7%E5%9C%B0%E5%8F%98%E6%88%90%E4%B8%80%E9%A2%97%E9%85%B8%E6%A9%99`,
+    )
+    expect(getActivityBannerUrl('', '')).toBeNull()
+    expect(getActivityLogoUrl('', '')).toBeNull()
   })
 })
 

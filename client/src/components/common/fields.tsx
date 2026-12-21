@@ -22,8 +22,6 @@ export function SelectField({ id, name, label, value, onChange, options, placeho
   useEffect(() => {
     const trigger = hostRef.current?.querySelector<HTMLElement>('[role="combobox"]')
     if (!trigger) return
-    trigger.setAttribute('data-glass-fill', '')
-    trigger.style.backgroundColor = 'var(--app-surface-solid)'
     syncAttr(trigger, 'id', id)
     syncAttr(trigger, 'aria-label', label)
     syncAttr(trigger, 'aria-describedby', describedBy)
@@ -48,14 +46,7 @@ export function SelectField({ id, name, label, value, onChange, options, placeho
 }
 
 export function GlassSelectWithFill({ className = '', ...props }: ComponentProps<typeof KitSelect>) {
-  const hostRef = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    const trigger = hostRef.current?.querySelector<HTMLElement>('[role="combobox"]')
-    if (!trigger) return
-    trigger.setAttribute('data-glass-fill', '')
-    trigger.style.backgroundColor = 'var(--app-surface-solid)'
-  }, [])
-  return <span ref={hostRef} className="glass-select-field"><KitSelect {...props} className={className} /></span>
+  return <span className="glass-select-field"><KitSelect {...props} className={className} /></span>
 }
 
 export function CheckboxField({ id, name, checked, onChange, disabled = false, className = '', label, size = 'md', shape = 'circle' }: CheckboxFieldProps) {

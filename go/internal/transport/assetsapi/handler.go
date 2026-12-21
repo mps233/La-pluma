@@ -33,6 +33,10 @@ func New(service *assets.Service, logger *slog.Logger) *Handler {
 	handler := &Handler{service: service, logger: logger, mux: http.NewServeMux()}
 	handler.mux.HandleFunc("GET /item/{key}", handler.item)
 	handler.mux.HandleFunc("GET /avatar/{id}", handler.avatar)
+	handler.mux.HandleFunc("GET /activity-banner", handler.activityBanner)
+	handler.mux.HandleFunc("GET /activity-banner/{id}", handler.activityBanner)
+	handler.mux.HandleFunc("GET /activity-logo", handler.activityLogo)
+	handler.mux.HandleFunc("GET /activity-logo/{id}", handler.activityLogo)
 	handler.mux.HandleFunc("/", notFound)
 	return handler
 }
@@ -75,6 +79,52 @@ func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
 	file, found, err := h.service.AvatarFile(id)
 	if err != nil {
 		h.logger.Error("解析 MaaResource 目录失败", "error", err)
+		writeError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if !found {
+		writeNotFound(w)
+		return
+	}
+	h.sendAsset(w, r, file)
+}
+
+func (h *Handler) activityBanner(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("id")
+	if code == "" {
+		code = r.URL.Query().Get("code")
+	}
+	name := r.URL.Query().Get("name")
+	if code == "" && name == "" {
+		writeError(w, http.StatusBadRequest, "Missing activity code or name")
+		return
+	}
+	file, found, err := h.service.ActivityBannerFile(r.Context(), code, name)
+	if err != nil {
+		h.logger.Warn("解析活动封面资源失败", "code", code, "name", name, "error", err)
+		writeError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if !found {
+		writeNotFound(w)
+		return
+	}
+	h.sendAsset(w, r, file)
+}
+
+func (h *Handler) activityLogo(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("id")
+	if code == "" {
+		code = r.URL.Query().Get("code")
+	}
+	name := r.URL.Query().Get("name")
+	if code == "" && name == "" {
+		writeError(w, http.StatusBadRequest, "Missing activity code or name")
+		return
+	}
+	file, found, err := h.service.ActivityLogoFile(r.Context(), code, name)
+	if err != nil {
+		h.logger.Warn("解析活动 Logo 资源失败", "code", code, "name", name, "error", err)
 		writeError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}

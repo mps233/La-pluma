@@ -47,6 +47,24 @@ vi.mock('../services/api', () => ({
   getTodayDrops: apiMocks.getTodayDrops,
   getOpenTodayStages: apiMocks.getOpenTodayStages,
   getItemIconUrl: (iconId: string) => `/api/maa-assets/items/${iconId}.png`,
+  getActivityBannerUrl: (code?: string | null, name?: string | null) => {
+    const cleanCode = code?.trim() || ''
+    const cleanName = name?.trim() || ''
+    if (!cleanCode && !cleanName) return null
+    const sp = new URLSearchParams()
+    if (cleanCode) sp.set('code', cleanCode)
+    if (cleanName) sp.set('name', cleanName)
+    return `/api/maa-assets/activity-banner?${sp.toString()}`
+  },
+  getActivityLogoUrl: (code?: string | null, name?: string | null) => {
+    const cleanCode = code?.trim() || ''
+    const cleanName = name?.trim() || ''
+    if (!cleanCode && !cleanName) return null
+    const sp = new URLSearchParams()
+    if (cleanCode) sp.set('code', cleanCode)
+    if (cleanName) sp.set('name', cleanName)
+    return `/api/maa-assets/activity-logo?${sp.toString()}`
+  },
 }))
 
 vi.mock('@/state', async (importOriginal) => ({

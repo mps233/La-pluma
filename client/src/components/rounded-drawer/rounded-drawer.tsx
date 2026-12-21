@@ -285,7 +285,7 @@ export function RoundedDrawerPortal({
       keepMounted={keepMounted}
       className={withClass(root.screenAligned ? 'rd-drawer-layer rd-screen-aligned' : 'rd-drawer-layer', className)}
     >
-      {statusBarTint && <div data-glass-skip="" className="rd-status-bar-tint" data-open={root.open ? '' : undefined} aria-hidden="true" />}
+      {statusBarTint && <div className="rd-status-bar-tint" data-open={root.open ? '' : undefined} aria-hidden="true" />}
       {children}
     </Drawer.Portal>
   )
@@ -297,7 +297,6 @@ export function RoundedDrawerOverlay({ className, ...props }: RoundedDrawerOverl
   const root = useRoot()
   return (
     <Drawer.Backdrop
-      data-glass-skip=""
       {...props}
       className={withClass(root.modal === true ? 'rd-scrim' : 'rd-scrim rd-nonmodal-scrim', className)}
     />
@@ -369,7 +368,6 @@ export function RoundedDrawerPopup({ children, className, ref, initialFocus, ...
 
   return (
     <Drawer.Popup
-      data-glass-skip=""
       {...props}
       ref={registerPopup}
       initialFocus={initialFocus ?? popup}

@@ -43,9 +43,8 @@ describe('ConfirmDialog', () => {
     expect(document.getElementById(dialog.getAttribute('aria-labelledby') || '')?.textContent).toBe('清空日志？')
     expect(document.getElementById(dialog.getAttribute('aria-describedby') || '')?.textContent).toContain('此操作无法撤销。')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '取消' }))
-    // The SDK presents the pane in the browser's top layer, which makes the
-    // page inert without touching the app container: assert its own markers.
-    expect(dialog.hasAttribute('popover')).toBe(true)
+    expect(dialog.hasAttribute('data-glass-host')).toBe(true)
+    expect(dialog.getAttribute('data-glass-elevation')).toBe('sheet')
     expect(dialog.getAttribute('data-open')).not.toBeNull()
   })
 
@@ -113,7 +112,8 @@ describe('ConfirmDialog', () => {
     render(<ConfirmDialog isOpen onClose={vi.fn()} onConfirm={vi.fn()} title="确认删除？" />)
 
     const dialog = screen.getByRole('alertdialog')
-    expect(dialog.hasAttribute('popover')).toBe(true)
+    expect(dialog.hasAttribute('data-glass-host')).toBe(true)
+    expect(dialog.getAttribute('data-glass-elevation')).toBe('sheet')
     expect(document.querySelector('.rd-drawer')).toBeNull()
   })
 })

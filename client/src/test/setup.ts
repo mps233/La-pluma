@@ -2,7 +2,7 @@ import { configure } from '@testing-library/react'
 import React from 'react'
 import { vi } from 'vitest'
 
-// jsdom has no layout, so the UI SDK menu's initial-focus scroll would throw.
+// jsdom has no layout, so focus/scroll helpers calling scrollIntoView would throw.
 if (typeof HTMLElement !== 'undefined' && !HTMLElement.prototype.scrollIntoView) {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
@@ -11,10 +11,10 @@ if (typeof HTMLElement !== 'undefined' && !HTMLElement.prototype.scrollIntoView)
   })
 }
 
-// The Liquid Glass select and checkbox draw through three.js and the UI SDK's
-// top-layer popover, neither of which jsdom can present. Render accessible
-// native controls with the same value/checked contract so application code
-// exercises its real path (no test-only branches in the components).
+// Application form tests interact with `<select>`/`<option>` and `<input type="checkbox">`
+// via `@testing-library/user-event` (`selectOptions`, `id`, `options`). Bridge `GlassSelect`
+// and `GlassCheckbox` through the barrel to native controls here; `glassControls.test.tsx`
+// and `glassOverlays.test.tsx` import the real components directly to test custom optics & ARIA.
 vi.mock('@/components/glass', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/glass')>()
   type SelectOption = { value: string; label: React.ReactNode; disabled?: boolean }
@@ -52,9 +52,6 @@ vi.mock('@/components/glass', async (importOriginal) => {
     disabled?: boolean
     name?: string
     label?: string
-    color?: string
-    size?: string
-    shape?: string
   }
   const MockGlassCheckbox = ({ checked, onChange, disabled, name, label }: CheckboxProps) => (
     React.createElement('input', {
@@ -71,15 +68,13 @@ vi.mock('@/components/glass', async (importOriginal) => {
   return {
     ...actual,
     GlassSelect: MockGlassSelect,
-    GlassSelectWithFill: MockGlassSelect,
     GlassCheckbox: MockGlassCheckbox,
   }
 })
 
 configure({ asyncUtilTimeout: 5000 })
 
-// jsdom has no ResizeObserver; the Liquid Glass components observe their
-// surfaces on mount. Keep a no-op implementation for every test file.
+// jsdom has no ResizeObserver; interactive surfaces observe their dimensions on mount.
 if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = class {
     observe() {}
@@ -88,7 +83,7 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   } as unknown as typeof ResizeObserver
 }
 
-// jsdom has no matchMedia; Liquid Glass checks it for haptics on pointer down.
+// jsdom has no matchMedia; components check reduced-motion and coarse-pointer queries.
 // Existing tests that need a specific result still stub it themselves.
 if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   window.matchMedia = ((query: string) => ({
@@ -103,9 +98,7 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   })) as unknown as typeof window.matchMedia
 }
 
-// jsdom does not implement pointer capture or Web Animations. The Liquid Glass
-// registry calls both from pointer handlers and presence transitions; no-op
-// stubs keep component tests focused on app behavior.
+// jsdom does not implement pointer capture or Web Animations.
 if (typeof Element !== 'undefined') {
   if (typeof Element.prototype.setPointerCapture !== 'function') {
     Element.prototype.setPointerCapture = () => {}
@@ -119,36 +112,4 @@ if (typeof Element !== 'undefined') {
   if (typeof Element.prototype.getAnimations !== 'function') {
     Element.prototype.getAnimations = () => []
   }
-}
-
-// The UI SDK puts dialogs in the browser's top layer with `popover`; jsdom has
-// no popover and never applies the `data-open` display rule, so an open dialog
-// reads as `display: none`. Restore visibility only for the SDK's own dialog
-// parts, identified by their `data-slot`, and leave every other element alone.
-if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-  const originalComputedStyle = window.getComputedStyle.bind(window)
-  const DIALOG_SLOTS = new Set([
-    'dialog-content', 'alert-dialog-content', 'dialog-backdrop', 'alert-dialog-backdrop',
-  ])
-  window.getComputedStyle = ((element: Element, pseudo?: string | null) => {
-    const style = originalComputedStyle(element, pseudo ?? undefined)
-    const slot = element.getAttribute?.('data-slot') ?? ''
-    if (DIALOG_SLOTS.has(slot) && style.display === 'none') {
-      // Keep the real declaration object: helpers call its methods
-      // (`getPropertyValue`) as well as reading properties.
-      return new Proxy(style, {
-        get(target, prop) {
-          if (prop === 'display') return 'block'
-          // Accessible-name helpers read through `getPropertyValue`, so it must
-          // report the same display the property does.
-          if (prop === 'getPropertyValue') {
-            return (name: string) => (name === 'display' ? 'block' : target.getPropertyValue(name))
-          }
-          const value = Reflect.get(target, prop)
-          return typeof value === 'function' ? value.bind(target) : value
-        },
-      }) as CSSStyleDeclaration
-    }
-    return style
-  }) as typeof window.getComputedStyle
 }

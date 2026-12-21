@@ -101,6 +101,32 @@ public actor LaPlumaClient {
         return URL(string: "\(baseURL.absoluteString)/api/maa-assets/item/\(encoded)")
     }
 
+    public nonisolated static func activityBannerURL(baseURL: URL, code: String?, name: String?) -> URL? {
+        activityAssetURL(baseURL: baseURL, path: "/api/maa-assets/activity-banner", code: code, name: name)
+    }
+
+    public nonisolated static func activityLogoURL(baseURL: URL, code: String?, name: String?) -> URL? {
+        activityAssetURL(baseURL: baseURL, path: "/api/maa-assets/activity-logo", code: code, name: name)
+    }
+
+    private nonisolated static func activityAssetURL(baseURL: URL, path: String, code: String?, name: String?) -> URL? {
+        let cleanCode = code?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !cleanCode.isEmpty || !cleanName.isEmpty else { return nil }
+        guard var components = URLComponents(string: "\(baseURL.absoluteString)\(path)") else {
+            return nil
+        }
+        var items: [URLQueryItem] = []
+        if !cleanCode.isEmpty {
+            items.append(URLQueryItem(name: "code", value: cleanCode))
+        }
+        if !cleanName.isEmpty {
+            items.append(URLQueryItem(name: "name", value: cleanName))
+        }
+        components.queryItems = items
+        return components.url
+    }
+
     // MARK: - Health & Auth
 
     public func checkHealth() async throws -> Bool {

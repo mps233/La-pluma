@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Activity, Bot, CheckCircle2, ChevronRight, Compass, FlaskConical, PackageOpen, Play, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
-import { getItemIconUrl, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
+import { getActivityBannerUrl, getActivityLogoUrl, getItemIconUrl, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import Icons from './Icons'
@@ -283,6 +283,12 @@ export default function Dashboard() {
   const setSklandModalOpen = useSklandStore(s => s.setAccountModalOpen)
   const [sanityClockMs, setSanityClockMs] = useState(() => Date.now())
   const [failedDoctorAvatarId, setFailedDoctorAvatarId] = useState<string | null>(null)
+  const [loadedActivityBannerUrl, setLoadedActivityBannerUrl] = useState<string | null>(null)
+  const [failedActivityBannerUrl, setFailedActivityBannerUrl] = useState<string | null>(null)
+  const [loadedActivityLogoUrl, setLoadedActivityLogoUrl] = useState<string | null>(null)
+  const [failedActivityLogoUrl, setFailedActivityLogoUrl] = useState<string | null>(null)
+  const activityBannerImgRef = useRef<HTMLImageElement>(null)
+  const activityLogoImgRef = useRef<HTMLImageElement>(null)
   const wasOnlineRef = useRef(isOnline)
   const reflowKey = useBreakpointReflowKey(DASHBOARD_REFLOW_QUERIES)
   const isNarrowViewport = useMediaQuery('(max-width: 640px)', false)
@@ -540,6 +546,30 @@ export default function Dashboard() {
   const activityMetaTag = activitySummary.status === 'stale'
     ? '待刷新'
     : (activityEndDate ?? activityCleanCode)
+  const activityBannerUrl = activitySummary.available
+    ? getActivityBannerUrl(activitySummary.code, activitySummary.name)
+    : null
+  const showActivityBanner = Boolean(activityBannerUrl) && failedActivityBannerUrl !== activityBannerUrl
+  const activityBannerReady = showActivityBanner && loadedActivityBannerUrl === activityBannerUrl
+  const activityLogoUrl = activitySummary.available
+    ? getActivityLogoUrl(activitySummary.code, activitySummary.name)
+    : null
+  const showActivityLogo = Boolean(activityLogoUrl) && failedActivityLogoUrl !== activityLogoUrl
+  const activityLogoReady = showActivityLogo && loadedActivityLogoUrl === activityLogoUrl
+
+  useEffect(() => {
+    const img = activityBannerImgRef.current
+    if (activityBannerUrl && img && img.complete && img.naturalWidth > 0) {
+      setLoadedActivityBannerUrl(activityBannerUrl)
+    }
+  }, [activityBannerUrl])
+
+  useEffect(() => {
+    const img = activityLogoImgRef.current
+    if (activityLogoUrl && img && img.complete && img.naturalWidth > 0) {
+      setLoadedActivityLogoUrl(activityLogoUrl)
+    }
+  }, [activityLogoUrl])
 
   const activityMetric = {
     label: '当前活动',
@@ -704,7 +734,21 @@ export default function Dashboard() {
 
                     <div className="dashboard-bento-bottom-row">
                       <SpringReflow className="dashboard-flow-metric min-w-0 h-full" data-flow-metric="activity" layoutDependency={reflowKey}>
-                        <Card smoothCorners padding="none" className={`dashboard-bento-tile dashboard-bento-activity-tile is-${activityTone} h-full`}>
+                        <Card smoothCorners padding="none" className={`dashboard-bento-tile dashboard-bento-activity-tile is-${activityTone}${activityBannerReady ? ' has-banner' : ''} h-full`}>
+                          {showActivityBanner && activityBannerUrl && (
+                            <div className={`dashboard-bento-activity-backdrop${activityBannerReady ? ' is-loaded' : ''}`} aria-hidden="true">
+                              <img
+                                ref={activityBannerImgRef}
+                                src={activityBannerUrl}
+                                alt=""
+                                decoding="async"
+                                className="dashboard-bento-activity-backdrop-img"
+                                onLoad={() => setLoadedActivityBannerUrl(activityBannerUrl)}
+                                onError={() => setFailedActivityBannerUrl(activityBannerUrl)}
+                              />
+                              <div className="dashboard-bento-activity-backdrop-scrim" />
+                            </div>
+                          )}
                           <div className="dashboard-bento-activity-watermark" aria-hidden="true">
                             {activityTone === 'completed' ? (
                               <ShieldCheck className="h-full w-full" />
@@ -732,7 +776,23 @@ export default function Dashboard() {
                             </div>
 
                             <div className="dashboard-bento-activity-body">
-                              <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-secondary'}`} tooltip={activityMetric.value}>
+                              {showActivityLogo && activityLogoUrl && (
+                                <div
+                                  className={`dashboard-bento-activity-logo-wrap${activityLogoReady ? ' is-loaded' : ''}`}
+                                  title={activityMetric.value}
+                                >
+                                  <img
+                                    ref={activityLogoImgRef}
+                                    src={activityLogoUrl}
+                                    alt={activityMetric.value}
+                                    decoding="async"
+                                    className="dashboard-bento-activity-logo-img"
+                                    onLoad={() => setLoadedActivityLogoUrl(activityLogoUrl)}
+                                    onError={() => setFailedActivityLogoUrl(activityLogoUrl)}
+                                  />
+                                </div>
+                              )}
+                              <TruncatedText as="div" className={`dashboard-bento-activity-title ${activitySummary.available ? 'text-primary' : 'text-secondary'}${activityLogoReady ? ' has-logo' : ''}`} tooltip={activityMetric.value}>
                                 {activityMetric.value}
                               </TruncatedText>
                               {activityMetric.progress ? (
@@ -858,13 +918,13 @@ export default function Dashboard() {
                               <GlassActionButton
                                 onAction={async () => { if (!await runTodayFlow()) throw new Error('今日流程未启动') }}
                                 onActionError={() => {}}
-                                material="tinted"
+                                material="prominent"
+                                tint="var(--app-glass-prominent-bg)"
                                 size="md"
                                 style={{
                                   height: isNarrowViewport ? 36 : 38,
                                   paddingLeft: 0,
                                   paddingRight: isNarrowViewport ? 45 : 48,
-                                  backgroundColor: 'var(--app-accent-action)',
                                   color: 'var(--app-on-accent)',
                                 }}
                                 disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}

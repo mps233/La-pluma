@@ -1,8 +1,12 @@
 package assetsapi
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -190,5 +194,54 @@ func TestHandlerTraversalRejection(t *testing.T) {
 	handler.item(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("traversal status = %d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestHandlerServesActivityBanner(t *testing.T) {
+	// 2x1 RGBA PNG with one transparent pixel and one opaque pixel so it satisfies transparent logo checks too.
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	img.Set(0, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	img.Set(1, 0, color.NRGBA{R: 0, G: 0, B: 0, A: 0})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := buf.Bytes()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/dyn/arts/ui/stage/[uc]homeentry/act56side.png",
+			"/assets/dyn/activity/[uc]act56side/prefabs/panel_act56side_entry/title_chi.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	handler := http.StripPrefix("/api/maa-assets", New(assets.NewService(config.Paths{CacheDir: t.TempDir()}, assets.Config{
+		Logger:            discardLogger(),
+		HTTPClient:        srv.Client(),
+		GameDataBaseURLs:  []string{srv.URL},
+		AssetRepoBaseURLs: []string{srv.URL},
+	}), discardLogger()))
+
+	okResp := getAsset(t, handler, "/api/maa-assets/activity-banner?code=act56side", nil)
+	if okResp.Code != http.StatusOK || okResp.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("activity-banner status=%d ct=%q", okResp.Code, okResp.Header().Get("Content-Type"))
+	}
+
+	logoResp := getAsset(t, handler, "/api/maa-assets/activity-logo?code=act56side", nil)
+	if logoResp.Code != http.StatusOK || logoResp.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("activity-logo status=%d ct=%q", logoResp.Code, logoResp.Header().Get("Content-Type"))
+	}
+
+	missingParams := getAsset(t, handler, "/api/maa-assets/activity-banner", nil)
+	if missingParams.Code != http.StatusBadRequest {
+		t.Fatalf("empty activity-banner status=%d", missingParams.Code)
+	}
+	missingLogoParams := getAsset(t, handler, "/api/maa-assets/activity-logo", nil)
+	if missingLogoParams.Code != http.StatusBadRequest {
+		t.Fatalf("empty activity-logo status=%d", missingLogoParams.Code)
 	}
 }

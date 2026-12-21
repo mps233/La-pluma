@@ -381,6 +381,12 @@ struct DashboardView: View {
         let badgeText = DashboardFormatter.formatActivityCompactBadge(activity)
         let progress = DashboardFormatter.activityProgressFraction(activity)
         let completed = activity.completion?.complete == true
+        let bannerURL: URL? = activity.isAvailable
+            ? LaPlumaClient.activityBannerURL(baseURL: appState.baseURL, code: activity.code, name: activity.name)
+            : nil
+        let logoURL: URL? = activity.isAvailable
+            ? LaPlumaClient.activityLogoURL(baseURL: appState.baseURL, code: activity.code, name: activity.name)
+            : nil
         let metaTag: String? = {
             if activity.status == "stale" { return "待刷新" }
             if let endDate = DashboardFormatter.formatActivityEndDate(activity) { return endDate }
@@ -442,14 +448,37 @@ struct DashboardView: View {
 
                 Spacer(minLength: 0)
 
-                // Hero Title + Luminous Edge-Lit Progress Rail
+                // Hero Title / Official Event Logo + Luminous Edge-Lit Progress Rail
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(activity.isAvailable ? (activity.name ?? activity.code ?? "进行中") : "暂无活动")
+                    let titleFallback = Text(activity.isAvailable ? (activity.name ?? activity.code ?? "进行中") : "暂无活动")
                         .font(.system(size: 16.5, weight: .bold))
                         .tracking(-0.35)
                         .foregroundStyle(activity.isAvailable ? .primary : .secondary)
                         .lineLimit(2)
                         .minimumScaleFactor(0.84)
+
+                    if let logoURL {
+                        AsyncImage(url: logoURL) { phase in
+                            if case .success(let image) = phase {
+                                image
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(height: 38, alignment: .leading)
+                                    .shadow(
+                                        color: Color.black.opacity(colorScheme == .dark ? 0.65 : 0.38),
+                                        radius: colorScheme == .dark ? 6 : 3,
+                                        y: 1
+                                    )
+                                    .accessibilityLabel(activity.name ?? activity.code ?? "当前活动")
+                                    .transition(.opacity.animation(.easeOut(duration: 0.3)))
+                            } else {
+                                titleFallback
+                            }
+                        }
+                    } else {
+                        titleFallback
+                    }
 
                     if let progress {
                         GeometryReader { geo in
@@ -529,8 +558,38 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
+            let cardBase = LaPlumaPalette.cardFill(colorScheme)
             ZStack {
-                LaPlumaPalette.cardFill(colorScheme)
+                cardBase
+                if let bannerURL {
+                    Color.clear
+                        .overlay {
+                            AsyncImage(url: bannerURL) { phase in
+                                if case .success(let image) = phase {
+                                    ZStack {
+                                        image
+                                            .resizable()
+                                            .scaledToFill()
+                                            .scaleEffect(1.12)
+                                            .saturation(colorScheme == .dark ? 1.18 : 1.12)
+                                            .opacity(colorScheme == .dark ? 0.56 : 0.34)
+                                        LinearGradient(
+                                            colors: [
+                                                cardBase.opacity(colorScheme == .dark ? 0.58 : 0.66),
+                                                cardBase.opacity(colorScheme == .dark ? 0.32 : 0.42),
+                                                cardBase.opacity(colorScheme == .dark ? 0.84 : 0.86)
+                                            ],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    }
+                                    .transition(.opacity.animation(.easeOut(duration: 0.35)))
+                                }
+                            }
+                        }
+                        .clipped()
+                        .allowsHitTesting(false)
+                }
                 if tone != .idle {
                     RadialGradient(
                         colors: [tint.opacity(colorScheme == .dark ? 0.16 : 0.10), .clear],

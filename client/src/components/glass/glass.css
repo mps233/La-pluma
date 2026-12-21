@@ -1,0 +1,538 @@
+/* ==========================================================================
+   La Pluma First-Party Apple iOS 27 Liquid Glass Optical System
+   4-Plane Cross-Engine Pipeline (WebKit WKWebView / iOS Safari + Chromium)
+   ========================================================================== */
+
+@layer components {
+  /* ------------------------------------------------------------------------
+     Core 4-Plane Surface (.lg-surface)
+     ------------------------------------------------------------------------ */
+  .lg-surface {
+    --lg-px: 50%;
+    --lg-py: 50%;
+    --lg-prox: 0;
+    --lg-bloom: 0;
+    --lg-bridge: 0;
+    --lg-bridge-x: 50%;
+    --lg-bridge-y: 50%;
+    --lg-plane-scale: 1;
+    --lg-press-scale: 1;
+    position: relative;
+    isolation: isolate;
+    background: var(--lg-tint, var(--app-glass-regular-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-backdrop-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-backdrop-filter));
+    box-shadow: var(--lg-shadow, var(--app-glass-shadow-ambient));
+    transform: scale(var(--lg-press-scale, 1));
+    transform-origin: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lg-surface[data-glass-elevation='surface'] {
+    --lg-shadow: var(--app-glass-shadow-ambient);
+  }
+
+  .lg-surface[data-glass-elevation='floating'] {
+    --lg-shadow: var(--app-glass-shadow-ambient);
+    background: var(--lg-tint, var(--app-glass-floating-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+  }
+
+  .lg-surface[data-glass-elevation='menu'] {
+    --lg-shadow: var(--app-glass-shadow-menu);
+    border-radius: var(--lg-morph-radius, var(--app-glass-radius-menu));
+    corner-shape: var(--lg-morph-corner-shape, superellipse(1.37));
+    background: var(--lg-tint, var(--app-glass-floating-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+  }
+
+  .lg-surface[data-glass-elevation='sheet'] {
+    --lg-shadow: var(--app-glass-shadow-menu);
+    border-radius: var(--lg-morph-radius, var(--app-glass-radius-sheet));
+    corner-shape: var(--lg-morph-corner-shape, superellipse(1.37));
+    background: var(--lg-tint, var(--app-glass-floating-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+  }
+
+  .lg-surface[data-glass-material='clear'] {
+    background: var(--lg-tint, var(--app-glass-clear-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-clear-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-clear-filter));
+  }
+
+  .lg-surface[data-glass-material='tinted']:not([data-glass-elevation='floating']) {
+    background: var(--lg-tint, var(--app-glass-tinted-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-backdrop-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-backdrop-filter));
+  }
+
+  .lg-surface[data-glass-material='prominent'] {
+    --lg-shadow: var(--app-glass-shadow-prominent);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--la-white) 14%, var(--lg-tint, var(--app-glass-prominent-bg))) 0%,
+      color-mix(in srgb, var(--lg-tint, var(--app-glass-prominent-bg)) 96%, transparent) 100%
+    );
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-prominent-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-prominent-filter));
+  }
+
+  /* Optical plane host sits strictly behind all slotted children (isolation: isolate) */
+  .lg-planes {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    transform: scale(var(--lg-plane-scale, 1));
+    transform-origin: center;
+  }
+
+  /* Plane 1: Backdrop mirror hook (filter & fill live on .lg-surface directly so no Backdrop Root blocks page sampling) */
+  .lg-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+  }
+
+  /* Plane 2: Convex Liquid Glass Meniscus Dome (10-14pt Top/Bottom Refractive Cushion + Clear Core & Sides) */
+  .lg-meniscus {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      var(--app-glass-meniscus-top) 0%,
+      transparent 10%,
+      transparent 84%,
+      var(--app-glass-meniscus-bottom) 100%
+    );
+    box-shadow:
+      inset 0 4px 8px -5px var(--app-glass-meniscus-top),
+      inset 0 -6px 12px -6px var(--app-glass-meniscus-bottom);
+  }
+
+  /* Plane 3: Silky Top/Bottom Cosine Specular Rim (Sides Melt Naturally Into Backdrop) */
+  .lg-fresnel-rim {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    box-shadow:
+      inset 0 0.5px 0.5px var(--app-glass-bevel-glow),
+      0 0 0 0.5px var(--app-glass-moat);
+  }
+
+  .lg-fresnel-rim::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      var(--app-glass-rim-peak) 0%,
+      var(--app-glass-rim-mid) 4.5%,
+      var(--app-glass-rim-base) 13%,
+      var(--app-glass-rim-base) 87%,
+      var(--app-glass-rim-mid) 95.5%,
+      var(--app-glass-rim-bottom) 100%
+    );
+    -webkit-mask: linear-gradient(var(--la-black) 0 0) content-box, linear-gradient(var(--la-black) 0 0);
+    mask: linear-gradient(var(--la-black) 0 0) content-box, linear-gradient(var(--la-black) 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+
+  /* Prominent glass uses clean uniform top gloss without harsh top/bottom pinch hotspots */
+  .lg-surface[data-glass-material='prominent'] > .lg-planes > .lg-fresnel-rim {
+    box-shadow:
+      inset 0 0.75px 0.75px color-mix(in srgb, var(--la-white) 34%, transparent),
+      inset 0 -0.75px 0.75px color-mix(in srgb, var(--la-black) 14%, transparent);
+  }
+
+  .lg-surface[data-glass-material='prominent'] > .lg-planes > .lg-fresnel-rim::before {
+    display: none;
+  }
+
+  /* Plane 4: Proximity-Gated Pointer Caustic, Press Specular Bloom & Chrome Neighbor-Bridge Glow */
+  .lg-caustic {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    overflow: hidden;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+  }
+
+  .lg-caustic::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    background: radial-gradient(
+      circle at var(--lg-px, 50%) var(--lg-py, 50%),
+      var(--app-glass-caustic-tint) 0%,
+      transparent 66%
+    );
+    opacity: calc(var(--lg-prox, 0) * 0.44);
+  }
+
+  .lg-caustic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    background:
+      radial-gradient(
+        circle at var(--lg-px, 50%) var(--lg-py, 50%),
+        var(--app-glass-bloom-tint) 0%,
+        color-mix(in srgb, var(--app-glass-bloom-tint) 62%, transparent) 52%,
+        color-mix(in srgb, var(--app-glass-bloom-tint) 36%, transparent) 100%
+      );
+    opacity: var(--lg-bloom, 0);
+  }
+
+  /* Subtle neighbor-bridge edge glow for adjacent chrome circular buttons */
+  .lg-surface[data-glass-interactive='chrome'] > .lg-planes::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      circle at var(--lg-bridge-x, 50%) var(--lg-bridge-y, 50%),
+      var(--app-glass-bridge-tint) 0%,
+      transparent 58%
+    );
+    opacity: calc(var(--lg-bridge, 0) * 0.65);
+    filter: blur(4px);
+  }
+
+  /* Subtle hover luminance lift on fine pointers only — zero jello wobble */
+  @media (hover: hover) {
+    .lg-surface[data-glass-interactive='card']:not([data-glass-material='prominent']):not([aria-disabled='true']):not(:disabled):hover > .lg-planes > .lg-fresnel-rim {
+      box-shadow:
+        inset 0 0.75px 0.75px var(--app-glass-rim-mid),
+        0 0 0 0.5px var(--app-glass-moat);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Active Lifted Clear Liquid Glass Droplet Lens (.lg-droplet)
+     Phase-change solid/recessed -> crystal-clear 1.21x dispersive lens -> milky-frost
+     ------------------------------------------------------------------------ */
+  .lg-droplet {
+    --lg-x: 0px;
+    --lg-y: 0px;
+    --lg-w: 0px;
+    --lg-h: 0px;
+    --lg-vx: var(--lg-x, 0px);
+    --lg-vy: var(--lg-y, 0px);
+    --lg-vw: var(--lg-w, 0px);
+    --lg-vh: var(--lg-h, 0px);
+    --lg-sx: 1;
+    --lg-sy: 1;
+    --lg-lift: 0;
+    --lg-milky: 0;
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: var(--lg-vw, var(--lg-w, 0px));
+    height: var(--lg-vh, var(--lg-h, 0px));
+    overflow: hidden;
+    border-radius: var(--app-radius-pill);
+    pointer-events: none;
+    transform: translate3d(var(--lg-vx, var(--lg-x, 0px)), var(--lg-vy, var(--lg-y, 0px)), 0);
+    box-shadow:
+      0 8px 22px -4px color-mix(in srgb, var(--la-black) calc(34% * var(--lg-lift, 0)), transparent),
+      0 2px 6px color-mix(in srgb, var(--la-black) calc(18% * var(--lg-lift, 0)), transparent);
+    will-change: transform, width, height;
+  }
+
+  /* Resting solid white or recessed pill body — smoothly deepens underneath the active icon as glass settles */
+  .lg-droplet-rest {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    opacity: var(--lg-rest-opacity, calc(1 - var(--lg-lift, 0)));
+  }
+
+  .lg-droplet[data-droplet-variant='recessed'] > .lg-droplet-rest {
+    background: var(--app-glass-recessed-bg);
+  }
+
+  .lg-droplet[data-droplet-variant='segmented'] > .lg-droplet-rest {
+    background: var(--app-glass-segmented-thumb-bg);
+    box-shadow: var(--app-glass-segmented-thumb-shadow);
+  }
+
+  .lg-droplet[data-droplet-variant='solid'] > .lg-droplet-rest {
+    background: var(--app-glass-droplet-solid);
+    box-shadow: var(--app-glass-shadow-droplet);
+  }
+
+  /* Crystal-clear liquid water interior — pure transparency with delicate meniscus bevel */
+  .lg-droplet-lens {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    opacity: var(--lg-glass-opacity, var(--lg-lift, 0));
+    -webkit-backdrop-filter: blur(0.8px) saturate(145%) brightness(106%);
+    backdrop-filter: var(--lg-droplet-optics-filter, blur(0.8px) saturate(145%) brightness(106%));
+    background: color-mix(in srgb, var(--la-white) 3.5%, transparent);
+    box-shadow:
+      inset 0 1.5px 4px -1px color-mix(in srgb, var(--la-white) 34%, transparent),
+      inset 0 -1.5px 4px -1px color-mix(in srgb, var(--la-white) 24%, transparent),
+      inset 0 0 0 0.5px color-mix(in srgb, var(--la-black) 22%, transparent);
+  }
+
+  /* 1.21x crisp vector/CoreText counter-translated optical mirror (stays 100% opaque while lifted -> zero handoff blink!) */
+  .lg-droplet-mirror {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    transform-origin: calc(var(--lg-vx, var(--lg-x, 0px)) + var(--lg-vw, var(--lg-w, 0px)) * 0.5) calc(var(--lg-vy, var(--lg-y, 0px)) + var(--lg-vh, var(--lg-h, 0px)) * 0.5);
+    transform: translate3d(calc(var(--lg-vx, var(--lg-x, 0px)) * -1), calc(var(--lg-vy, var(--lg-y, 0px)) * -1), 0) scale(calc(1 + 0.21 * var(--lg-lift, 0)));
+    will-change: transform, opacity;
+  }
+
+  .lg-droplet[data-droplet-lifted='true'] > .lg-droplet-mirror {
+    opacity: 1;
+  }
+
+  /* Whisper-subtle cool water-glass internal meniscus refraction sheen (zero painted amber/orange) */
+  .lg-droplet-dispersion {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--lg-glass-opacity, var(--lg-lift, 0));
+    box-shadow:
+      inset 0 3px 8px -5px color-mix(in srgb, var(--app-glass-dispersion-cyan) 24%, transparent),
+      inset 0 -3px 8px -5px color-mix(in srgb, var(--app-glass-dispersion-cyan) 18%, transparent);
+  }
+
+  /* Release cooling intermediate: milky frost for white pills, smoky cool depth for dark recessed TabBar (never flashes white!) */
+  .lg-droplet-frost {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--app-glass-droplet-frost);
+    opacity: var(--lg-milky, 0);
+  }
+
+  .lg-droplet[data-droplet-variant='recessed'] > .lg-droplet-frost {
+    background: var(--app-glass-recessed-frost);
+  }
+
+  /* Razor-crisp surface-normal convex droplet specular rim */
+  .lg-droplet-rim {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--lg-glass-opacity, var(--lg-lift, 0));
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--la-white) 72%, transparent) 0%,
+      color-mix(in srgb, var(--la-white) 24%, transparent) 18%,
+      color-mix(in srgb, var(--la-white) 10%, transparent) 50%,
+      color-mix(in srgb, var(--la-white) 22%, transparent) 82%,
+      color-mix(in srgb, var(--la-white) 62%, transparent) 100%
+    );
+    -webkit-mask: linear-gradient(var(--la-black) 0 0) content-box, linear-gradient(var(--la-black) 0 0);
+    mask: linear-gradient(var(--la-black) 0 0) content-box, linear-gradient(var(--la-black) 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+
+  /* ------------------------------------------------------------------------
+     Asymmetric Circle-to-Squircle Popup Morph (.lg-popup)
+     ------------------------------------------------------------------------ */
+  .lg-popup {
+    --lg-morph-sx: 1;
+    --lg-morph-sy: 1;
+    --lg-morph-tx: 0px;
+    --lg-morph-ty: 0px;
+    --lg-morph-opacity: 1;
+    --lg-morph-blur: 0px;
+    --lg-morph-content-scale: 1;
+    overflow: hidden;
+    border-radius: var(--lg-morph-radius, var(--app-glass-radius-menu));
+    corner-shape: var(--lg-morph-corner-shape, superellipse(1.37));
+    transform: translate3d(var(--lg-morph-tx, 0px), var(--lg-morph-ty, 0px), 0) scale(var(--lg-morph-sx, 1), var(--lg-morph-sy, 1));
+    opacity: var(--lg-morph-opacity, 1);
+    will-change: transform, opacity, width, height, border-radius;
+  }
+
+  .lg-popup[data-morphing='true'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0 !important;
+    padding: 0 !important;
+  }
+
+  .lg-popup[data-phase='opening'] {
+    --lg-morph-opacity: 0;
+  }
+
+  .lg-popup-inner {
+    flex: none;
+    box-sizing: border-box;
+    filter: blur(var(--lg-morph-blur, 0px));
+    transform: scale(var(--lg-morph-content-scale, 1));
+    transform-origin: center;
+    will-change: filter, opacity, transform;
+  }
+
+  /* Card convenience base */
+  .lg-card {
+    border-radius: var(--app-radius-lg);
+  }
+}
+
+/* ==========================================================================
+   Native View Transition Optical Theme Sweep
+   ========================================================================== */
+html[data-theme-sweep]::view-transition-old(root),
+html[data-theme-sweep]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-theme-sweep]::view-transition-old(root) {
+  z-index: 1;
+}
+
+html[data-theme-sweep]::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* ==========================================================================
+   Accessibility & Live-Resize Performance Fast-Paths
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .lg-surface,
+  .lg-planes,
+  .lg-droplet,
+  .lg-droplet-mirror,
+  .lg-popup,
+  .lg-popup-inner {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    will-change: auto;
+  }
+
+  .lg-surface {
+    --lg-plane-scale: 1 !important;
+    --lg-press-scale: 1 !important;
+  }
+
+  .lg-popup-inner {
+    filter: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .lg-surface,
+  .lg-backdrop,
+  .lg-droplet-lens {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--app-surface-solid) !important;
+  }
+
+  .lg-surface[data-glass-material='prominent'],
+  .lg-surface[data-glass-material='prominent'] > .lg-planes > .lg-backdrop {
+    background: var(--app-accent-action) !important;
+  }
+
+  .lg-meniscus,
+  .lg-droplet-dispersion {
+    display: none !important;
+  }
+
+  .lg-fresnel-rim {
+    box-shadow: inset 0 0 0 1px var(--app-border) !important;
+  }
+
+  .lg-fresnel-rim::before {
+    display: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .lg-surface,
+  .lg-backdrop,
+  .lg-droplet-lens {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--app-surface-solid) !important;
+  }
+
+  .lg-surface[data-glass-material='prominent'],
+  .lg-surface[data-glass-material='prominent'] > .lg-planes > .lg-backdrop {
+    background: var(--app-accent-action) !important;
+  }
+
+  .lg-meniscus,
+  .lg-droplet-dispersion {
+    display: none !important;
+  }
+
+  .lg-fresnel-rim {
+    box-shadow: inset 0 0 0 1.5px var(--app-border-strong) !important;
+  }
+
+  .lg-fresnel-rim::before {
+    display: none !important;
+  }
+}
+
+html[data-window-resizing='true'] .lg-surface,
+html[data-window-resizing='true'] .lg-planes,
+html[data-window-resizing='true'] .lg-droplet {
+  transition: none !important;
+}
+
+html[data-window-resizing='true'] .lg-meniscus,
+html[data-window-resizing='true'] .lg-droplet-lens {
+  --lg-optics-filter: var(--app-glass-meniscus-filter);
+  --lg-droplet-optics-filter: var(--app-glass-clear-filter);
+}
+
+html[data-window-resizing='true'] .lg-caustic {
+  opacity: 0;
+}

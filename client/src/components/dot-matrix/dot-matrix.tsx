@@ -1,20 +1,37 @@
 "use client";
 
-import { createParts, usePart, usePrimitive, type PartProps } from "@ui-sdk/react/primitive";
-import { useSyncExternalStore, type CSSProperties } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import type { DotMatrixLatticeName, DotMatrixLatticeSpec } from "./dot-matrix-lattice";
 import { coreOf, type Declarations } from "./dot-matrix-look";
 import { dotMatrixMessages, type DotMatrixMessages } from "./dot-matrix-messages";
 import type { DotMatrixPatternName } from "./dot-matrix-patterns";
 import type { DotMatrixLook } from "./dot-matrix-preset";
-import { dotMatrixPrimitive, type DotMatrixStatus } from "./dot-matrix-primitive";
+import {
+  dotMatrixRootMeta,
+  dotMatrixStageFrame,
+  mountDotMatrix,
+  resolveDotMatrixSettings,
+  type DotMatrixController,
+  type DotMatrixStatus,
+} from "./dot-matrix-primitive";
 import type { DotMatrixRenderer } from "./dot-matrix-renderer";
 import type { ScenePattern } from "./dot-matrix-scene";
 
-const { Stage } = createParts(dotMatrixPrimitive, { stage: "span" });
-
 const DOT_KEYS: string[] = [];
+
+const STAGE_STYLE: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+};
 
 function dotKey(place: number): string {
   for (let next = DOT_KEYS.length; next <= place; next += 1) {
@@ -49,7 +66,7 @@ function reactStyle(...looks: readonly (Declarations | undefined)[]): CSSPropert
   return style;
 }
 
-type DotMatrixProps = Omit<PartProps<"output">, "children" | "color"> & {
+export type DotMatrixProps = Omit<ComponentProps<"output">, "children" | "color"> & {
   pattern?: DotMatrixPatternName | ScenePattern;
   lattice?: DotMatrixLatticeName | DotMatrixLatticeSpec;
   size?: number;
@@ -75,10 +92,16 @@ export function DotMatrix({
   enter,
   renderer,
   messages = dotMatrixMessages,
+  ref,
+  style,
+  "aria-label": ariaLabel,
   ...props
 }: DotMatrixProps) {
   const serverFrame = useServerFrame();
-  const handle = usePrimitive(dotMatrixPrimitive, {
+  const rootRef = useRef<HTMLOutputElement | null>(null);
+  const controllerRef = useRef<DotMatrixController | null>(null);
+
+  const resolved = resolveDotMatrixSettings({
     pattern: pattern ?? look?.pattern,
     lattice: lattice ?? look?.lattice,
     size,
@@ -97,41 +120,106 @@ export function DotMatrix({
     renderer,
     messages,
   });
-  return usePart(
-    handle,
-    "root",
-    {},
-    {
-      ...props,
-      children: (
-        <Stage>
-          {({ lights, places, look: dots }) => {
-            if (!serverFrame) {
-              return undefined;
-            }
-            const cell = reactStyle(dots.cell);
-            const floor = dots.floor === undefined ? undefined : reactStyle(dots.floor);
-            const glow = reactStyle(dots.light);
-            const mark = dots.mark === undefined ? undefined : reactStyle(dots.mark);
-            const core = reactStyle(dots.core);
-            return lights.map((light, place) => {
-              const hot = coreOf(light);
-              return (
-                <span key={dotKey(place)} style={{ ...cell, ...reactStyle(places[place]) }}>
-                  {floor === undefined ? undefined : <span style={floor} />}
-                  {light > 0 ? (
-                    <span style={{ ...glow, opacity: light }}>
-                      {mark === undefined ? undefined : <span style={mark} />}
-                    </span>
-                  ) : undefined}
-                  {hot > 0 ? <span style={{ ...core, opacity: hot }} /> : undefined}
-                </span>
-              );
-            });
-          }}
-        </Stage>
-      ),
+
+  const rootMeta = dotMatrixRootMeta(resolved);
+
+  const setRootRef = useCallback(
+    (node: HTMLOutputElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === "function") {
+        const cleanup = ref(node);
+        if (typeof cleanup === "function") {
+          return () => {
+            rootRef.current = null;
+            cleanup();
+          };
+        }
+        return;
+      }
+      if (ref != null) {
+        ref.current = node;
+      }
     },
-    "output",
+    [ref],
+  );
+
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (el === null) {
+      return;
+    }
+    const controller = controllerRef.current;
+    if (controller === null) {
+      controllerRef.current = mountDotMatrix(el, resolved);
+    } else if (controller.el !== el) {
+      controller.destroy();
+      controllerRef.current = mountDotMatrix(el, resolved);
+    } else {
+      controller.update(resolved);
+    }
+  });
+
+  useLayoutEffect(() => {
+    return () => {
+      controllerRef.current?.destroy();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  const rootStyle: CSSProperties = {
+    ...style,
+    position: "relative",
+    display: "inline-block",
+    flexShrink: 0,
+    verticalAlign: "middle",
+    contain: "layout",
+    width: rootMeta.width,
+    height: rootMeta.height,
+  };
+
+  let stageContent: ReactNode = null;
+  if (serverFrame) {
+    const { lights, places, look: dots } = dotMatrixStageFrame(resolved);
+    const cell = reactStyle(dots.cell);
+    const floor = dots.floor === undefined ? undefined : reactStyle(dots.floor);
+    const glow = reactStyle(dots.light);
+    const mark = dots.mark === undefined ? undefined : reactStyle(dots.mark);
+    const core = reactStyle(dots.core);
+    stageContent = (
+      <span
+        data-slot="dot-matrix-stage"
+        aria-hidden="true"
+        style={resolved.color === undefined ? STAGE_STYLE : { ...STAGE_STYLE, color: resolved.color }}
+      >
+        {lights.map((light, place) => {
+          const hot = coreOf(light);
+          return (
+            <span key={dotKey(place)} style={{ ...cell, ...reactStyle(places[place]) }}>
+              {floor === undefined ? undefined : <span style={floor} />}
+              {light > 0 ? (
+                <span style={{ ...glow, opacity: light }}>
+                  {mark === undefined ? undefined : <span style={mark} />}
+                </span>
+              ) : undefined}
+              {hot > 0 ? <span style={{ ...core, opacity: hot }} /> : undefined}
+            </span>
+          );
+        })}
+      </span>
+    );
+  }
+
+  return (
+    <output
+      {...props}
+      ref={setRootRef}
+      data-slot="dot-matrix"
+      data-pattern={rootMeta.dataPattern}
+      data-state={rootMeta.dataState}
+      aria-label={ariaLabel ?? rootMeta.ariaLabel}
+      style={rootStyle}
+    >
+      {stageContent}
+    </output>
   );
 }

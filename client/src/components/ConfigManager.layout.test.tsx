@@ -199,7 +199,7 @@ describe('ConfigManager layout surfaces', () => {
     expect(autoUpdateToggle.getAttribute('role')).toBe('switch')
     expect(autoUpdateToggle.getAttribute('aria-checked')).toBe('false')
     expect(autoUpdateToggle.closest('.lg-switch')).not.toBeNull()
-    expect(autoUpdateToggle.querySelector('canvas')).not.toBeNull()
+    expect(autoUpdateToggle.querySelector('[data-glass-thumb]')).not.toBeNull()
   })
 
   it('opens the onboarding guide from the configuration entry', async () => {

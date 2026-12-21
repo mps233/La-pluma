@@ -169,7 +169,7 @@ const click = async (element: HTMLElement) => {
 const findButton = (label: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
   .find(button => button.textContent?.includes(label))
 
-// The liquid-glass segmented track owns native pointer and click listeners.
+// The segmented glass track owns native pointer and click listeners.
 // jsdom has no layout, so a pointer sequence would suppress the click; dispatch
 // the click directly as the component's track expects.
 const clickTab = async (label: string) => {

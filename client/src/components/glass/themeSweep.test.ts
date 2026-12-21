@@ -3,14 +3,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sweepThemeChange } from './themeSweep'
 
-const mockSweepFrom = vi.fn()
-const mockSweepPage = vi.fn()
-
-vi.mock('@/components/liquid-glass/glass-sweep', () => ({
-  sweepFrom: (...args: unknown[]) => mockSweepFrom(...args),
-  sweepPage: (...args: unknown[]) => mockSweepPage(...args),
-}))
-
 describe('themeSweep', () => {
   let reducedMotion = false
   let control: HTMLButtonElement
@@ -18,11 +10,20 @@ describe('themeSweep', () => {
 
   beforeEach(() => {
     reducedMotion = false
-    mockSweepFrom.mockReset()
-    mockSweepPage.mockReset()
 
     control = document.createElement('button')
     document.body.appendChild(control)
+    vi.spyOn(control, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 20,
+      width: 40,
+      height: 40,
+      top: 20,
+      left: 100,
+      right: 140,
+      bottom: 60,
+      toJSON: () => ({}),
+    })
 
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion,
@@ -34,17 +35,14 @@ describe('themeSweep', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     }))
-
-    mockSweepFrom.mockReturnValue({
-      at: { x: 120, y: 24 },
-      keep: control,
-      above: 0,
-    })
   })
 
   afterEach(() => {
     control.remove()
-    document.head.innerHTML = ''
+    delete document.documentElement.dataset.themeSweep
+    document.documentElement.style.removeProperty('--lg-sweep-x')
+    document.documentElement.style.removeProperty('--lg-sweep-y')
+    document.documentElement.style.removeProperty('--lg-sweep-radius')
     vi.unstubAllGlobals()
     if (originalStartViewTransition) {
       document.startViewTransition = originalStartViewTransition
@@ -61,22 +59,22 @@ describe('themeSweep', () => {
     sweepThemeChange({ nextAppearance: 'light', control, apply })
 
     expect(apply).toHaveBeenCalledOnce()
-    expect(mockSweepPage).not.toHaveBeenCalled()
+    expect(document.documentElement.dataset.themeSweep).toBeUndefined()
   })
 
   it('applies immediately when reduced motion is preferred', () => {
+    const startViewTransition = vi.fn()
     reducedMotion = true
-    document.startViewTransition = vi.fn() as unknown as typeof document.startViewTransition
+    document.startViewTransition = startViewTransition as unknown as typeof document.startViewTransition
     const apply = vi.fn()
 
     sweepThemeChange({ nextAppearance: 'dark', control, apply })
 
     expect(apply).toHaveBeenCalledOnce()
-    expect(mockSweepPage).not.toHaveBeenCalled()
+    expect(startViewTransition).not.toHaveBeenCalled()
   })
 
-  it('runs the band sweep from the top and finishes the swap transitions before a frame', () => {
-    document.startViewTransition = vi.fn() as unknown as typeof document.startViewTransition
+  it('runs a native View Transition radial optical sweep and finishes swap CSS transitions', async () => {
     let observed: Element | null = null
     let observerCallback: ResizeObserverCallback = () => {}
     class MockResizeObserver {
@@ -90,54 +88,82 @@ describe('themeSweep', () => {
       unobserve() {}
     }
     vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
     class MockCSSTransition {
       finish = vi.fn()
     }
     vi.stubGlobal('CSSTransition', MockCSSTransition)
-    const transition = new MockCSSTransition()
-    document.getAnimations = vi.fn().mockReturnValue([transition]) as unknown as typeof document.getAnimations
+    const cssTransition = new MockCSSTransition()
+    document.getAnimations = vi.fn().mockReturnValue([cssTransition]) as unknown as typeof document.getAnimations
 
-    let capturedChange: (() => unknown) | undefined
-    mockSweepPage.mockImplementation((options: { change: () => unknown }) => {
-      capturedChange = options.change
-      return true
-    })
+    const animateSpy = vi.fn()
+    document.documentElement.animate = animateSpy as unknown as typeof document.documentElement.animate
+
+    let resolveReady!: () => void
+    let resolveFinished!: () => void
+    const ready = new Promise<void>((r) => { resolveReady = r })
+    const finished = new Promise<void>((r) => { resolveFinished = r })
+
+    let capturedCallback: (() => void) | undefined
+    document.startViewTransition = vi.fn((cb: () => void) => {
+      capturedCallback = cb
+      return { ready, finished, updateCallbackDone: Promise.resolve(), skipTransition: vi.fn() }
+    }) as unknown as typeof document.startViewTransition
 
     const apply = vi.fn()
-
     sweepThemeChange({ nextAppearance: 'light', control, apply })
 
-    expect(mockSweepFrom).toHaveBeenCalledWith(control, 'center')
-    expect(mockSweepPage).toHaveBeenCalledOnce()
-    const sweepArgs = mockSweepPage.mock.calls[0]?.[0] as {
-      from: string
-      colors: null
-      tune: { look: string; gather: number; soft: number; dusk: number; palette: { a: number[] } }
-    }
-    expect(sweepArgs.from).toBe('top')
-    expect(sweepArgs.colors).toBeNull()
-    expect(sweepArgs.tune.look).toBe('band')
-    expect(sweepArgs.tune.gather).toBe(620)
-    expect(sweepArgs.tune.soft).toBe(1.2)
-    expect(sweepArgs.tune.dusk).toBe(0.09)
-    expect(sweepArgs.tune.palette.a[2]).toBeCloseTo(0.8347)
-
+    expect(document.documentElement.dataset.themeSweep).toBe('light')
+    expect(document.documentElement.style.getPropertyValue('--lg-sweep-x')).toBe('120.0px')
+    expect(document.documentElement.style.getPropertyValue('--lg-sweep-y')).toBe('40.0px')
     expect(apply).not.toHaveBeenCalled()
-    capturedChange?.()
+
+    capturedCallback?.()
     expect(apply).toHaveBeenCalledOnce()
     expect(observed).toBe(document.documentElement)
     observerCallback([], {} as ResizeObserver)
-    expect(transition.finish).toHaveBeenCalledOnce()
+    expect(cssTransition.finish).toHaveBeenCalledOnce()
+
+    resolveReady()
+    await Promise.resolve()
+    expect(animateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clipPath: [
+          expect.stringContaining('circle(0px at 120.0px 40.0px)'),
+          expect.stringContaining('at 120.0px 40.0px)'),
+        ],
+      }),
+      expect.objectContaining({
+        pseudoElement: '::view-transition-new(root)',
+      }),
+    )
+
+    resolveFinished()
+    await finished
+    await Promise.resolve()
+    expect(document.documentElement.dataset.themeSweep).toBeUndefined()
   })
 
-  it('falls back to apply when sweepPage declines to play', () => {
-    document.startViewTransition = vi.fn() as unknown as typeof document.startViewTransition
-    mockSweepPage.mockReturnValue(false)
+  it('falls back cleanly when startViewTransition throws synchronously', () => {
+    document.startViewTransition = vi.fn(() => {
+      throw new Error('unsupported')
+    }) as unknown as typeof document.startViewTransition
     const apply = vi.fn()
 
     sweepThemeChange({ nextAppearance: 'dark', control, apply })
 
-    expect(mockSweepPage).toHaveBeenCalledOnce()
     expect(apply).toHaveBeenCalledOnce()
+    expect(document.documentElement.dataset.themeSweep).toBeUndefined()
+  })
+
+  it('applies immediately when control is null or disconnected', () => {
+    const startViewTransition = vi.fn()
+    document.startViewTransition = startViewTransition as unknown as typeof document.startViewTransition
+    const apply = vi.fn()
+
+    sweepThemeChange({ nextAppearance: 'dark', control: null, apply })
+
+    expect(apply).toHaveBeenCalledOnce()
+    expect(startViewTransition).not.toHaveBeenCalled()
   })
 })

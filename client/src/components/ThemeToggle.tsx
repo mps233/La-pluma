@@ -3,10 +3,10 @@ import { Moon, Sun, SystemTheme, type IconComponent } from '@/icons'
 import {
   GlassButtonGroup,
   GlassButtonGroupItem,
+  GlassMenu,
   sweepThemeChange,
   type ResolvedTheme,
 } from '@/components/glass'
-import { GlassMenu } from './LayoutGlassChrome'
 import { SPRING_REDUCED, SPRING_SNAPPY } from './shellMotion'
 import { useUIStore } from '@/state'
 
@@ -69,12 +69,12 @@ export default function ThemeToggle() {
   return (
     <>
       <GlassButtonGroup
-        className="la-pluma-theme-desktop bg-[var(--app-surface-muted)] text-[var(--app-text)]"
+        className="la-pluma-theme-desktop text-[var(--app-text)]"
         data-pill
         data-sweep-keep=""
         aria-label="界面主题"
         data-theme={theme}
-        material="tinted"
+        material="regular"
         size="md"
       >
         {themeOptions.map(option => {
@@ -116,8 +116,10 @@ export default function ThemeToggle() {
           }
         })}
         aria-label={`切换界面主题，当前${currentTheme.label}`}
+        menuLabel="选择界面主题"
         align="end"
         size="md"
+        interactive="chrome"
         plainTrigger
         className="la-pluma-theme-mobile flex-none"
         triggerClassName="la-pluma-theme-trigger !px-0"

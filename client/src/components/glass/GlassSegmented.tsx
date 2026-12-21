@@ -1,6 +1,6 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react'
-
-import { GlassTabs as KitTabs, type GlassTabOption } from '@/components/liquid-glass'
+import { cn } from '@/lib/utils'
+import { GlassTabs, type GlassTabOption } from './GlassTabs'
 
 export interface GlassSegmentedOption {
   label: ReactNode
@@ -19,7 +19,9 @@ export interface GlassSegmentedProps {
   'aria-label'?: string
 }
 
-/** App segmented control backed by the official GlassTabs lens. */
+const SEGMENTED_LIFT_SCALE = { x: 1.39, y: 1.69 }
+
+/** First-party iOS 27 Liquid Glass segmented control backed by GlassTabs + GlassDropletLens. */
 export function GlassSegmented({
   options,
   value,
@@ -31,36 +33,33 @@ export function GlassSegmented({
   'aria-label': ariaLabel,
 }: GlassSegmentedProps) {
   const hostRef = useRef<HTMLSpanElement>(null)
-  const moveTo = (index: number) => {
-    if (index < 0 || index >= options.length) return
-    onChange?.(index)
-    requestAnimationFrame(() => {
-      hostRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[index]?.focus()
-    })
-  }
+
   const tabs: GlassTabOption<string>[] = options.map((option, index) => {
     const key = `seg-${index}`
     if (typeof option === 'string') return { value: key, label: option }
     return { value: key, label: option.label, icon: option.icon }
   })
+
+  const activeValue = value >= 0 && value < options.length ? `seg-${value}` : null
+
   return (
     <span
       ref={hostRef}
       data-full-width={fullWidth ? 'true' : undefined}
-      className={`lg-host lg-segmented ${className}`.trim()}
+      className={cn('lg-host lg-segmented', className)}
       style={style}
-      onKeyDownCapture={(event) => {
-        if (event.key !== 'Home' && event.key !== 'End') return
-        event.preventDefault()
-        moveTo(event.key === 'Home' ? 0 : options.length - 1)
-      }}
     >
-      <KitTabs
+      <GlassTabs
         aria-label={ariaLabel ?? '分段选择'}
         size={size === 'sm' ? 'sm' : 'md'}
-        value={`seg-${value}`}
-        onValueChange={(next: string) => onChange?.(Number(next.slice(4)))}
+        value={activeValue}
+        onValueChange={(next: string) => {
+          const parsed = Number(next.slice(4))
+          if (!Number.isNaN(parsed)) onChange?.(parsed)
+        }}
         options={tabs}
+        dropletVariant="segmented"
+        liftScale={SEGMENTED_LIFT_SCALE}
       />
     </span>
   )

@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Users,
 } from '@/icons'
-import { GlassLiveCardButton } from '@/components/common'
+import { GlassButton } from '@/components/glass'
 import { ConfirmDialog } from '@/components/common/Modal'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
 import { useAuthStore, useSklandStore, useStatusStore, useUIStore } from '@/state'
@@ -165,9 +165,12 @@ export default function UserAccountMenu() {
   return (
     <>
       <div ref={anchorRef} className="la-pluma-user-menu-anchor">
-        <GlassLiveCardButton
+        <GlassButton
           type="button"
-          className={`link la-pluma-account-trigger h-11 w-11${configured ? ' is-configured' : ''}`}
+          material="regular"
+          interactive="chrome"
+          elevation="floating"
+          className={`link la-pluma-account-trigger h-11 w-11 !px-0${configured ? ' is-configured' : ''}`}
           aria-label={triggerLabel}
           aria-haspopup="menu"
           aria-expanded={open}

@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest'
  *    must be defined in a stylesheet.
  */
 const SRC_DIR = fileURLToPath(new URL('..', import.meta.url))
-const VENDORED_DIRS = ['components/liquid-glass/', 'components/islandcn/', 'lib/island/']
+const VENDORED_DIRS = ['components/islandcn/', 'lib/island/']
 
 function walkFiles(dir: string, exts: string[]): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

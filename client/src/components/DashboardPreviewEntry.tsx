@@ -1,25 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Menu,
-  MenuCheckboxItem,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuItemIndicator,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from '@ui-sdk/react/menu'
-import {
   AlertTriangle,
   AndroidNavBack,
   AndroidNavHome,
   AndroidNavRecents,
   Camera,
-  Check,
   ChevronsUpDown,
   ClipboardPaste,
   Download,
@@ -41,6 +27,16 @@ import {
   GlassDialogContent,
   GlassDialogFooter,
   GlassDialogTitle,
+  GlassMenu,
+  GlassMenuCheckboxItem,
+  GlassMenuContent,
+  GlassMenuGroup,
+  GlassMenuItem,
+  GlassMenuLabel,
+  GlassMenuRadioGroup,
+  GlassMenuRadioItem,
+  GlassMenuSeparator,
+  GlassMenuTrigger,
 } from '@/components/glass'
 import { SpringPresence, useMediaQuery } from '@/components/motion'
 import { captureVideoFrame, waitForVideoFirstFrame } from '../contexts/previewSession'
@@ -91,7 +87,6 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
   const [clipboardText, setClipboardText] = useState('')
   const [clipboardBusy, setClipboardBusy] = useState(false)
   const [clipboardNotice, setClipboardNotice] = useState<{ text: string; isError?: boolean } | null>(null)
-  const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null)
 
   const syncImmersiveAspect = useCallback((el: HTMLVideoElement | null) => {
     if (el && el.videoWidth > 0 && el.videoHeight > 0) setImmersiveAspect(el.videoWidth / el.videoHeight)
@@ -392,32 +387,32 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                   </div>
                 </div>
 
-                <div ref={setMenuContainer} className="dashboard-preview-header-actions relative flex shrink-0 items-center gap-1.5">
-                  <Menu container={menuContainer}>
-                    <MenuTrigger
+                <div className="dashboard-preview-header-actions relative flex shrink-0 items-center gap-1.5">
+                  <GlassMenu>
+                    <GlassMenuTrigger
+                      interactive="chrome"
                       aria-label={`画质预设：${qualityLabel}`}
                       title="画质预设与辅助工具"
                       className="dashboard-preview-quality-pill"
                     >
                       <span>{qualityLabel}</span>
                       <ChevronsUpDown size={10} strokeWidth={2.2} aria-hidden="true" />
-                    </MenuTrigger>
-                    <MenuContent
+                    </GlassMenuTrigger>
+                    <GlassMenuContent
                       align="end"
                       side="bottom"
                       sideOffset={8}
                       aria-label="预览选项"
-                      className="la-pluma-plain-menu-content dashboard-preview-menu-content min-w-52 rounded-3xl p-1.5 text-[14px] text-[var(--app-text)] outline-none"
+                      className="la-pluma-plain-menu-content dashboard-preview-menu-content min-w-52 p-1.5 text-[14px]"
                     >
-                      <MenuGroup className="flex flex-col">
-                        <MenuGroupLabel className="dashboard-preview-menu-label">画质预设</MenuGroupLabel>
-                        <MenuRadioGroup
+                      <GlassMenuGroup>
+                        <GlassMenuLabel className="dashboard-preview-menu-label">画质预设</GlassMenuLabel>
+                        <GlassMenuRadioGroup
                           value={quality === 'custom' ? '' : quality}
                           onValueChange={val => handleQualitySelect(val as Exclude<PreviewQuality, 'custom'>)}
-                          className="flex flex-col"
                         >
                           {QUALITY_MENU_ITEMS.map(item => (
-                            <MenuRadioItem
+                            <GlassMenuRadioItem
                               key={item.key}
                               value={item.key}
                               className="dashboard-preview-menu-item"
@@ -426,40 +421,34 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                                 <span>{item.label}</span>
                                 <span className="dashboard-preview-menu-item-sub">{item.subtitle}</span>
                               </span>
-                              <MenuItemIndicator className="dashboard-preview-menu-check">
-                                <Check size={14} strokeWidth={2.3} aria-hidden="true" />
-                              </MenuItemIndicator>
-                            </MenuRadioItem>
+                            </GlassMenuRadioItem>
                           ))}
-                        </MenuRadioGroup>
-                      </MenuGroup>
+                        </GlassMenuRadioGroup>
+                      </GlassMenuGroup>
 
-                      <MenuSeparator className="dashboard-preview-menu-sep" />
+                      <GlassMenuSeparator className="dashboard-preview-menu-sep" />
 
-                      <MenuGroup className="flex flex-col">
-                        <MenuGroupLabel className="dashboard-preview-menu-label">预览偏好</MenuGroupLabel>
-                        <MenuCheckboxItem
+                      <GlassMenuGroup>
+                        <GlassMenuLabel className="dashboard-preview-menu-label">预览偏好</GlassMenuLabel>
+                        <GlassMenuCheckboxItem
                           value="auto-start"
                           checked={autoStart}
                           onCheckedChange={checked => setAutoStart(Boolean(checked))}
                           className="dashboard-preview-menu-item"
                         >
                           <span>打开时自动恢复预览</span>
-                          <MenuItemIndicator className="dashboard-preview-menu-check">
-                            <Check size={14} strokeWidth={2.3} aria-hidden="true" />
-                          </MenuItemIndicator>
-                        </MenuCheckboxItem>
-                      </MenuGroup>
+                        </GlassMenuCheckboxItem>
+                      </GlassMenuGroup>
 
-                      <MenuSeparator className="dashboard-preview-menu-sep" />
+                      <GlassMenuSeparator className="dashboard-preview-menu-sep" />
 
-                      <MenuGroup className="flex flex-col">
-                        <MenuGroupLabel className="dashboard-preview-menu-label">辅助工具</MenuGroupLabel>
-                        <MenuItem onSelect={triggerSnapshotMode} className="dashboard-preview-menu-item">
+                      <GlassMenuGroup>
+                        <GlassMenuLabel className="dashboard-preview-menu-label">辅助工具</GlassMenuLabel>
+                        <GlassMenuItem onSelect={triggerSnapshotMode} className="dashboard-preview-menu-item">
                           <Camera size={15} strokeWidth={1.8} aria-hidden="true" />
                           <span>刷新单帧快照</span>
-                        </MenuItem>
-                        <MenuItem
+                        </GlassMenuItem>
+                        <GlassMenuItem
                           onSelect={() => {
                             setClipboardNotice(null)
                             setClipboardOpen(true)
@@ -468,16 +457,16 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                         >
                           <ClipboardPaste size={15} strokeWidth={1.8} aria-hidden="true" />
                           <span>模拟器剪贴板</span>
-                        </MenuItem>
+                        </GlassMenuItem>
                         {mode === 'live' && (
-                          <MenuItem onSelect={reconnectPreview} className="dashboard-preview-menu-item">
+                          <GlassMenuItem onSelect={reconnectPreview} className="dashboard-preview-menu-item">
                             <RotateCw size={15} strokeWidth={1.8} aria-hidden="true" />
                             <span>重新连接画面</span>
-                          </MenuItem>
+                          </GlassMenuItem>
                         )}
-                      </MenuGroup>
-                    </MenuContent>
-                  </Menu>
+                      </GlassMenuGroup>
+                    </GlassMenuContent>
+                  </GlassMenu>
 
                   {mode !== 'off' && (
                     <button

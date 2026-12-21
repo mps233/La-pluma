@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 const CLIENT_DIR = fileURLToPath(new URL('../..', import.meta.url))
 const SRC_DIR = fileURLToPath(new URL('..', import.meta.url))
-const VENDORED_DIRS = ['components/liquid-glass/', 'components/islandcn/', 'components/dot-matrix/', 'lib/island/']
+const VENDORED_DIRS = ['components/islandcn/', 'components/dot-matrix/', 'lib/island/']
 
 function walkFiles(dir: string, exts: string[]): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -258,16 +258,13 @@ describe('design and architecture guard boundaries', () => {
     expect(bgViolations).toEqual([])
   })
 
-  it('keeps CSS cascade layer order aligned across index.html, main.tsx, and glisse-layer.ts', () => {
-    const expected = '@layer properties, theme, base, glisse, components, utilities;'
+  it('keeps CSS cascade layer order aligned across index.html and main.tsx', () => {
+    const expected = '@layer properties, theme, base, components, utilities;'
     const indexHtml = readFileSync(join(CLIENT_DIR, 'index.html'), 'utf8')
     const mainTsx = readFileSync(join(SRC_DIR, 'main.tsx'), 'utf8')
-    const glisseLayer = readFileSync(join(SRC_DIR, 'styles/glisse-layer.ts'), 'utf8')
 
     expect(indexHtml).toContain(`<style>${expected}</style>`)
     expect(mainTsx).toContain(`'${expected}'`)
-    expect(glisseLayer).toContain("style.id = 'glisse-styles'")
-    expect(glisseLayer).toContain('@layer glisse')
   })
 
   it('keeps boot/PWA theme canvas colors aligned across index.html, index.css, and vite.config.ts', () => {

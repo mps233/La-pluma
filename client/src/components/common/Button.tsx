@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { GlassButton } from '@/components/glass'
+import { GlassButton, type GlassMaterial } from '@/components/glass'
 import ActivityIndicator from './ActivityIndicator'
 import Tooltip from './Tooltip'
 
@@ -18,14 +18,27 @@ interface IconButtonProps extends BaseBtnProps {
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void
 }
 
-const SURFACE = 'bg-[var(--app-surface-solid)] text-[var(--app-text)]'
+const SURFACE = 'text-[var(--app-text)]'
 const GLASS_VARIANT_CLASS: Record<NonNullable<ButtonProps['variant']>, string> = {
-  primary: 'bg-[var(--app-accent-action)] text-white',
+  primary: 'text-[var(--app-on-accent)]',
   secondary: SURFACE,
-  danger: 'bg-[var(--app-danger-action)] text-white',
-  success: 'bg-[var(--app-success-action)] text-white',
+  danger: 'text-[var(--app-on-accent)]',
+  success: 'text-[var(--app-on-accent)]',
   ghost: SURFACE,
   outline: SURFACE,
+}
+const GLASS_VARIANT_MATERIAL: Record<NonNullable<ButtonProps['variant']>, GlassMaterial> = {
+  primary: 'prominent',
+  secondary: 'regular',
+  danger: 'prominent',
+  success: 'prominent',
+  ghost: 'clear',
+  outline: 'regular',
+}
+const GLASS_VARIANT_TINT: Partial<Record<NonNullable<ButtonProps['variant']>, string>> = {
+  primary: 'var(--app-glass-prominent-bg)',
+  danger: 'var(--app-danger-action)',
+  success: 'var(--app-success-action)',
 }
 
 const prefersReducedMotion = () =>
@@ -120,7 +133,7 @@ export default function Button({
       onClick={isDisabled ? undefined : (e: React.MouseEvent<HTMLElement>) => onClick?.(e as unknown as React.MouseEvent<HTMLButtonElement>)}
       aria-disabled={isDisabled || undefined} aria-busy={loading || undefined} data-status-key={statusKey ?? undefined}
       icon={loading ? undefined : icon} iconPosition="start"
-      material="tinted" size={size}
+      material={GLASS_VARIANT_MATERIAL[variant]} tint={GLASS_VARIANT_TINT[variant]} size={size}
       className={`app-glass-button app-glass-button-${size} relative ${GLASS_VARIANT_CLASS[variant]} ${fullWidth ? 'w-full' : ''} ${loading ? 'is-loading' : ''} ${className}`.trim()}
     >
       {loading ? (
@@ -150,7 +163,8 @@ export function IconButton({
   const button = (
     <GlassButton
       {...props} type="button" disabled={disabled} title={tooltip ? undefined : title}
-      aria-label={props['aria-label'] ?? title} icon={icon} material="tinted" size={size}
+      aria-label={props['aria-label'] ?? title} icon={icon}
+      material={GLASS_VARIANT_MATERIAL[variant]} tint={GLASS_VARIANT_TINT[variant]} size={size}
       onClick={onClick ? (e: React.MouseEvent<HTMLElement>) => onClick(e as unknown as React.MouseEvent<HTMLButtonElement>) : undefined}
       className={`app-glass-icon-button app-glass-icon-button-${size} !p-0 ${GLASS_VARIANT_CLASS[variant]} ${className}`.trim()}
     />

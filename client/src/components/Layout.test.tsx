@@ -674,7 +674,7 @@ describe('top-level application navigation', () => {
       const page = container.querySelector<HTMLElement>('.la-pluma-page')!
       expect(page.getAttribute('data-shell-mode')).toBe('desktop')
       expect(page.getAttribute('data-shell-transitioning')).toBeNull()
-      // Desktop does not mount the mobile dock's liquid-glass canvases/observers.
+      // Desktop does not mount the mobile dock's floating glass tabbar/observers.
       expect(container.querySelector('.la-pluma-tabbar')).toBeNull()
 
       setViewport(820)
@@ -703,5 +703,28 @@ describe('top-level application navigation', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('does not fold the mobile dock when restoring saved scroll on returning to dashboard', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+
+    const host = getScrollHost()
+    Object.defineProperty(host, 'clientHeight', { configurable: true, value: 800 })
+    Object.defineProperty(host, 'scrollHeight', { configurable: true, value: 2400 })
+    const tabbar = container.querySelector<HTMLElement>('.la-pluma-tabbar')!
+
+    // User scrolls down on dashboard, then switches to another dock tab near top.
+    host.scrollTop = 260
+    await user.click(container.querySelector<HTMLButtonElement>('.la-pluma-tabbar-nav [role="radio"][aria-label="自动化"]')!)
+    expect(host.scrollTop).toBe(0)
+    host.dispatchEvent(new Event('scroll'))
+    expect(tabbar.getAttribute('data-folded')).toBeNull()
+
+    // Returning to dashboard restores scrollTop=260 programmatically; the dock must stay expanded.
+    await user.click(container.querySelector<HTMLButtonElement>('.la-pluma-tabbar-nav [role="radio"][aria-label="控制台"]')!)
+    expect(host.scrollTop).toBe(260)
+    host.dispatchEvent(new Event('scroll'))
+    expect(tabbar.getAttribute('data-folded')).toBeNull()
   })
 })

@@ -6,10 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  // The Liquid Glass registry is installed byte-for-byte and must not be edited;
-  // its hooks/refresh rules are the kit's own, so keep it out of app lint.
-  // Vendored component kits keep their upstream file layout and export surface.
-  globalIgnores(['dist', 'coverage', 'src/components/liquid-glass', 'src/components/dot-matrix']),
+  globalIgnores(['dist', 'coverage']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -47,100 +44,15 @@ export default defineConfig([
     },
   },
   {
-    // Enforce single integration points for vendored kits and Zustand state.
-    // Note: in ESLint flat config, later matching blocks replace `no-restricted-imports`
-    // rather than merging, so all active import boundaries live together here and
-    // narrow overrides below re-declare the remaining boundaries.
+    // Enforce the Zustand state barrel boundary outside src/state/.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: [
-      'src/components/liquid-glass/**',
-      'src/components/glass/**',
-      'src/styles/glisse-layer.ts',
-      'src/state/**',
-    ],
+    ignores: ['src/state/**'],
     rules: {
       'no-restricted-imports': ['error', {
-        paths: [
-          {
-            name: 'glisse/styles.css',
-            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
-          },
-          {
-            name: '@zakisheriff/liquid-glass',
-            message: 'Use the vendored Liquid Glass kit via @/components/glass.',
-          },
-        ],
         patterns: [
-          {
-            group: ['glisse/styles.css*'],
-            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
-          },
           {
             group: ['@/state/*', '../state/*', './state/*'],
             message: 'Import Zustand stores from the @/state barrel instead of deep-importing store files.',
-          },
-          {
-            group: ['@/components/liquid-glass', '@/components/liquid-glass/*'],
-            message: 'Import glass primitives from @/components/glass.',
-          },
-        ],
-      }],
-    },
-  },
-  {
-    // Adapter modules may import from liquid-glass, while keeping the
-    // glisse-layer and state-barrel boundaries.
-    files: [
-      'src/components/glass/**/*.{ts,tsx}',
-    ],
-    rules: {
-      'no-restricted-imports': ['error', {
-        paths: [
-          {
-            name: 'glisse/styles.css',
-            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
-          },
-          {
-            name: '@zakisheriff/liquid-glass',
-            message: 'Use the vendored Liquid Glass kit via @/components/glass.',
-          },
-        ],
-        patterns: [
-          {
-            group: ['glisse/styles.css*'],
-            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
-          },
-          {
-            group: ['@/state/*', '../state/*', './state/*'],
-            message: 'Import Zustand stores from the @/state barrel instead of deep-importing store files.',
-          },
-        ],
-      }],
-    },
-  },
-  {
-    // Store modules may import sibling store files, but not vendored CSS/kits.
-    files: ['src/state/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': ['error', {
-        paths: [
-          {
-            name: 'glisse/styles.css',
-            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
-          },
-          {
-            name: '@zakisheriff/liquid-glass',
-            message: 'Use the vendored Liquid Glass kit via @/components/glass.',
-          },
-        ],
-        patterns: [
-          {
-            group: ['glisse/styles.css*'],
-            message: 'Glisse styles are injected once through src/styles/glisse-layer.ts.',
-          },
-          {
-            group: ['@/components/liquid-glass', '@/components/liquid-glass/*'],
-            message: 'Import glass primitives from @/components/glass.',
           },
         ],
       }],

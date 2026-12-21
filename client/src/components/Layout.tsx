@@ -1,9 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motion'
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from 'glisse'
+import {
+  GlassMenu,
+  GlassNav,
+  GlassSearch,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  useSidebar,
+} from '@/components/glass'
 import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, PanelLeftClose, PanelLeftOpen, Search, Settings2, Swords, Wrench } from '@/icons'
-import { GlassSearch } from '@/components/glass'
-import { GlassMenu, GlassNav } from './LayoutGlassChrome'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import ThemeToggle from './ThemeToggle'
 import UserAccountMenu from './UserAccountMenu'
@@ -122,7 +137,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const navSource = useRef<'initial' | 'store' | 'link' | 'popstate'>('initial')
   const restoreFrame = useRef<number | null>(null)
   const scrollRestoreCleanupRef = useRef<(() => void) | null>(null)
-  const { folded: tabBarFolded, open: openTabBar, barRef: tabBarRef } = useTabBarFold()
+  const { folded: tabBarFolded, open: openTabBar, syncScroll: syncTabBarScroll, barRef: tabBarRef } = useTabBarFold()
   const isDesktop = useMediaMatch(DESKTOP_SHELL_QUERY)
   const isWideNavbar = useMediaMatch(WIDE_NAVBAR_QUERY)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => matchesMedia(COMPACT_RAIL_QUERY))
@@ -136,22 +151,24 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     const desktopMq = window.matchMedia(DESKTOP_SHELL_QUERY)
     const compactRailMq = window.matchMedia(COMPACT_RAIL_QUERY)
     const sync = () => {
-      if (!desktopMq.matches) {
-        autoCollapsedRef.current = false
-        setSidebarCollapsed(false)
-      } else if (compactRailMq.matches) {
-        setSidebarCollapsed(prev => {
-          if (!prev) {
-            autoCollapsedRef.current = true
-            document.documentElement.dataset.shellCollapsing = 'true'
-          }
-          return true
-        })
-      } else if (autoCollapsedRef.current) {
-        autoCollapsedRef.current = false
-        document.documentElement.dataset.shellCollapsing = 'true'
-        setSidebarCollapsed(false)
-      }
+      flushSync(() => {
+        if (!desktopMq.matches) {
+          autoCollapsedRef.current = false
+          setSidebarCollapsed(false)
+        } else if (compactRailMq.matches) {
+          setSidebarCollapsed(prev => {
+            if (!prev) {
+              autoCollapsedRef.current = true
+              document.documentElement.dataset.shellCollapsing = 'true'
+            }
+            return true
+          })
+        } else if (autoCollapsedRef.current) {
+          autoCollapsedRef.current = false
+          document.documentElement.dataset.shellCollapsing = 'true'
+          setSidebarCollapsed(false)
+        }
+      })
     }
     const cleanDesktop = bindMediaQuery(desktopMq, sync)
     const cleanRail = bindMediaQuery(compactRailMq, sync)
@@ -273,7 +290,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     scrollRestoreCleanupRef.current?.()
     const top = scrollPositions.current.get(tab) ?? 0
     let observer: ResizeObserver | null = null, maxTimer: number | null = null, cancelled = false
-    const apply = () => { if (!cancelled) setScrollTop(top) }
+    const apply = () => { if (!cancelled) { setScrollTop(top); syncTabBarScroll() } }
     const schedule = () => {
       if (restoreFrame.current !== null) window.cancelAnimationFrame(restoreFrame.current)
       restoreFrame.current = window.requestAnimationFrame(() => { restoreFrame.current = null; apply() })
@@ -301,7 +318,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     window.addEventListener('pointerdown', cleanup, { passive: true })
     window.addEventListener('keydown', onKey)
     maxTimer = window.setTimeout(cleanup, 10_000)
-  }, [])
+  }, [syncTabBarScroll])
 
   useEffect(() => {
     const prevRestoration = window.history.scrollRestoration
@@ -476,7 +493,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
           </div>
         </header>
 
-        <SidebarProvider className="la-pluma-page-body la-pluma-sidebar-provider" open={!sidebarCollapsed} onOpenChange={open => { autoCollapsedRef.current = false; setSidebarCollapsed(!open) }} shortcut={false} breakpoint={0} data-glisse-refraction="off">
+        <SidebarProvider className="la-pluma-page-body la-pluma-sidebar-provider" open={!sidebarCollapsed} onOpenChange={open => { autoCollapsedRef.current = false; setSidebarCollapsed(!open) }} shortcut={false} breakpoint={0}>
           <Sidebar ref={sidebarPanelRef} id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能" collapsible="icon" value={activeTab} onValueChange={v => { if (isAppTab(v)) navigateToTab(v) }}>
             <SidebarHeader className="la-pluma-sidebar-header">
               <div className="la-pluma-sidebar-search-slot">
@@ -628,8 +645,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                   />
                 </div>
                 <GlassMenu
-                  items={overflowTabs.map(t => ({ label: t.name, icon: <TabIcon tab={t} size="!h-[1.2rem] !w-[1.2rem]" />, checked: t.id === activeTab, onSelect: () => navigateToTab(t.id) }))}
-                  icon={<Ellipsis strokeWidth={2.1} aria-hidden="true" />} aria-label="更多工作区" align="end" plainTrigger
+                  items={overflowTabs.map(t => ({ label: t.name, icon: <TabIcon tab={t} size="!h-[1.45rem] !w-[1.45rem]" />, checked: t.id === activeTab, onSelect: () => navigateToTab(t.id) }))}
+                  icon={<Ellipsis strokeWidth={2.1} aria-hidden="true" />} aria-label="更多工作区" align="end" side="top" interactive="chrome" plainTrigger
                   className={`la-pluma-tabbar-more-anchor${overflowTabs.some(t => t.id === activeTab) ? ' is-active' : ''}`}
                 />
               </div>

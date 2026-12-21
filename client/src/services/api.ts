@@ -133,6 +133,26 @@ export const getItemIconUrl = (iconId: string | number): string => {
   return version > 0 ? `${path}?v=${version}` : path
 }
 
+export const getActivityBannerUrl = (code?: string | null, name?: string | null): string | null => {
+  const cleanCode = code?.trim() || ''
+  const cleanName = name?.trim() || ''
+  if (!cleanCode && !cleanName) return null
+  const sp = new URLSearchParams()
+  if (cleanCode) sp.set('code', cleanCode)
+  if (cleanName) sp.set('name', cleanName)
+  return `${API_BASE_URL}/maa-assets/activity-banner?${sp.toString()}`
+}
+
+export const getActivityLogoUrl = (code?: string | null, name?: string | null): string | null => {
+  const cleanCode = code?.trim() || ''
+  const cleanName = name?.trim() || ''
+  if (!cleanCode && !cleanName) return null
+  const sp = new URLSearchParams()
+  if (cleanCode) sp.set('code', cleanCode)
+  if (cleanName) sp.set('name', cleanName)
+  return `${API_BASE_URL}/maa-assets/activity-logo?${sp.toString()}`
+}
+
 let runtimeCsrfToken = ''
 
 export const setCsrfToken = (token: string | null | undefined) => {

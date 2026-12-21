@@ -1,0 +1,740 @@
+/* ==========================================================================
+   La Pluma First-Party Liquid Glass Overlays, Navigation & Sidebar Styles
+   Strictly tokenized: zero raw colors, raw radii, raw transitions, or bare :hover.
+   ========================================================================== */
+
+@layer components {
+  /* ------------------------------------------------------------------------
+     Floating Bottom Navigation (GlassNav)
+     ------------------------------------------------------------------------ */
+  .lg-nav-track {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--app-radius-pill);
+    overflow: visible;
+    touch-action: pan-y;
+    user-select: none;
+  }
+
+  .lg-nav-track > .lg-droplet {
+    z-index: 0;
+  }
+
+  .lg-nav-track > .lg-droplet[data-droplet-lifted='true'] {
+    z-index: 4;
+  }
+
+  .lg-nav-item {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 1 1 0%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lg-nav-item:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .lg-nav-mirror-track {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    height: 100%;
+    padding: var(--lg-nav-pad, 0px);
+    gap: var(--lg-nav-gap, 0px);
+    box-sizing: border-box;
+  }
+
+  .lg-nav-mirror-item {
+    display: flex;
+    flex: 1 1 0%;
+    align-self: stretch;
+    min-width: 0;
+    overflow: hidden;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--app-glass-prominent-bg);
+    font-size: var(--la-pluma-tabbar-label-size, 11px);
+    font-weight: 600;
+    line-height: var(--la-pluma-tabbar-label-line, 1);
+    letter-spacing: 0.01em;
+  }
+
+  .lg-nav-mirror-item svg {
+    width: var(--la-pluma-tabbar-icon-size, 20px);
+    height: var(--la-pluma-tabbar-icon-size, 20px);
+  }
+
+  /* ------------------------------------------------------------------------
+     Asymmetric Morphing Menus & Selects (GlassMenu / GlassSelect)
+     ------------------------------------------------------------------------ */
+  .lg-menu-panel,
+  .lg-select-panel {
+    z-index: var(--app-z-popover);
+    max-height: var(--available-height, calc(100dvh - 1rem));
+    max-width: var(--available-width, calc(100vw - 1rem));
+    border-radius: var(--lg-morph-radius, var(--app-glass-radius-menu));
+    color: var(--app-text);
+    outline: none;
+  }
+
+  .lg-menu-panel-inline {
+    position: absolute;
+  }
+
+  .lg-menu-panel-inline[data-placement='bottom'] {
+    top: calc(100% + var(--lg-overlay-offset, 0.5rem));
+  }
+
+  .lg-menu-panel-inline[data-placement='top'] {
+    bottom: calc(100% + var(--lg-overlay-offset, 0.5rem));
+  }
+
+  .lg-menu-panel-inline[data-align='start'] {
+    left: 0;
+  }
+
+  .lg-menu-panel-inline[data-align='end'] {
+    right: 0;
+  }
+
+  .lg-menu-panel-inline[data-align='center'] {
+    left: 50%;
+    translate: -50% 0;
+  }
+
+  .lg-menu-panel-portal,
+  .lg-select-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+  }
+
+  .lg-menu-scroll,
+  .lg-select-scroll {
+    max-height: min(22rem, var(--available-height, 60dvh));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .lg-menu-scroll::-webkit-scrollbar,
+  .lg-select-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lg-menu-row,
+  .lg-select-option {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-height: 2.625rem;
+    align-items: center;
+    gap: 0.875rem;
+    padding: 0.375rem 1.125rem;
+    border: 0;
+    border-radius: var(--app-radius-md);
+    background: transparent;
+    color: var(--app-text);
+    font-size: 1.0625rem;
+    font-weight: 450;
+    line-height: 1.25;
+    letter-spacing: -0.005em;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+    transition:
+      background-color var(--app-duration-fast) var(--app-ease-standard),
+      color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-menu-row[data-destructive='true'] {
+    color: var(--app-danger-text);
+  }
+
+  .lg-menu-row:disabled,
+  .lg-menu-row[aria-disabled='true'],
+  .lg-select-option:disabled,
+  .lg-select-option[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .lg-menu-row[data-highlighted='true'],
+  .lg-select-option[data-highlighted='true'],
+  .lg-menu-row:focus-visible,
+  .lg-select-option:focus-visible {
+    background-color: color-mix(in srgb, var(--app-text) 9%, transparent);
+  }
+
+  @media (hover: hover) {
+    .lg-menu-row:not(:disabled):not([aria-disabled='true']):hover,
+    .lg-select-option:not(:disabled):not([aria-disabled='true']):hover {
+      background-color: color-mix(in srgb, var(--app-text) 8%, transparent);
+    }
+  }
+
+  .lg-select-option[aria-selected='true'] {
+    font-weight: 600;
+    color: var(--app-accent-strong);
+  }
+
+  .lg-menu-separator {
+    height: 1px;
+    margin: 0.25rem 0.75rem;
+    background: var(--app-border);
+  }
+
+  .lg-menu-label {
+    padding: 0.375rem 0.875rem 0.2rem;
+    color: var(--app-text-soft);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    user-select: none;
+  }
+
+  .lg-select-trigger {
+    display: flex;
+    height: 3rem;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 1rem 0 1.25rem;
+    border: 0;
+    border-radius: var(--app-radius-pill);
+    color: var(--app-text);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+  }
+
+  .lg-select-trigger:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .lg-select-trigger:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* ------------------------------------------------------------------------
+     Search Field & Anchored Results (GlassSearch)
+     ------------------------------------------------------------------------ */
+  .lg-search-root {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .lg-search-bar {
+    --lg-shadow: none;
+    display: flex;
+    height: 2.75rem;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.875rem;
+    border-radius: var(--app-radius-pill);
+    background: var(--app-glass-input-bg);
+    color: var(--app-text);
+    cursor: text;
+  }
+
+  .lg-search-input {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    outline: none;
+  }
+
+  .lg-search-input::placeholder {
+    color: var(--app-text-soft);
+  }
+
+  .lg-search-results {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    left: 0;
+    z-index: var(--app-z-popover);
+    padding: 0.375rem;
+    border-radius: var(--lg-morph-radius, var(--app-glass-radius-menu));
+    color: var(--app-text);
+  }
+
+  .lg-search-list {
+    max-height: min(20rem, 60dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .lg-search-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lg-search-item {
+    display: flex;
+    width: 100%;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.375rem 0.625rem;
+    border: 0;
+    border-radius: var(--app-radius-md);
+    background: transparent;
+    color: var(--app-text);
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+    transition: background-color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-search-item[data-highlighted='true'],
+  .lg-search-item:focus-visible {
+    background-color: color-mix(in srgb, var(--app-text) 9%, transparent);
+  }
+
+  @media (hover: hover) {
+    .lg-search-item:not([aria-disabled='true']):hover {
+      background-color: color-mix(in srgb, var(--app-text) 8%, transparent);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Dialog & AlertDialog (GlassDialog)
+     ------------------------------------------------------------------------ */
+  .lg-dialog-root {
+    position: fixed;
+    inset: 0;
+    z-index: var(--app-z-modal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+
+  .lg-dialog-root[data-inline='true'] {
+    position: absolute;
+  }
+
+  .lg-dialog-backdrop {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--la-black) var(--lg-dialog-dim, 30%), transparent);
+    transition: opacity var(--app-duration-base) var(--app-ease-standard);
+  }
+
+  .lg-dialog-backdrop[data-phase='closing'] {
+    opacity: 0;
+  }
+
+  .lg-dialog-panel {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    max-height: calc(100dvh - 2rem);
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.4375rem 1.375rem 0.875rem;
+    border-radius: var(--app-glass-radius-sheet);
+    corner-shape: superellipse(1.37);
+    color: var(--app-text);
+    font-size: 0.9375rem;
+    outline: none;
+  }
+
+  .lg-dialog-action {
+    display: inline-flex;
+    height: 3rem;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 0;
+    border-radius: var(--app-radius-pill);
+    padding: 0 1.25rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    outline: none;
+    user-select: none;
+    transition:
+      background-color var(--app-duration-fast) var(--app-ease-standard),
+      transform var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-dialog-action:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .lg-dialog-action:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .lg-dialog-action:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .lg-dialog-action[data-variant='quiet'] {
+    background: color-mix(in srgb, var(--app-text) 9%, transparent);
+    color: var(--app-text);
+  }
+
+  .lg-dialog-action[data-variant='solid'] {
+    background: var(--app-accent-action);
+    color: var(--la-white);
+  }
+
+  .lg-dialog-action[data-variant='destructive'] {
+    background: color-mix(in srgb, var(--app-text) 9%, transparent);
+    color: var(--app-danger-text);
+  }
+
+  @media (hover: hover) {
+    .lg-dialog-action[data-variant='quiet']:not(:disabled):hover,
+    .lg-dialog-action[data-variant='destructive']:not(:disabled):hover {
+      background: color-mix(in srgb, var(--app-text) 14%, transparent);
+    }
+
+    .lg-dialog-action[data-variant='solid']:not(:disabled):hover {
+      filter: brightness(1.06);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Tactile Date / Time Drum Wheel (GlassDateReel)
+     ------------------------------------------------------------------------ */
+  .lg-reel-root {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    user-select: none;
+  }
+
+  .lg-reel-band {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 1;
+    border-radius: var(--app-radius-md);
+    pointer-events: none;
+  }
+
+  .lg-reel-column {
+    position: relative;
+    padding: 0 0.5rem;
+    font-size: 1.125rem;
+    font-variant-numeric: tabular-nums;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .lg-reel-column[data-dragging='true'] {
+    cursor: grabbing;
+  }
+
+  .lg-reel-column[data-disabled='true'] {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .lg-reel-input {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 3;
+    width: 100%;
+    border: 0;
+    border-radius: var(--app-radius-sm);
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    text-align: center;
+    outline: none;
+    cursor: inherit;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .lg-reel-input:focus-visible:not([data-pressed='true']) {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* ------------------------------------------------------------------------
+     First-Party Liquid Glass Sidebar (GlassSidebar)
+     Preserves .lg-sidebar > .lg-sidebar-panel and shell-motion.css hooks
+     ------------------------------------------------------------------------ */
+  .lg-sidebar-wrapper {
+    --lg-sidebar-inset: 0.5rem;
+    --lg-sidebar-width: 15rem;
+    --lg-sidebar-width-icon: 3.125rem;
+    --lg-sidebar-radius: var(--app-radius-lg);
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 100svh;
+  }
+
+  .lg-sidebar-inset {
+    position: relative;
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .lg-sidebar {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 10;
+    display: flex;
+    flex: none;
+    justify-content: flex-start;
+    box-sizing: border-box;
+    width: calc(var(--lg-sidebar-width) + var(--lg-sidebar-inset) + 1.5rem);
+    margin: 0;
+    padding: var(--lg-sidebar-inset);
+    padding-inline-end: 1.5rem;
+    overflow: clip;
+    pointer-events: none;
+  }
+
+  .lg-sidebar[data-side='end'] {
+    inset-inline: auto 0;
+    justify-content: flex-end;
+    padding-inline: 1.5rem var(--lg-sidebar-inset);
+  }
+
+  .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] {
+    width: calc(var(--lg-sidebar-width-icon) + var(--lg-sidebar-inset) + 1.5rem);
+  }
+
+  .lg-sidebar[data-state='collapsed'][data-collapsible='offcanvas'] {
+    width: 0;
+    padding-inline: 0;
+  }
+
+  .lg-sidebar-panel {
+    position: sticky;
+    top: var(--lg-sidebar-inset);
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-self: flex-start;
+    box-sizing: border-box;
+    width: var(--lg-sidebar-width);
+    height: 100%;
+    max-height: calc(100svh - 2 * var(--lg-sidebar-inset));
+    border-radius: var(--lg-sidebar-radius);
+    color: var(--app-text);
+    font-size: 0.875rem;
+    line-height: 1.25;
+    outline: none;
+    pointer-events: auto;
+  }
+
+  .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] > .lg-sidebar-panel {
+    width: var(--lg-sidebar-width-icon);
+  }
+
+  .lg-sidebar[data-state='collapsed'][data-collapsible='offcanvas'] > .lg-sidebar-panel {
+    visibility: hidden;
+    translate: calc(-100% - var(--lg-sidebar-inset) - 1px) 0;
+  }
+
+  .lg-sidebar-header,
+  .lg-sidebar-footer {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.625rem;
+  }
+
+  .lg-sidebar-content {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    gap: 0.875rem;
+    min-height: 0;
+    padding: 0.625rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .lg-sidebar-content::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lg-sidebar-header + .lg-sidebar-content {
+    padding-top: 0;
+  }
+
+  .lg-sidebar-group {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .lg-sidebar-group-label {
+    display: flex;
+    flex: none;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .lg-sidebar-group-content {
+    min-width: 0;
+  }
+
+  .lg-sidebar-panel .lg-sidebar-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .lg-sidebar-panel .lg-sidebar-menu-item {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .lg-sidebar-menu-button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 2rem;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border: 0;
+    border-radius: var(--app-radius-sm);
+    overflow: hidden;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lg-sidebar-menu-button > svg,
+  .lg-sidebar-menu-button > img {
+    flex: none;
+  }
+
+  .lg-sidebar-menu-button > span:last-child {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lg-sidebar-menu-button[data-active='true'],
+  .lg-sidebar-menu-button[data-active=''] {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--la-white) 14%, var(--app-glass-prominent-bg)) 0%,
+      var(--app-glass-prominent-bg) 100%
+    );
+    box-shadow:
+      inset 0 1px 1px color-mix(in srgb, var(--la-white) 40%, transparent),
+      0 3px 10px -2px color-mix(in srgb, var(--app-glass-prominent-bg) 38%, transparent);
+    color: var(--la-white);
+  }
+
+  .lg-sidebar-rail {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 0.75rem;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: ew-resize;
+    pointer-events: auto;
+  }
+
+  .lg-sidebar-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+    color: var(--app-text-muted);
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .lg-sidebar-trigger:hover {
+      background: var(--app-surface-muted);
+      color: var(--app-text);
+    }
+  }
+
+  .lg-sidebar-trigger:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-dialog-backdrop,
+  .lg-dialog-action,
+  .lg-menu-row,
+  .lg-select-option,
+  .lg-search-item {
+    transition-duration: 0.01ms !important;
+  }
+}

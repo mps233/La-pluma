@@ -177,7 +177,7 @@ export default function AsciiFieldBackdrop({ color, colors, background, classNam
   if (typeof intensity === 'number') (style as CSSProperties & Record<string, string | number>)['--ascii-field-opacity'] = intensity
 
   return (
-    <div aria-hidden="true" data-glass-skip="" className={className ? `ascii-field ${className}` : 'ascii-field'} style={style}>
+    <div aria-hidden="true" className={className ? `ascii-field ${className}` : 'ascii-field'} style={style}>
       <canvas ref={canvasRef} className="ascii-field-canvas" />
     </div>
   )

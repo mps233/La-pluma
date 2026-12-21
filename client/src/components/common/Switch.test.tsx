@@ -36,7 +36,7 @@ describe('Switch', () => {
     const visual = wrapper?.querySelector<HTMLElement>('.app-switch-control')
     expect(visual?.classList.contains('lg-switch')).toBe(true)
     expect(visual?.querySelector('[role="switch"]')).not.toBeNull()
-    expect(visual?.querySelector('canvas[aria-hidden="true"]')).not.toBeNull()
+    expect(visual?.querySelector('[data-glass-thumb]')).not.toBeNull()
     expect(wrapper?.querySelector('.toggle-icon')).toBeNull()
 
     await user.click(externalLabel)
