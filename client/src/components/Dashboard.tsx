@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Bot, CheckCircle2, ChevronRight, Compass, FlaskConical, PackageOpen, Play, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
+import { Activity, Bot, CheckCircle2, ChevronRight, Compass, FlaskConical, Play, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
 import { getActivityBannerUrl, getActivityLogoUrl, getItemIconUrl, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
@@ -24,6 +24,7 @@ import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivityCompactBadge, formatActivityEndDate, formatActivitySubtitle, getActivityCardTone } from '../utils/activitySummary'
 import { keepNumberWithUnit } from '../utils/typography'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
+import { buildDashboardFeed, extractScheduleEvents, type DashboardFeedTarget } from '../utils/dashboardFeed'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
 import { computeLiveSanity } from '../utils/sklandSanity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
@@ -111,7 +112,7 @@ function SummaryDropTile({ item }: { item: DropSummaryItem }) {
   const [failed, setFailed] = useState(false)
   const showImage = Boolean(item.iconId) && !failed
   return (
-    <div className="dashboard-drop-item-tile" title={`${item.name}×${item.count}`} aria-label={`${item.name}×${item.count}`}>
+    <span className="dashboard-drop-item-tile" title={`${item.name}×${item.count}`} aria-label={`${item.name}×${item.count}`}>
       {showImage ? (
         <img
           src={getItemIconUrl(item.iconId!)}
@@ -127,7 +128,7 @@ function SummaryDropTile({ item }: { item: DropSummaryItem }) {
         <span className="dashboard-drop-item-fallback">{item.name.slice(0, 2)}</span>
       )}
       <span className="dashboard-drop-item-badge">×{item.count}</span>
-    </div>
+    </span>
   )
 }
 
@@ -144,7 +145,7 @@ function SummaryCard({ kind, icon, title, actionLabel, onAction, count, countLab
             <span className="dashboard-summary-icon" aria-hidden="true">{icon}</span>
             <div className="app-card-title min-w-0 text-base font-bold text-primary">{title}</div>
           </div>
-          <GlassButton onClick={onAction} icon={<ChevronRight className="h-4 w-4" />} material="tinted" size="sm" title={actionLabel} aria-label={actionLabel} className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]" style={{ width: 36, height: 36, padding: 0 }} />
+          <GlassButton onClick={onAction} icon={<ChevronRight className="h-4 w-4" />} material="tinted" size="sm" title={actionLabel} aria-label={actionLabel} className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]" />
         </div>
         <div className="dashboard-summary-body">
           <div className="dashboard-summary-statline">
@@ -176,7 +177,7 @@ function refreshDashboardData(force = false): Promise<void> {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return
       const [, actRes, schedRes, trainRes, dropRes, openRes] = await Promise.allSettled([
         probeBackendAvailability({ showChecking: useStatusStore.getState().backendStatus !== 'available' }),
-        maaApi.getActivity(), maaApi.getScheduleExecutionStatus(), getTrainingQueue(), getTodayDrops(), getOpenTodayStages(),
+        maaApi.getActivity(), maaApi.getScheduleExecutionStatus(undefined, true), getTrainingQueue(), getTodayDrops(), getOpenTodayStages(),
       ])
       if ([actRes, schedRes, trainRes, dropRes, openRes].every(r => r.status === 'fulfilled' && r.value.success)) {
         const activity = (actRes as PromiseFulfilledResult<Awaited<ReturnType<typeof maaApi.getActivity>>>).value.data
@@ -209,6 +210,7 @@ function refreshDashboardData(force = false): Promise<void> {
             const execTotal = typeof execution.totalSteps === 'number' && Number.isSafeInteger(execution.totalSteps) && execution.totalSteps > 0
               ? execution.totalSteps
               : undefined
+            const events = extractScheduleEvents(rawLastResult)
             return {
               isRunning: execution.isRunning === true || execution.running === true || execution.executing === true,
               currentTask: firstString(execution.taskName, execution.currentTask, isRecord(execution.task) ? execution.task.name : undefined),
@@ -217,6 +219,7 @@ function refreshDashboardData(force = false): Promise<void> {
               message: firstString(execution.message, execution.status),
               lastTask: firstString(execution.lastTaskName, execution.lastTask, execution.completedTask) || getExecutionLastTask(rawLastResult),
               lastResult: formatExecutionSummary(rawLastResult),
+              ...(events.length > 0 ? { events } : {}),
             }
           })(),
           trainingSummary: (() => {
@@ -237,12 +240,23 @@ function refreshDashboardData(force = false): Promise<void> {
           })(),
           dropSummary: {
             count: drops.length,
-            recent: [...drops].reverse().slice(0, 3).map(r => {
+            recent: [...drops].reverse().slice(0, 20).map(r => {
               const itemDetails = extractDropItems(r.drops) ?? extractDropItems(r.items)
+              const source = firstString(r.source)
+              const mode = firstString(r.mode)
+              const timestamp = firstString(r.timestamp)
+              const times = typeof r.times === 'number' && Number.isFinite(r.times) && r.times > 0 ? r.times : undefined
+              const sanity = typeof r.sanity === 'number' && Number.isFinite(r.sanity) && r.sanity > 0 ? r.sanity : undefined
+              const fallbackItems = source === 'copilot' ? '作业通关' : '刷图完成'
               return {
                 stage: firstString(r.stageName, r.stageCode, r.stage) || '未知关卡',
-                items: formatDropItems(itemDetails) ?? firstString(r.itemName) ?? '暂无材料明细',
+                items: formatDropItems(itemDetails) ?? firstString(r.itemName) ?? fallbackItems,
                 ...(itemDetails ? { itemDetails } : {}),
+                ...(timestamp ? { timestamp } : {}),
+                ...(source ? { source } : {}),
+                ...(mode ? { mode } : {}),
+                ...(times !== undefined ? { times } : {}),
+                ...(sanity !== undefined ? { sanity } : {}),
               }
             }),
           },
@@ -276,8 +290,22 @@ export default function Dashboard() {
     deviceStats: s.deviceStats, temperatureHistory: s.temperatureHistory,
   })))
   const masteryStatus = useMasteryStore(s => s.status)
+  const masteryOutcome = useMasteryStore(s => s.lastOutcome)
   const activeRun = useRunStore(s => s.run)
+  const lastRun = useRunStore(s => s.lastRun)
   const sklandStatus = useSklandStore(s => s.status)
+  const openFeedTarget = useCallback((target: DashboardFeedTarget) => {
+    if (target === 'drops') { openDropStatistics(); return }
+    setActiveTab(target)
+  }, [openDropStatistics, setActiveTab])
+  const feedEntries = useMemo(() => buildDashboardFeed({
+    drops: dropSummary.recent,
+    schedule: scheduleSummary,
+    activeRun,
+    lastRun,
+    masteryStatus,
+    masteryOutcome,
+  }), [activeRun, dropSummary.recent, lastRun, masteryOutcome, masteryStatus, scheduleSummary])
   const sklandPending = useSklandStore(s => s.pending)
   const syncSkland = useSklandStore(s => s.sync)
   const setSklandModalOpen = useSklandStore(s => s.setAccountModalOpen)
@@ -985,33 +1013,85 @@ export default function Dashboard() {
                 />
               )
             })()}
-            <SummaryCard
-              kind="is-drops" icon={<PackageOpen className="h-6 w-6" strokeWidth={1.8} />} title="今日掉落摘要"
-              actionLabel="打开掉落记录" onAction={openDropStatistics} count={dropSummary.count} countLabel="掉落记录"
-              stateTitle={dropSummary.count > 0 ? undefined : '暂无掉落'}
-              hasFooterList={dropSummary.count > 0}
-              layoutDependency={reflowKey}
-              footer={dropSummary.count > 0
-                ? (
-                  <div className="dashboard-drop-list">
-                    {dropSummary.recent.map((r, i) => (
-                      <div key={`${r.stage}-${i}`} className="dashboard-drop-row">
-                        <span className="dashboard-drop-stage">{r.stage}</span>
-                        {r.itemDetails && r.itemDetails.length > 0 ? (
-                          <div className="dashboard-drop-item-list">
-                            {r.itemDetails.map((item, j) => (
-                              <SummaryDropTile key={`${item.name}-${j}`} item={item} />
-                            ))}
-                          </div>
-                        ) : (
-                          <TruncatedText as="span" className="dashboard-drop-items" tooltip={r.items}>{r.items}</TruncatedText>
-                        )}
-                      </div>
-                    ))}
+            <SpringCard className="min-w-0 h-full" layoutDependency={reflowKey}>
+              <Card smoothCorners padding="none" className="dashboard-summary-card dashboard-activity-feed-card h-full is-drops">
+                <div className="dashboard-summary-header">
+                  <div className="dashboard-summary-heading">
+                    <span className="dashboard-summary-icon" aria-hidden="true"><Activity className="h-6 w-6" strokeWidth={1.8} /></span>
+                    <div className="app-card-title min-w-0 text-base font-bold text-primary">今日动态</div>
+                    {feedEntries.length > 0 && (
+                      <span className="dashboard-feed-count">{feedEntries.length} 条</span>
+                    )}
                   </div>
-                )
-                : <button type="button" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">查看掉落数据<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
-            />
+                  <GlassButton
+                    onClick={openDropStatistics}
+                    icon={<ChevronRight className="h-4 w-4" />}
+                    material="tinted"
+                    size="sm"
+                    title="打开掉落记录"
+                    aria-label="打开掉落记录"
+                    className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]"
+                  />
+                </div>
+                <div className="dashboard-summary-body">
+                  {feedEntries.length > 0 ? (
+                    <div className="dashboard-feed-scroll app-single-screen-scroll" role="log" aria-label="今日重要动态">
+                      {feedEntries.map(entry => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => openFeedTarget(entry.target)}
+                          className={`dashboard-feed-row${entry.live ? ' is-live' : ''}`}
+                        >
+                          <span className="dashboard-feed-time">
+                            {entry.live ? (
+                              <>
+                                <span className="dashboard-feed-live-dot" aria-hidden="true" />
+                                <span>实时</span>
+                              </>
+                            ) : entry.timeLabel ? (
+                              entry.timeLabel
+                            ) : (
+                              '今日'
+                            )}
+                          </span>
+                          <span className={`dashboard-feed-badge is-${entry.tone}`}>{entry.badge}</span>
+                          <span className="dashboard-feed-main">
+                            <span className="dashboard-feed-title">{entry.title}</span>
+                            {entry.modeBadge && <span className="dashboard-feed-mode">{entry.modeBadge}</span>}
+                            {entry.itemDetails && entry.itemDetails.length > 0 ? (
+                              <span className="dashboard-drop-item-list">
+                                {entry.itemDetails.map((item, j) => (
+                                  <SummaryDropTile key={`${item.name}-${j}`} item={item} />
+                                ))}
+                                {entry.meta && <span className="dashboard-feed-meta">{entry.meta}</span>}
+                              </span>
+                            ) : entry.detail ? (
+                              <TruncatedText as="span" className="dashboard-feed-detail" tooltip={entry.detail}>{entry.detail}</TruncatedText>
+                            ) : null}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="dashboard-summary-statline">
+                        <div className="dashboard-summary-stat-col">
+                          <div className="dashboard-summary-number">0</div>
+                          <div className="dashboard-summary-number-label">今日动态</div>
+                        </div>
+                        <div className="dashboard-summary-copy">
+                          <div className="text-sm font-semibold text-primary">暂无重要动态</div>
+                        </div>
+                      </div>
+                      <div className="dashboard-summary-footer is-action">
+                        <button type="button" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">查看掉落数据<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </Card>
+            </SpringCard>
           </div>
         </div>
       </div>

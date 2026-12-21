@@ -13,7 +13,7 @@ import DesktopSettings from './DesktopSettings'
 import AccountSecuritySettings from './AccountSecuritySettings'
 import { useSwipeModeTrack } from '../hooks/useSwipeModeTrack'
 import { markOnboardingSeen } from '../utils/onboarding'
-import type { MaaConnectionConfig, AutoUpdateConfig, ConfigSection, UpdateStatus } from '@/types/components'
+import type { MaaConnectionConfig, AutoUpdateConfig, ConfigSection, ResourceSourceConfig, UpdateStatus } from '@/types/components'
 
 const OnboardingDialog = lazy(() => import('./OnboardingDialog'))
 
@@ -46,10 +46,10 @@ interface SettingsFeedback { type: 'success' | 'error' | 'warning'; message: str
 const DEFAULT_CONNECTION: MaaConnectionConfig = {
   adb_path: '/opt/homebrew/bin/adb',
   address: '127.0.0.1:16384',
-  config: 'CompatMac',
   client_type: 'Official',
   preset: '',
   touch_mode: '',
+  gpu_ocr: '',
   auto_reconnect: true,
 }
 
@@ -57,11 +57,6 @@ const DEFAULT_AUTO_UPDATE: AutoUpdateConfig = { enabled: false, time: '04:00', u
 const CONFIG_SECTION_IDS = ['connection', 'updates', 'system'] as const
 type ConfigSectionId = typeof CONFIG_SECTION_IDS[number]
 
-const PLATFORM_OPTIONS = [
-  { value: 'CompatMac', label: 'CompatMac (macOS)' },
-  { value: 'CompatPOSIXShell', label: 'CompatPOSIXShell (Linux)' },
-  { value: 'General', label: 'General (Windows)' },
-]
 const CLIENT_TYPE_OPTIONS = [
   { value: 'Official', label: '官服' },
   { value: 'Bilibili', label: 'B 服' },
@@ -85,6 +80,15 @@ const TOUCH_MODE_OPTIONS = [
   { value: 'MaaTouch', label: 'MaaTouch' },
   { value: 'MacPlayTools', label: 'MacPlayTools' },
   { value: 'MaaFwAdb', label: 'MaaFwAdb' },
+]
+const GPU_OCR_OPTIONS = [
+  { value: '', label: 'CPU 推理（默认）' },
+  { value: 'webgpu:0', label: 'WebGPU 加速（Metal / Vulkan · 实验性）' },
+  { value: '0', label: 'GPU 0（Windows DirectML）' },
+]
+const RESOURCE_SOURCE_OPTIONS = [
+  { value: 'git', label: 'Git 官方仓库（默认）' },
+  { value: 'mirrorchyan', label: 'Mirror酱 CDK（国内高速加速）' },
 ]
 const DEVICE_STATE_LABEL: Record<DiscoveredDevice['state'], string> = {
   device: '已连接',
@@ -154,6 +158,12 @@ export default function ConfigManager() {
   const [configFeedback, setConfigFeedback] = useState<SettingsFeedback | null>(null)
   const [versionInfo, setVersionInfo] = useState<MaaVersionInfo | null>(null)
   const [updateFeedback, setUpdateFeedback] = useState<UpdateFeedback | null>(null)
+  const [resourceSource, setResourceSource] = useState<ResourceSourceConfig>({ type: 'git', hasCdk: false, checkInterval: 600 })
+  const [resourceSourceType, setResourceSourceType] = useState<'git' | 'mirrorchyan'>('git')
+  const [mirrorCdk, setMirrorCdk] = useState('')
+  const [mirrorCheckInterval, setMirrorCheckInterval] = useState('600')
+  const [resourceSourceSaving, setResourceSourceSaving] = useState(false)
+  const [resourceSourceFeedback, setResourceSourceFeedback] = useState<SettingsFeedback | null>(null)
   const [discoveredDevices, setDiscoveredDevices] = useState<DiscoveredDevice[]>([])
   const [discoveryMessage, setDiscoveryMessage] = useState<string | null>(null)
   const [hasSearchedDevices, setHasSearchedDevices] = useState(false)
@@ -317,11 +327,63 @@ export default function ConfigManager() {
     }
   }, [setConnFeedback])
 
+  const loadResourceSource = useCallback(async () => {
+    if (typeof maaApi.getResourceSource !== 'function') return
+    try {
+      const res = await maaApi.getResourceSource()
+      if (res.success && res.data) {
+        setResourceSource(res.data)
+        setResourceSourceType(res.data.type === 'mirrorchyan' ? 'mirrorchyan' : 'git')
+        if (res.data.checkInterval && res.data.checkInterval > 0) {
+          setMirrorCheckInterval(String(res.data.checkInterval))
+        }
+      }
+    } catch { /* silent */ }
+  }, [])
+
+  const handleSaveResourceSource = async () => {
+    if (resourceSourceSaving || typeof maaApi.saveResourceSource !== 'function') return
+    const trimmedCdk = mirrorCdk.trim()
+    if (resourceSourceType === 'mirrorchyan' && !trimmedCdk && !resourceSource.hasCdk) {
+      setResourceSourceFeedback({ type: 'error', message: '请先填写 Mirror酱 CDK' })
+      return
+    }
+    const intervalNum = Number.parseInt(mirrorCheckInterval, 10)
+    const checkInterval = Number.isFinite(intervalNum) && intervalNum > 0 ? intervalNum : 600
+    setResourceSourceSaving(true)
+    setResourceSourceFeedback(null)
+    setStatusMessage('正在保存资源更新源...', 'info')
+    try {
+      const res = await maaApi.saveResourceSource({
+        type: resourceSourceType,
+        ...(resourceSourceType === 'mirrorchyan' ? { cdk: trimmedCdk, checkInterval } : {}),
+      })
+      if (res.success && res.data) {
+        setResourceSource(res.data)
+        setResourceSourceType(res.data.type === 'mirrorchyan' ? 'mirrorchyan' : 'git')
+        setMirrorCdk('')
+        const msg = res.data.type === 'mirrorchyan' ? 'Mirror酱资源加速已保存' : '已切换为 Git 默认资源源'
+        setResourceSourceFeedback({ type: 'success', message: msg })
+        setStatusMessage(msg, 'success')
+      } else {
+        const msg = `保存资源更新源失败: ${maaApi.getErrorMessage(res)}`
+        setResourceSourceFeedback({ type: 'error', message: msg })
+        setStatusMessage(msg, 'error')
+      }
+    } catch (e) {
+      const msg = `保存资源更新源失败: ${(e as Error).message}`
+      setResourceSourceFeedback({ type: 'error', message: msg })
+      setStatusMessage(msg, 'error')
+    } finally {
+      setResourceSourceSaving(false)
+    }
+  }
+
   useEffect(() => {
     if (didInitRef.current) return
     didInitRef.current = true
-    void Promise.allSettled([loadConfigDir(), loadConfig(), loadAutoUpdateConfig(), loadVersion()])
-  }, [loadAutoUpdateConfig, loadConfig, loadConfigDir, loadVersion])
+    void Promise.allSettled([loadConfigDir(), loadConfig(), loadAutoUpdateConfig(), loadVersion(), loadResourceSource()])
+  }, [loadAutoUpdateConfig, loadConfig, loadConfigDir, loadResourceSource, loadVersion])
 
   const updateConnectionConfig = (fn: (cur: MaaConnectionConfig) => MaaConnectionConfig) => {
     connectionRevisionRef.current += 1
@@ -333,6 +395,7 @@ export default function ConfigManager() {
     if (connectionSaveInFlightRef.current) return
     const savedRevision = connectionRevisionRef.current
     const snap = { ...configData }
+    delete snap.config
     if (!snap.preset) delete snap.preset
     if (!snap.touch_mode) delete snap.touch_mode
     connectionSaveInFlightRef.current = true
@@ -573,13 +636,19 @@ export default function ConfigManager() {
                   </div>
 
                   <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
-                    <Select label="平台配置" value={configData.config} onChange={v => updateConnectionConfig(c => ({ ...c, config: v }))} options={PLATFORM_OPTIONS} />
                     <Select label="客户端类型" value={configData.client_type || 'Official'} onChange={v => updateConnectionConfig(c => ({ ...c, client_type: v }))} options={CLIENT_TYPE_OPTIONS} />
+                    <Select label="连接预设" value={configData.preset || ''} onChange={v => updateConnectionConfig(c => ({ ...c, preset: v }))} options={PRESET_OPTIONS} />
                   </div>
 
                   <div className="grid min-w-0 gap-[var(--app-space-card)] md:grid-cols-2">
-                    <Select label="连接预设" value={configData.preset || ''} onChange={v => updateConnectionConfig(c => ({ ...c, preset: v }))} options={PRESET_OPTIONS} />
                     <Select label="触控模式" value={configData.touch_mode || ''} onChange={v => updateConnectionConfig(c => ({ ...c, touch_mode: v }))} options={TOUCH_MODE_OPTIONS} />
+                    <Select
+                      label="OCR 推理后端"
+                      value={configData.gpu_ocr || ''}
+                      onChange={v => updateConnectionConfig(c => ({ ...c, gpu_ocr: v }))}
+                      options={GPU_OCR_OPTIONS}
+                      hint="WebGPU 在 macOS (Metal) / Linux (Vulkan) 下可加速识别，异常时切回 CPU"
+                    />
                     <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
                       <div className="text-sm font-medium text-primary">自动重连</div>
                       <Switch label="启用自动重连" checked={configData.auto_reconnect !== false} onChange={v => updateConnectionConfig(c => ({ ...c, auto_reconnect: v }))} />
@@ -793,6 +862,69 @@ export default function ConfigManager() {
                     <div className="mt-auto pt-4">
                       <Button onClick={handleUpdateCli} disabled={updateBusy} loading={updating.cli} loadingText="更新中" variant="primary" fullWidth icon={<Download size={16} aria-hidden="true" />}>更新 MAA CLI</Button>
                     </div>
+                  </SpringCard>
+
+                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col gap-3 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)] md:col-span-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-primary"><CjkText>资源更新源</CjkText></h3>
+                        <span className={`rounded-[var(--app-radius-pill)] px-2 py-0.5 text-xs ${resourceSource.type === 'mirrorchyan' && resourceSource.hasCdk ? 'status-success' : 'bg-[var(--app-surface-muted)] text-secondary'}`}>
+                          {resourceSource.type === 'mirrorchyan' && resourceSource.hasCdk ? 'Mirror酱加速' : 'Git 默认'}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        loading={resourceSourceSaving}
+                        loadingText="保存中"
+                        onClick={() => void handleSaveResourceSource()}
+                        icon={<Save size={15} aria-hidden="true" />}
+                      >
+                        保存更新源
+                      </Button>
+                    </div>
+
+                    <div className="grid min-w-0 gap-3 md:grid-cols-2">
+                      <Select
+                        label="下载来源"
+                        value={resourceSourceType}
+                        onChange={v => {
+                          setResourceSourceType(v === 'mirrorchyan' ? 'mirrorchyan' : 'git')
+                          setResourceSourceFeedback(null)
+                        }}
+                        options={RESOURCE_SOURCE_OPTIONS}
+                      />
+                      {resourceSourceType === 'mirrorchyan' && (
+                        <Input
+                          type="number"
+                          label="检查间隔（秒）"
+                          value={mirrorCheckInterval}
+                          onChange={v => { setMirrorCheckInterval(v); setResourceSourceFeedback(null) }}
+                          placeholder="600"
+                          hint="默认 600 秒（10 分钟）"
+                        />
+                      )}
+                    </div>
+
+                    {resourceSourceType === 'mirrorchyan' && (
+                      <Input
+                        type="password"
+                        label="Mirror酱 CDK"
+                        value={mirrorCdk}
+                        onChange={v => { setMirrorCdk(v); setResourceSourceFeedback(null) }}
+                        placeholder={resourceSource.hasCdk ? `已配置（${resourceSource.cdkMasked || '已隐藏'}），留空保持不变` : '输入 Mirror酱 CDK'}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        hint="写入服务端 cli.toml 的 [resource.source]，热更新资源与 MaaCore 更新时自动生效"
+                      />
+                    )}
+
+                    <SpringPresence show={Boolean(resourceSourceFeedback)} preset="collapse">
+                      {resourceSourceFeedback && <FeedbackBanner feedback={resourceSourceFeedback} />}
+                    </SpringPresence>
                   </SpringCard>
                 </div>
 

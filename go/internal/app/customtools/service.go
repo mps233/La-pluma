@@ -56,6 +56,7 @@ func builtinDefinitions() []Definition {
 		{"material-synthesis", "缺口材料合成", "从缺少材料的弹窗进入加工站，递归合成下级材料。", []string{"MiniGame@MaterialSynthesis@Begin"}, ""},
 		{"cursed-relic", "刷傀影维多利亚皇冠", "反复开始傀影肉鸽探索，刷到维多利亚王冠后停止。", []string{"MiniGame@CursedRelic@Begin"}, ""},
 		{"event-shop-blacklist", "活动商店兑换", "自动购买活动商店商品，可配置不购买的商品名。", []string{"SS@Store@Begin"}, "event_shop"},
+		{"stronghold-protocol", "卫戍协议", "自动刷取卫戍协议第 3 期「规程」等级分或金色/彩色策略角标。", []string{"StrongholdProtocol"}, "stronghold_protocol"},
 	}
 }
 
@@ -229,6 +230,13 @@ func (s *Service) BuildTaskConfig(toolID string, input any) (map[string]any, err
 	if src == nil {
 		src = map[string]any{}
 	}
+	if def.ID == "stronghold-protocol" {
+		norm, err := normalizeStrongholdProtocol(src)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"name": def.Name, "type": "StrongholdProtocol", "params": norm}, nil
+	}
 	params := map[string]any{"task_names": append([]string(nil), def.TaskNames...)}
 	switch def.ID {
 	case "pixel-paint":
@@ -349,6 +357,56 @@ func normalizeBlacklist(src map[string]any) (map[string]any, error) {
 		}
 	}
 	return map[string]any{"blacklist": list}, nil
+}
+
+func normalizeStrongholdProtocol(src map[string]any) (map[string]any, error) {
+	const id = "stronghold-protocol"
+	mode := strings.ToLower(strings.TrimSpace(jsval.Text(src["mode"])))
+	if mode == "" {
+		mode = "badge"
+	}
+	if mode != "score" && mode != "badge" {
+		return nil, invalidParamsError(id, "mode 必须是 score（刷分）或 badge（刷角标）")
+	}
+	res := map[string]any{
+		"enable": true,
+		"mode":   mode,
+	}
+	if mode == "badge" {
+		theme := strings.TrimSpace(jsval.Text(src["theme"]))
+		if theme == "" {
+			theme = "Regulation"
+		}
+		target := 3
+		if rawTarget, ok := src["target"]; ok && rawTarget != nil {
+			v, vok := integerValue(rawTarget)
+			if !vok || (v != 3 && v != 6) {
+				return nil, invalidParamsError(id, "target 必须是 3（金色角标）或 6（彩色角标）")
+			}
+			target = v
+		}
+		runs := 60
+		if rawRuns, ok := src["runs"]; ok && rawRuns != nil {
+			v, vok := integerValue(rawRuns)
+			if !vok || v < 1 || v > 999 {
+				return nil, invalidParamsError(id, "runs 必须是 1-999 的整数")
+			}
+			runs = v
+		}
+		attempts := 0
+		if rawAttempts, ok := src["attempts"]; ok && rawAttempts != nil {
+			v, vok := integerValue(rawAttempts)
+			if !vok || v < 0 || v > 999 {
+				return nil, invalidParamsError(id, "attempts 必须是 0-999 的整数")
+			}
+			attempts = v
+		}
+		res["theme"] = theme
+		res["target"] = target
+		res["runs"] = runs
+		res["attempts"] = attempts
+	}
+	return res, nil
 }
 
 func firstKey(rec map[string]any, keys ...string) (any, bool) {

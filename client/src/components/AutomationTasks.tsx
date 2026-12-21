@@ -4,7 +4,7 @@ import { useImperativeHandle, useLayoutEffect, useState, useEffect, useEffectEve
 import { createPortal } from 'react-dom'
 import { generateTrainingPlan, maaApi, type TaskConfig } from '../services/api'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Activity, AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Pin, Play, Plus, SlidersHorizontal, Square, StarFilled, Trash2 } from '@/icons'
+import { Activity, AlertTriangle, Cable, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, CircleMinus, CirclePlus, ClipboardList, Clock3, GraduationCap, GripVertical, Info, ListPlus, LoaderCircle, Minus, Paintbrush, Pin, Play, Plus, SlidersHorizontal, Square, StarFilled, Trash2 } from '@/icons'
 import Icons from './Icons'
 import NotificationSettings from './NotificationSettings'
 import { EmptyState, PageHeader, Button, IconButton, Input, SmoothPanel, Switch, CjkText, TruncatedText, Select } from './common'
@@ -41,7 +41,7 @@ const RECOVERY_STATUS_TIMEOUT_MS = 30 * 60 * 1000
 const POINTER_SORT_ACTIVATION_PX = 10
 const AUTOMATION_CONFIG_SYNC_PENDING_KEY = 'automationConfigSyncPending'
 const configSync = createConfigSyncGate()
-const commaSeparatedArrayKeys = new Set(['buy_first', 'blacklist', 'first_tags', 'preserve_tags', 'fiammetta_targets'])
+const commaSeparatedArrayKeys = new Set(['buy_first', 'blacklist', 'first_tags', 'preserve_tags', 'fiammetta_targets', 'themes'])
 
 type RecoveryWaitResult = 'completed' | 'timeout' | 'cancelled'
 interface PointerSortSession {
@@ -172,7 +172,7 @@ const buildCommand = (task: TaskFlowItem): { command: string; params: string; ta
       if (typeof v === 'boolean' || typeof v === 'number') tc.params[k] = v
       else if (Array.isArray(v)) { if (v.length) tc.params[k] = v }
       else if (typeof v === 'string' && v.trim().startsWith('[') && v.trim().endsWith(']')) tc.params[k] = v.trim()
-      else if (typeof v === 'string' && (commaSeparatedArrayKeys.has(k) || (v.includes(',') && !v.includes('[')))) tc.params[k] = v.split(',').map(s => s.trim()).filter(Boolean)
+      else if (typeof v === 'string' && (commaSeparatedArrayKeys.has(k) || (v.includes(',') && !v.includes('[')))) tc.params[k] = v.split(/[,，]/).map(s => s.trim()).filter(Boolean)
       else if (typeof v === 'string' && !isNaN(Number(v)) && v.trim() !== '') tc.params[k] = Number(v)
       else if (v) tc.params[k] = v
     }
@@ -378,6 +378,13 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
       { key: 'mining', label: '采矿奖励', type: 'checkbox', span: 'half' },
       { key: 'specialaccess', label: '特别通行证', type: 'checkbox', span: 'half' },
       { key: 'signinevent', label: '限时签到奖励', type: 'checkbox', span: 'full', helper: '仅支持横向版式' },
+    ],
+  },
+  {
+    id: 'switchtheme', name: '切换主题', icon: <Paintbrush size={16} aria-hidden="true" />, description: '切换主界面装扮主题（需 MAA 6.23+）', taskType: 'SwitchTheme',
+    defaultParams: { themes: '日间' },
+    paramFields: [
+      { key: 'themes', label: '候选主题名称', type: 'text', span: 'full', placeholder: '例如：日间 或 夜间, 银凇', helper: '需与游戏内主界面装扮名称一致；填多个用逗号分隔时每次随机切换，留空则跳过。' },
     ],
   },
   {

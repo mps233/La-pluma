@@ -28,6 +28,7 @@ public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
         case "recruit": return "自动公招"
         case "mall": return "信用商店"
         case "award": return "领取奖励"
+        case "switchtheme": return "切换主题"
         case "closedown": return "关闭游戏"
         default: return commandID
         }
@@ -41,6 +42,7 @@ public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
         case "recruit": return "person.badge.plus"
         case "mall": return "bag.fill"
         case "award": return "gift.fill"
+        case "switchtheme": return "paintpalette.fill"
         case "closedown": return "moon.zzz.fill"
         default: return "gearshape.fill"
         }
@@ -83,6 +85,15 @@ public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
             return "启动客户端"
         case "award":
             return "日常/周常/邮件奖励"
+        case "switchtheme":
+            if case .string(let raw) = params["themes"], !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "主题：\(raw)"
+            }
+            if case .array(let arr) = params["themes"] {
+                let names = arr.compactMap(\.stringValue).filter { !$0.isEmpty }
+                if !names.isEmpty { return "主题：\(names.joined(separator: " / "))" }
+            }
+            return "留空时跳过"
         case "closedown":
             return "任务结束后关闭游戏"
         default:
@@ -607,12 +618,14 @@ public struct DropStatTotal: Codable, Sendable, Equatable {
 public struct DropStatItemEntry: Codable, Sendable, Equatable {
     public let count: Int
     public let iconId: String?
+    public let stages: [String: Int]
 
-    private enum CodingKeys: String, CodingKey { case count, iconId }
+    private enum CodingKeys: String, CodingKey { case count, iconId, stages }
 
-    public init(count: Int, iconId: String? = nil) {
+    public init(count: Int, iconId: String? = nil, stages: [String: Int] = [:]) {
         self.count = count
         self.iconId = iconId
+        self.stages = stages
     }
 
     public init(from decoder: Decoder) throws {
@@ -631,6 +644,13 @@ public struct DropStatItemEntry: Codable, Sendable, Equatable {
         } else {
             self.iconId = nil
         }
+        if let rawDouble = try? c.decode([String: Double].self, forKey: .stages) {
+            self.stages = rawDouble.mapValues { Int($0.rounded()) }
+        } else if let rawInt = try? c.decode([String: Int].self, forKey: .stages) {
+            self.stages = rawInt
+        } else {
+            self.stages = [:]
+        }
     }
 }
 
@@ -646,8 +666,45 @@ public struct DropDailyTrendPoint: Codable, Sendable, Equatable, Identifiable {
     public let medicine: Int?
     public let stone: Int?
     public let battles: Int
+    public let items: [String: Int]
 
     public var id: String { date }
+
+    private enum CodingKeys: String, CodingKey {
+        case date, sanity, medicine, stone, battles, items
+    }
+
+    public init(
+        date: String,
+        sanity: Int,
+        medicine: Int? = nil,
+        stone: Int? = nil,
+        battles: Int,
+        items: [String: Int] = [:]
+    ) {
+        self.date = date
+        self.sanity = sanity
+        self.medicine = medicine
+        self.stone = stone
+        self.battles = battles
+        self.items = items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.date = (try? c.decode(String.self, forKey: .date)) ?? ""
+        self.sanity = (try? c.decode(Int.self, forKey: .sanity)) ?? Int((try? c.decode(Double.self, forKey: .sanity)) ?? 0)
+        self.medicine = (try? c.decode(Int.self, forKey: .medicine)) ?? (try? c.decode(Double.self, forKey: .medicine)).map { Int($0.rounded()) }
+        self.stone = (try? c.decode(Int.self, forKey: .stone)) ?? (try? c.decode(Double.self, forKey: .stone)).map { Int($0.rounded()) }
+        self.battles = (try? c.decode(Int.self, forKey: .battles)) ?? Int((try? c.decode(Double.self, forKey: .battles)) ?? 0)
+        if let rawDouble = try? c.decode([String: Double].self, forKey: .items) {
+            self.items = rawDouble.mapValues { Int($0.rounded()) }
+        } else if let rawInt = try? c.decode([String: Int].self, forKey: .items) {
+            self.items = rawInt
+        } else {
+            self.items = [:]
+        }
+    }
 }
 
 public struct DropStatisticsResponse: Codable, Sendable, Equatable {
@@ -675,17 +732,19 @@ public struct MaaVersionInfo: Codable, Sendable, Equatable {
 public struct MaaConnectionSettings: Codable, Sendable, Equatable {
     public var adb_path: String
     public var address: String
-    public var config: String
+    public var config: String?
     public var client_type: String?
     public var touch_mode: String?
+    public var gpu_ocr: String?
     public var auto_reconnect: Bool?
 
     public init(
         adb_path: String = "",
         address: String = "",
-        config: String = "General",
+        config: String? = nil,
         client_type: String? = "Official",
         touch_mode: String? = nil,
+        gpu_ocr: String? = nil,
         auto_reconnect: Bool? = true
     ) {
         self.adb_path = adb_path
@@ -693,21 +752,67 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
         self.config = config
         self.client_type = client_type
         self.touch_mode = touch_mode
+        self.gpu_ocr = gpu_ocr
         self.auto_reconnect = auto_reconnect
     }
 
     private enum CodingKeys: String, CodingKey {
-        case adb_path, address, config, client_type, touch_mode, auto_reconnect
+        case adb_path, address, config, client_type, touch_mode, gpu_ocr, auto_reconnect
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.adb_path = (try? c.decode(String.self, forKey: .adb_path)) ?? ""
         self.address = (try? c.decode(String.self, forKey: .address)) ?? ""
-        self.config = (try? c.decode(String.self, forKey: .config)) ?? "General"
+        self.config = try? c.decode(String.self, forKey: .config)
         self.client_type = try? c.decode(String.self, forKey: .client_type)
         self.touch_mode = try? c.decode(String.self, forKey: .touch_mode)
+        if let s = try? c.decode(String.self, forKey: .gpu_ocr) {
+            self.gpu_ocr = s
+        } else if let n = try? c.decode(Int.self, forKey: .gpu_ocr) {
+            self.gpu_ocr = String(n)
+        } else {
+            self.gpu_ocr = nil
+        }
         self.auto_reconnect = try? c.decode(Bool.self, forKey: .auto_reconnect)
+    }
+}
+
+public struct ResourceSourceConfig: Codable, Sendable, Equatable {
+    public var type: String
+    public var hasCdk: Bool
+    public var cdkMasked: String?
+    public var checkInterval: Int?
+
+    public init(type: String = "git", hasCdk: Bool = false, cdkMasked: String? = nil, checkInterval: Int? = 600) {
+        self.type = type
+        self.hasCdk = hasCdk
+        self.cdkMasked = cdkMasked
+        self.checkInterval = checkInterval
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type, hasCdk, cdkMasked, checkInterval
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.type = (try? c.decode(String.self, forKey: .type)) ?? "git"
+        self.hasCdk = (try? c.decode(Bool.self, forKey: .hasCdk)) ?? false
+        self.cdkMasked = try? c.decode(String.self, forKey: .cdkMasked)
+        self.checkInterval = try? c.decode(Int.self, forKey: .checkInterval)
+    }
+}
+
+public struct ResourceSourceUpdate: Encodable, Sendable, Equatable {
+    public let type: String
+    public let cdk: String?
+    public let checkInterval: Int?
+
+    public init(type: String, cdk: String? = nil, checkInterval: Int? = nil) {
+        self.type = type
+        self.cdk = cdk
+        self.checkInterval = checkInterval
     }
 }
 

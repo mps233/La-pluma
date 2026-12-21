@@ -44,6 +44,7 @@ type App struct {
 	Execution     *execution.Manager
 	ConfigStore   *configapp.Storage
 	Profiles      *configapp.Profiles
+	CLIConfig     *configapp.CLIConfig
 	MAA           *maa.Runner
 	MAAService    *maaapp.Service
 	Logs          *logs.Service
@@ -107,6 +108,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	logSvc := logs.New(cfg.LogBufferSize)
 	cfgStore := configapp.NewStorage(cfg.Paths)
 	profiles := configapp.NewProfiles(cfg.Paths.MaaConfigDir)
+	cliCfg := configapp.NewCLIConfig(cfg.Paths.MaaConfigDir)
 	dropSvc := drops.NewWithOptions(cfg.Paths, drops.Options{
 		TimeZone: cfg.Tuning.TimeZone,
 		StatsTTL: cfg.Tuning.DropStatsTTL,
@@ -165,7 +167,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	})
 
 	a := &App{
-		cfg: cfg, logger: logger, Runs: runs, Auth: authSvc, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles,
+		cfg: cfg, logger: logger, Runs: runs, Auth: authSvc, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles, CLIConfig: cliCfg,
 		MAA: runner, MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
 		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger}),
 		Notifications: notifSvc, Quotes: quotes.New(cfg.Paths, logger), CustomTools: customtools.New(cfg.Paths, maaAdapter),

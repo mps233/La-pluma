@@ -240,8 +240,11 @@ func TestProfilesLoadFallback(t *testing.T) {
 	if loaded["adb_path"] != "/custom/adb" || loaded["address"] != "127.0.0.1:5555" {
 		t.Fatalf("fallback = %#v", loaded)
 	}
-	if loaded["config"] != "CompatMac" {
-		t.Fatalf("legacy fallback key = %#v", loaded["config"])
+	if loaded["config"] != DefaultPlatformConnectionConfig() {
+		t.Fatalf("legacy fallback key = %#v, want %q", loaded["config"], DefaultPlatformConnectionConfig())
+	}
+	if platformConnectionConfig("darwin") != "CompatMac" || platformConnectionConfig("linux") != "CompatPOSIXShell" || platformConnectionConfig("windows") != "General" {
+		t.Fatalf("unexpected platformConnectionConfig mapping")
 	}
 
 	dir := filepath.Join(t.TempDir(), "profiles")
@@ -317,4 +320,64 @@ func TestProfilesSaveEmptyValue(t *testing.T) {
 	if len(raw) != 1 || raw["connection"] == nil {
 		t.Fatalf("empty profile document = %#v", raw)
 	}
+}
+
+func TestProfilesGPUOCRRoundTrip(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "profiles")
+	profiles := Profiles{Dir: dir}
+
+	if err := profiles.Save("default", map[string]any{
+		"connection": map[string]any{
+			"adb_path": "adb",
+			"address":  "127.0.0.1:16384",
+			"gpu_ocr":  "webgpu:0",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := parseTOML(t, mustReadFile(t, filepath.Join(dir, "default.toml")))
+	if _, exists := requireMap(t, raw["connection"], "connection")["gpu_ocr"]; exists {
+		t.Fatalf("gpu_ocr should move to static_options")
+	}
+	so := requireMap(t, raw["static_options"], "static_options")
+	if so["gpu_ocr"] != "webgpu:0" || so["cpu_ocr"] != false {
+		t.Fatalf("static_options = %#v", so)
+	}
+
+	loaded, err := profiles.Load("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded["gpu_ocr"] != "webgpu:0" {
+		t.Fatalf("loaded gpu_ocr = %#v", loaded["gpu_ocr"])
+	}
+
+	// Clearing gpu_ocr resets to CPU OCR.
+	if err := profiles.Save("default", map[string]any{
+		"connection": map[string]any{
+			"adb_path": "adb",
+			"address":  "127.0.0.1:16384",
+			"gpu_ocr":  "",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw = parseTOML(t, mustReadFile(t, filepath.Join(dir, "default.toml")))
+	so = requireMap(t, raw["static_options"], "static_options")
+	if _, exists := so["gpu_ocr"]; exists {
+		t.Fatalf("gpu_ocr should be removed when cleared: %#v", so)
+	}
+	if so["cpu_ocr"] != true {
+		t.Fatalf("cpu_ocr = %#v, want true", so["cpu_ocr"])
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

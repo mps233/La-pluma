@@ -735,8 +735,9 @@ describe('AutomationTasks layout surfaces', () => {
     const select = container.querySelector<HTMLSelectElement>('.automation-task-select-shell select')
     expect(select).not.toBeNull()
     expect(select?.getAttribute('aria-label')).toBe('添加任务')
-    expect(select?.options).toHaveLength(8)
+    expect(select?.options).toHaveLength(9)
     expect(select?.textContent).toContain('启动游戏')
+    expect(select?.textContent).toContain('切换主题')
     expect(select?.textContent).toContain('关闭游戏')
   })
 

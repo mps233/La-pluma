@@ -140,4 +140,40 @@ describe('DropRecords layout surfaces', () => {
     expect(container.textContent).toContain('总理智消耗')
     expect(container.textContent).toContain('固源岩')
   })
+
+  it('renders the daily combat report calendar and reverse-looks up stage drops by material', async () => {
+    const user = userEvent.setup()
+    render(
+      <DropRecords
+        dropStatistics={{
+          total: { sanity: 96, battles: 6, medicine: 1, stone: 0 },
+          items: {
+            '固源岩': { count: 8, iconId: 'rock', stages: { '1-7': 6, 'UR-6': 2 } },
+            '酮凝集组': { count: 3, iconId: 'keton', stages: { 'UR-6': 3 } },
+          },
+          stages: {
+            '1-7': { battles: 4, sanity: 24, items: { '固源岩': 6 } },
+            'UR-6': { battles: 2, sanity: 72, items: { '固源岩': 2, '酮凝集组': 3 } },
+          },
+          dailyTrend: [
+            { date: '2026-07-19', sanity: 24, medicine: 0, stone: 0, battles: 4, items: { '固源岩': 6 } },
+            { date: '2026-07-20', sanity: 72, medicine: 1, stone: 0, battles: 2, items: { '酮凝集组': 3, '固源岩': 2 } },
+          ],
+          dateRange: { start: '2026-07-19', end: '2026-07-20', days: 7 },
+        }}
+        dropDays={7}
+        setDropDays={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('region', { name: '每日作战日报详情' }).textContent).toContain('2026-07-20 日报')
+    await user.click(screen.getByRole('button', { name: '2026-07-19：4 次作战，消耗 24 理智' }))
+    expect(screen.getByRole('region', { name: '每日作战日报详情' }).textContent).toContain('2026-07-19 日报')
+
+    await user.click(screen.getByRole('button', { name: /酮凝集组/ }))
+    const breakdown = screen.getByRole('region', { name: '材料关卡掉落分布' })
+    expect(breakdown.textContent).toContain('UR-6')
+    expect(breakdown.textContent).toContain('100%')
+  })
 })

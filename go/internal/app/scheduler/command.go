@@ -29,8 +29,8 @@ var (
 	locationCache           sync.Map
 	clockPattern            = regexp.MustCompile(`^(?:[01]\d|2[0-3]):[0-5]\d$`)
 	dropTargetPattern       = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(\d+)$`)
-	commaSeparatedArrayKeys = map[string]bool{"buy_first": true, "blacklist": true, "first_tags": true, "preserve_tags": true, "fiammetta_targets": true}
-	taskTypeByCommandID     = map[string]string{"infrast": "Infrast", "recruit": "Recruit", "mall": "Mall", "award": "Award", "depot": "Depot"}
+	commaSeparatedArrayKeys = map[string]bool{"buy_first": true, "blacklist": true, "first_tags": true, "preserve_tags": true, "fiammetta_targets": true, "themes": true}
+	taskTypeByCommandID     = map[string]string{"infrast": "Infrast", "recruit": "Recruit", "mall": "Mall", "award": "Award", "depot": "Depot", "switchtheme": "SwitchTheme"}
 
 	fightSummaryPattern    = regexp.MustCompile(`(?i)Fight\s+([A-Za-z0-9-]+)\s+(\d+)\s+times?`)
 	totalDropsPattern      = regexp.MustCompile(`(?i)total drops:\s*(.+?)(?:\n|$)`)
@@ -482,7 +482,7 @@ func normalizeTaskParams(params map[string]any, taskType string) map[string]any 
 				out[k] = tr
 			} else if commaSeparatedArrayKeys[k] || (strings.Contains(t, ",") && !strings.Contains(t, "[")) {
 				parts := make([]string, 0, 4)
-				for _, p := range strings.Split(t, ",") {
+				for _, p := range strings.Split(strings.ReplaceAll(t, "，", ","), ",") {
 					if tp := strings.TrimSpace(p); tp != "" {
 						parts = append(parts, tp)
 					}
@@ -499,6 +499,14 @@ func normalizeTaskParams(params map[string]any, taskType string) map[string]any 
 			} else if jsval.Truthy(v) {
 				out[k] = v
 			}
+		}
+	}
+	if taskType == "SwitchTheme" {
+		if _, ok := out["enable"]; !ok {
+			out["enable"] = true
+		}
+		if _, ok := out["themes"]; !ok {
+			out["themes"] = []string{}
 		}
 	}
 	return out

@@ -11,6 +11,10 @@ struct CustomToolsView: View {
     @State private var runningID: String?
     @State private var useNormalToken = false
     @State private var blacklistText = ""
+    @State private var strongholdMode = "badge"
+    @State private var strongholdTarget = 3
+    @State private var strongholdRuns = 60
+    @State private var strongholdAttempts = 0
     @State private var dryRunPreview: String?
     @State private var hapticTrigger = false
 
@@ -127,6 +131,48 @@ struct CustomToolsView: View {
                                         .padding(10)
                                         .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                                 }
+                            } else if tool.id == "stronghold-protocol" {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Picker("运行模式", selection: $strongholdMode) {
+                                        Text("刷策略角标（通关）").tag("badge")
+                                        Text("刷等级分（放生速通）").tag("score")
+                                    }
+                                    .pickerStyle(.segmented)
+
+                                    if strongholdMode == "badge" {
+                                        Picker("角标目标", selection: $strongholdTarget) {
+                                            Text("金色角标（3 次）").tag(3)
+                                            Text("彩色角标（6 次）").tag(6)
+                                        }
+                                        .pickerStyle(.segmented)
+
+                                        Stepper(value: $strongholdRuns, in: 1...999, step: 5) {
+                                            HStack {
+                                                Text("目标通关次数")
+                                                    .font(.system(size: 13.5))
+                                                Spacer()
+                                                Text("\(strongholdRuns) 次")
+                                                    .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+
+                                        Stepper(value: $strongholdAttempts, in: 0...999, step: 5) {
+                                            HStack {
+                                                Text("最大尝试次数")
+                                                    .font(.system(size: 13.5))
+                                                Spacer()
+                                                Text(strongholdAttempts == 0 ? "不限" : "\(strongholdAttempts) 次")
+                                                    .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+
+                                    Text("第 3 期「规程」：请在游戏内进入卫戍协议「极速模拟」界面并确认使用默认装扮后再启动。")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             } else {
                                 Text("该工具无需额外参数，可直接干跑检查或执行。")
                                     .font(.caption)
@@ -240,6 +286,7 @@ struct CustomToolsView: View {
         case "material-synthesis": return PrtsGlyph.sanity.assetName
         case "cursed-relic": return PrtsGlyph.crown.assetName
         case "event-shop-blacklist": return PrtsGlyph.storeCart.assetName
+        case "stronghold-protocol": return "shield.lefthalf.filled"
         default: return PrtsGlyph.tools.assetName
         }
     }
@@ -269,6 +316,14 @@ struct CustomToolsView: View {
                 .map { String($0).trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
             params["blacklist"] = .array(items.map { .string($0) })
+        } else if tool.id == "stronghold-protocol" {
+            params["mode"] = .string(strongholdMode)
+            if strongholdMode == "badge" {
+                params["theme"] = .string("Regulation")
+                params["target"] = .number(Double(strongholdTarget))
+                params["runs"] = .number(Double(strongholdRuns))
+                params["attempts"] = .number(Double(strongholdAttempts))
+            }
         }
         do {
             let result = try await appState.client.runCustomTool(toolId: tool.id, params: params, dryRun: dryRun)

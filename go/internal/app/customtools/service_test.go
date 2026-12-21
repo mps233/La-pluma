@@ -76,8 +76,8 @@ func TestListToolsReturnsBuiltinDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 5 {
-		t.Fatalf("expected 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Fatalf("expected 6 tools, got %d", len(tools))
 	}
 	if tools[0].ID != "pixel-paint" || tools[0].Name != "像素画填色" {
 		t.Fatalf("unexpected first tool: %+v", tools[0])
@@ -91,7 +91,7 @@ func TestListToolsReturnsBuiltinDefinitions(t *testing.T) {
 
 	// The client relies on paramsKey being present and null, not omitted.
 	decoded, ok := decodeJSON(t, tools).([]any)
-	if !ok || len(decoded) != 5 {
+	if !ok || len(decoded) != 6 {
 		t.Fatalf("unexpected tool list JSON: %#v", decoded)
 	}
 	entry, ok := decoded[2].(map[string]any)
@@ -128,14 +128,14 @@ func TestListToolsMergesDirectoryDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 6 {
-		t.Fatalf("expected 6 tools, got %d: %+v", len(tools), tools)
+	if len(tools) != 7 {
+		t.Fatalf("expected 7 tools, got %d: %+v", len(tools), tools)
 	}
 	if tools[0].ID != "pixel-paint" || tools[0].Name != "Pixel Override" || tools[0].Description != "Overridden" {
 		t.Fatalf("override not applied: %+v", tools[0])
 	}
-	if tools[5].ID != "extra-tool" || tools[5].ParamsKey == nil || *tools[5].ParamsKey != "extra" {
-		t.Fatalf("extra tool not appended: %+v", tools[5])
+	if tools[6].ID != "extra-tool" || tools[6].ParamsKey == nil || *tools[6].ParamsKey != "extra" {
+		t.Fatalf("extra tool not appended: %+v", tools[6])
 	}
 }
 
@@ -150,7 +150,7 @@ func TestListToolsDerivesIDFromFileName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 6 || tools[5].ID != "file-tool" || tools[5].Name != "File Tool" {
+	if len(tools) != 7 || tools[6].ID != "file-tool" || tools[6].Name != "File Tool" {
 		t.Fatalf("file name fallback missing: %+v", tools)
 	}
 }
@@ -168,7 +168,7 @@ func TestListToolsAcceptsToolsArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 7 || tools[5].ID != "one" || tools[6].ID != "two" || !tools[6].RequiresParams {
+	if len(tools) != 8 || tools[6].ID != "one" || tools[7].ID != "two" || !tools[7].RequiresParams {
 		t.Fatalf("tools bundle not loaded: %+v", tools)
 	}
 }
@@ -413,8 +413,42 @@ func TestBuildTaskConfigUnknownTool(t *testing.T) {
 		t.Fatalf("unexpected status/retryable: %d/%v", appError.StatusCode, appError.Retryable)
 	}
 	allowed, ok := appError.Details["allowed"].([]string)
-	if !ok || len(allowed) != 5 || allowed[0] != "pixel-paint" {
+	if !ok || len(allowed) != 6 || allowed[0] != "pixel-paint" {
 		t.Fatalf("unexpected allowed list: %#v", appError.Details["allowed"])
+	}
+}
+
+func TestBuildTaskConfigStrongholdProtocol(t *testing.T) {
+	service, _ := newTestService(t, nil)
+
+	scoreCfg, err := service.BuildTaskConfig("stronghold-protocol", map[string]any{"mode": "score"})
+	if err != nil {
+		t.Fatalf("score BuildTaskConfig: %v", err)
+	}
+	if scoreCfg["type"] != "StrongholdProtocol" {
+		t.Fatalf("type = %#v", scoreCfg["type"])
+	}
+	scoreParams := scoreCfg["params"].(map[string]any)
+	if scoreParams["enable"] != true || scoreParams["mode"] != "score" {
+		t.Fatalf("score params = %#v", scoreParams)
+	}
+
+	badgeCfg, err := service.BuildTaskConfig("stronghold-protocol", map[string]any{
+		"mode":     "badge",
+		"target":   6,
+		"runs":     30,
+		"attempts": 50,
+	})
+	if err != nil {
+		t.Fatalf("badge BuildTaskConfig: %v", err)
+	}
+	badgeParams := badgeCfg["params"].(map[string]any)
+	if badgeParams["mode"] != "badge" || badgeParams["theme"] != "Regulation" || badgeParams["target"] != 6 || badgeParams["runs"] != 30 || badgeParams["attempts"] != 50 {
+		t.Fatalf("badge params = %#v", badgeParams)
+	}
+
+	if _, err := service.BuildTaskConfig("stronghold-protocol", map[string]any{"mode": "badge", "target": 4}); err == nil {
+		t.Fatalf("expected invalid target error")
 	}
 }
 

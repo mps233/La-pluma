@@ -146,3 +146,61 @@ func TestCLIConfigMalformedFile(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestCLIConfigResourceSourceRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "cli.toml")
+	// Legacy resource keys should be stripped when writing [resource.source].
+	if err := os.WriteFile(path, []byte("[resource]\nbackend = \"git\"\n[resource.remote]\nurl = \"https://example.com\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := NewCLIConfig(root)
+
+	interval900 := 900
+	saved, err := cfg.SetResourceSource(ResourceSourceUpdate{
+		Type:          "mirrorchyan",
+		CDK:           "abcd12345678wxyz",
+		CheckInterval: &interval900,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Type != "mirrorchyan" || !saved.HasCDK || saved.CDKMasked != "abcd****wxyz" || saved.CheckInterval != 900 {
+		t.Fatalf("saved = %+v", saved)
+	}
+
+	raw := parseTOML(t, mustReadFile(t, path))
+	res := requireMap(t, raw["resource"], "resource")
+	if _, hasLegacy := res["backend"]; hasLegacy {
+		t.Fatalf("legacy resource.backend should be removed: %#v", res)
+	}
+	if _, hasLegacy := res["remote"]; hasLegacy {
+		t.Fatalf("legacy resource.remote should be removed: %#v", res)
+	}
+	src := requireMap(t, res["source"], "resource.source")
+	if src["type"] != "mirrorchyan" || src["cdk"] != "abcd12345678wxyz" {
+		t.Fatalf("resource.source = %#v", src)
+	}
+
+	// Updating interval without providing CDK preserves existing CDK.
+	interval1200 := 1200
+	updated, err := cfg.SetResourceSource(ResourceSourceUpdate{
+		Type:          "mirrorchyan",
+		CheckInterval: &interval1200,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.HasCDK || updated.CheckInterval != 1200 {
+		t.Fatalf("updated = %+v", updated)
+	}
+
+	// Switching back to git resets source type.
+	gitCfg, err := cfg.SetResourceSource(ResourceSourceUpdate{Type: "git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gitCfg.Type != "git" || gitCfg.HasCDK {
+		t.Fatalf("gitCfg = %+v", gitCfg)
+	}
+}

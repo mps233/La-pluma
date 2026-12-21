@@ -22,6 +22,8 @@ import type {
   OperBoxData,
   OperatorDetailed,
   ParadoxSearchResult,
+  ResourceSourceConfig,
+  ResourceSourceUpdate,
   SklandSnapshot,
   SklandStatus,
   TrainingOperator,
@@ -264,6 +266,8 @@ export const maaApi = {
 
   getConfig: (profileName = 'default') => get<MaaConnectionConfig>(`/agent/config/maa/${profileName}`),
   saveConfig: (profileName = 'default', config: Record<string, unknown>) => post(`/agent/config/maa/${profileName}`, config),
+  getResourceSource: () => get<ResourceSourceConfig>('/agent/config/cli/resource-source'),
+  saveResourceSource: (payload: ResourceSourceUpdate) => post<ResourceSourceConfig>('/agent/config/cli/resource-source', payload),
   saveUserConfig: (configType: string, data: unknown) => post(`/agent/config/user/${configType}`, data),
   loadUserConfig: <T = unknown>(configType: string, signal?: AbortSignal) => get<T>(`/agent/config/user/${configType}`, signal),
 

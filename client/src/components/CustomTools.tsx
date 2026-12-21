@@ -6,10 +6,10 @@ import {
   SpringPresence,
   SpringReflow,
 } from '@/components/motion'
-import { Crown, Eraser, FlaskConical, Paintbrush, Play, ShoppingBag, Sparkles, Wrench } from '@/icons'
+import { Crown, Eraser, FlaskConical, Paintbrush, Play, ShieldCheck, ShoppingBag, Sparkles, Wrench } from '@/icons'
 import { maaApi } from '../services/api'
 import { useStatusStore } from '@/state'
-import { Button, Card, CardContent, EmptyState, Input, Loading, PageHeader, Switch, CjkText } from './common'
+import { Button, Card, CardContent, EmptyState, Input, Loading, PageHeader, Select, Switch, CjkText } from './common'
 import { ConfirmDialog } from './common/Modal'
 import { keepNumberWithUnit } from '../utils/typography'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
@@ -24,6 +24,7 @@ const TOOL_ICONS: Record<string, ReactNode> = {
   'material-synthesis': <FlaskConical size={18} aria-hidden="true" />,
   'cursed-relic': <Crown size={18} aria-hidden="true" />,
   'event-shop-blacklist': <ShoppingBag size={18} aria-hidden="true" />,
+  'stronghold-protocol': <ShieldCheck size={18} aria-hidden="true" />,
 }
 
 function groupCells(cells: Record<string, number>) {
@@ -53,6 +54,10 @@ export default function CustomTools() {
   const [gridDelay, setGridDelay] = useState(0)
   const [useNormalToken, setUseNormalToken] = useState(false)
   const [blacklistText, setBlacklistText] = useState('')
+  const [strongholdMode, setStrongholdMode] = useState<'badge' | 'score'>('badge')
+  const [strongholdTarget, setStrongholdTarget] = useState<'3' | '6'>('3')
+  const [strongholdRuns, setStrongholdRuns] = useState(60)
+  const [strongholdAttempts, setStrongholdAttempts] = useState(0)
   const isPainting = useRef(false)
 
   const loadTools = useCallback(async () => {
@@ -85,6 +90,16 @@ export default function CustomTools() {
     }
     if (tool.id === 'auto-raise-potential') return { use_normal_token: useNormalToken }
     if (tool.id === 'event-shop-blacklist') return { blacklist: blacklistText.split(/\n+/).map(s => s.trim()).filter(Boolean) }
+    if (tool.id === 'stronghold-protocol') {
+      if (strongholdMode === 'score') return { mode: 'score' }
+      return {
+        mode: 'badge',
+        theme: 'Regulation',
+        target: Number(strongholdTarget) === 6 ? 6 : 3,
+        runs: Math.max(1, Math.min(999, Number(strongholdRuns) || 60)),
+        attempts: Math.max(0, Math.min(999, Number(strongholdAttempts) || 0)),
+      }
+    }
     return {}
   }
 
@@ -221,6 +236,56 @@ export default function CustomTools() {
                             <label className="mb-1.5 block text-sm font-medium text-primary" htmlFor="custom-tool-blacklist">不购买的商品名</label>
                             <textarea id="custom-tool-blacklist" className="app-input app-scroll-stable control-surface !h-auto !min-h-28 w-full resize-y px-3 py-2 text-sm" value={blacklistText} onChange={e => setBlacklistText(e.target.value)} placeholder="每行一个商品名，例如：固源岩" />
                             <p className="mt-1.5 text-xs leading-5 text-tertiary">按包含匹配跳过，最多 100{'\u00A0'}项</p>
+                          </div>
+                        )}
+
+                        {selectedTool.id === 'stronghold-protocol' && (
+                          <div className="flex min-w-0 flex-col gap-3">
+                            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                              <Select
+                                label="运行模式"
+                                value={strongholdMode}
+                                onChange={v => setStrongholdMode(v === 'score' ? 'score' : 'badge')}
+                                options={[
+                                  { value: 'badge', label: '刷策略角标（完整通关）' },
+                                  { value: 'score', label: '刷等级分（放生速通）' },
+                                ]}
+                              />
+                              {strongholdMode === 'badge' && (
+                                <Select
+                                  label="角标目标"
+                                  value={strongholdTarget}
+                                  onChange={v => setStrongholdTarget(v === '6' ? '6' : '3')}
+                                  options={[
+                                    { value: '3', label: '金色角标（单策略 3 次）' },
+                                    { value: '6', label: '彩色角标（单策略 6 次）' },
+                                  ]}
+                                />
+                              )}
+                            </div>
+
+                            {strongholdMode === 'badge' && (
+                              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                                <Input
+                                  label="目标通关次数"
+                                  type="number"
+                                  value={strongholdRuns}
+                                  onChange={v => setStrongholdRuns(Math.max(1, Math.min(999, Number(v) || 1)))}
+                                  hint="1-999，默认 60"
+                                />
+                                <Input
+                                  label="最大尝试次数"
+                                  type="number"
+                                  value={strongholdAttempts}
+                                  onChange={v => setStrongholdAttempts(Math.max(0, Math.min(999, Number(v) || 0)))}
+                                  hint="0 表示不限次数"
+                                />
+                              </div>
+                            )}
+
+                            <p className="surface-soft rounded-[var(--app-radius-md)] px-3.5 py-2.5 text-xs leading-5 text-secondary">
+                              第 3 期「规程」：启动前请先在游戏内进入卫戍协议「极速模拟」界面，并确认已使用默认装扮。
+                            </p>
                           </div>
                         )}
 

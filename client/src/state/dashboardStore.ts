@@ -9,11 +9,33 @@ export interface ActivitySummary {
   code?: string; name?: string; tip?: string; startTime?: number; endTime?: number
   completion?: { known?: boolean; complete?: boolean; completedStages?: string[]; totalStages?: number }
 }
-interface ScheduleSummary { isRunning: boolean; currentTask?: string; currentStep?: number; totalSteps?: number; message?: string; lastTask?: string; lastResult?: string }
+export type DashboardFeedTone = 'accent' | 'success' | 'warning' | 'danger' | 'info'
+export interface ScheduleEventSummary {
+  id: string
+  badge: string
+  title: string
+  detail?: string
+  tone: DashboardFeedTone
+  timestamp?: string
+}
+interface ScheduleSummary {
+  isRunning: boolean; currentTask?: string; currentStep?: number; totalSteps?: number
+  message?: string; lastTask?: string; lastResult?: string; events?: ScheduleEventSummary[]
+}
 export interface TrainingSummaryOperator { id?: string; name: string }
 interface TrainingSummary { count: number; topNames: string[]; topOperators?: TrainingSummaryOperator[] }
 export interface DropSummaryItem { name: string; count: number; iconId?: string }
-interface DropSummary { count: number; recent: Array<{ stage: string; items: string; itemDetails?: DropSummaryItem[] }> }
+export interface DropSummaryRecord {
+  stage: string
+  items: string
+  itemDetails?: DropSummaryItem[]
+  timestamp?: string
+  source?: string
+  mode?: string
+  times?: number
+  sanity?: number
+}
+interface DropSummary { count: number; recent: DropSummaryRecord[] }
 interface OpenStageSummary { open: Array<{ stage: string; name: string }>; closed: Array<{ stage: string; name: string }> }
 export interface DeviceStats {
   cpuPct?: number | null; load1m?: number | null; memPct?: number | null; memUsed?: string | null
@@ -55,11 +77,19 @@ function isActivitySummary(v: unknown): v is ActivitySummary {
     && (v.completion.totalStages === undefined || isNonNegInt(v.completion.totalStages))
 }
 
+const FEED_TONES = new Set<string>(['accent', 'success', 'warning', 'danger', 'info'])
+const isScheduleEvents = (v: unknown): v is ScheduleEventSummary[] =>
+  Array.isArray(v) && v.length <= 20 && v.every(i =>
+    isRec(i) && typeof i.id === 'string' && typeof i.badge === 'string' && typeof i.title === 'string'
+    && typeof i.tone === 'string' && FEED_TONES.has(i.tone) && isOptStr(i.detail) && isOptStr(i.timestamp),
+  )
+
 const isScheduleSummary = (v: unknown): v is ScheduleSummary =>
   isRec(v) && typeof v.isRunning === 'boolean' && isOptStr(v.currentTask)
   && (v.currentStep === undefined || isNonNegInt(v.currentStep))
   && (v.totalSteps === undefined || isNonNegInt(v.totalSteps))
   && isOptStr(v.message) && isOptStr(v.lastTask) && isOptStr(v.lastResult)
+  && (v.events === undefined || isScheduleEvents(v.events))
 
 const isTrainingOperators = (v: unknown): v is TrainingSummaryOperator[] =>
   Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isOptStr(i.id))
@@ -69,7 +99,13 @@ const isTrainingSummary = (v: unknown): v is TrainingSummary =>
   isRec(v) && isNonNegInt(v.count) && isStrArr(v.topNames, 10) && (v.topOperators === undefined || isTrainingOperators(v.topOperators))
 const isDropSummary = (v: unknown): v is DropSummary =>
   isRec(v) && isNonNegInt(v.count) && Array.isArray(v.recent) && v.recent.length <= 50
-    && v.recent.every(i => isRec(i) && typeof i.stage === 'string' && typeof i.items === 'string' && (i.itemDetails === undefined || isDropItemDetails(i.itemDetails)))
+    && v.recent.every(i =>
+      isRec(i) && typeof i.stage === 'string' && typeof i.items === 'string'
+      && (i.itemDetails === undefined || isDropItemDetails(i.itemDetails))
+      && isOptStr(i.timestamp) && isOptStr(i.source) && isOptStr(i.mode)
+      && (i.times === undefined || (isFin(i.times) && i.times >= 0))
+      && (i.sanity === undefined || (isFin(i.sanity) && i.sanity >= 0)),
+    )
 const isOpenStageSummary = (v: unknown): v is OpenStageSummary => isRec(v) && isPairArr(v.open, 100, 'stage', 'name') && isPairArr(v.closed, 100, 'stage', 'name')
 
 const isDeviceStats = (v: unknown): v is DeviceStats | null =>

@@ -1,7 +1,7 @@
 export { useAuthStore } from './authStore'
 export { appTabFromPath, appTabPath, applyThemePreference, isAppTab, useUIStore, type AppTab, type CombatCopilotPrefill } from './uiStore'
 export { buildPreviewScrcpyOptions, previewQualityPresets, usePreviewStore, type PreviewMode, type PreviewQuality } from './previewStore'
-export { useDashboardStore, type ActivitySummary, type DashboardBusinessSnapshot, type DeviceStats, type DropSummaryItem, type TrainingSummaryOperator } from './dashboardStore'
+export { useDashboardStore, type ActivitySummary, type DashboardBusinessSnapshot, type DashboardFeedTone, type DeviceStats, type DropSummaryItem, type DropSummaryRecord, type ScheduleEventSummary, type TrainingSummaryOperator } from './dashboardStore'
 export { useRunStore } from './runStore'
 export { useStatusStore } from './statusStore'
 export { useMasteryStore, type MasteryOutcome } from './masteryStore'

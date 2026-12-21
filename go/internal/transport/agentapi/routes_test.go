@@ -39,6 +39,7 @@ func TestReadOnlyRoutesReturnSuccess(t *testing.T) {
 		"/config/user",
 		"/config/user/combat-tasks",
 		"/config/maa/default",
+		"/config/cli/resource-source",
 		"/config-directory",
 		"/notifications/config",
 		"/logs/recent",

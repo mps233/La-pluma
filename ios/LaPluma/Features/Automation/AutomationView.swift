@@ -27,7 +27,7 @@ struct AutomationView: View {
     @State private var newScheduleDate = Calendar.current.date(bySettingHour: 4, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var hapticTrigger = false
 
-    private let availableCommands = ["startup", "fight", "infrast", "recruit", "mall", "award", "closedown"]
+    private let availableCommands = ["startup", "fight", "infrast", "recruit", "mall", "award", "switchtheme", "closedown"]
 
     private let allFacilities: [(id: String, label: String)] = [
         ("Mfg", "制造站"),
@@ -117,6 +117,7 @@ struct AutomationView: View {
         case "recruit": return PrtsGlyph.users.assetName
         case "mall": return PrtsGlyph.credit.assetName
         case "award": return PrtsGlyph.gift.assetName
+        case "switchtheme": return "paintpalette.fill"
         case "closedown": return "power"
         case "annihilation": return PrtsGlyph.annihilation.assetName
         default: return PrtsGlyph.automation.assetName
@@ -481,6 +482,8 @@ struct AutomationView: View {
                         startupParamsFormSections(index: index)
                     case "award":
                         awardParamsFormSections(index: index)
+                    case "switchtheme":
+                        switchThemeParamsFormSections(index: index)
                     case "closedown":
                         closedownParamsFormSections(index: index)
                     default:
@@ -1575,6 +1578,47 @@ struct AutomationView: View {
     }
 
     @ViewBuilder
+    private func switchThemeParamsFormSections(index: Int) -> some View {
+        let themesBinding = Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return "" }
+                if case .string(let s) = taskFlow[index].params["themes"] { return s }
+                if case .array(let arr) = taskFlow[index].params["themes"] {
+                    return arr.compactMap(\.stringValue).joined(separator: ", ")
+                }
+                return ""
+            },
+            set: { newVal in
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["themes"] = .string(newVal)
+                isDirty = true
+            }
+        )
+        Section {
+            TextField("例如：日间 或 夜间, 银凇", text: themesBinding)
+                .autocorrectionDisabled()
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(["日间", "夜间", "银凇", "远航"], id: \.self) { preset in
+                        Button(preset) {
+                            themesBinding.wrappedValue = preset
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("主界面装扮主题")
+        } footer: {
+            Text("需与游戏内主界面装扮名称一致；填多个用逗号分隔时每次随机切换，留空则跳过。建议流程开头切「日间」提升识别稳定性，结束前再切回喜欢的主题。")
+        }
+    }
+
+    @ViewBuilder
     private func closedownParamsFormSections(index: Int) -> some View {
         Section("结束前识别") {
             Toggle("关闭前识别仓库库存", isOn: boolParamBinding(index: index, key: "recognizeDepotBeforeClose", default: false))
@@ -1713,19 +1757,21 @@ struct AutomationView: View {
         case "recruit": return "Recruit"
         case "mall": return "Mall"
         case "award": return "Award"
+        case "switchtheme": return "SwitchTheme"
         case "closedown": return "CloseDown"
         default: return commandID
         }
     }
 
     private func addTask(commandID: String) {
+        let initialParams: [String: JSONValue] = commandID == "switchtheme" ? ["themes": .string("日间")] : [:]
         let item = AutomationTaskItem(
             id: "\(commandID)-\(Int(Date().timeIntervalSince1970))",
             commandId: commandID,
             taskType: defaultTaskType(for: commandID),
             name: AutomationTaskItem.defaultName(for: commandID),
             enabled: true,
-            params: [:]
+            params: initialParams
         )
         if commandID == "closedown" {
             taskFlow.append(item)

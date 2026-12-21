@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -188,6 +189,21 @@ func (p *Profiles) pathFor(name string) (string, error) {
 	return path, nil
 }
 
+func DefaultPlatformConnectionConfig() string {
+	return platformConnectionConfig(runtime.GOOS)
+}
+
+func platformConnectionConfig(goos string) string {
+	switch goos {
+	case "darwin":
+		return "CompatMac"
+	case "linux":
+		return "CompatPOSIXShell"
+	default:
+		return "General"
+	}
+}
+
 func (p *Profiles) Load(name string) (map[string]any, error) {
 	path, err := p.pathFor(name)
 	if err != nil {
@@ -198,7 +214,7 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 		if p.Defaults != nil {
 			d = *p.Defaults
 		}
-		return map[string]any{"adb_path": d.ADBPath, "address": d.Address, "config": "CompatMac"}
+		return map[string]any{"adb_path": d.ADBPath, "address": d.Address, "config": DefaultPlatformConnectionConfig()}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -226,6 +242,14 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 	if ioMap, ok := profile["instance_options"].(map[string]any); ok {
 		if v, has := ioMap["touch_mode"]; has && jsval.Truthy(v) {
 			res["touch_mode"] = v
+		}
+	}
+	if soMap, ok := profile["static_options"].(map[string]any); ok {
+		if v, has := soMap["gpu_ocr"]; has && v != nil {
+			s := strings.TrimSpace(fmt.Sprint(v))
+			if s != "" {
+				res["gpu_ocr"] = s
+			}
 		}
 	}
 	return res, nil
@@ -291,12 +315,13 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	}
 	mergedConn := map[string]any{}
 	for k, v := range existingConn {
-		if k != "auto_reconnect" && k != "touch_mode" {
+		if k != "auto_reconnect" && k != "touch_mode" && k != "gpu_ocr" {
 			mergedConn[k] = v
 		}
 	}
-	var autoReconnect, touchMode any
-	var hasAuto, hasTouch bool
+	var autoReconnect, touchMode, gpuOCR any
+	var hasAuto, hasTouch, hasGpuOCR bool
+	explicitConfig := false
 	for k, v := range updates {
 		if v == nil {
 			continue
@@ -306,9 +331,19 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 			autoReconnect, hasAuto = v, true
 		case "touch_mode":
 			touchMode, hasTouch = v, true
+		case "gpu_ocr":
+			gpuOCR, hasGpuOCR = v, true
+		case "config":
+			if s := strings.TrimSpace(fmt.Sprint(v)); s != "" {
+				mergedConn[k] = s
+				explicitConfig = true
+			}
 		default:
 			mergedConn[k] = v
 		}
+	}
+	if len(updates) > 0 && !explicitConfig {
+		mergedConn["config"] = DefaultPlatformConnectionConfig()
 	}
 	res := cloneMap(profile)
 	res["connection"] = mergedConn
@@ -323,6 +358,23 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	}
 	if hasTouch {
 		setSection("instance_options", "touch_mode", touchMode)
+	}
+	if hasGpuOCR {
+		sec, _ := profile["static_options"].(map[string]any)
+		cp := cloneMap(sec)
+		raw := strings.TrimSpace(fmt.Sprint(gpuOCR))
+		if raw == "" {
+			delete(cp, "gpu_ocr")
+			cp["cpu_ocr"] = true
+		} else {
+			cp["cpu_ocr"] = false
+			if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n >= 0 {
+				cp["gpu_ocr"] = n
+			} else {
+				cp["gpu_ocr"] = raw
+			}
+		}
+		res["static_options"] = cp
 	}
 	return res, nil
 }
@@ -413,6 +465,152 @@ func (c *CLIConfig) SetCoreChannel(channel any) (string, error) {
 		return "", apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	return norm, nil
+}
+
+// --- Resource Source (Git / MirrorChyan CDK in cli.toml) ---
+
+type ResourceSourceConfig struct {
+	Type          string `json:"type"`
+	HasCDK        bool   `json:"hasCdk"`
+	CDKMasked     string `json:"cdkMasked,omitempty"`
+	CheckInterval int    `json:"checkInterval"`
+}
+
+type ResourceSourceUpdate struct {
+	Type          string `json:"type"`
+	CDK           string `json:"cdk,omitempty"`
+	ClearCDK      bool   `json:"clearCdk,omitempty"`
+	CheckInterval *int   `json:"checkInterval,omitempty"`
+}
+
+func maskSecretCDK(cdk string) string {
+	s := strings.TrimSpace(cdk)
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= 4 {
+		return "****"
+	}
+	if len(r) <= 8 {
+		return string(r[:2]) + "****" + string(r[len(r)-2:])
+	}
+	return string(r[:4]) + "****" + string(r[len(r)-4:])
+}
+
+func (c *CLIConfig) GetResourceSource() (ResourceSourceConfig, error) {
+	cfg, err := c.read()
+	if err != nil {
+		return ResourceSourceConfig{}, err
+	}
+	out := ResourceSourceConfig{Type: "git", CheckInterval: 600}
+	resSec, ok := cfg["resource"].(map[string]any)
+	if !ok {
+		return out, nil
+	}
+	srcSec, ok := resSec["source"].(map[string]any)
+	if !ok {
+		return out, nil
+	}
+	if t, ok := srcSec["type"].(string); ok && strings.EqualFold(strings.TrimSpace(t), "mirrorchyan") {
+		out.Type = "mirrorchyan"
+	}
+	if rawCDK, ok := srcSec["cdk"].(string); ok && strings.TrimSpace(rawCDK) != "" {
+		out.HasCDK = true
+		out.CDKMasked = maskSecretCDK(rawCDK)
+	} else if cdkObj, ok := srcSec["cdk"].(map[string]any); ok && len(cdkObj) > 0 {
+		out.HasCDK = true
+		out.CDKMasked = "环境变量/外部凭证"
+	}
+	if iv, ok := jsval.Integer(srcSec["check_interval"]); ok && iv >= 0 {
+		out.CheckInterval = iv
+	}
+	return out, nil
+}
+
+func (c *CLIConfig) SetResourceSource(upd ResourceSourceUpdate) (ResourceSourceConfig, error) {
+	srcType := strings.ToLower(strings.TrimSpace(upd.Type))
+	if srcType == "" {
+		srcType = "git"
+	}
+	if srcType != "git" && srcType != "mirrorchyan" {
+		return ResourceSourceConfig{}, apperrors.Validation("CLI_RESOURCE_SOURCE_INVALID", "不支持的资源来源类型: "+upd.Type, map[string]any{"type": upd.Type})
+	}
+	cfg, err := c.read()
+	if err != nil {
+		return ResourceSourceConfig{}, err
+	}
+	updated := cloneMap(cfg)
+	existingRes, _ := updated["resource"].(map[string]any)
+	resSec := cloneMap(existingRes)
+	existingSrc, _ := resSec["source"].(map[string]any)
+
+	// maa-cli forbids combining [resource.source] with legacy `backend` / `[resource.remote]`.
+	legacyBackend := resSec["backend"]
+	legacyRemote, _ := resSec["remote"].(map[string]any)
+	delete(resSec, "backend")
+	delete(resSec, "remote")
+
+	if srcType == "mirrorchyan" {
+		cdk := strings.TrimSpace(upd.CDK)
+		var preservedCDK any
+		if cdk != "" {
+			preservedCDK = cdk
+		} else if !upd.ClearCDK && existingSrc != nil {
+			if prevStr, ok := existingSrc["cdk"].(string); ok && strings.TrimSpace(prevStr) != "" {
+				preservedCDK = strings.TrimSpace(prevStr)
+			} else if prevObj, ok := existingSrc["cdk"].(map[string]any); ok && len(prevObj) > 0 {
+				preservedCDK = cloneMap(prevObj)
+			}
+		}
+		if preservedCDK == nil {
+			return ResourceSourceConfig{}, apperrors.Validation("CLI_MIRRORCHYAN_CDK_REQUIRED", "启用 Mirror酱 资源加速需要填写有效 CDK", nil)
+		}
+		interval := 600
+		if upd.CheckInterval != nil {
+			if *upd.CheckInterval < 0 {
+				interval = 0
+			} else {
+				interval = *upd.CheckInterval
+			}
+		} else if prev, ok := jsval.Integer(existingSrc["check_interval"]); ok && prev >= 0 {
+			interval = prev
+		}
+		resSec["source"] = map[string]any{
+			"type":           "mirrorchyan",
+			"cdk":            preservedCDK,
+			"check_interval": interval,
+		}
+	} else {
+		gitSrc := map[string]any{"type": "git"}
+		if existingSrc != nil && strings.EqualFold(jsval.Text(existingSrc["type"]), "git") {
+			for _, k := range []string{"backend", "branch", "url", "use_ssh_agent", "ssh_key", "passphrase"} {
+				if v, ok := existingSrc[k]; ok && v != nil {
+					gitSrc[k] = v
+				}
+			}
+		} else {
+			if legacyBackend != nil {
+				gitSrc["backend"] = legacyBackend
+			}
+			for _, k := range []string{"branch", "url", "use_ssh_agent", "ssh_key", "passphrase"} {
+				if v, ok := legacyRemote[k]; ok && v != nil {
+					gitSrc[k] = v
+				}
+			}
+		}
+		resSec["source"] = gitSrc
+	}
+	updated["resource"] = resSec
+
+	encoded, err := toml.Marshal(updated)
+	if err == nil {
+		err = jsonstore.WriteRaw(c.path(), encoded)
+	}
+	if err != nil {
+		return ResourceSourceConfig{}, apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	return c.GetResourceSource()
 }
 
 // --- User Config Storage ---

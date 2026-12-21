@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-type TaskCommandId = 'startup' | 'fight' | 'infrast' | 'recruit' | 'mall' | 'award' | 'closedown'
+type TaskCommandId = 'startup' | 'fight' | 'infrast' | 'recruit' | 'mall' | 'award' | 'switchtheme' | 'closedown'
 type TaskParamFieldType = 'text' | 'number' | 'select' | 'checkbox' | 'multi-stages' | 'stage-with-times' | 'star-select' | 'facility-select' | 'expiry-medicine'
 
 interface TaskParamField {
@@ -30,6 +30,7 @@ interface TaskParams {
   visit_friends?: boolean; shopping?: boolean; buy_first?: string; blacklist?: string; force_shopping_if_credit_full?: boolean
   only_buy_discount?: boolean; reserve_max_credit?: boolean; credit_fight?: boolean; formation_index?: number | string
   award?: boolean; mail?: boolean; recruit?: boolean; orundum?: boolean; mining?: boolean; specialaccess?: boolean; signinevent?: boolean
+  themes?: string | string[]
   [key: string]: TaskParamValue
 }
 
@@ -79,7 +80,9 @@ interface CopilotSearchEntry { id: string; uri: string; views: number; hotScore:
 export interface CopilotSearchResult { stage: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 export interface ParadoxSearchResult { operator: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 
-export interface MaaConnectionConfig { adb_path: string; address: string; config: string; client_type?: string; preset?: string; touch_mode?: string; auto_reconnect?: boolean }
+export interface MaaConnectionConfig { adb_path: string; address: string; config?: string; client_type?: string; preset?: string; touch_mode?: string; gpu_ocr?: string; auto_reconnect?: boolean }
+export interface ResourceSourceConfig { type: 'git' | 'mirrorchyan'; hasCdk: boolean; cdkMasked?: string; checkInterval?: number }
+export interface ResourceSourceUpdate { type: 'git' | 'mirrorchyan'; cdk?: string; checkInterval?: number }
 export interface AutoUpdateConfig { enabled: boolean; time: string; updateCore: boolean; updateCli: boolean }
 export interface ConfigSection { id: 'connection' | 'updates' | 'system'; name: string; icon: ReactNode }
 export interface UpdateStatus { core: boolean; cli: boolean }
@@ -94,7 +97,7 @@ export interface DropRecordsProps { dropStatistics: DropStatistics | null; dropD
 interface DropDailyTrend { date: string; sanity: number; medicine: number; stone: number; battles: number; items: Record<string, number> }
 export interface DropStatistics {
   total: { sanity: number; battles: number; medicine: number; stone: number }
-  items: { [itemName: string]: { count: number; iconId?: string } }
+  items: { [itemName: string]: { count: number; iconId?: string; stages?: Record<string, number> } }
   stages: { [stageName: string]: { battles: number; sanity: number; items: { [itemName: string]: number } } }
   dailyTrend?: DropDailyTrend[]
   dateRange: { start: string | null; end: string | null; days: number }

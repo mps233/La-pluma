@@ -53,6 +53,8 @@ struct StatisticsView: View {
     @State private var stats: DropStatisticsResponse?
     @State private var isLoadingDrops = false
     @State private var dropsError: String?
+    @State private var selectedDailyDate: String?
+    @State private var selectedDropItemName: String?
 
     // OperBox state
     @State private var operBox: OperBoxDataResponse?
@@ -138,10 +140,11 @@ struct StatisticsView: View {
             kpiGrid(stats.total)
 
             if let trend = stats.dailyTrend, !trend.isEmpty {
+                dailyReportCalendarCard(trend)
                 trendChartCard(trend)
             }
 
-            topItemsCard(stats.items)
+            topItemsCard(stats.items, stages: stats.stages)
 
             stageBreakdownCard(stats.stages)
         } else {
@@ -630,6 +633,118 @@ struct StatisticsView: View {
         }
     }
 
+    private func dailyReportCalendarCard(_ trend: [DropDailyTrendPoint]) -> some View {
+        let maxSanity = trend.map(\.sanity).max() ?? 0
+        let resolvedDate = selectedDailyDate.flatMap { d in trend.contains(where: { $0.date == d }) ? d : nil }
+            ?? trend.last(where: { $0.battles > 0 || $0.sanity > 0 })?.date
+            ?? trend.last?.date
+        let activeDay = resolvedDate.flatMap { d in trend.first(where: { $0.date == d }) }
+
+        return LaPlumaSectionCard(
+            icon: "calendar",
+            title: "作战日报",
+            subtitle: "点选日期查看当日理智消耗与掉落明细",
+            tint: .accentColor
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
+                    ForEach(trend) { day in
+                        let isSelected = day.date == resolvedDate
+                        let shortDate = day.date.count >= 10 ? String(day.date.suffix(5)) : day.date
+                        let intensity: Double = {
+                            guard maxSanity > 0, day.sanity > 0 else { return 0 }
+                            return max(0.16, min(1.0, Double(day.sanity) / Double(maxSanity)))
+                        }()
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                selectedDailyDate = day.date
+                            }
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text(shortDate)
+                                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(intensity >= 0.55 ? .white.opacity(0.88) : .secondary)
+                                Text(day.sanity > 0 ? "\(day.sanity)" : "—")
+                                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(intensity >= 0.55 ? Color.white : (day.sanity > 0 ? Color.primary : Color.secondary.opacity(0.55)))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(
+                                intensity > 0
+                                    ? Color.accentColor.opacity(intensity)
+                                    : LaPlumaPalette.cardMutedFill(colorScheme),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 1.5)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if let activeDay {
+                    Divider().opacity(0.35)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("\(activeDay.date) 日报")
+                                .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                            Spacer()
+                            Text("\(activeDay.battles) 次 · \(activeDay.sanity) 理智")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color.accentColor)
+                        }
+
+                        if (activeDay.medicine ?? 0) > 0 || (activeDay.stone ?? 0) > 0 {
+                            HStack(spacing: 10) {
+                                if let med = activeDay.medicine, med > 0 {
+                                    Text("理智药 ×\(med)")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.green)
+                                }
+                                if let st = activeDay.stone, st > 0 {
+                                    Text("源石 ×\(st)")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+
+                        let sortedDayItems = activeDay.items.sorted { $0.value > $1.value }
+                        if sortedDayItems.isEmpty {
+                            Text("当日暂无材料掉落记录")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(Array(sortedDayItems.prefix(12)), id: \.key) { name, count in
+                                        let isPicked = selectedDropItemName == name
+                                        Button {
+                                            withAnimation(.snappy(duration: 0.2)) {
+                                                selectedDropItemName = isPicked ? nil : name
+                                            }
+                                        } label: {
+                                            Text("\(name) ×\(count)")
+                                                .font(.system(size: 11, weight: isPicked ? .bold : .medium).monospacedDigit())
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 5)
+                                                .background(isPicked ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                                                .foregroundStyle(isPicked ? .white : .secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func trendChartCard(_ trend: [DropDailyTrendPoint]) -> some View {
         LaPlumaSectionCard(icon: PrtsGlyph.statistics.assetName, title: "每日理智消耗趋势", tint: .accentColor) {
             Chart(trend) { point in
@@ -644,57 +759,138 @@ struct StatisticsView: View {
         }
     }
 
-    private func topItemsCard(_ items: [String: DropStatItemEntry]) -> some View {
+    private func topItemsCard(_ items: [String: DropStatItemEntry], stages: [String: DropStatStageEntry]) -> some View {
         let sorted = items.sorted { $0.value.count > $1.value.count }
-        return LaPlumaSectionCard(icon: PrtsGlyph.packageBox.assetName, title: "主要材料掉落", tint: .blue) {
+        let activeName = selectedDropItemName.flatMap { items[$0] != nil ? $0 : nil }
+        let breakdown: [(String, Int)] = {
+            guard let activeName, let entry = items[activeName] else { return [] }
+            if !entry.stages.isEmpty {
+                return entry.stages.sorted { $0.value > $1.value }
+            }
+            return stages
+                .compactMap { stName, st -> (String, Int)? in
+                    guard let c = st.items?[activeName], c > 0 else { return nil }
+                    return (stName, c)
+                }
+                .sorted { $0.1 > $1.1 }
+        }()
+
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.packageBox.assetName,
+            title: "主要材料掉落",
+            subtitle: sorted.isEmpty ? nil : "点击材料查看关卡掉落分布",
+            tint: .blue
+        ) {
             LaPlumaBadge(text: "\(sorted.count) 种", tint: .blue)
         } bodyContent: {
             if sorted.isEmpty {
                 Text("当前时间段暂无掉落记录").font(.caption).foregroundStyle(.secondary)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 10)], spacing: 10) {
-                    ForEach(Array(sorted.prefix(16)), id: \.key) { name, entry in
-                        VStack(spacing: 5) {
-                            ZStack(alignment: .bottomTrailing) {
-                                if let iconId = entry.iconId,
-                                   let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
-                                    AsyncImage(url: url) { phase in
-                                        if let img = phase.image { img.resizable().scaledToFit() }
-                                        else { RoundedRectangle(cornerRadius: 10).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
-                                    }
-                                    .frame(width: 44, height: 44)
-                                } else {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(LaPlumaPalette.cardMutedFill(colorScheme))
-                                        .overlay {
-                                            let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                            if lower == "furni" || lower == "furn" || lower == "furniture" || name == "家具" {
-                                                Image(systemName: "sofa.fill")
-                                                    .font(.system(size: 16, weight: .medium))
-                                                    .foregroundStyle(.secondary)
-                                            } else {
-                                                Text(String(name.prefix(2)))
-                                                    .font(.system(size: 11, weight: .bold))
+                VStack(alignment: .leading, spacing: 12) {
+                    if let activeName, let entry = items[activeName] {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("「\(activeName)」掉落来源 · 共 ×\(entry.count)")
+                                    .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                                Spacer()
+                                Button {
+                                    withAnimation(.snappy(duration: 0.2)) { selectedDropItemName = nil }
+                                } label: {
+                                    Label("清除", systemImage: "xmark.circle.fill")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if breakdown.isEmpty {
+                                Text("暂无关卡分布记录")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(breakdown, id: \.0) { stageName, count in
+                                            let pct = entry.count > 0 ? Int((Double(count) / Double(entry.count) * 100).rounded()) : 0
+                                            HStack(spacing: 4) {
+                                                Text(stageName)
+                                                    .font(.system(size: 11.5, weight: .bold))
+                                                    .foregroundStyle(Color.accentColor)
+                                                Text("×\(count)")
+                                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                                Text("\(pct)%")
+                                                    .font(.system(size: 10.5).monospacedDigit())
                                                     .foregroundStyle(.secondary)
                                             }
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 5)
+                                            .background(Color.accentColor.opacity(0.12), in: Capsule())
                                         }
-                                        .frame(width: 44, height: 44)
+                                    }
                                 }
-                                Text(verbatim: "×\(entry.count)")
-                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(.black.opacity(0.78), in: Capsule())
-                                    .offset(x: 3, y: 2)
                             }
-                            Text(name)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                        }
+                        Divider().opacity(0.35)
+                    }
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 10)], spacing: 10) {
+                        ForEach(Array(sorted.prefix(16)), id: \.key) { name, entry in
+                            let isSelected = activeName == name
+                            Button {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    selectedDropItemName = isSelected ? nil : name
+                                }
+                            } label: {
+                                VStack(spacing: 5) {
+                                    ZStack(alignment: .bottomTrailing) {
+                                        if let iconId = entry.iconId,
+                                           let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: iconId) {
+                                            AsyncImage(url: url) { phase in
+                                                if let img = phase.image { img.resizable().scaledToFit() }
+                                                else { RoundedRectangle(cornerRadius: 10).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
+                                            }
+                                            .frame(width: 44, height: 44)
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+                                                .overlay {
+                                                    let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                                    if lower == "furni" || lower == "furn" || lower == "furniture" || name == "家具" {
+                                                        Image(systemName: "sofa.fill")
+                                                            .font(.system(size: 16, weight: .medium))
+                                                            .foregroundStyle(.secondary)
+                                                    } else {
+                                                        Text(String(name.prefix(2)))
+                                                            .font(.system(size: 11, weight: .bold))
+                                                            .foregroundStyle(.secondary)
+                                                    }
+                                                }
+                                                .frame(width: 44, height: 44)
+                                        }
+                                        Text(verbatim: "×\(entry.count)")
+                                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                            .fixedSize()
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(.black.opacity(0.78), in: Capsule())
+                                            .offset(x: 3, y: 2)
+                                    }
+                                    Text(name)
+                                        .font(.caption2.weight(isSelected ? .bold : .regular))
+                                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity)
+                                .background(
+                                    isSelected ? Color.accentColor.opacity(0.14) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -703,25 +899,47 @@ struct StatisticsView: View {
     }
 
     private func stageBreakdownCard(_ stages: [String: DropStatStageEntry]) -> some View {
-        let sorted = stages.sorted { $0.value.battles > $1.value.battles }
-        return LaPlumaSectionCard(icon: PrtsGlyph.target.assetName, title: "关卡明细", tint: .orange) {
+        let activeName = selectedDropItemName
+        let filtered = stages.filter { _, info in
+            guard let activeName else { return true }
+            return (info.items?[activeName] ?? 0) > 0
+        }
+        let sorted = filtered.sorted { $0.value.battles > $1.value.battles }
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.target.assetName,
+            title: "关卡明细",
+            subtitle: activeName.map { "已按「\($0)」筛选" },
+            tint: .orange
+        ) {
             if sorted.isEmpty {
-                Text("暂无记录").font(.caption).foregroundStyle(.secondary)
+                Text(activeName.map { "暂无掉落「\($0)」的关卡记录" } ?? "暂无记录")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
-                VStack(spacing: 8) {
-                    ForEach(sorted, id: \.key) { stage, info in
+                VStack(spacing: 0) {
+                    ForEach(Array(sorted.enumerated()), id: \.element.key) { idx, pair in
+                        let (stage, info) = pair
                         HStack {
                             Text(stage)
                                 .font(.system(size: 14, weight: .bold, design: .rounded))
                                 .foregroundStyle(Color.accentColor)
                             Spacer()
+                            if let activeName, let itemCnt = info.items?[activeName], itemCnt > 0 {
+                                Text("\(activeName) ×\(itemCnt)")
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                            }
                             Text("\(info.battles) 次 · \(info.sanity) 理智")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .padding(.vertical, 10)
+                        if idx < sorted.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                 }
             }

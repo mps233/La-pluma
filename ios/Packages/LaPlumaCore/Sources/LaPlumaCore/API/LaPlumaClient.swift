@@ -857,6 +857,14 @@ public actor LaPlumaClient {
         let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/config/maa/\(profile)", body: config)
     }
 
+    public func fetchResourceSource() async throws -> ResourceSourceConfig {
+        try await requestJSON(method: "GET", path: "/api/agent/config/cli/resource-source")
+    }
+
+    public func saveResourceSource(_ update: ResourceSourceUpdate) async throws -> ResourceSourceConfig {
+        try await requestJSON(method: "POST", path: "/api/agent/config/cli/resource-source", body: update)
+    }
+
     public func testMaaConnection(adbPath: String?, address: String?) async throws -> ConnectionTestResult {
         struct Body: Encodable {
             let adbPath: String?

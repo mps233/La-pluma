@@ -12,10 +12,12 @@ afterEach(cleanup)
 const mocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
   getConfigDir: vi.fn(),
+  getResourceSource: vi.fn(),
   getVersion: vi.fn(),
   loadUserConfig: vi.fn(),
   openConfigDir: vi.fn(),
   saveConfig: vi.fn(),
+  saveResourceSource: vi.fn(),
   saveUserConfig: vi.fn(),
   setupAutoUpdate: vi.fn(),
   updateMaaCore: vi.fn(),
@@ -54,10 +56,12 @@ vi.mock('../services/api', () => ({
   maaApi: {
     getConfig: mocks.getConfig,
     getConfigDir: mocks.getConfigDir,
+    getResourceSource: mocks.getResourceSource,
     getVersion: mocks.getVersion,
     loadUserConfig: mocks.loadUserConfig,
     openConfigDir: mocks.openConfigDir,
     saveConfig: mocks.saveConfig,
+    saveResourceSource: mocks.saveResourceSource,
     saveUserConfig: mocks.saveUserConfig,
     setupAutoUpdate: mocks.setupAutoUpdate,
     updateMaaCore: mocks.updateMaaCore,
@@ -110,6 +114,8 @@ describe('ConfigManager layout surfaces', () => {
       },
     })
     mocks.getConfigDir.mockReset().mockResolvedValue({ success: true, data: '/tmp/la-pluma' })
+    mocks.getResourceSource.mockReset().mockResolvedValue({ success: true, data: { type: 'git', hasCdk: false, checkInterval: 600 } })
+    mocks.saveResourceSource.mockReset().mockResolvedValue({ success: true, data: { type: 'mirrorchyan', hasCdk: true, cdkMasked: 'abcd****wxyz', checkInterval: 600 } })
     mocks.getVersion.mockReset().mockResolvedValue({
       success: true,
       data: { cli: '0.7.3', core: 'v5.0.0', raw: 'v5.0.0' },

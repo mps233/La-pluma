@@ -70,3 +70,31 @@ func TestBuildScheduledTaskCommandPrefersExplicitTaskType(t *testing.T) {
 		t.Fatalf("spec = %+v", spec)
 	}
 }
+
+func TestBuildScheduledTaskCommandSwitchTheme(t *testing.T) {
+	task := map[string]any{
+		"id":        "switchtheme-1",
+		"commandId": "switchtheme",
+		"name":      "切换主题",
+		"enabled":   true,
+		"params":    map[string]any{"themes": "日间，夜间, 银凇"},
+	}
+	spec, err := BuildScheduledTaskCommand(task, ConnectionDefaults{})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if spec.Command != "run" || spec.TaskConfig == nil || spec.TaskConfig["type"] != "SwitchTheme" {
+		t.Fatalf("spec = %+v", spec)
+	}
+	params, ok := spec.TaskConfig["params"].(map[string]any)
+	if !ok {
+		t.Fatalf("params = %#v", spec.TaskConfig["params"])
+	}
+	if params["enable"] != true {
+		t.Fatalf("enable = %#v, want true", params["enable"])
+	}
+	themes, ok := params["themes"].([]string)
+	if !ok || len(themes) != 3 || themes[0] != "日间" || themes[1] != "夜间" || themes[2] != "银凇" {
+		t.Fatalf("themes = %#v", params["themes"])
+	}
+}

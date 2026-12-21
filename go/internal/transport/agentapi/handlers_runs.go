@@ -16,6 +16,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app"
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
+	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	maaapp "github.com/mps233/la-pluma/go/internal/app/maa"
 	"github.com/mps233/la-pluma/go/internal/app/notifications"
 	"github.com/mps233/la-pluma/go/internal/app/scheduler"
@@ -647,6 +648,29 @@ func (h *Handler) saveMaaProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondMsg(w, map[string]any{"saved": true}, "配置已保存", h.app.Profiles.Save(r.PathValue("profileName"), body))
+}
+
+func (h *Handler) getCLIResourceSource(w http.ResponseWriter, r *http.Request) {
+	cliCfg := h.app.CLIConfig
+	if cliCfg == nil {
+		cliCfg = configapp.NewCLIConfig(h.app.Config().Paths.MaaConfigDir)
+	}
+	v, err := cliCfg.GetResourceSource()
+	respond(w, v, err)
+}
+
+func (h *Handler) saveCLIResourceSource(w http.ResponseWriter, r *http.Request) {
+	var body configapp.ResourceSourceUpdate
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		writeError(w, apperrors.Validation("CLI_RESOURCE_SOURCE_INVALID", "资源来源配置必须是 JSON 对象", nil))
+		return
+	}
+	cliCfg := h.app.CLIConfig
+	if cliCfg == nil {
+		cliCfg = configapp.NewCLIConfig(h.app.Config().Paths.MaaConfigDir)
+	}
+	v, err := cliCfg.SetResourceSource(body)
+	respondMsg(w, v, "资源更新来源已保存", err)
 }
 
 func (h *Handler) configDirectory(w http.ResponseWriter, r *http.Request) {

@@ -64,6 +64,19 @@ struct ConfigView: View {
     @State private var isAutoUpdateDirty = false
     @State private var isSavingAutoUpdate = false
 
+    // Resource source (MirrorChyan CDK / Git)
+    @State private var resourceSource = ResourceSourceConfig()
+    @State private var resourceSourceType: String = "git"
+    @State private var mirrorCdkInput = ""
+    @State private var mirrorCheckInterval = 600
+    @State private var isSavingResourceSource = false
+
+    private let gpuOcrOptions: [(String, String)] = [
+        ("", "CPU 默认"),
+        ("webgpu:0", "WebGPU"),
+        ("0", "GPU 0"),
+    ]
+
     private let clientTypes: [(String, String)] = [
         ("Official", "官服"),
         ("Bilibili", "B 服"),
@@ -71,12 +84,6 @@ struct ConfigView: View {
         ("YostarEN", "美服"),
         ("YostarJP", "日服"),
         ("YostarKR", "韩服"),
-    ]
-
-    private let platformConfigs: [(String, String)] = [
-        ("CompatMac", "CompatMac (macOS)"),
-        ("CompatPOSIXShell", "POSIX (Linux)"),
-        ("General", "General (Windows)"),
     ]
 
     var body: some View {
@@ -331,14 +338,20 @@ struct ConfigView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("运行平台配置")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text("OCR 推理后端")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text((maaConfig.gpu_ocr ?? "") == "webgpu:0" ? "Metal / Vulkan 加速" : ((maaConfig.gpu_ocr ?? "") == "0" ? "Windows DirectML" : "通用稳定"))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                         HStack(spacing: 6) {
-                            ForEach(platformConfigs, id: \.0) { val, title in
-                                let active = maaConfig.config == val
-                                Button(title.split(separator: " ").first.map(String.init) ?? title) {
-                                    maaConfig.config = val
+                            ForEach(gpuOcrOptions, id: \.0) { val, title in
+                                let active = (maaConfig.gpu_ocr ?? "") == val
+                                Button(title) {
+                                    maaConfig.gpu_ocr = val
                                 }
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .frame(maxWidth: .infinity)
@@ -532,6 +545,65 @@ struct ConfigView: View {
                 }
             }
 
+            // MirrorChyan / Git Resource Source Card
+            LaPlumaSectionCard(
+                icon: "bolt.horizontal.circle.fill",
+                title: "资源更新加速",
+                subtitle: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk
+                    ? "已启用 Mirror酱 CDK 高速热更新"
+                    : "配置 Mirror酱 CDK 可大幅提升国内资源同步速度",
+                tint: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? .green : .accentColor
+            ) {
+                LaPlumaBadge(
+                    text: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? "Mirror酱" : "Git 默认",
+                    dotColor: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? .green : .secondary,
+                    tint: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? .green : .secondary
+                )
+            } bodyContent: {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("更新源", selection: $resourceSourceType) {
+                        Text("Git 官方").tag("git")
+                        Text("Mirror酱 CDK").tag("mirrorchyan")
+                    }
+                    .pickerStyle(.segmented)
+
+                    if resourceSourceType == "mirrorchyan" {
+                        LaPlumaTextField(
+                            label: "Mirror酱 CDK",
+                            placeholder: resourceSource.hasCdk ? "已配置（\(resourceSource.cdkMasked ?? "已隐藏")），留空保持不变" : "粘贴 Mirror酱 CDK",
+                            text: $mirrorCdkInput,
+                            isSecure: true
+                        )
+
+                        Stepper(value: $mirrorCheckInterval, in: 60...86400, step: 60) {
+                            HStack {
+                                Text("检查间隔")
+                                    .font(.system(size: 13))
+                                Spacer()
+                                Text("\(mirrorCheckInterval) 秒")
+                                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await saveResourceSource() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSavingResourceSource { ProgressView().tint(.white).scaleEffect(0.75) }
+                            Text(isSavingResourceSource ? "保存中…" : "保存资源更新源")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(isSavingResourceSource)
+                }
+            }
+
             // Auto-Update Schedule Card
             LaPlumaSectionCard(
                 icon: "clock.arrow.circlepath",
@@ -692,7 +764,8 @@ struct ConfigView: View {
         async let notif = try? appState.client.fetchNotificationConfig()
         async let ver = try? appState.client.fetchMaaVersion()
         async let autoUpd = try? appState.client.fetchAutoUpdateConfig()
-        let (c, n, v, a) = await (cfg, notif, ver, autoUpd)
+        async let resSrc = try? appState.client.fetchResourceSource()
+        let (c, n, v, a, r) = await (cfg, notif, ver, autoUpd, resSrc)
         if let c { maaConfig = c }
         if let n {
             notifications = n
@@ -702,6 +775,37 @@ struct ConfigView: View {
         if let a {
             autoUpdate = a
             isAutoUpdateDirty = false
+        }
+        if let r {
+            resourceSource = r
+            resourceSourceType = r.type == "mirrorchyan" ? "mirrorchyan" : "git"
+            if let interval = r.checkInterval, interval > 0 {
+                mirrorCheckInterval = interval
+            }
+        }
+    }
+
+    private func saveResourceSource() async {
+        let trimmed = mirrorCdkInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if resourceSourceType == "mirrorchyan" && trimmed.isEmpty && !resourceSource.hasCdk {
+            appState.showToast("请先输入 Mirror酱 CDK", isError: true)
+            return
+        }
+        isSavingResourceSource = true
+        defer { isSavingResourceSource = false }
+        do {
+            let update = ResourceSourceUpdate(
+                type: resourceSourceType,
+                cdk: resourceSourceType == "mirrorchyan" ? trimmed : nil,
+                checkInterval: resourceSourceType == "mirrorchyan" ? mirrorCheckInterval : nil
+            )
+            let saved = try await appState.client.saveResourceSource(update)
+            resourceSource = saved
+            resourceSourceType = saved.type == "mirrorchyan" ? "mirrorchyan" : "git"
+            mirrorCdkInput = ""
+            appState.showToast(saved.type == "mirrorchyan" ? "Mirror酱资源加速已保存" : "已切换为 Git 默认源")
+        } catch {
+            appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
         }
     }
 
@@ -802,7 +906,9 @@ struct ConfigView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await appState.client.saveMaaConfig(maaConfig)
+            var payload = maaConfig
+            payload.config = nil
+            try await appState.client.saveMaaConfig(payload)
             appState.showToast("MAA 连接配置已保存")
         } catch {
             appState.showToast("保存失败：\(error.localizedDescription)", isError: true)

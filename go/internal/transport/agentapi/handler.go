@@ -69,6 +69,8 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"GET /config/user":                             h.listUserConfigs,
 		"GET /config/maa/{profileName}":                h.loadMaaProfile,
 		"POST /config/maa/{profileName}":               h.saveMaaProfile,
+		"GET /config/cli/resource-source":              h.getCLIResourceSource,
+		"POST /config/cli/resource-source":             h.saveCLIResourceSource,
 		"GET /config-directory":                        h.configDirectory,
 		"GET /drops/today":                             h.dropsToday,
 		"GET /drops/recent":                            h.dropsRecent,
