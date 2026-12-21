@@ -141,8 +141,7 @@ struct DashboardView: View {
                 .offset(x: 0, y: 0)
 
                 // 3. Bottom-Left: Current Activity Tile
-                activityTile
-                    .frame(width: activityW, height: bottomHeight)
+                activityTile(width: activityW, height: bottomHeight)
                     .offset(x: 0, y: topHeight + gap)
             }
         }
@@ -374,7 +373,7 @@ struct DashboardView: View {
         }
     }
 
-    private var activityTile: some View {
+    private func activityTile(width: CGFloat, height: CGFloat) -> some View {
         let activity = appState.snapshot.activity
         let tone = DashboardFormatter.activityTone(activity)
         let tint = activityTint(for: tone)
@@ -406,7 +405,7 @@ struct DashboardView: View {
                 .offset(x: 16, y: -12)
                 .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 // Eyebrow Status Pill + Optional End Date
                 HStack(spacing: 5) {
                     HStack(spacing: 4.5) {
@@ -446,10 +445,10 @@ struct DashboardView: View {
                     }
                 }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
 
                 // Hero Title / Official Event Logo + Luminous Edge-Lit Progress Rail
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 6) {
                     let titleFallback = Text(activity.isAvailable ? (activity.name ?? activity.code ?? "进行中") : "暂无活动")
                         .font(.system(size: 16.5, weight: .bold))
                         .tracking(-0.35)
@@ -464,11 +463,15 @@ struct DashboardView: View {
                                     .resizable()
                                     .scaledToFit()
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .frame(height: 38, alignment: .leading)
+                                    .frame(height: 36, alignment: .leading)
                                     .shadow(
-                                        color: Color.black.opacity(colorScheme == .dark ? 0.65 : 0.38),
-                                        radius: colorScheme == .dark ? 6 : 3,
+                                        color: Color.black.opacity(colorScheme == .dark ? 0.55 : 0.32),
+                                        radius: colorScheme == .dark ? 5 : 2.5,
                                         y: 1
+                                    )
+                                    .shadow(
+                                        color: colorScheme == .dark ? Color.white.opacity(0.14) : Color.clear,
+                                        radius: 1.5
                                     )
                                     .accessibilityLabel(activity.name ?? activity.code ?? "当前活动")
                                     .transition(.opacity.animation(.easeOut(duration: 0.3)))
@@ -512,7 +515,7 @@ struct DashboardView: View {
                     }
                 }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
 
                 // Bottom Action Anchor
                 if activity.isAvailable {
@@ -556,31 +559,32 @@ struct DashboardView: View {
             }
             .padding(12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(width: width, height: height, alignment: .topLeading)
         .background {
             let cardBase = LaPlumaPalette.cardFill(colorScheme)
             ZStack {
                 cardBase
                 if let bannerURL {
                     Color.clear
-                        .overlay {
+                        .overlay(alignment: .topTrailing) {
                             AsyncImage(url: bannerURL) { phase in
                                 if case .success(let image) = phase {
                                     ZStack {
                                         image
                                             .resizable()
                                             .scaledToFill()
-                                            .scaleEffect(1.12)
-                                            .saturation(colorScheme == .dark ? 1.18 : 1.12)
-                                            .opacity(colorScheme == .dark ? 0.56 : 0.34)
+                                            .frame(width: width, height: height, alignment: .topTrailing)
+                                            .scaleEffect(1.22, anchor: .topTrailing)
+                                            .saturation(colorScheme == .dark ? 1.12 : 1.08)
+                                            .opacity(colorScheme == .dark ? 0.24 : 0.16)
                                         LinearGradient(
                                             colors: [
-                                                cardBase.opacity(colorScheme == .dark ? 0.58 : 0.66),
-                                                cardBase.opacity(colorScheme == .dark ? 0.32 : 0.42),
-                                                cardBase.opacity(colorScheme == .dark ? 0.84 : 0.86)
+                                                cardBase.opacity(colorScheme == .dark ? 0.42 : 0.48),
+                                                cardBase.opacity(colorScheme == .dark ? 0.56 : 0.62),
+                                                cardBase.opacity(colorScheme == .dark ? 0.92 : 0.94)
                                             ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
+                                            startPoint: .topTrailing,
+                                            endPoint: .bottomLeading
                                         )
                                     }
                                     .transition(.opacity.animation(.easeOut(duration: 0.35)))
