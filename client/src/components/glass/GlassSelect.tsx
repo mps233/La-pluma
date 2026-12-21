@@ -59,6 +59,7 @@ export function GlassSelect({
     onChange: onValueChange,
   })
   const [open, setOpen] = useState(false)
+  const [triggerWidth, setTriggerWidth] = useState(0)
 
   const labelId = useId()
   const listboxId = useId()
@@ -66,6 +67,20 @@ export function GlassSelect({
   const panelRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const typeaheadRef = useRef<{ buffer: string; time: number }>({ buffer: '', time: 0 })
+
+  const syncTriggerWidth = useCallback(() => {
+    const el = triggerRef.current
+    if (!el) return
+    const width = Math.round(el.offsetWidth || el.getBoundingClientRect().width)
+    if (width > 0) {
+      setTriggerWidth(width)
+    }
+  }, [])
+
+  const toggleOpen = useCallback(() => {
+    if (!open) syncTriggerWidth()
+    setOpen((prev) => !prev)
+  }, [open, syncTriggerWidth])
 
   const selectedIndex = useMemo(
     () => (selectedValue == null ? -1 : options.findIndex((o) => o.value === selectedValue)),
@@ -103,6 +118,14 @@ export function GlassSelect({
     onTypeahead: matchTypeahead,
   })
 
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current || !panelRef.current) return
+    const width = Math.round(triggerRef.current.offsetWidth || triggerRef.current.getBoundingClientRect().width)
+    if (width > 0 && !panelRef.current.hasAttribute('data-morphing')) {
+      panelRef.current.style.minWidth = `${width}px`
+    }
+  }, [open])
+
   const { position } = useAnchoredOverlay({
     open,
     onOpenChange: setOpen,
@@ -121,14 +144,6 @@ export function GlassSelect({
     contentRef,
     anchorOrigin: position.transformOrigin,
   })
-
-  useLayoutEffect(() => {
-    if (!open || !triggerRef.current || !panelRef.current) return
-    const width = triggerRef.current.getBoundingClientRect().width || triggerRef.current.offsetWidth
-    if (width > 0) {
-      panelRef.current.style.minWidth = `${Math.round(width)}px`
-    }
-  }, [open, mounted])
 
   useEffect(() => {
     if (!open || !mounted) return
@@ -160,7 +175,7 @@ export function GlassSelect({
       if (disabled) return
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
-        setOpen((prev) => !prev)
+        toggleOpen()
         return
       }
       if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -171,12 +186,12 @@ export function GlassSelect({
         }
       }
     },
-    [disabled, matchTypeahead, options, setSelectedValue],
+    [disabled, matchTypeahead, options, setSelectedValue, toggleOpen],
   )
 
   const panelStyle: CSSProperties = {
+    ...(triggerWidth > 0 ? { minWidth: `${triggerWidth}px` } : {}),
     transform: `translate3d(calc(${Math.round(position.x)}px + var(--lg-morph-tx, 0px)), calc(${Math.round(position.y)}px + var(--lg-morph-ty, 0px)), 0) scale(var(--lg-morph-sx, 1), var(--lg-morph-sy, 1))`,
-    transformOrigin: position.transformOrigin,
   }
 
   const listboxPanel = mounted ? (
@@ -190,7 +205,7 @@ export function GlassSelect({
       meniscus
       optics
       data-phase={phase}
-      className={cn('lg-popup lg-select-panel p-1.5 text-[15px]', !open && 'pointer-events-none')}
+      className={cn('lg-popup lg-select-panel text-[15px]', !open && 'pointer-events-none')}
       style={panelStyle}
     >
       <div
@@ -198,7 +213,7 @@ export function GlassSelect({
         id={listboxId}
         role={open ? 'listbox' : undefined}
         aria-labelledby={labelId}
-        className="lg-popup-inner lg-select-scroll flex flex-col"
+        className="lg-popup-inner lg-select-scroll flex w-full flex-col gap-0.5 px-2.5 py-2.5"
       >
         {options.map((opt, idx) => {
           const isSelected = selectedValue === opt.value
@@ -217,6 +232,11 @@ export function GlassSelect({
               data-highlighted={focusedIndex === idx ? 'true' : undefined}
               className="lg-select-option"
               onFocus={roving.onFocus}
+              onPointerEnter={() => {
+                if (!opt.disabled && focusedIndex !== idx) {
+                  focusIndex(idx)
+                }
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault()
@@ -258,7 +278,7 @@ export function GlassSelect({
         interactive="card"
         className="lg-select-trigger"
         onClick={() => {
-          if (!disabled) setOpen((prev) => !prev)
+          if (!disabled) toggleOpen()
         }}
         onKeyDown={handleTriggerKeyDown}
       >

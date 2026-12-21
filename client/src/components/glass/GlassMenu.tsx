@@ -556,12 +556,10 @@ export function GlassMenuContent({
   const positionStyle: CSSProperties = usePortal
     ? {
         transform: `translate3d(calc(${Math.round(position.x)}px + var(--lg-morph-tx, 0px)), calc(${Math.round(position.y)}px + var(--lg-morph-ty, 0px)), 0) scale(var(--lg-morph-sx, 1), var(--lg-morph-sy, 1))`,
-        transformOrigin: morphOrigin,
         ...style,
       }
     : {
         '--lg-overlay-offset': `${sideOffset}px`,
-        transformOrigin: morphOrigin,
         ...style,
       } as CSSProperties
 
@@ -591,7 +589,7 @@ export function GlassMenuContent({
       onKeyDown={handlePanelKeyDown}
       {...rest}
     >
-      <div ref={contentRef} className="lg-popup-inner lg-menu-scroll flex w-full flex-col px-2.5 py-2.5">
+      <div ref={contentRef} className="lg-popup-inner lg-menu-scroll flex w-full flex-col gap-0.5 px-2.5 py-2.5">
         {children}
       </div>
     </GlassSurface>

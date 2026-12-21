@@ -162,7 +162,7 @@ export function useRovingFocus(options: UseRovingFocusOptions): UseRovingFocusRe
       if (activateOnFocus) {
         onActiveIndexChange?.(index)
       }
-      itemsRef.current[index]?.focus()
+      itemsRef.current[index]?.focus({ preventScroll: true })
     },
     [activateOnFocus, count, isDisabled, onActiveIndexChange],
   )
@@ -327,6 +327,35 @@ export function computeAnchoredPosition(
   }
 }
 
+function getUnscaledAnchorRect(anchor: HTMLElement): DOMRect {
+  const rect = anchor.getBoundingClientRect()
+  const layoutW = anchor.offsetWidth
+  const layoutH = anchor.offsetHeight
+  if (
+    layoutW > 0
+    && layoutH > 0
+    && (Math.abs(rect.width - layoutW) > 0.5 || Math.abs(rect.height - layoutH) > 0.5)
+  ) {
+    const cx = rect.left + rect.width * 0.5
+    const cy = rect.top + rect.height * 0.5
+    if (typeof DOMRect === 'function') {
+      return new DOMRect(cx - layoutW * 0.5, cy - layoutH * 0.5, layoutW, layoutH)
+    }
+    return {
+      x: cx - layoutW * 0.5,
+      y: cy - layoutH * 0.5,
+      left: cx - layoutW * 0.5,
+      top: cy - layoutH * 0.5,
+      right: cx + layoutW * 0.5,
+      bottom: cy + layoutH * 0.5,
+      width: layoutW,
+      height: layoutH,
+      toJSON: () => ({}),
+    } as DOMRect
+  }
+  return rect
+}
+
 export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAnchoredOverlayResult {
   const {
     open,
@@ -362,8 +391,20 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
     const anchor = anchorRef.current
     const floating = floatingRef.current
     if (!anchor) return
+    if (floating?.hasAttribute('data-morphing')) return
 
-    const anchorRect = anchor.getBoundingClientRect()
+    const anchorRect = getUnscaledAnchorRect(anchor)
+    const viewport = { width: window.innerWidth, height: window.innerHeight }
+    const spaceBelow = Math.max(0, viewport.height - anchorRect.bottom - offset - viewportPadding)
+    const spaceAbove = Math.max(0, anchorRect.top - offset - viewportPadding)
+    const prelimAvailableWidth = Math.max(120, viewport.width - viewportPadding * 2)
+    const prelimAvailableHeight = Math.max(80, placement === 'bottom' ? Math.max(spaceBelow, spaceAbove) : Math.max(spaceAbove, spaceBelow))
+
+    if (floating) {
+      floating.style.setProperty('--available-width', `${Math.round(prelimAvailableWidth)}px`)
+      floating.style.setProperty('--available-height', `${Math.round(prelimAvailableHeight)}px`)
+    }
+
     const floatingRect = floating?.getBoundingClientRect()
     const next = computeAnchoredPosition(
       anchorRect,
@@ -371,7 +412,7 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
         width: floating?.offsetWidth || floatingRect?.width || anchorRect.width || 256,
         height: floating?.offsetHeight || floatingRect?.height || 260,
       },
-      { width: window.innerWidth, height: window.innerHeight },
+      viewport,
       { placement, align, offset, viewportPadding },
     )
 

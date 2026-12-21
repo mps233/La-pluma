@@ -34,8 +34,21 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 @media (min-width: 960px) {
   .la-pluma-page {
     --shell-collapse: 0;
-    --shell-sidebar-pad-x: 1rem;
-    --shell-rail-pad-x: 0.75rem;
+    --shell-sidebar-pad-x: 0.75rem;
+    --shell-search-height: 2.25rem;
+    --shell-rail-item-size: 2.375rem;
+    --shell-rail-avatar-size: 2.125rem;
+    --shell-rail-brand-size: 1.625rem;
+    /* Derive rail horizontal padding from panel width minus rail item size so
+       the collapsed content track is always exact --shell-rail-item-size wide
+       across every width & height tier. */
+    --shell-rail-pad-x: calc(
+      (
+        var(--la-pluma-sidebar-rail-width) -
+        (var(--app-workspace-gap, 0.625rem) * 2) -
+        var(--shell-rail-item-size)
+      ) * 0.5
+    );
     --shell-sidebar-live-width: calc(
       var(--la-pluma-sidebar-width) * (1 - var(--shell-collapse)) +
       var(--la-pluma-sidebar-rail-width) * var(--shell-collapse)
@@ -117,8 +130,14 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-item,
   .la-pluma-app .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] .la-pluma-sidebar-item {
     width: 100%;
+    height: var(--shell-rail-item-size);
+    min-height: var(--shell-rail-item-size);
+    border-radius: calc(var(--app-radius-sm) * (1 - var(--shell-collapse)) + (var(--shell-rail-item-size) * 0.5) * var(--shell-collapse));
     justify-content: flex-start;
-    padding-inline: calc(0.75rem * (1 - var(--shell-collapse)) + 0.5rem * var(--shell-collapse));
+    padding-inline: calc(
+      0.625rem * (1 - var(--shell-collapse)) +
+      ((var(--shell-rail-item-size) - 1.25rem) * 0.5) * var(--shell-collapse)
+    );
     gap: calc(0.625rem * (1 - var(--shell-collapse)));
     transition:
       color var(--app-duration-base) var(--app-ease-standard),
@@ -131,28 +150,53 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-identity {
     width: 100%;
     justify-content: flex-start;
-    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)));
-    gap: calc(0.75rem * (1 - var(--shell-collapse)));
+    padding-inline: calc(
+      0.25rem * (1 - var(--shell-collapse)) +
+      ((var(--shell-rail-item-size) - var(--shell-rail-avatar-size)) * 0.5) * var(--shell-collapse)
+    );
+    gap: calc(0.625rem * (1 - var(--shell-collapse)));
     transition: none;
   }
 
+  .la-pluma-app .la-pluma-sidebar-avatar,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-avatar {
-    flex: 0 0 2.5rem;
+    width: var(--shell-rail-avatar-size);
+    height: var(--shell-rail-avatar-size);
+    flex: 0 0 var(--shell-rail-avatar-size);
   }
 
   .la-pluma-app .la-pluma-brand-link,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-brand-link {
     width: 100%;
     justify-content: flex-start;
-    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)) + 0.125rem * var(--shell-collapse));
-    gap: calc(0.75rem * (1 - var(--shell-collapse)));
+    padding-inline: calc(
+      0.375rem * (1 - var(--shell-collapse)) +
+      ((var(--shell-rail-item-size) - var(--shell-rail-brand-size)) * 0.5) * var(--shell-collapse)
+    );
+    gap: calc(0.625rem * (1 - var(--shell-collapse)));
     transition:
       background var(--app-duration-base) var(--app-ease-standard),
       color var(--app-duration-base) var(--app-ease-standard);
   }
 
+  .la-pluma-app .la-pluma-sidebar-brand-row[data-has-update='true'] .la-pluma-brand-link {
+    padding-inline-end: calc(
+      2.375rem * (1 - var(--shell-collapse)) +
+      ((var(--shell-rail-item-size) - var(--shell-rail-brand-size)) * 0.5) * var(--shell-collapse)
+    );
+  }
+
+  .la-pluma-app .la-pluma-brand-link .la-pluma-brand-mark {
+    width: var(--shell-rail-brand-size);
+    height: var(--shell-rail-brand-size);
+  }
+
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-footer {
     justify-content: flex-start;
+  }
+
+  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-brand-row {
+    flex-direction: row;
   }
 
   .la-pluma-app .la-pluma-sidebar-identity-copy {
@@ -165,12 +209,12 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
   .la-pluma-app :is(
     .la-pluma-sidebar-label,
     .la-pluma-sidebar-identity-copy,
-    .la-pluma-brand-link > span:last-child
+    .la-pluma-brand-copy
   ),
   .la-pluma-page[data-sidebar-collapsed='true'] :is(
     .la-pluma-sidebar-label,
     .la-pluma-sidebar-identity-copy,
-    .la-pluma-brand-link > span:last-child
+    .la-pluma-brand-copy
   ) {
     max-width: none;
     opacity: 1;
@@ -186,8 +230,23 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     opacity: 1;
     visibility: visible;
     overflow: hidden;
+    white-space: nowrap;
+    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)));
     transform-origin: left center;
     transition: none;
+  }
+
+  /* Subtle zero-layout-shift hairline in the collapsed gap between nav groups. */
+  .la-pluma-app .la-pluma-sidebar-nav-group + .la-pluma-sidebar-nav-group .la-pluma-sidebar-nav-label::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: var(--app-border-subtle);
+    opacity: var(--shell-collapse);
+    pointer-events: none;
   }
 
   .la-pluma-sidebar-search-motion {
@@ -203,9 +262,10 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 
   .la-pluma-app .la-pluma-sidebar-rail-search,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-rail-search {
-    width: 2.5rem;
-    height: 2.5rem;
-    top: 0.125rem;
+    width: var(--shell-rail-item-size);
+    height: var(--shell-rail-item-size);
+    top: calc((var(--shell-search-height) - var(--shell-rail-item-size)) * 0.5);
+    border-radius: var(--app-radius-pill);
     opacity: 1;
     transition:
       background var(--app-duration-base) var(--app-ease-standard),
@@ -233,13 +293,17 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
   }
 
   .la-pluma-app .la-pluma-navbar-status .floating-status-anchor {
-    display: block;
+    display: flex;
+    align-items: center;
     max-width: 100%;
   }
 
   .la-pluma-app .la-pluma-navbar-status .floating-status-indicator {
+    box-sizing: border-box;
     width: auto;
     max-width: 100%;
+    height: var(--la-pluma-navbar-control-height, 2.25rem);
+    padding-block: 0;
     padding-inline: 0.75rem;
   }
 
@@ -299,31 +363,46 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 
 @media (min-width: 1280px) {
   .la-pluma-page {
-    --shell-sidebar-pad-x: 1.25rem;
+    --shell-sidebar-pad-x: 0.875rem;
+    --shell-search-height: 2.25rem;
+    --shell-rail-item-size: 2.375rem;
   }
 }
 
 @media (min-width: 1440px) {
   .la-pluma-page {
-    --shell-sidebar-pad-x: 1.5rem;
+    --shell-sidebar-pad-x: 1rem;
+    --shell-search-height: 2.375rem;
+    --shell-rail-item-size: 2.5rem;
+    --shell-rail-avatar-size: 2.25rem;
+    --shell-rail-brand-size: 1.75rem;
   }
 }
 
-@media (min-width: 1680px) {
+/* Keep rail circle dimensions synced with height density tiers so active
+   buttons stay exact 1:1 circles and icon Y positions never shift on collapse. */
+@media (min-width: 960px) and (max-height: 860px) {
   .la-pluma-page {
-    --shell-rail-pad-x: 0.625rem;
+    --shell-search-height: 2.25rem;
+    --shell-rail-item-size: 2.25rem;
+    --shell-rail-avatar-size: 2rem;
   }
 }
 
-/* Keep short-window avatar centered in the 40px rail track when avatar shrinks. */
 @media (min-width: 960px) and (max-height: 799px) {
-  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-avatar {
-    flex: 0 0 2.125rem;
+  .la-pluma-page {
+    --shell-search-height: 2.125rem;
+    --shell-rail-item-size: 2.125rem;
+    --shell-rail-avatar-size: 2rem;
   }
+}
 
-  .la-pluma-app .la-pluma-sidebar-identity,
-  .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-identity {
-    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)) + 0.1875rem * var(--shell-collapse));
+@media (min-width: 960px) and (max-height: 680px) {
+  .la-pluma-page {
+    --shell-search-height: 2rem;
+    --shell-rail-item-size: 1.875rem;
+    --shell-rail-avatar-size: 1.875rem;
+    --shell-rail-brand-size: 1.5rem;
   }
 }
 

@@ -1,5 +1,6 @@
-import { useCallback, useState, useSyncExternalStore } from 'react'
-import { BatteryGlyph, ChargingRowLabel } from '@/components/islandcn/battery-activity'
+import { useCallback, useSyncExternalStore } from 'react'
+import { ChargingRowLabel } from '@/components/islandcn/battery-activity'
+import { IslandDotBattery } from '@/components/islandcn/dot-glyph'
 import { CompactText, MinimalPair, NumberText, withBubble } from '@/components/islandcn/island-text'
 import { islandAccent, islandInk } from '@/components/islandcn/theme'
 import { useActivity } from '@/components/islandcn/use-activity'
@@ -30,7 +31,6 @@ function SanityBattery({ sanity }: { sanity: SanityProjection }) {
   const island = useIslandActions()
   const full = sanity.value >= sanity.max
   const mins = Math.max(1, Math.round(sanity.timeToFull / 60_000))
-  const [shownAt] = useState(() => performance.now())
   const accent = useThemeAccent()
   const gaugeColor = full ? islandAccent.greenFill : accent
   const statusColor = full ? islandAccent.green : islandInk.secondary
@@ -53,13 +53,13 @@ function SanityBattery({ sanity }: { sanity: SanityProjection }) {
         trailing: (
           <span style={compactTrailing}>
             <CompactText color={islandInk.primary} style={{ flex: 'none', overflow: 'visible', textOverflow: 'clip' }}><NumberText value={sanity.value} motion="steady" /></CompactText>
-            <BatteryGlyph level={sanity.level} color={gaugeColor} width={34} fillSince={shownAt} />
+            <IslandDotBattery level={sanity.level} color={gaugeColor} />
           </span>
         ),
       },
-      <BatteryGlyph level={sanity.level} color={gaugeColor} width={20} fillSince={shownAt} />,
+      <IslandDotBattery level={sanity.level} color={gaugeColor} size="sm" />,
     ),
-    minimal: <MinimalPair leading={<BatteryGlyph level={sanity.level} color={gaugeColor} width={22} fillSince={shownAt} />} trailing={<CompactText color={islandInk.primary}><NumberText value={sanity.value} motion="steady" /></CompactText>} />,
+    minimal: <MinimalPair leading={<IslandDotBattery level={sanity.level} color={gaugeColor} size="sm" />} trailing={<CompactText color={islandInk.primary}><NumberText value={sanity.value} motion="steady" /></CompactText>} />,
     expanded: {
       leading: <ChargingRowLabel detail={detail} color={full ? islandAccent.green : islandInk.primary}>{expandedLabel}</ChargingRowLabel>,
       trailing: (
@@ -68,11 +68,11 @@ function SanityBattery({ sanity }: { sanity: SanityProjection }) {
             <NumberText value={sanity.value} motion="steady" />
             <span style={{ color: islandInk.secondary, fontWeight: 500 }}> / {sanity.max}</span>
           </CompactText>
-          <BatteryGlyph level={sanity.level} color={gaugeColor} width={36} fillSince={shownAt} />
+          <IslandDotBattery level={sanity.level} color={gaugeColor} />
         </div>
       ),
     },
-  }), [detail, expandedLabel, full, gaugeColor, island, label, sanity.level, sanity.max, sanity.value, shownAt, statusColor])
+  }), [detail, expandedLabel, full, gaugeColor, island, label, sanity.level, sanity.max, sanity.value, statusColor])
 
   return null
 }

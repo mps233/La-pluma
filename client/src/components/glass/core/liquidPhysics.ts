@@ -710,8 +710,10 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
     const measureFullSize = () => {
       const panel = panelRef.current
       if (!panel) return
+      const hadMorphing = panel.hasAttribute('data-morphing')
       const prevW = panel.style.width
       const prevH = panel.style.height
+      if (hadMorphing) panel.removeAttribute('data-morphing')
       panel.style.removeProperty('width')
       panel.style.removeProperty('height')
       const w = panel.offsetWidth
@@ -722,6 +724,7 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
       }
       if (prevW) panel.style.width = prevW
       if (prevH) panel.style.height = prevH
+      if (hadMorphing) panel.setAttribute('data-morphing', 'true')
     }
     measureFullSize()
 
@@ -731,6 +734,7 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
         panel.style.removeProperty('height')
         panel.style.removeProperty('--lg-morph-radius')
         panel.style.removeProperty('--lg-morph-corner-shape')
+        panel.style.setProperty('transform-origin', anchorOriginRef.current)
         panel.style.setProperty('--lg-morph-tx', '0px')
         panel.style.setProperty('--lg-morph-ty', '0px')
         panel.style.setProperty('--lg-morph-sx', '1')

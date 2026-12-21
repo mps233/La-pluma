@@ -12,8 +12,9 @@ import SanityBatteryIsland from './SanityBatteryIsland'
  */
 const DESKTOP_ISLAND_METRICS = {
   sensor: { opacity: 0 },
-  idle: { width: 58 },
-  compact: { sensorWidth: 34, maxSlotWidth: 96 },
+  idle: { width: 58, height: 36 },
+  compact: { height: 36, sensorWidth: 34, maxSlotWidth: 96 },
+  minimal: { height: 36, detached: { minWidth: 36 } },
 } as const
 
 export default function IslandLayer() {

@@ -344,7 +344,7 @@ export function GlassSearch({
           data-phase={phase}
           className="lg-popup lg-search-results"
         >
-          <div ref={contentRef} className="lg-popup-inner flex flex-col">
+          <div ref={contentRef} className="lg-popup-inner flex w-full flex-col p-2">
             {chips.length > 1 ? (
               <div className="flex gap-1.5 overflow-x-auto px-1.5 pb-1.5 [scrollbar-width:none]">
                 {chips.map((l) => (
