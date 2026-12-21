@@ -606,4 +606,13 @@ struct LaPlumaCoreTests {
         let obj = try JSONSerialization.jsonObject(with: reencoded) as? [String: Any]
         #expect(obj?["estimatedTime"] as? Int == 95)
     }
+
+    @Test("CopilotInputHelper infers normal for non-EX and both for EX copilots")
+    func copilotDefaultRaidModeInference() {
+        #expect(CopilotInputHelper.defaultRaidMode(name: "未许之地 全关卡 作者萨拉托加", stages: ["UR-1", "UR-8"]) == .normal)
+        #expect(CopilotInputHelper.defaultRaidMode(name: "未许之地 EX 全关卡", stages: ["UR-EX-1", "UR-EX-8"]) == .both)
+        #expect(CopilotInputHelper.defaultRaidMode(name: "未许之地EX1-8摆完挂机") == .both)
+        #expect(CopilotInputHelper.defaultRaidMode(name: "单核挂机", stages: ["EX-8"]) == .both)
+        #expect(CopilotInputHelper.defaultRaidMode(name: "Next Stage Index", stages: ["1-7"]) == .normal)
+    }
 }

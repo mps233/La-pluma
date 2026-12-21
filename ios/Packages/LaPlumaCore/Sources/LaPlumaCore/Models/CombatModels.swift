@@ -497,6 +497,17 @@ public enum CopilotInputHelper {
         guard let s = stage?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return false }
         return s.range(of: #"^[A-Z0-9]+-\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
+
+    /// Infers default raid mode from copilot / set name and stage names:
+    /// EX stages/sets default to `.both` (普通+突袭), non-EX default to `.normal` (普通).
+    public static func defaultRaidMode(name: String?, stages: [String?] = []) -> CombatRaidMode {
+        let candidates = ([name] + stages).compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let exPattern = #"(?i)(^|[^a-z])ex([^a-z]|$)"#
+        let hasEX = candidates.contains { text in
+            text.range(of: exPattern, options: .regularExpression) != nil
+        }
+        return hasEX ? .both : .normal
+    }
 }
 
 // MARK: - Copilot Preview, Set Plan, Activity Preflight & Manual Set Results
