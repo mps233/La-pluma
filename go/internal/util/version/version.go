@@ -8,7 +8,7 @@ import (
 // Version is the current La Pluma application version.
 // Release builds can override it via:
 // -ldflags "-X github.com/mps233/la-pluma/go/internal/util/version.Version=1.2.3"
-var Version = "1.1.5"
+var Version = "1.1.6"
 
 // Normalize strips any leading "v" prefix and surrounding whitespace.
 func Normalize(raw string) string {
