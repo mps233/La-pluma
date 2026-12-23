@@ -236,11 +236,36 @@ export interface AppUpdateStatus {
   platform?: string
   arch?: string
   canAutoInstall?: boolean
+  canRemoteInstall?: boolean
   checkError?: string
+}
+
+export interface AppUpdateProgress {
+  active: boolean
+  phase: 'idle' | 'downloading' | 'verifying' | 'extracting' | 'installing' | 'restarting' | 'error'
+  downloaded?: number
+  total?: number
+  percent?: number
+  message?: string
+  mode?: string
+  error?: string
+}
+
+export interface AppUpdateInstallResponse {
+  started: boolean
+  targetVersion?: string
+  assetName?: string
+  progress?: AppUpdateProgress
 }
 
 export const getAppUpdateStatus = (force = false, signal?: AbortSignal) =>
   get<AppUpdateStatus>(force ? '/agent/app-update?force=1' : '/agent/app-update', signal)
+
+export const installAppUpdate = () =>
+  post<AppUpdateInstallResponse>('/agent/app-update/install')
+
+export const getAppUpdateProgress = (signal?: AbortSignal) =>
+  get<AppUpdateProgress>('/agent/app-update/progress', signal)
 
 export const maaApi = {
   getErrorMessage(result?: Partial<ApiResponse> | null, fallback = '未知错误'): string {

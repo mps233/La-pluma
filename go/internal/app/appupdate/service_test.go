@@ -88,3 +88,61 @@ func TestServiceCheckHandlesRateLimitGracefully(t *testing.T) {
 		t.Fatalf("unexpected rate-limit fallback status: %+v", status)
 	}
 }
+
+type fakeSelfUpdater struct {
+	canInstall  bool
+	active      bool
+	startedURL  string
+	startedName string
+}
+
+func (f *fakeSelfUpdater) CanInstall() bool { return f.canInstall }
+func (f *fakeSelfUpdater) StartInstall(url, name, _ string) error {
+	f.active = true
+	f.startedURL = url
+	f.startedName = name
+	return nil
+}
+func (f *fakeSelfUpdater) Progress() InstallProgress {
+	if f.active {
+		return InstallProgress{Active: true, Phase: "downloading", Percent: 10}
+	}
+	return InstallProgress{Phase: "idle"}
+}
+
+func TestServiceRemoteInstallUsesZipAsset(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(githubRelease{
+			TagName: "v1.2.0",
+			Assets: []githubAsset{
+				{Name: "La-Pluma-1.2.0-macOS-arm64.zip", Size: 200, BrowserDownloadURL: "https://github.com/mps233/La-pluma/releases/download/v1.2.0/La-Pluma-1.2.0-macOS-arm64.zip"},
+				{Name: "La-Pluma-1.2.0-macOS-arm64.dmg", Size: 300, BrowserDownloadURL: "https://github.com/mps233/La-pluma/releases/download/v1.2.0/La-Pluma-1.2.0-macOS-arm64.dmg"},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	svc := New(Options{
+		CurrentVersion: func() string { return "1.1.5" },
+		Endpoint:       srv.URL,
+		HTTPClient:     srv.Client(),
+		GOOS:           "darwin",
+		GOARCH:         "arm64",
+	})
+	if st := svc.Check(context.Background(), false); st.CanRemoteInstall {
+		t.Fatal("expected CanRemoteInstall=false without registered updater")
+	}
+
+	updater := &fakeSelfUpdater{canInstall: true}
+	svc.SetSelfUpdater(updater)
+	if st := svc.Check(context.Background(), false); !st.CanRemoteInstall {
+		t.Fatal("expected CanRemoteInstall=true with registered updater")
+	}
+	_, prog, err := svc.StartRemoteInstall(context.Background())
+	if err != nil {
+		t.Fatalf("StartRemoteInstall failed: %v", err)
+	}
+	if !prog.Active || updater.startedName != "La-Pluma-1.2.0-macOS-arm64.zip" {
+		t.Fatalf("unexpected remote install state: prog=%+v updater=%+v", prog, updater)
+	}
+}

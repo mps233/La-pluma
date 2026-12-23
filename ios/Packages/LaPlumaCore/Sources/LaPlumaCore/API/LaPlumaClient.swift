@@ -849,6 +849,19 @@ public actor LaPlumaClient {
         try await requestJSON(method: "GET", path: "/api/agent/version")
     }
 
+    public func fetchAppUpdate(force: Bool = false) async throws -> AppUpdateStatus {
+        let path = force ? "/api/agent/app-update?force=1" : "/api/agent/app-update"
+        return try await requestJSON(method: "GET", path: path)
+    }
+
+    public func installAppUpdate() async throws -> AppUpdateInstallResponse {
+        try await requestJSON(method: "POST", path: "/api/agent/app-update/install", body: EmptyPayload())
+    }
+
+    public func fetchAppUpdateProgress() async throws -> AppUpdateProgress {
+        try await requestJSON(method: "GET", path: "/api/agent/app-update/progress")
+    }
+
     public func fetchMaaConfig(profile: String = "default") async throws -> MaaConnectionSettings {
         try await requestJSON(method: "GET", path: "/api/agent/config/maa/\(profile)")
     }

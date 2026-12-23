@@ -729,6 +729,65 @@ public struct MaaVersionInfo: Codable, Sendable, Equatable {
     public let resource: MaaResourceStatus?
 }
 
+public struct AppUpdateStatus: Codable, Sendable, Equatable {
+    public let currentVersion: String
+    public let latestVersion: String?
+    public let hasUpdate: Bool
+    public let releaseName: String?
+    public let releaseUrl: String?
+    public let downloadUrl: String?
+    public let assetName: String?
+    public let assetSize: Int64?
+    public let installUrl: String?
+    public let installAssetName: String?
+    public let installAssetSize: Int64?
+    public let publishedAt: String?
+    public let notes: String?
+    public let platform: String?
+    public let arch: String?
+    public let canAutoInstall: Bool?
+    public let canRemoteInstall: Bool?
+    public let checkError: String?
+}
+
+public struct AppUpdateProgress: Codable, Sendable, Equatable {
+    public let active: Bool
+    public let phase: String
+    public let downloaded: Int64?
+    public let total: Int64?
+    public let percent: Int?
+    public let message: String?
+    public let mode: String?
+    public let error: String?
+
+    public init(
+        active: Bool,
+        phase: String,
+        downloaded: Int64? = nil,
+        total: Int64? = nil,
+        percent: Int? = nil,
+        message: String? = nil,
+        mode: String? = nil,
+        error: String? = nil
+    ) {
+        self.active = active
+        self.phase = phase
+        self.downloaded = downloaded
+        self.total = total
+        self.percent = percent
+        self.message = message
+        self.mode = mode
+        self.error = error
+    }
+}
+
+public struct AppUpdateInstallResponse: Codable, Sendable, Equatable {
+    public let started: Bool
+    public let targetVersion: String?
+    public let assetName: String?
+    public let progress: AppUpdateProgress?
+}
+
 public struct MaaConnectionSettings: Codable, Sendable, Equatable {
     public var adb_path: String
     public var address: String

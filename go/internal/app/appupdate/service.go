@@ -3,6 +3,7 @@ package appupdate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,41 @@ import (
 	"github.com/mps233/la-pluma/go/internal/infra/httpclient"
 	"github.com/mps233/la-pluma/go/internal/util/version"
 )
+
+var (
+	// ErrRemoteInstallUnsupported is returned when the runtime cannot self-replace and restart.
+	ErrRemoteInstallUnsupported = errors.New("当前运行环境不支持远程自动更新")
+	// ErrUpdateInProgress is returned when a self-update is already running.
+	ErrUpdateInProgress = errors.New("已有更新正在进行中")
+	// ErrNoUpdateAvailable is returned when no newer release exists.
+	ErrNoUpdateAvailable = errors.New("当前已是最新版本")
+)
+
+// InstallProgress describes the live progress of an in-place self-update.
+type InstallProgress struct {
+	Active     bool   `json:"active"`
+	Phase      string `json:"phase"`
+	Downloaded int64  `json:"downloaded,omitempty"`
+	Total      int64  `json:"total,omitempty"`
+	Percent    int    `json:"percent,omitempty"`
+	Message    string `json:"message,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// InstallResult describes how a self-update was applied.
+type InstallResult struct {
+	Mode    string `json:"mode"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
+// SelfUpdater performs an in-place application update and restart when supported.
+type SelfUpdater interface {
+	CanInstall() bool
+	StartInstall(downloadURL, assetName, checksumsURL string) error
+	Progress() InstallProgress
+}
 
 const (
 	defaultRepo     = "mps233/La-pluma"
@@ -42,6 +78,7 @@ type Status struct {
 	Platform         string `json:"platform"`
 	Arch             string `json:"arch"`
 	CanAutoInstall   bool   `json:"canAutoInstall"`
+	CanRemoteInstall bool   `json:"canRemoteInstall"`
 	CheckError       string `json:"checkError,omitempty"`
 }
 
@@ -71,6 +108,7 @@ type Service struct {
 	mu       sync.Mutex
 	cached   *Status
 	cachedAt time.Time
+	updater  SelfUpdater
 }
 
 type githubRelease struct {
@@ -135,6 +173,73 @@ func New(o Options) *Service {
 	}
 }
 
+// SetSelfUpdater registers an in-place self-updater for desktop runtimes.
+func (s *Service) SetSelfUpdater(u SelfUpdater) {
+	s.mu.Lock()
+	s.updater = u
+	s.mu.Unlock()
+}
+
+func (s *Service) canRemoteInstall(canAuto bool) bool {
+	if !canAuto {
+		return false
+	}
+	s.mu.Lock()
+	u := s.updater
+	s.mu.Unlock()
+	return u != nil && u.CanInstall()
+}
+
+// Progress returns the current self-update progress snapshot.
+func (s *Service) Progress() InstallProgress {
+	s.mu.Lock()
+	u := s.updater
+	s.mu.Unlock()
+	if u == nil {
+		return InstallProgress{Phase: "idle"}
+	}
+	return u.Progress()
+}
+
+// StartRemoteInstall kicks off an asynchronous in-place update on the host runtime.
+func (s *Service) StartRemoteInstall(ctx context.Context) (Status, InstallProgress, error) {
+	s.mu.Lock()
+	u := s.updater
+	s.mu.Unlock()
+	if u == nil || !u.CanInstall() {
+		return Status{}, InstallProgress{Phase: "idle"}, ErrRemoteInstallUnsupported
+	}
+	if prog := u.Progress(); prog.Active {
+		return Status{}, prog, ErrUpdateInProgress
+	}
+
+	status := s.Check(ctx, false)
+	if !status.HasUpdate {
+		status = s.Check(ctx, true)
+	}
+	if status.CheckError != "" {
+		return status, u.Progress(), errors.New(status.CheckError)
+	}
+	if !status.HasUpdate {
+		return status, u.Progress(), ErrNoUpdateAvailable
+	}
+
+	targetURL := strings.TrimSpace(status.InstallURL)
+	targetName := strings.TrimSpace(status.InstallAssetName)
+	if targetURL == "" || targetName == "" {
+		targetURL = strings.TrimSpace(status.DownloadURL)
+		targetName = strings.TrimSpace(status.AssetName)
+	}
+	if targetURL == "" || targetName == "" {
+		return status, u.Progress(), errors.New("当前发布未找到适配的安装包")
+	}
+
+	if err := u.StartInstall(targetURL, targetName, status.ChecksumsURL); err != nil {
+		return status, u.Progress(), err
+	}
+	return status, u.Progress(), nil
+}
+
 // Check returns the latest update status. When force is false, a recent cached
 // result (within CacheTTL) is returned without making a network request.
 func (s *Service) Check(ctx context.Context, force bool) Status {
@@ -151,7 +256,9 @@ func (s *Service) Check(ctx context.Context, force bool) Status {
 		if out.LatestVersion != "" {
 			out.HasUpdate = version.Compare(out.LatestVersion, current) > 0
 		}
+		u := s.updater
 		s.mu.Unlock()
+		out.CanRemoteInstall = out.CanAutoInstall && u != nil && u.CanInstall()
 		return out
 	}
 	s.mu.Unlock()
@@ -204,6 +311,8 @@ func (s *Service) Check(ctx context.Context, force bool) Status {
 			break
 		}
 	}
+
+	status.CanRemoteInstall = s.canRemoteInstall(status.CanAutoInstall)
 
 	s.mu.Lock()
 	cachedCopy := status

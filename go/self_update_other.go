@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 )
 
+func canSelfUpdatePlatform() bool {
+	return false
+}
+
 func installAndRestartPlatform(downloadURL, assetName, checksumsURL string) (UpdateInstallResult, error) {
 	savedPath, err := (DesktopBridge{}).DownloadAndOpenUpdate(downloadURL, assetName, checksumsURL)
 	if err != nil {

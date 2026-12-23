@@ -66,6 +66,18 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] swap complete, relaunching $TARGET_APP"
 open "$TARGET_APP" || open -n "$TARGET_APP"
 `
 
+func canSelfUpdatePlatform() bool {
+	exePath, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	targetApp, err := resolveCurrentAppBundle(exePath)
+	if err != nil {
+		return false
+	}
+	return verifyDirWritable(filepath.Dir(targetApp)) == nil
+}
+
 func installAndRestartPlatform(downloadURL, assetName, checksumsURL string) (UpdateInstallResult, error) {
 	safeName, err := sanitizeUpdateAssetName(assetName)
 	if err != nil {

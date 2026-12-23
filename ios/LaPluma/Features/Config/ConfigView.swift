@@ -24,6 +24,11 @@ struct ConfigView: View {
     @State private var notifications = NotificationSettingsModel()
     @State private var isNotifDirty = false
     @State private var versionInfo: MaaVersionInfo?
+    @State private var appUpdateStatus: AppUpdateStatus?
+    @State private var appUpdateProgress: AppUpdateProgress?
+    @State private var isCheckingAppUpdate = false
+    @State private var isRemoteUpdatingApp = false
+    @State private var showAppUpdateConfirm = false
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testStatusSuccess = false
@@ -151,6 +156,18 @@ struct ConfigView: View {
                 Button("取消", role: .cancel) {}
             } message: { kind in
                 Text(kind.detail)
+            }
+            .alert(
+                "远程更新服务端",
+                isPresented: $showAppUpdateConfirm
+            ) {
+                Button("更新并重启") {
+                    Task { await runRemoteAppUpdate() }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                let target = appUpdateStatus?.latestVersion.map { " v\($0)" } ?? ""
+                Text("将指示 Mac 端自动下载、校验并原位替换至\(target)，完成后服务端会自动重启（期间短暂断开几秒）。")
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
@@ -476,6 +493,99 @@ struct ConfigView: View {
 
     private var systemTabContent: some View {
         VStack(spacing: 14) {
+            // La Pluma Server Self-Update Card
+            LaPlumaSectionCard(
+                icon: "arrow.down.circle.fill",
+                title: "La Pluma 服务端",
+                subtitle: appUpdateStatus?.hasUpdate == true
+                    ? "发现新版本 v\(appUpdateStatus?.latestVersion ?? "")，支持远程一键更新重启"
+                    : "当前运行版本 \(appUpdateStatus.map { "v\($0.currentVersion)" } ?? "-")",
+                tint: appUpdateStatus?.hasUpdate == true ? .accentColor : .green
+            ) {
+                if let st = appUpdateStatus {
+                    if st.hasUpdate, let latest = st.latestVersion {
+                        LaPlumaBadge(text: "v\(latest)", dotColor: .accentColor, tint: .accentColor)
+                    } else {
+                        LaPlumaBadge(text: "已是最新", dotColor: .green, tint: .green)
+                    }
+                }
+            } bodyContent: {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let st = appUpdateStatus, st.hasUpdate, let notes = st.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                        Text(notes)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
+
+                    if isRemoteUpdatingApp, let prog = appUpdateProgress {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(prog.message ?? "正在更新服务端…")
+                                    .font(.caption.weight(.medium))
+                                Spacer()
+                                if let pct = prog.percent {
+                                    Text("\(pct)%")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            ProgressView(value: Double(max(4, min(100, prog.percent ?? 0))), total: 100)
+                                .tint(Color.accentColor)
+                        }
+                        .padding(10)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await checkServerAppUpdate(force: true) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isCheckingAppUpdate { ProgressView().scaleEffect(0.75) }
+                                Text(isCheckingAppUpdate ? "检查中…" : "检查更新")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(isCheckingAppUpdate || isRemoteUpdatingApp)
+
+                        if let st = appUpdateStatus, st.hasUpdate {
+                            if st.canRemoteInstall == true {
+                                Button {
+                                    hapticTrigger.toggle()
+                                    showAppUpdateConfirm = true
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if isRemoteUpdatingApp { ProgressView().tint(.white).scaleEffect(0.75) }
+                                        Text(isRemoteUpdatingApp ? "更新中…" : "更新并重启")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 28)
+                                }
+                                .buttonStyle(.glassProminent)
+                                .disabled(isRemoteUpdatingApp)
+                            } else if let raw = st.releaseUrl, let url = URL(string: raw) {
+                                Link(destination: url) {
+                                    Text("查看发布页")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 28)
+                                }
+                                .buttonStyle(.glassProminent)
+                            }
+                        }
+                    }
+                }
+            }
+
             LaPlumaSectionCard(
                 icon: PrtsGlyph.packageBox.assetName,
                 title: "MAA 运行时版本",
@@ -763,15 +873,17 @@ struct ConfigView: View {
         async let cfg = try? appState.client.fetchMaaConfig()
         async let notif = try? appState.client.fetchNotificationConfig()
         async let ver = try? appState.client.fetchMaaVersion()
+        async let appUpd = try? appState.client.fetchAppUpdate(force: false)
         async let autoUpd = try? appState.client.fetchAutoUpdateConfig()
         async let resSrc = try? appState.client.fetchResourceSource()
-        let (c, n, v, a, r) = await (cfg, notif, ver, autoUpd, resSrc)
+        let (c, n, v, u, a, r) = await (cfg, notif, ver, appUpd, autoUpd, resSrc)
         if let c { maaConfig = c }
         if let n {
             notifications = n
             isNotifDirty = false
         }
         if let v { versionInfo = v }
+        if let u { appUpdateStatus = u }
         if let a {
             autoUpdate = a
             isAutoUpdateDirty = false
@@ -840,6 +952,117 @@ struct ConfigView: View {
         } catch {
             appState.showToast("解绑失败：\(error.localizedDescription)", isError: true)
         }
+    }
+
+    private func checkServerAppUpdate(force: Bool) async {
+        isCheckingAppUpdate = true
+        defer { isCheckingAppUpdate = false }
+        do {
+            let status = try await appState.client.fetchAppUpdate(force: force)
+            appUpdateStatus = status
+            if force {
+                if status.hasUpdate, let latest = status.latestVersion {
+                    appState.showToast("发现新版本 v\(latest)")
+                } else if let err = status.checkError, !err.isEmpty {
+                    appState.showToast(err, isError: true)
+                } else {
+                    appState.showToast("服务端当前已是最新版本 v\(status.currentVersion)")
+                }
+            }
+        } catch {
+            if force {
+                appState.showToast("检查更新失败：\(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+
+    private func runRemoteAppUpdate() async {
+        guard !isRemoteUpdatingApp else { return }
+        let oldVersion = appUpdateStatus?.currentVersion ?? ""
+        isRemoteUpdatingApp = true
+        appUpdateProgress = AppUpdateProgress(
+            active: true,
+            phase: "downloading",
+            downloaded: 0,
+            total: nil,
+            percent: 4,
+            message: "正在通知服务端下载更新…",
+            mode: nil,
+            error: nil
+        )
+        defer { isRemoteUpdatingApp = false }
+
+        do {
+            let res = try await appState.client.installAppUpdate()
+            if let p = res.progress {
+                appUpdateProgress = p
+            }
+        } catch {
+            appUpdateProgress = nil
+            appState.showToast("启动远程更新失败：\(error.localizedDescription)", isError: true)
+            return
+        }
+
+        // Poll download/install progress until host starts restarting.
+        var restarting = false
+        for _ in 0..<240 {
+            try? await Task.sleep(for: .milliseconds(300))
+            do {
+                let p = try await appState.client.fetchAppUpdateProgress()
+                appUpdateProgress = p
+                if p.phase == "restarting" {
+                    restarting = true
+                    break
+                }
+                if p.phase == "error" {
+                    appState.showToast(p.error ?? p.message ?? "远程更新失败", isError: true)
+                    appUpdateProgress = nil
+                    return
+                }
+                if !p.active && p.phase == "idle" {
+                    appUpdateProgress = nil
+                    if let msg = p.message, !msg.isEmpty {
+                        appState.showToast(msg)
+                    }
+                    return
+                }
+            } catch {
+                // Brief disconnect while Mac swaps .app and relaunches.
+                restarting = true
+                appUpdateProgress = AppUpdateProgress(
+                    active: true,
+                    phase: "restarting",
+                    downloaded: nil,
+                    total: nil,
+                    percent: 100,
+                    message: "服务端正在重启，等待重新连接…",
+                    mode: "restarting",
+                    error: nil
+                )
+                break
+            }
+        }
+
+        guard restarting else {
+            appUpdateProgress = nil
+            appState.showToast("等待服务端更新超时", isError: true)
+            return
+        }
+
+        // Wait for the updated Mac host to come back online.
+        for _ in 0..<30 {
+            try? await Task.sleep(for: .seconds(2))
+            if let st = try? await appState.client.fetchAppUpdate(force: true),
+               !st.currentVersion.isEmpty,
+               st.currentVersion != oldVersion {
+                appUpdateStatus = st
+                appUpdateProgress = nil
+                appState.showToast("服务端已更新并重启至 v\(st.currentVersion)")
+                return
+            }
+        }
+        appUpdateProgress = nil
+        appState.showToast("服务端重启耗时较长，请稍后下拉刷新确认版本", isError: true)
     }
 
     private func runComponentUpdate(_ kind: PendingComponentUpdate) async {

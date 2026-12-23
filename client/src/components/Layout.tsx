@@ -307,12 +307,18 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     }
     runCheck()
     const timer = window.setInterval(runCheck, 30 * 60 * 1000)
+    const onOpenUpdate = () => {
+      setUpdateDialogOpen(true)
+      void checkAppUpdate(true)
+    }
+    window.addEventListener('la-pluma:open-app-update', onOpenUpdate)
     return () => {
       active = false
       controller.abort()
       window.clearInterval(timer)
+      window.removeEventListener('la-pluma:open-app-update', onOpenUpdate)
     }
-  }, [])
+  }, [checkAppUpdate])
 
   const restoreScroll = useCallback((tab: AppTab) => {
     scrollRestoreCleanupRef.current?.()
@@ -522,6 +528,21 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                 >
                   <FloatingStatusIndicator floating={false} className="w-full" textClassName="truncate whitespace-nowrap" />
                 </motion.div>
+                {!isDesktop && appUpdate?.hasUpdate && appUpdate.latestVersion && (
+                  <motion.button
+                    type="button"
+                    className="la-pluma-sidebar-update-circle is-navbar"
+                    aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
+                    title={`发现新版本 v${appUpdate.latestVersion}`}
+                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                    transition={snappyTransition}
+                    onClick={() => setUpdateDialogOpen(true)}
+                  >
+                    <UpdateDownloadGlyph />
+                  </motion.button>
+                )}
                 <ThemeToggle />
                 <UserAccountMenu />
               </div>

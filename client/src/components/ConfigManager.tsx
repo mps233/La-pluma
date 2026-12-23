@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react'
-import { maaApi } from '../services/api'
+import { getAppUpdateStatus, maaApi, type AppUpdateStatus } from '../services/api'
 import { GlassSegmented } from '@/components/glass'
 import { Cable, Clock3, Compass, Download, FolderOpen, LockKeyhole, MonitorSmartphone, RefreshCw, RotateCcw, Save, Search } from '@/icons'
 import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Checkbox, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
@@ -156,6 +156,8 @@ export default function ConfigManager() {
   const [autoUpdateFeedback, setAutoUpdateFeedback] = useState<SettingsFeedback | null>(null)
   const [configFeedback, setConfigFeedback] = useState<SettingsFeedback | null>(null)
   const [versionInfo, setVersionInfo] = useState<MaaVersionInfo | null>(null)
+  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateStatus | null>(null)
+  const [checkingAppUpdate, setCheckingAppUpdate] = useState(false)
   const [updateFeedback, setUpdateFeedback] = useState<UpdateFeedback | null>(null)
   const [resourceSource, setResourceSource] = useState<ResourceSourceConfig>({ type: 'git', hasCdk: false, checkInterval: 600 })
   const [resourceSourceType, setResourceSourceType] = useState<'git' | 'mirrorchyan'>('git')
@@ -203,6 +205,17 @@ export default function ConfigManager() {
       const res = await maaApi.getVersion()
       if (res.success && res.data) setVersionInfo(res.data)
     } catch { /* silent */ }
+  }, [])
+
+  const loadAppUpdate = useCallback(async (force = false) => {
+    if (typeof getAppUpdateStatus !== 'function') return
+    if (force) setCheckingAppUpdate(true)
+    try {
+      const res = await getAppUpdateStatus(force)
+      if (res?.success && res.data) setAppUpdateInfo(res.data)
+    } catch { /* silent */ } finally {
+      if (force) setCheckingAppUpdate(false)
+    }
   }, [])
 
   const setAutoFeedback = useCallback((type: SettingsFeedback['type'], message: string) => {
@@ -381,8 +394,8 @@ export default function ConfigManager() {
   useEffect(() => {
     if (didInitRef.current) return
     didInitRef.current = true
-    void Promise.allSettled([loadConfigDir(), loadConfig(), loadAutoUpdateConfig(), loadVersion(), loadResourceSource()])
-  }, [loadAutoUpdateConfig, loadConfig, loadConfigDir, loadResourceSource, loadVersion])
+    void Promise.allSettled([loadConfigDir(), loadConfig(), loadAutoUpdateConfig(), loadVersion(), loadAppUpdate(false), loadResourceSource()])
+  }, [loadAppUpdate, loadAutoUpdateConfig, loadConfig, loadConfigDir, loadResourceSource, loadVersion])
 
   const updateConnectionConfig = (fn: (cur: MaaConnectionConfig) => MaaConnectionConfig) => {
     connectionRevisionRef.current += 1
@@ -795,6 +808,46 @@ export default function ConfigManager() {
               <CardHeader title="组件更新" />
               <CardContent className="config-card-scroll app-single-screen-scroll app-scroll-stable app-stack-card">
                 <div className="config-update-components grid">
+                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col gap-3 rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)] md:col-span-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-primary">La Pluma</h3>
+                        {appUpdateInfo?.currentVersion ? (
+                          <span className="text-sm tabular-nums brand-text">v{appUpdateInfo.currentVersion}</span>
+                        ) : null}
+                        {appUpdateInfo ? (
+                          <span className={`rounded-[var(--app-radius-pill)] px-2 py-0.5 text-xs ${appUpdateInfo.hasUpdate ? 'status-warning' : 'status-success'}`}>
+                            {appUpdateInfo.hasUpdate && appUpdateInfo.latestVersion ? `发现 v${appUpdateInfo.latestVersion}` : '已是最新'}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          loading={checkingAppUpdate}
+                          loadingText="检查中"
+                          onClick={() => void loadAppUpdate(true)}
+                          icon={<RefreshCw size={14} aria-hidden="true" />}
+                        >
+                          检查更新
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={appUpdateInfo?.hasUpdate ? 'primary' : 'outline'}
+                          size="sm"
+                          onClick={() => window.dispatchEvent(new CustomEvent('la-pluma:open-app-update'))}
+                          icon={<Download size={14} aria-hidden="true" />}
+                        >
+                          {appUpdateInfo?.hasUpdate
+                            ? (appUpdateInfo.canRemoteInstall || appUpdateInfo.canAutoInstall ? '更新并重启' : '查看更新')
+                            : '版本详情'}
+                        </Button>
+                      </div>
+                    </div>
+                  </SpringCard>
+
                   <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MaaCore</h3>

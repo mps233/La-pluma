@@ -216,6 +216,9 @@ func startDesktop() {
 		abortStartup(logger, "app", err)
 		return
 	}
+	if application.AppUpdate != nil {
+		application.AppUpdate.SetSelfUpdater(desktopSelfUpdater{})
+	}
 	application.ResumeInterruptedFlows(context.Background(), logger)
 	opts := bootstrap.ServerOptions(application, logger)
 	handler := httpapi.New(cfg, logger, opts...).Handler()

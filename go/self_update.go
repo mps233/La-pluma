@@ -18,16 +18,20 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/mps233/la-pluma/go/internal/app/appupdate"
 	appversion "github.com/mps233/la-pluma/go/internal/util/version"
 )
 
 // UpdateProgress describes the live progress of an in-app desktop update.
 type UpdateProgress struct {
+	Active     bool   `json:"active"`
 	Phase      string `json:"phase"`
 	Downloaded int64  `json:"downloaded,omitempty"`
 	Total      int64  `json:"total,omitempty"`
 	Percent    int    `json:"percent,omitempty"`
 	Message    string `json:"message,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // UpdateInstallResult describes how the update was applied.
@@ -54,12 +58,13 @@ func (t *selfUpdateTracker) tryBegin() bool {
 		return false
 	}
 	t.active = true
-	t.progress = UpdateProgress{Phase: "downloading", Message: "正在准备下载更新…"}
+	t.progress = UpdateProgress{Active: true, Phase: "downloading", Message: "正在准备下载更新…"}
 	return true
 }
 
 func (t *selfUpdateTracker) set(p UpdateProgress) {
 	t.mu.Lock()
+	p.Active = t.active
 	t.progress = p
 	t.mu.Unlock()
 }
@@ -67,6 +72,7 @@ func (t *selfUpdateTracker) set(p UpdateProgress) {
 func (t *selfUpdateTracker) finish(p UpdateProgress) {
 	t.mu.Lock()
 	t.active = false
+	p.Active = false
 	t.progress = p
 	t.mu.Unlock()
 }
@@ -74,7 +80,9 @@ func (t *selfUpdateTracker) finish(p UpdateProgress) {
 func (t *selfUpdateTracker) snapshot() UpdateProgress {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.progress
+	out := t.progress
+	out.Active = t.active
+	return out
 }
 
 func (DesktopBridge) GetUpdateProgress() UpdateProgress {
@@ -83,9 +91,12 @@ func (DesktopBridge) GetUpdateProgress() UpdateProgress {
 
 func (DesktopBridge) InstallAndRestartUpdate(downloadURL, assetName, checksumsURL string) (UpdateInstallResult, error) {
 	if !desktopUpdater.tryBegin() {
-		return UpdateInstallResult{}, errors.New("已有更新正在进行中")
+		return UpdateInstallResult{}, appupdate.ErrUpdateInProgress
 	}
+	return runTrackedInstall(downloadURL, assetName, checksumsURL)
+}
 
+func runTrackedInstall(downloadURL, assetName, checksumsURL string) (UpdateInstallResult, error) {
 	restarting := false
 	defer func() {
 		if !restarting {
@@ -98,17 +109,49 @@ func (DesktopBridge) InstallAndRestartUpdate(downloadURL, assetName, checksumsUR
 
 	res, err := installAndRestartPlatform(downloadURL, assetName, checksumsURL)
 	if err != nil {
-		desktopUpdater.finish(UpdateProgress{Phase: "error", Message: err.Error()})
+		desktopUpdater.finish(UpdateProgress{Phase: "error", Message: err.Error(), Error: err.Error()})
 		return UpdateInstallResult{}, err
 	}
 	if res.Mode == "restarting" {
 		restarting = true
-		desktopUpdater.set(UpdateProgress{Phase: "restarting", Percent: 100, Message: res.Message})
+		desktopUpdater.set(UpdateProgress{Phase: "restarting", Percent: 100, Mode: res.Mode, Message: res.Message})
 		scheduleDesktopRestartQuit()
 	} else {
-		desktopUpdater.finish(UpdateProgress{Phase: "idle", Message: res.Message})
+		desktopUpdater.finish(UpdateProgress{Phase: "idle", Mode: res.Mode, Message: res.Message})
 	}
 	return res, nil
+}
+
+type desktopSelfUpdater struct{}
+
+func (desktopSelfUpdater) CanInstall() bool {
+	return canSelfUpdatePlatform()
+}
+
+func (desktopSelfUpdater) StartInstall(downloadURL, assetName, checksumsURL string) error {
+	if !desktopUpdater.tryBegin() {
+		return appupdate.ErrUpdateInProgress
+	}
+	go func() {
+		if _, err := runTrackedInstall(downloadURL, assetName, checksumsURL); err != nil {
+			slog.Default().Warn("remote self-update failed", "error", err)
+		}
+	}()
+	return nil
+}
+
+func (desktopSelfUpdater) Progress() appupdate.InstallProgress {
+	p := desktopUpdater.snapshot()
+	return appupdate.InstallProgress{
+		Active:     p.Active,
+		Phase:      p.Phase,
+		Downloaded: p.Downloaded,
+		Total:      p.Total,
+		Percent:    p.Percent,
+		Message:    p.Message,
+		Mode:       p.Mode,
+		Error:      p.Error,
+	}
 }
 
 func scheduleDesktopRestartQuit() {

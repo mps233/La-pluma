@@ -3,7 +3,7 @@ import { AlertCircle, ArrowRight, CheckCircle2, Download, RefreshCw } from '@/ic
 import { Button } from '@/components/common'
 import { Modal } from '@/components/common/Modal'
 import { desktopBridge, isDesktopRuntime, type UpdateProgress } from '@/desktop/bridge'
-import type { AppUpdateStatus } from '@/services/api'
+import { getAppUpdateProgress, getAppUpdateStatus, installAppUpdate, type AppUpdateStatus } from '@/services/api'
 
 interface AppUpdateDialogProps {
   isOpen: boolean
@@ -48,15 +48,18 @@ export default function AppUpdateDialog({
   const installTargetUrl = status?.installUrl || status?.downloadUrl || ''
   const installTargetName = status?.installAssetName || status?.assetName || ''
   const installTargetSize = status?.installAssetSize || status?.assetSize
-  const canAutoUpdate = Boolean(isDesktop && status?.canAutoInstall && installTargetUrl && installTargetName)
+  const canDesktopAutoUpdate = Boolean(isDesktop && status?.canAutoInstall && installTargetUrl && installTargetName)
+  const canRemoteAutoUpdate = Boolean(!isDesktop && status?.canRemoteInstall)
+  const canAutoUpdate = canDesktopAutoUpdate || canRemoteAutoUpdate
   const externalTarget = status?.downloadUrl || status?.releaseUrl || 'https://github.com/mps233/La-pluma/releases'
   const releasePageUrl = status?.releaseUrl || 'https://github.com/mps233/La-pluma/releases'
   const publishedText = formatPublishedDate(status?.publishedAt)
   const sizeText = formatBytes(canAutoUpdate ? installTargetSize : status?.assetSize)
   const busy = installing || restarting
 
+  // Desktop bridge live progress polling.
   useEffect(() => {
-    if (!installing) return
+    if (!installing || !isDesktop) return
     let active = true
     const poll = () => {
       void desktopBridge.getUpdateProgress().then(next => {
@@ -69,7 +72,107 @@ export default function AppUpdateDialog({
       active = false
       window.clearInterval(timer)
     }
-  }, [installing])
+  }, [installing, isDesktop])
+
+  // Remote HTTP live progress polling (for mobile PWA / remote browser controlling Mac host).
+  useEffect(() => {
+    if (!installing || isDesktop) return
+    let active = true
+    let sawRestarting = false
+    const poll = async () => {
+      try {
+        const res = await getAppUpdateProgress()
+        if (!active || !res?.success || !res.data) return
+        const p = res.data
+        setProgress(p)
+        if (p.phase === 'restarting') {
+          sawRestarting = true
+          setRestarting(true)
+          setInstalling(false)
+          setFeedback({
+            kind: 'success',
+            text: p.message || 'Mac 端更新已就绪，正在自动重启，稍后将自动重连…',
+          })
+          return
+        }
+        if (p.phase === 'error') {
+          setInstalling(false)
+          setProgress(null)
+          setFeedback({ kind: 'error', text: p.error || p.message || '远程更新失败' })
+          return
+        }
+        if (!p.active && p.phase === 'idle') {
+          setInstalling(false)
+          setProgress(null)
+          if (p.message) setFeedback({ kind: 'success', text: p.message })
+        }
+      } catch {
+        // When the Mac host exits to swap bundles, requests briefly fail; transition to reconnecting.
+        if (!active) return
+        if (sawRestarting) return
+        setRestarting(true)
+        setInstalling(false)
+        setProgress({ phase: 'restarting', percent: 100, message: '服务端正在重启，等待重新连接…' })
+        setFeedback({ kind: 'success', text: '服务端正在自动重启，等待重新连接…' })
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 250)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [installing, isDesktop])
+
+  // After a remote restart starts, wait for the host to come back on the new version and reload PWA.
+  useEffect(() => {
+    if (!restarting || isDesktop) return
+    let active = true
+    let attempts = 0
+    const timer = window.setInterval(() => {
+      attempts += 1
+      if (attempts > 30) {
+        if (active) {
+          setRestarting(false)
+          setFeedback({ kind: 'error', text: '等待服务端重启超时，请手动刷新页面确认版本。' })
+        }
+        window.clearInterval(timer)
+        return
+      }
+      void getAppUpdateStatus(true)
+        .then(res => {
+          if (!active || !res?.success || !res.data) return
+          const cur = res.data.currentVersion
+          if (cur && cur !== currentVersion) {
+            window.clearInterval(timer)
+            setFeedback({ kind: 'success', text: `服务端已更新至 v${cur}，正在刷新界面…` })
+            window.setTimeout(() => window.location.reload(), 650)
+          }
+        })
+        .catch(() => undefined)
+    }, 2000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [restarting, isDesktop, currentVersion])
+
+  // Attach to an already running remote update if dialog is reopened mid-flight.
+  useEffect(() => {
+    if (!isOpen || isDesktop || !canRemoteAutoUpdate || busy) return
+    let active = true
+    void getAppUpdateProgress()
+      .then(res => {
+        if (!active || !res?.success || !res.data) return
+        if (res.data.active) {
+          setProgress(res.data)
+          if (res.data.phase === 'restarting') setRestarting(true)
+          else setInstalling(true)
+        }
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [isOpen, isDesktop, canRemoteAutoUpdate, busy])
 
   const openUrl = async (url: string) => {
     setFeedback(null)
@@ -86,35 +189,59 @@ export default function AppUpdateDialog({
   }
 
   const handleInstallAndRestart = async () => {
-    if (!installTargetUrl || !installTargetName || busy) return
-    setInstalling(true)
-    setFeedback(null)
-    setProgress({ phase: 'downloading', percent: 0, message: '正在准备下载更新…' })
-    try {
-      const result = await desktopBridge.installAndRestartUpdate(
-        installTargetUrl,
-        installTargetName,
-        status?.checksumsUrl || '',
-      )
-      if (result?.mode === 'restarting') {
-        setRestarting(true)
-        setProgress({ phase: 'restarting', percent: 100, message: result.message })
-        setFeedback({
-          kind: 'success',
-          text: result.message || '更新已准备就绪，正在自动重启 La Pluma…',
-        })
-      } else {
+    if (busy) return
+    if (canDesktopAutoUpdate) {
+      if (!installTargetUrl || !installTargetName) return
+      setInstalling(true)
+      setFeedback(null)
+      setProgress({ phase: 'downloading', percent: 0, message: '正在准备下载更新…' })
+      try {
+        const result = await desktopBridge.installAndRestartUpdate(
+          installTargetUrl,
+          installTargetName,
+          status?.checksumsUrl || '',
+        )
+        if (result?.mode === 'restarting') {
+          setRestarting(true)
+          setProgress({ phase: 'restarting', percent: 100, message: result.message })
+          setFeedback({
+            kind: 'success',
+            text: result.message || '更新已准备就绪，正在自动重启 La Pluma…',
+          })
+        } else {
+          setProgress(null)
+          setFeedback({
+            kind: 'success',
+            text: result?.message || '安装包已打开，请完成安装。',
+          })
+        }
+      } catch (err) {
         setProgress(null)
-        setFeedback({
-          kind: 'success',
-          text: result?.message || '安装包已打开，请完成安装。',
-        })
+        setFeedback({ kind: 'error', text: err instanceof Error ? err.message : '更新失败' })
+      } finally {
+        setInstalling(false)
       }
-    } catch (err) {
-      setProgress(null)
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : '更新失败' })
-    } finally {
-      setInstalling(false)
+      return
+    }
+
+    if (canRemoteAutoUpdate) {
+      setInstalling(true)
+      setFeedback(null)
+      setProgress({ phase: 'downloading', percent: 0, message: '正在通知服务端下载更新…' })
+      try {
+        const res = await installAppUpdate()
+        if (!res?.success) {
+          setInstalling(false)
+          setProgress(null)
+          setFeedback({ kind: 'error', text: res?.message || '启动远程更新失败' })
+        } else if (res.data?.progress) {
+          setProgress(res.data.progress)
+        }
+      } catch (err) {
+        setInstalling(false)
+        setProgress(null)
+        setFeedback({ kind: 'error', text: err instanceof Error ? err.message : '启动远程更新失败' })
+      }
     }
   }
 
@@ -168,7 +295,9 @@ export default function AppUpdateDialog({
             >
               {busy
                 ? (progressLabel || '正在更新…')
-                : sizeText ? `更新并重启 (${sizeText})` : '更新并重启'}
+                : canRemoteAutoUpdate
+                  ? (sizeText ? `远程更新并重启 (${sizeText})` : '远程更新并重启')
+                  : (sizeText ? `更新并重启 (${sizeText})` : '更新并重启')}
             </Button>
           </>
         ) : hasUpdate ? (

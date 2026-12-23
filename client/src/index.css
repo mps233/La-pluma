@@ -1913,6 +1913,7 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
 .la-pluma-brand-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--app-text-soft) 80%, transparent); font-size: 0.6875rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .la-pluma-sidebar-update-circle { position: absolute; top: 0; right: 0.25rem; bottom: 0; margin-block: auto; display: inline-flex; width: 1.75rem; height: 1.75rem; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: var(--app-accent-action); box-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--la-white) 28%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--app-accent-action) 50%, transparent); color: var(--la-white); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: filter var(--app-duration-fast) var(--app-ease-standard), box-shadow var(--app-duration-fast) var(--app-ease-standard), transform var(--app-duration-fast) var(--app-ease-standard); }
 .la-pluma-sidebar-update-circle.is-rail { position: static; margin-inline: auto; width: 1.875rem; height: 1.875rem; }
+.la-pluma-sidebar-update-circle.is-navbar { position: static; margin: 0; width: 2.125rem; height: 2.125rem; }
 @media (hover: hover) {
   .la-pluma-sidebar-update-circle:hover { filter: brightness(1.08); box-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--la-white) 34%, transparent), 0 4px 12px -2px color-mix(in srgb, var(--app-accent-action) 62%, transparent); }
 }
