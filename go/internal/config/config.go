@@ -76,7 +76,7 @@ func DefaultTuning() Tuning {
 	return Tuning{
 		BattleOCRInterval: 5 * time.Second, MasteryTick: 60 * time.Second, DropStatsTTL: 30 * time.Second,
 		TaskTimeout: DefaultTaskTimeout, TaskTimeoutSet: true, LongTaskTimeout: 0, LongTaskTimeoutSet: true,
-		TimeZone: "Asia/Shanghai", AssetWebPConcurrency: 4, ScrcpyServerVersion: "5.0.1",
+		TimeZone: "Asia/Shanghai", AssetWebPConcurrency: 4, ScrcpyServerVersion: "5.2",
 		WebRTCDeviceID: "mumu-la-pluma", ADBPath: adbPath, ADBAddress: "127.0.0.1:16384",
 		MAAClientType: "Official", TurnPort: 3478, TurnUsername: "la-pluma",
 	}

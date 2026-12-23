@@ -211,7 +211,7 @@ Advanced and integration variables:
 | `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | MAA Core data, state and cache roots | platform MAA directories |
 | `MAA_CLIENT_TYPE` | Default client type for new connections | `Official` |
 | `LA_PLUMA_SCRCPY_SERVER_PATH` | scrcpy-server jar path | bundled `go/resources/scrcpy-server` |
-| `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy server protocol version | `5.0.1` |
+| `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy server protocol version | `5.2` |
 | `LA_PLUMA_WEBRTC_DEVICE_ID` | Device id the preview negotiates | `mumu-la-pluma` |
 | `LA_PLUMA_ASSET_WEBP_GO` | Set `0` to serve original PNGs instead of WebP | enabled |
 | `LA_PLUMA_ASSET_WEBP_CONCURRENCY` | Parallel WebP encoders (clamped to 16) | `4` |

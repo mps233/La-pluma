@@ -211,7 +211,7 @@ docker run -d \
 | `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | MaaCore 数据、状态与缓存目录 | 平台 MAA 目录 |
 | `MAA_CLIENT_TYPE` | 新连接的默认客户端类型 | `Official` |
 | `LA_PLUMA_SCRCPY_SERVER_PATH` | scrcpy-server jar 路径 | 内置 `go/resources/scrcpy-server` |
-| `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy 服务端协议版本 | `5.0.1` |
+| `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy 服务端协议版本 | `5.2` |
 | `LA_PLUMA_WEBRTC_DEVICE_ID` | 预览协商使用的设备标识 | `mumu-la-pluma` |
 | `LA_PLUMA_ASSET_WEBP_GO` | 设为 `0` 时改为返回原始 PNG | 启用 |
 | `LA_PLUMA_ASSET_WEBP_CONCURRENCY` | WebP 并行编码数（上限 16） | `4` |

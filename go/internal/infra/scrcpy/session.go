@@ -51,7 +51,7 @@ const (
 	KeycodeBack       = 4
 	KeycodeAppSwitch  = 187
 
-	defaultServerVersion = "5.0.1"
+	defaultServerVersion = "5.2"
 	defaultBitRate       = 8_000_000
 	connectTimeout       = 10 * time.Second
 	remoteServerPath     = "/data/local/tmp/scrcpy-server.jar"

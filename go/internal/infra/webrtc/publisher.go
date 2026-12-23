@@ -71,7 +71,8 @@ type Publisher struct {
 
 const (
 	h264ClockRate    = 90000
-	outboundMTU      = 1200
+	outboundMTU      = 1180
+	sctpRTOMin       = 250 * time.Millisecond
 	pacingThreshold  = 12
 	pacingBurstSize  = 8
 	pacingPauseDelay = 250 * time.Microsecond
@@ -129,6 +130,7 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 	se := webrtc.SettingEngine{}
 	se.SetInterfaceFilter(isUsableICEInterface)
 	se.SetIPFilter(isUsableICEIP)
+	se.SetSCTPRTOMin(sctpRTOMin)
 	pc, err := webrtc.NewAPI(
 		webrtc.WithMediaEngine(me),
 		webrtc.WithInterceptorRegistry(ir),

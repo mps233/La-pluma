@@ -108,7 +108,7 @@ func New(cfg config.Config, logger *slog.Logger) *Service {
 		address:       firstNonEmpty(cfg.Tuning.ADBAddress, d.ADBAddress),
 		deviceID:      firstNonEmpty(cfg.Tuning.WebRTCDeviceID, defaultDeviceID),
 		serverPath:    resolveServerPath(cfg.Tuning.ScrcpyServerPath),
-		serverVersion: firstNonEmpty(cfg.Tuning.ScrcpyServerVersion, "5.0.1"),
+		serverVersion: firstNonEmpty(cfg.Tuning.ScrcpyServerVersion, "5.2"),
 		maxSize:       960, maxFPS: 60, bitRate: 4_000_000,
 	}
 }
@@ -117,7 +117,7 @@ func resolveServerPath(configured string) string {
 	if v := strings.TrimSpace(configured); v != "" {
 		return v
 	}
-	cands := []string{"resources/scrcpy-server-v5.0.1", "resources/scrcpy-server", "../resources/scrcpy-server-v5.0.1", "../resources/scrcpy-server"}
+	cands := []string{"resources/scrcpy-server-v5.2", "resources/scrcpy-server", "../resources/scrcpy-server-v5.2", "../resources/scrcpy-server"}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		cands = append(cands, filepath.Join(dir, "scrcpy-server"), filepath.Join(dir, "resources", "scrcpy-server"), filepath.Join(dir, "..", "resources", "scrcpy-server"))
