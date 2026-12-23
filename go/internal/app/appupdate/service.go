@@ -213,12 +213,15 @@ func (s *Service) StartRemoteInstall(ctx context.Context) (Status, InstallProgre
 		return Status{}, prog, ErrUpdateInProgress
 	}
 
-	status := s.Check(ctx, false)
-	if !status.HasUpdate {
-		status = s.Check(ctx, true)
-	}
+	// Always force-check GitHub Releases right before installing so back-to-back
+	// releases are never skipped due to the 30-minute passive cache.
+	status := s.Check(ctx, true)
 	if status.CheckError != "" {
-		return status, u.Progress(), errors.New(status.CheckError)
+		if cached := s.Check(ctx, false); cached.HasUpdate {
+			status = cached
+		} else {
+			return status, u.Progress(), errors.New(status.CheckError)
+		}
 	}
 	if !status.HasUpdate {
 		return status, u.Progress(), ErrNoUpdateAvailable

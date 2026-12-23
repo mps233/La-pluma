@@ -801,5 +801,6 @@ describe('top-level application navigation', () => {
       expect(dialog?.textContent).toContain('发现新版本 v1.2.0')
       expect(dialog?.textContent).toContain('新增侧栏版本更新提示')
     })
+    expect(mocks.getAppUpdateStatus).toHaveBeenCalledWith(true)
   })
 })

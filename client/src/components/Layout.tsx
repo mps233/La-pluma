@@ -283,7 +283,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     try {
       const res = await getAppUpdateStatus(force)
       if (res?.success && res.data) {
-        setAppUpdate(res.data)
+        const next = res.data
+        setAppUpdate(prev => (next.checkError && prev?.hasUpdate ? prev : next))
       }
     } catch {
       // Ignore network/offline errors on passive update check.
@@ -291,6 +292,11 @@ export default function Layout({ children }: { children: (props: { activeTab: st
       setCheckingUpdate(false)
     }
   }, [])
+
+  const openUpdateDialog = useCallback(() => {
+    setUpdateDialogOpen(true)
+    void checkAppUpdate(true)
+  }, [checkAppUpdate])
 
   useEffect(() => {
     let active = true
@@ -307,10 +313,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     }
     runCheck()
     const timer = window.setInterval(runCheck, 30 * 60 * 1000)
-    const onOpenUpdate = () => {
-      setUpdateDialogOpen(true)
-      void checkAppUpdate(true)
-    }
+    const onOpenUpdate = () => openUpdateDialog()
     window.addEventListener('la-pluma:open-app-update', onOpenUpdate)
     return () => {
       active = false
@@ -318,7 +321,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
       window.clearInterval(timer)
       window.removeEventListener('la-pluma:open-app-update', onOpenUpdate)
     }
-  }, [checkAppUpdate])
+  }, [openUpdateDialog])
 
   const restoreScroll = useCallback((tab: AppTab) => {
     scrollRestoreCleanupRef.current?.()
@@ -538,7 +541,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                     animate={{ opacity: 1, scale: 1 }}
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                     transition={snappyTransition}
-                    onClick={() => setUpdateDialogOpen(true)}
+                    onClick={openUpdateDialog}
                   >
                     <UpdateDownloadGlyph />
                   </motion.button>
@@ -652,7 +655,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                   animate={{ opacity: 1, scale: 1 }}
                   whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                   transition={snappyTransition}
-                  onClick={() => setUpdateDialogOpen(true)}
+                  onClick={openUpdateDialog}
                 >
                   <UpdateDownloadGlyph />
                 </motion.button>
@@ -694,7 +697,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                       animate={{ opacity: 1, scale: 1 }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                       transition={snappyTransition}
-                      onClick={() => setUpdateDialogOpen(true)}
+                      onClick={openUpdateDialog}
                     >
                       <UpdateDownloadGlyph />
                     </motion.button>
