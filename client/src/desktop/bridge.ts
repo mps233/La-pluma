@@ -5,6 +5,20 @@ export interface DesktopAppInfo {
   userData: string
 }
 
+export interface UpdateProgress {
+  phase: 'idle' | 'downloading' | 'verifying' | 'extracting' | 'installing' | 'restarting' | 'error'
+  downloaded?: number
+  total?: number
+  percent?: number
+  message?: string
+}
+
+export interface UpdateInstallResult {
+  mode: 'restarting' | 'opened_installer'
+  path?: string
+  message: string
+}
+
 interface MyGoRuntime {
   call: (method: string, ...args: unknown[]) => Promise<unknown>
 }
@@ -38,4 +52,7 @@ export const desktopBridge = {
   openExternal: (url: string) => desktopCall<void>('DesktopBridge.OpenExternal', url),
   downloadAndOpenUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>
     desktopCall<string>('DesktopBridge.DownloadAndOpenUpdate', downloadUrl, assetName, checksumsUrl),
+  installAndRestartUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>
+    desktopCall<UpdateInstallResult>('DesktopBridge.InstallAndRestartUpdate', downloadUrl, assetName, checksumsUrl),
+  getUpdateProgress: () => desktopCall<UpdateProgress>('DesktopBridge.GetUpdateProgress'),
 }

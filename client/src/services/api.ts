@@ -226,6 +226,9 @@ export interface AppUpdateStatus {
   downloadUrl?: string
   assetName?: string
   assetSize?: number
+  installUrl?: string
+  installAssetName?: string
+  installAssetSize?: number
   checksumsUrl?: string
   publishedAt?: string
   notes?: string

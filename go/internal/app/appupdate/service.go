@@ -24,22 +24,25 @@ const (
 
 // Status describes the current application version and latest GitHub release info.
 type Status struct {
-	CurrentVersion string `json:"currentVersion"`
-	LatestVersion  string `json:"latestVersion,omitempty"`
-	HasUpdate      bool   `json:"hasUpdate"`
-	ReleaseName    string `json:"releaseName,omitempty"`
-	ReleaseURL     string `json:"releaseUrl,omitempty"`
-	DownloadURL    string `json:"downloadUrl,omitempty"`
-	AssetName      string `json:"assetName,omitempty"`
-	AssetSize      int64  `json:"assetSize,omitempty"`
-	ChecksumsURL   string `json:"checksumsUrl,omitempty"`
-	PublishedAt    string `json:"publishedAt,omitempty"`
-	Notes          string `json:"notes,omitempty"`
-	CheckedAt      string `json:"checkedAt"`
-	Platform       string `json:"platform"`
-	Arch           string `json:"arch"`
-	CanAutoInstall bool   `json:"canAutoInstall"`
-	CheckError     string `json:"checkError,omitempty"`
+	CurrentVersion   string `json:"currentVersion"`
+	LatestVersion    string `json:"latestVersion,omitempty"`
+	HasUpdate        bool   `json:"hasUpdate"`
+	ReleaseName      string `json:"releaseName,omitempty"`
+	ReleaseURL       string `json:"releaseUrl,omitempty"`
+	DownloadURL      string `json:"downloadUrl,omitempty"`
+	AssetName        string `json:"assetName,omitempty"`
+	AssetSize        int64  `json:"assetSize,omitempty"`
+	InstallURL       string `json:"installUrl,omitempty"`
+	InstallAssetName string `json:"installAssetName,omitempty"`
+	InstallAssetSize int64  `json:"installAssetSize,omitempty"`
+	ChecksumsURL     string `json:"checksumsUrl,omitempty"`
+	PublishedAt      string `json:"publishedAt,omitempty"`
+	Notes            string `json:"notes,omitempty"`
+	CheckedAt        string `json:"checkedAt"`
+	Platform         string `json:"platform"`
+	Arch             string `json:"arch"`
+	CanAutoInstall   bool   `json:"canAutoInstall"`
+	CheckError       string `json:"checkError,omitempty"`
 }
 
 // Options configures the application update checker.
@@ -184,7 +187,16 @@ func (s *Service) Check(ctx context.Context, force bool) Status {
 		status.DownloadURL = strings.TrimSpace(asset.BrowserDownloadURL)
 		status.AssetName = strings.TrimSpace(asset.Name)
 		status.AssetSize = asset.Size
-		status.CanAutoInstall = s.goos == "darwin" && strings.HasSuffix(strings.ToLower(status.AssetName), ".dmg")
+	}
+	if installAsset, ok := pickAutoInstallAsset(rel.Assets, s.goos, s.goarch); ok {
+		status.InstallURL = strings.TrimSpace(installAsset.BrowserDownloadURL)
+		status.InstallAssetName = strings.TrimSpace(installAsset.Name)
+		status.InstallAssetSize = installAsset.Size
+		lowerInstall := strings.ToLower(status.InstallAssetName)
+		status.CanAutoInstall = s.goos == "darwin" && (strings.HasSuffix(lowerInstall, ".zip") || strings.HasSuffix(lowerInstall, ".dmg"))
+	} else if status.AssetName != "" {
+		lowerAsset := strings.ToLower(status.AssetName)
+		status.CanAutoInstall = s.goos == "darwin" && (strings.HasSuffix(lowerAsset, ".zip") || strings.HasSuffix(lowerAsset, ".dmg"))
 	}
 	for _, a := range rel.Assets {
 		if strings.EqualFold(strings.TrimSpace(a.Name), "SHA256SUMS.txt") {
@@ -237,6 +249,21 @@ func (s *Service) fetchLatestRelease(ctx context.Context, current string) (githu
 }
 
 func pickPlatformAsset(assets []githubAsset, goos, goarch string) (githubAsset, bool) {
+	return pickScoredAsset(assets, func(name string) int {
+		return scoreAsset(name, goos, goarch, false)
+	})
+}
+
+func pickAutoInstallAsset(assets []githubAsset, goos, goarch string) (githubAsset, bool) {
+	if goos != "darwin" {
+		return githubAsset{}, false
+	}
+	return pickScoredAsset(assets, func(name string) int {
+		return scoreAsset(name, goos, goarch, true)
+	})
+}
+
+func pickScoredAsset(assets []githubAsset, scorer func(string) int) (githubAsset, bool) {
 	if len(assets) == 0 {
 		return githubAsset{}, false
 	}
@@ -250,7 +277,7 @@ func pickPlatformAsset(assets []githubAsset, goos, goarch string) (githubAsset, 
 		if strings.HasSuffix(name, ".txt") || strings.HasSuffix(name, ".ipa") {
 			continue
 		}
-		score := scoreAsset(name, goos, goarch)
+		score := scorer(name)
 		if score > bestScore {
 			bestScore = score
 			best = asset
@@ -259,7 +286,7 @@ func pickPlatformAsset(assets []githubAsset, goos, goarch string) (githubAsset, 
 	return best, bestScore > 0
 }
 
-func scoreAsset(name, goos, goarch string) int {
+func scoreAsset(name, goos, goarch string, preferAutoInstall bool) int {
 	switch goos {
 	case "darwin":
 		if !strings.Contains(name, "macos") && !strings.Contains(name, "darwin") && !strings.Contains(name, "osx") {
@@ -273,10 +300,20 @@ func scoreAsset(name, goos, goarch string) int {
 		} else if strings.Contains(name, "amd64") || strings.Contains(name, "x86_64") || strings.Contains(name, "arm64") {
 			return 0
 		}
-		if strings.HasSuffix(name, ".dmg") {
-			score += 10
-		} else if strings.HasSuffix(name, ".zip") {
-			score += 5
+		if preferAutoInstall {
+			if strings.HasSuffix(name, ".zip") {
+				score += 15
+			} else if strings.HasSuffix(name, ".dmg") {
+				score += 10
+			} else {
+				return 0
+			}
+		} else {
+			if strings.HasSuffix(name, ".dmg") {
+				score += 10
+			} else if strings.HasSuffix(name, ".zip") {
+				score += 5
+			}
 		}
 		return score
 	case "windows":

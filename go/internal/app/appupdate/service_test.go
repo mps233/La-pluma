@@ -51,6 +51,9 @@ func TestServiceCheckDetectsUpdateAndCaches(t *testing.T) {
 	if status.AssetName != "La-Pluma-1.2.0-macOS-arm64.dmg" || !status.CanAutoInstall {
 		t.Fatalf("expected macOS arm64 dmg asset, got %+v", status)
 	}
+	if status.InstallAssetName != "La-Pluma-1.2.0-macOS-arm64.zip" || status.InstallAssetSize != 200 {
+		t.Fatalf("expected macOS arm64 zip auto-install asset, got %+v", status)
+	}
 	if status.ChecksumsURL == "" {
 		t.Fatalf("expected ChecksumsURL to be populated")
 	}

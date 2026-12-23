@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle2, Download, RefreshCw } from '@/icons'
 import { Button } from '@/components/common'
 import { Modal } from '@/components/common/Modal'
-import { desktopBridge, isDesktopRuntime } from '@/desktop/bridge'
+import { desktopBridge, isDesktopRuntime, type UpdateProgress } from '@/desktop/bridge'
 import type { AppUpdateStatus } from '@/services/api'
 
 interface AppUpdateDialogProps {
@@ -37,17 +37,39 @@ export default function AppUpdateDialog({
   brandMark,
 }: AppUpdateDialogProps) {
   const [installing, setInstalling] = useState(false)
+  const [restarting, setRestarting] = useState(false)
+  const [progress, setProgress] = useState<UpdateProgress | null>(null)
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
 
   const currentVersion = status?.currentVersion || ''
   const latestVersion = status?.latestVersion || ''
   const hasUpdate = Boolean(status?.hasUpdate && latestVersion)
   const isDesktop = isDesktopRuntime()
-  const canDownloadInApp = Boolean(isDesktop && status?.canAutoInstall && status?.downloadUrl && status?.assetName)
+  const installTargetUrl = status?.installUrl || status?.downloadUrl || ''
+  const installTargetName = status?.installAssetName || status?.assetName || ''
+  const installTargetSize = status?.installAssetSize || status?.assetSize
+  const canAutoUpdate = Boolean(isDesktop && status?.canAutoInstall && installTargetUrl && installTargetName)
   const externalTarget = status?.downloadUrl || status?.releaseUrl || 'https://github.com/mps233/La-pluma/releases'
   const releasePageUrl = status?.releaseUrl || 'https://github.com/mps233/La-pluma/releases'
   const publishedText = formatPublishedDate(status?.publishedAt)
-  const sizeText = formatBytes(status?.assetSize)
+  const sizeText = formatBytes(canAutoUpdate ? installTargetSize : status?.assetSize)
+  const busy = installing || restarting
+
+  useEffect(() => {
+    if (!installing) return
+    let active = true
+    const poll = () => {
+      void desktopBridge.getUpdateProgress().then(next => {
+        if (active && next) setProgress(next)
+      }).catch(() => undefined)
+    }
+    poll()
+    const timer = window.setInterval(poll, 160)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [installing])
 
   const openUrl = async (url: string) => {
     setFeedback(null)
@@ -63,26 +85,51 @@ export default function AppUpdateDialog({
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 
-  const handleDownloadAndOpen = async () => {
-    if (!status?.downloadUrl || !status?.assetName || installing) return
+  const handleInstallAndRestart = async () => {
+    if (!installTargetUrl || !installTargetName || busy) return
     setInstalling(true)
     setFeedback(null)
+    setProgress({ phase: 'downloading', percent: 0, message: '正在准备下载更新…' })
     try {
-      const savedPath = await desktopBridge.downloadAndOpenUpdate(
-        status.downloadUrl,
-        status.assetName,
-        status.checksumsUrl || '',
+      const result = await desktopBridge.installAndRestartUpdate(
+        installTargetUrl,
+        installTargetName,
+        status?.checksumsUrl || '',
       )
-      setFeedback({
-        kind: 'success',
-        text: savedPath ? `安装包已下载并打开（${status.assetName}），请拖入「应用程序」完成更新。` : '安装包已打开，请完成安装。',
-      })
+      if (result?.mode === 'restarting') {
+        setRestarting(true)
+        setProgress({ phase: 'restarting', percent: 100, message: result.message })
+        setFeedback({
+          kind: 'success',
+          text: result.message || '更新已准备就绪，正在自动重启 La Pluma…',
+        })
+      } else {
+        setProgress(null)
+        setFeedback({
+          kind: 'success',
+          text: result?.message || '安装包已打开，请完成安装。',
+        })
+      }
     } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : '下载更新失败' })
+      setProgress(null)
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : '更新失败' })
     } finally {
       setInstalling(false)
     }
   }
+
+  const progressLabel = (() => {
+    if (!progress || progress.phase === 'idle') return ''
+    if (progress.phase === 'downloading') {
+      const pct = typeof progress.percent === 'number' && progress.total ? `${progress.percent}%` : ''
+      return pct ? `正在下载 ${pct}` : '正在下载…'
+    }
+    if (progress.phase === 'verifying') return '正在校验…'
+    if (progress.phase === 'extracting') return '正在解压…'
+    if (progress.phase === 'installing') return '正在安装…'
+    if (progress.phase === 'restarting') return '正在重启…'
+    return '正在更新…'
+  })()
 
   const title = hasUpdate ? `发现新版本 v${latestVersion}` : '版本与更新'
 
@@ -91,7 +138,7 @@ export default function AppUpdateDialog({
       <Button
         variant="ghost"
         size="sm"
-        disabled={checking || installing}
+        disabled={checking || busy}
         onClick={() => {
           setFeedback(null)
           void onCheckAgain()
@@ -101,12 +148,12 @@ export default function AppUpdateDialog({
         {checking ? '检查中…' : '重新检查'}
       </Button>
       <div className="flex items-center gap-2">
-        {hasUpdate && canDownloadInApp ? (
+        {hasUpdate && canAutoUpdate ? (
           <>
             <Button
               variant="secondary"
               size="sm"
-              disabled={installing}
+              disabled={busy}
               onClick={() => void openUrl(releasePageUrl)}
             >
               查看发布页
@@ -114,11 +161,14 @@ export default function AppUpdateDialog({
             <Button
               variant="primary"
               size="sm"
-              loading={installing}
-              onClick={() => void handleDownloadAndOpen()}
+              loading={busy}
+              disabled={busy}
+              onClick={() => void handleInstallAndRestart()}
               icon={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
             >
-              {installing ? '正在下载…' : sizeText ? `下载更新 (${sizeText})` : '下载更新'}
+              {busy
+                ? (progressLabel || '正在更新…')
+                : sizeText ? `更新并重启 (${sizeText})` : '更新并重启'}
             </Button>
           </>
         ) : hasUpdate ? (
@@ -140,7 +190,7 @@ export default function AppUpdateDialog({
   )
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="md" footer={footer}>
+    <Modal isOpen={isOpen} onClose={() => { if (!restarting) onClose() }} title={title} size="md" footer={footer}>
       <div className="flex flex-col gap-3.5">
         <div className="surface-soft flex items-center gap-3 rounded-xl p-3">
           <img src={brandMark} alt="" width={36} height={36} className="h-9 w-9 shrink-0 object-contain" />
@@ -164,8 +214,8 @@ export default function AppUpdateDialog({
             <p className="mt-0.5 text-xs text-[var(--app-text-soft)]">
               {hasUpdate
                 ? publishedText
-                  ? `发布于 ${publishedText}${status?.assetName ? ` · ${status.assetName}` : ''}`
-                  : (status?.assetName || 'GitHub Releases 已有新版可用')
+                  ? `发布于 ${publishedText}${installTargetName ? ` · ${installTargetName}` : ''}`
+                  : (installTargetName || 'GitHub Releases 已有新版可用')
                 : status?.checkError
                   ? status.checkError
                   : '当前已是最新版本'}
@@ -188,7 +238,30 @@ export default function AppUpdateDialog({
           </div>
         )}
 
-        {feedback && (
+        {busy && progress && (
+          <div className="surface-soft flex flex-col gap-2 rounded-xl px-3 py-2.5" role="status">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[var(--app-text)]">
+                {progress.message || progressLabel}
+              </span>
+              <span className="tabular-nums text-[var(--app-text-soft)]">
+                {progress.phase === 'downloading' && progress.total
+                  ? `${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`
+                  : typeof progress.percent === 'number'
+                    ? `${progress.percent}%`
+                    : ''}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-surface-muted)]">
+              <div
+                className="h-full rounded-full bg-[var(--app-accent)] transition-[width] duration-150 ease-out"
+                style={{ width: `${Math.max(4, Math.min(100, progress.percent ?? 0))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {feedback && !installing && (
           <div
             role="status"
             className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
