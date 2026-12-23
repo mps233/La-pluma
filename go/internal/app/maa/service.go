@@ -672,14 +672,33 @@ func taskConfigHasLongTask(input map[string]any) bool {
 }
 
 func taskIdentity(input map[string]any) (string, string) {
+	topName, _ := input["name"].(string)
 	src := input
 	if tasks, ok := asAnyArray(input["tasks"]); ok && len(tasks) > 0 {
-		if first, ok := tasks[0].(map[string]any); ok {
-			src = first
+		foundPrimary := false
+		for _, raw := range tasks {
+			item, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			typ, _ := item["type"].(string)
+			if typ != "StartUp" && typ != "CloseDown" {
+				src = item
+				foundPrimary = true
+				break
+			}
+		}
+		if !foundPrimary {
+			if first, ok := tasks[0].(map[string]any); ok {
+				src = first
+			}
 		}
 	}
 	name, _ := src["name"].(string)
 	typ, _ := src["type"].(string)
+	if strings.TrimSpace(topName) != "" {
+		name = strings.TrimSpace(topName)
+	}
 	if name == "" {
 		name = "MAA 任务"
 	}

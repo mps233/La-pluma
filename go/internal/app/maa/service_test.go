@@ -115,6 +115,27 @@ func TestRunTaskWithOptionsUsesAddress(t *testing.T) {
 	}
 }
 
+func TestTaskIdentitySkipsStartUpPreludeForCompositeTasks(t *testing.T) {
+	name, typ := taskIdentity(map[string]any{
+		"name": "未许之地 EX全关卡",
+		"tasks": []any{
+			map[string]any{"name": "startup", "type": "StartUp"},
+			map[string]any{"name": "copilot_set_39266_0", "type": "Copilot"},
+		},
+	})
+	if name != "未许之地 EX全关卡" || typ != "Copilot" {
+		t.Fatalf("taskIdentity = (%q, %q), want (%q, %q)", name, typ, "未许之地 EX全关卡", "Copilot")
+	}
+	name, typ = taskIdentity(map[string]any{
+		"tasks": []any{
+			map[string]any{"name": "启动游戏", "type": "StartUp"},
+		},
+	})
+	if name != "启动游戏" || typ != "StartUp" {
+		t.Fatalf("single startup taskIdentity = (%q, %q)", name, typ)
+	}
+}
+
 func TestRunUnderParentAttachesToOuterRun(t *testing.T) {
 	service, _ := newTestService(t)
 	scope, _, err := service.runs.Open(runapp.Request{

@@ -390,6 +390,12 @@ func classifyMAAFailure(exitCode int, stderr, logText string) maaFailure {
 	}
 	ls, ll := strings.ToLower(stderr), strings.ToLower(logText)
 	switch {
+	case strings.Contains(ls, "toml parse error"):
+		return maaFailure{
+			Message: "MAA 配置文件解析失败，请检查连接与加速配置后重新保存",
+			Kind:    "config_parse_error",
+			Details: map[string]any{"stderr": sanitizeLogValue(stderr, 240)},
+		}
 	case strings.Contains(ls, "unrecognized subcommand") || strings.Contains(ls, "unexpected argument"):
 		return maaFailure{Message: "maa-cli 不接受该任务命令，请检查任务配置或更新 maa-cli", Kind: "invalid_command"}
 	case strings.Contains(ls, "invalid params") || strings.Contains(ll, "invalid params"):

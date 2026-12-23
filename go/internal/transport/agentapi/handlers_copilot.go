@@ -248,7 +248,7 @@ func (h *Handler) executeCopilotSet(w http.ResponseWriter, r *http.Request) {
 	raid, setID := firstNonEmpty(stringField(body, "raid"), "normal"), r.PathValue("id")
 	h.runTrackedHTTP(w, r, "run_copilot_set", 2*time.Hour, map[string]any{
 		"clientType": conn.ClientType, "setId": setID, "selectedIndexes": selectedIndexes, "raid": raid, "options": options,
-	}, map[string]any{"taskName": "作业集执行", "taskType": "copilot"}, "作业集执行完成", func(actionCtx context.Context) (any, error) {
+	}, map[string]any{"taskName": "作业集执行", "taskType": "copilot", "setId": setID}, "作业集执行完成", func(actionCtx context.Context) (any, error) {
 		scope, hasScope := runapp.ScopeFrom(actionCtx)
 		result, err := h.app.Copilot.ExecutePlan(actionCtx, copilot.PlanExecution{
 			SetID: setID, Raid: raid, SelectedIndexes: selectedIndexes, Options: options,
@@ -341,7 +341,7 @@ func (h *Handler) startManualCopilotSet(w http.ResponseWriter, r *http.Request) 
 	scope, _, err := h.app.Runs.Open(runapp.Request{
 		OperationID: "run_copilot_set_manual",
 		Input:       map[string]any{"clientType": conn.ClientType, "setId": setID, "selectedIndexes": selectedIndexes, "raid": raid, "options": options},
-		Metadata:    map[string]any{"taskName": "手动作业集", "taskType": "copilot"},
+		Metadata:    map[string]any{"taskName": "手动作业集", "taskType": "copilot", "setId": setID},
 	})
 	if err != nil {
 		writeError(w, err)
@@ -446,9 +446,13 @@ func (h *Handler) activityRun(w http.ResponseWriter, r *http.Request) {
 		options["address"] = conn.Address
 	}
 	setID, selectedIndexes, raid := stringField(body, "setId"), intSlice(body["selectedIndexes"]), firstNonEmpty(stringField(body, "raid"), "normal")
+	activityMeta := map[string]any{"taskName": "当前活动作业", "taskType": "activity"}
+	if setID != "" {
+		activityMeta["setId"] = setID
+	}
 	h.runTrackedHTTP(w, r, "run_current_activity_copilots", 2*time.Hour, map[string]any{
 		"clientType": clientType, "setId": setID, "selectedIndexes": selectedIndexes, "raid": raid, "options": options,
-	}, map[string]any{"taskName": "当前活动作业", "taskType": "activity"}, "活动作业执行完成", func(actionCtx context.Context) (any, error) {
+	}, activityMeta, "活动作业执行完成", func(actionCtx context.Context) (any, error) {
 		scope, hasScope := runapp.ScopeFrom(actionCtx)
 		lc := &activity.Lifecycle{
 			RunID: runapp.ParentRunID(actionCtx),

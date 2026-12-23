@@ -246,9 +246,8 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 	}
 	if soMap, ok := profile["static_options"].(map[string]any); ok {
 		if v, has := soMap["gpu_ocr"]; has && v != nil {
-			s := strings.TrimSpace(fmt.Sprint(v))
-			if s != "" {
-				res["gpu_ocr"] = s
+			if n, valid := parseNonNegativeGPUOCR(v); valid {
+				res["gpu_ocr"] = strconv.FormatInt(n, 10)
 			}
 		}
 	}
@@ -362,21 +361,33 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	if hasGpuOCR {
 		sec, _ := profile["static_options"].(map[string]any)
 		cp := cloneMap(sec)
-		raw := strings.TrimSpace(fmt.Sprint(gpuOCR))
-		if raw == "" {
+		if n, valid := parseNonNegativeGPUOCR(gpuOCR); valid {
+			cp["cpu_ocr"] = false
+			cp["gpu_ocr"] = n
+		} else {
 			delete(cp, "gpu_ocr")
 			cp["cpu_ocr"] = true
-		} else {
-			cp["cpu_ocr"] = false
-			if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n >= 0 {
-				cp["gpu_ocr"] = n
-			} else {
-				cp["gpu_ocr"] = raw
-			}
 		}
 		res["static_options"] = cp
 	}
 	return res, nil
+}
+
+// maa-cli parses static_options.gpu_ocr as u32 (GPU device index); strings such
+// as "webgpu:0" fail TOML deserialization and abort every maa command.
+func parseNonNegativeGPUOCR(v any) (int64, bool) {
+	if v == nil {
+		return 0, false
+	}
+	raw := strings.TrimSpace(fmt.Sprint(v))
+	if raw == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < 0 || n > 0xffffffff {
+		return 0, false
+	}
+	return n, true
 }
 
 // --- CLI Config ---

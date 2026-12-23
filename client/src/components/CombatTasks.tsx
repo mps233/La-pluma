@@ -1,4 +1,4 @@
-import { useState, useEffect, useEffectEvent, useRef, useCallback, type ReactNode } from 'react'
+import { useState, useEffect, useEffectEvent, useMemo, useRef, useCallback, type ReactNode } from 'react'
 import '../styles/pages/combat.css'
 import { maaApi, searchCopilot, searchParadoxCopilot, type ManualCopilotSetResult, type ScheduleExecutionResultData } from '../services/api'
 import { GlassSegmented } from '@/components/glass'
@@ -17,7 +17,7 @@ import { ConfirmDialog } from './common/Modal'
 import StatusMark from './common/StatusMark'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore, useRunStore, useUIStore, type CombatCopilotPrefill } from '@/state'
-import type { RunTaskResult } from '../types/run'
+import { isActiveRunState, type AgentRun, type RunTaskResult } from '../types/run'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import CombatExecutionProgress from './CombatExecutionProgress'
 import { useCopilotItemFollow } from '../hooks/useCopilotItemFollow'
@@ -55,8 +55,67 @@ type CombatUserConfig = {
 interface CopilotContent { stage_name?: string; difficulty?: number; doc?: { title?: string; details?: string }; opers?: Array<{ name?: string }>; groups?: Array<{ name?: string }> }
 
 const AUTO_NAVIGABLE_ACTIVITY_STAGE = /^[A-Z0-9]+-\d+$/i
+const COPILOT_SET_OPERATION_IDS = new Set(['run_copilot_set', 'run_copilot_set_manual', 'run_current_activity_copilots'])
+const NUMERIC_SET_ID_RE = /^\d+$/
 const COMBAT_CONFIG_SYNC_PENDING_KEY = 'combatConfigSyncPending'
 const configSync = createConfigSyncGate()
+
+const resolveRunSetId = (run: AgentRun | null): string | null => {
+  if (!run) return null
+  const fromProg = typeof run.progress?.setId === 'string' ? run.progress.setId.trim() : ''
+  if (fromProg) return fromProg
+  const fromMeta = typeof run.metadata?.setId === 'string' ? run.metadata.setId.trim() : ''
+  return fromMeta || null
+}
+
+const buildCopilotSetInfoFromRun = (run: AgentRun, setId: string, results: RunTaskResult[]): CopilotSetInfo | null => {
+  const byItem = new Map<number, { copilotId: number; stage: string; modes: Set<'normal' | 'raid'> }>()
+  for (const r of results) {
+    if (typeof r.itemIndex !== 'number' || !Number.isInteger(r.itemIndex)) continue
+    const existing = byItem.get(r.itemIndex)
+    const copilotId = typeof r.copilotId === 'number' && Number.isFinite(r.copilotId) ? r.copilotId : 0
+    const stage = typeof r.stage === 'string' && r.stage.trim() ? r.stage.trim() : (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : '')
+    const mode = r.mode === 'raid' ? 'raid' : r.mode === 'normal' ? 'normal' : null
+    if (existing) {
+      if (!existing.copilotId && copilotId) existing.copilotId = copilotId
+      if (!existing.stage && stage) existing.stage = stage
+      if (mode) existing.modes.add(mode)
+    } else {
+      const modes = new Set<'normal' | 'raid'>()
+      if (mode) modes.add(mode)
+      byItem.set(r.itemIndex, { copilotId, stage, modes })
+    }
+  }
+  if (!byItem.size) return null
+  const maxIndex = Math.max(...byItem.keys())
+  const copilots: CopilotSetItem[] = Array.from({ length: maxIndex + 1 }, (_, idx) => {
+    const entry = byItem.get(idx)
+    const id = entry?.copilotId ?? 0
+    const stage = entry?.stage || undefined
+    const difficultyMode = entry?.modes.has('normal') && entry.modes.has('raid')
+      ? 'both'
+      : entry?.modes.has('raid')
+        ? 'raid'
+        : entry?.modes.has('normal')
+          ? 'normal'
+          : undefined
+    return {
+      id,
+      name: stage || (id ? `作业 #${id}` : `第 ${idx + 1} 关`),
+      stage,
+      difficultyMode,
+      uri: id ? `prts://${id}` : undefined,
+    }
+  })
+  const progName = typeof run.progress?.name === 'string' ? run.progress.name.trim() : ''
+  return {
+    type: 'set',
+    id: setId,
+    name: progName || keepNumberWithUnit(`作业集 (${copilots.length} 个作业)`),
+    copilots,
+    currentIndex: 0,
+  }
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isSearchResult = (v: unknown): v is CopilotSearchResult & ParadoxSearchResult => isRecord(v) && Array.isArray(v.copilots)
@@ -339,13 +398,17 @@ export default function CombatTasks() {
   const copilotSearchInputRef = useRef<HTMLInputElement | null>(null)
   const [activeCombatMode, setActiveCombatMode] = useState<CombatMode>('copilot')
   const handledCombatPrefillRef = useRef<CombatCopilotPrefill | null>(null)
+  const autoHydratedRunKeyRef = useRef<string | null>(null)
   const combatCopilotPrefill = useUIStore(s => s.combatCopilotPrefill)
   const setCombatCopilotPrefill = useUIStore(s => s.setCombatCopilotPrefill)
   const activeTab = useUIStore(s => s.activeTab)
   const theme = useUIStore(s => s.theme)
 
-  const runTaskResults = currentRun?.taskResults ?? currentRun?.progress?.taskResults ?? []
-  const runSetId = currentRun?.progress?.setId ?? null
+  const runTaskResults = useMemo(
+    () => currentRun?.taskResults ?? currentRun?.progress?.taskResults ?? [],
+    [currentRun?.progress?.taskResults, currentRun?.taskResults],
+  )
+  const runSetId = resolveRunSetId(currentRun)
   const runBelongsToSet = Boolean(currentRun && copilotSetInfo && (
     runSetId === copilotSetInfo.id || (!runSetId && currentRun.operationId === 'run_current_activity_copilots' && activityPrefillSetId === copilotSetInfo.id)
   ))
@@ -938,34 +1001,109 @@ export default function CombatTasks() {
     return ctx
   }
 
-  const handlePreviewCopilotSetWithInput = async (rawValue?: string, opts: { ignorePreviewGuard?: boolean } = {}) => {
+  const handlePreviewCopilotSetWithInput = async (
+    rawValue?: string,
+    opts: { ignorePreviewGuard?: boolean; silent?: boolean; runSelectedIndexes?: number[] } = {},
+  ): Promise<boolean> => {
     const reqId = ++previewReqRef.current
     const isCur = () => opts.ignorePreviewGuard === true || previewReqRef.current === reqId
     const parsed = parseCopilotUri(splitCopilotInputToArgs(rawValue ?? (taskInputs.copilot || ''))[0] || '')
-    if (!parsed) { setStatusMessage('请输入有效的作业 URI / 作业站链接（如: prts://26766 或 prts://s56593）'); return }
-    setIsLoadingSet(true); setStatusMessage('正在获取作业信息...')
+    if (!parsed) {
+      if (!opts.silent) setStatusMessage('请输入有效的作业 URI / 作业站链接（如: prts://26766 或 prts://s56593）')
+      return false
+    }
+    setIsLoadingSet(true)
+    if (!opts.silent) setStatusMessage('正在获取作业信息...')
     try {
       if (parsed.isSet) {
         const copilots = await fetchCopilotSetDetails(parsed.id)
-        if (!isCur()) return
+        if (!isCur()) return false
         if (copilots.length) {
           setCopilotSetInfo({ type: 'set', id: parsed.id, name: keepNumberWithUnit(`作业集 (${copilots.length} 个作业)`), copilots, currentIndex: 0 })
-          restoreSelectedCopilots(parsed.id, copilots)
+          if (opts.silent) {
+            if (opts.runSelectedIndexes && opts.runSelectedIndexes.length > 0) {
+              setSelectedCopilotIndexes(new Set(opts.runSelectedIndexes))
+            } else {
+              const saved = copilotSetSelections[parsed.id]
+              const raid = normalizeRaidValue(advancedParams.copilot?.raid)
+              const pending = copilots.map((c, idx) => {
+                const req: Array<'normal' | 'raid'> = c.presetFormation ? ['normal'] : raid === 'both' ? ['normal', 'raid'] : [raid === 'raid' ? 'raid' : 'normal']
+                return req.every(m => c.completedModes?.includes(m)) ? -1 : idx
+              }).filter(i => i >= 0)
+              const indexes = Array.isArray(saved) ? saved.filter(i => Number.isInteger(i) && pending.includes(i)) : pending
+              setSelectedCopilotIndexes(new Set(serializeIndexes(new Set(indexes))))
+            }
+          } else {
+            restoreSelectedCopilots(parsed.id, copilots)
+          }
           void loadActivityNavigationContext(parsed.id)
-          setStatusMessage(keepNumberWithUnit(`已加载作业集：${copilots.length} 个作业`))
-        } else setStatusMessage('作业集不存在或为空')
+          if (!opts.silent) setStatusMessage(keepNumberWithUnit(`已加载作业集：${copilots.length} 个作业`))
+          return true
+        }
+        if (!opts.silent) setStatusMessage('作业集不存在或为空')
+        return false
       } else {
         const content = getCopilotContent(await maaApi.getCopilotInfo(parsed.id))
-        if (!isCur()) return
+        if (!isCur()) return false
         if (content) {
           const diff = resolveCopilotDifficulty(content)
           setCopilotSetInfo({ type: 'single', id: parsed.id, name: content.doc?.title || '未命名作业', stage: extractStageDisplay(content.doc?.title, content.stage_name), operators: extractOperators(content), difficulty: diff.difficulty, difficultyMode: diff.difficultyMode })
-          setStatusMessage(`已加载作业：${content.doc?.title || content.stage_name}`)
-        } else setStatusMessage('作业不存在')
+          if (!opts.silent) setStatusMessage(`已加载作业：${content.doc?.title || content.stage_name}`)
+          return true
+        }
+        if (!opts.silent) setStatusMessage('作业不存在')
+        return false
       }
-    } catch (e) { if (isCur()) setStatusMessage(`网络错误: ${(e as Error).message}`) }
-    finally { if (isCur()) setIsLoadingSet(false) }
+    } catch (e) {
+      if (isCur() && !opts.silent) setStatusMessage(`网络错误: ${(e as Error).message}`)
+      return false
+    } finally { if (isCur()) setIsLoadingSet(false) }
   }
+
+  const hydrateActiveRunSet = useEffectEvent(async (run: AgentRun, setId: string, results: RunTaskResult[]) => {
+    const progSelected = Array.isArray(run.progress?.selectedIndexes)
+      ? run.progress.selectedIndexes.filter((v): v is number => typeof v === 'number' && Number.isInteger(v))
+      : []
+    const resultSelected = [...new Set(results.map(r => r.itemIndex).filter((v): v is number => typeof v === 'number' && Number.isInteger(v)))].sort((a, b) => a - b)
+    const runSelectedIndexes = progSelected.length > 0 ? progSelected : resultSelected
+
+    if (NUMERIC_SET_ID_RE.test(setId)) {
+      const targetUri = `prts://s${setId}`
+      const currentParsed = parseCopilotUri(splitCopilotInputToArgs(taskInputs.copilot || '')[0] || '')
+      if (!currentParsed || !currentParsed.isSet || currentParsed.id !== setId) {
+        setTaskInputs(prev => ({ ...prev, copilot: targetUri }))
+      }
+      if (run.operationId === 'run_current_activity_copilots') {
+        setActivityPrefillSetId(setId)
+      }
+      const loaded = await handlePreviewCopilotSetWithInput(targetUri, {
+        ignorePreviewGuard: true,
+        silent: true,
+        runSelectedIndexes,
+      })
+      if (loaded) return
+    }
+
+    const synthesized = buildCopilotSetInfoFromRun(run, setId, results)
+    if (synthesized) {
+      setCopilotSetInfo(synthesized)
+      setSelectedCopilotIndexes(new Set(runSelectedIndexes.length > 0 ? runSelectedIndexes : synthesized.copilots?.map((_, i) => i) ?? []))
+    }
+  })
+
+  useEffect(() => {
+    if (!currentRun || !isActiveRunState(currentRun.state) || !COPILOT_SET_OPERATION_IDS.has(currentRun.operationId)) {
+      autoHydratedRunKeyRef.current = null
+      return
+    }
+    if (!runSetId) return
+    if (copilotSetInfo?.type === 'set' && copilotSetInfo.id === runSetId) return
+    const key = `${currentRun.runId}:${runSetId}:${NUMERIC_SET_ID_RE.test(runSetId) ? 'num' : runTaskResults.length}`
+    if (autoHydratedRunKeyRef.current === key) return
+    if (!NUMERIC_SET_ID_RE.test(runSetId) && runTaskResults.length === 0) return
+    autoHydratedRunKeyRef.current = key
+    void hydrateActiveRunSet(currentRun, runSetId, runTaskResults)
+  }, [copilotSetInfo?.id, copilotSetInfo?.type, currentRun, runSetId, runTaskResults])
 
   const applyCopilotUri = async (uri: string, opts: { ignorePreviewGuard?: boolean } = {}) => {
     const norm = normalizeCopilotInput(uri).trim()
@@ -1148,7 +1286,7 @@ export default function CombatTasks() {
     const setList = isSet ? copilotSetInfo!.copilots! : []
     const curSetItem = isSet ? (setList[effectiveCurrentIndex] || setList[0]) : null
     const headerMeta = copilotSetInfo
-      ? (copilotSetInfo.type === 'set' ? `prts://s${copilotSetInfo.id}${copilotSetInfo.note ? ` · ${copilotSetInfo.note}` : ''}` : `prts://${copilotSetInfo.id}`)
+      ? (copilotSetInfo.type === 'set' ? `${NUMERIC_SET_ID_RE.test(copilotSetInfo.id) ? `prts://s${copilotSetInfo.id}` : '当前活动组合'}${copilotSetInfo.note ? ` · ${copilotSetInfo.note}` : ''}` : `prts://${copilotSetInfo.id}`)
       : null
 
     return (

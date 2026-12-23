@@ -330,7 +330,7 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 		"connection": map[string]any{
 			"adb_path": "adb",
 			"address":  "127.0.0.1:16384",
-			"gpu_ocr":  "webgpu:0",
+			"gpu_ocr":  "0",
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -341,7 +341,7 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 		t.Fatalf("gpu_ocr should move to static_options")
 	}
 	so := requireMap(t, raw["static_options"], "static_options")
-	if so["gpu_ocr"] != "webgpu:0" || so["cpu_ocr"] != false {
+	if so["gpu_ocr"] != int64(0) || so["cpu_ocr"] != false {
 		t.Fatalf("static_options = %#v", so)
 	}
 
@@ -349,8 +349,28 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded["gpu_ocr"] != "webgpu:0" {
+	if loaded["gpu_ocr"] != "0" {
 		t.Fatalf("loaded gpu_ocr = %#v", loaded["gpu_ocr"])
+	}
+
+	// Non-integer strings like "webgpu:0" break maa-cli's u32 parser and must
+	// fall back cleanly to CPU OCR instead of being persisted.
+	if err := profiles.Save("default", map[string]any{
+		"connection": map[string]any{
+			"adb_path": "adb",
+			"address":  "127.0.0.1:16384",
+			"gpu_ocr":  "webgpu:0",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw = parseTOML(t, mustReadFile(t, filepath.Join(dir, "default.toml")))
+	so = requireMap(t, raw["static_options"], "static_options")
+	if _, exists := so["gpu_ocr"]; exists {
+		t.Fatalf("invalid string gpu_ocr should be stripped: %#v", so)
+	}
+	if so["cpu_ocr"] != true {
+		t.Fatalf("cpu_ocr = %#v, want true", so["cpu_ocr"])
 	}
 
 	// Clearing gpu_ocr resets to CPU OCR.

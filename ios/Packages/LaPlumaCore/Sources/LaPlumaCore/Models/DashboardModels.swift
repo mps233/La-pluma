@@ -481,16 +481,56 @@ public struct AgentRunProgress: Codable, Sendable, Equatable {
     }
 }
 
+public struct AgentRunMetadata: Codable, Sendable, Equatable {
+    public let taskName: String?
+    public let taskType: String?
+    public let setId: String?
+
+    public init(taskName: String? = nil, taskType: String? = nil, setId: String? = nil) {
+        self.taskName = taskName
+        self.taskType = taskType
+        self.setId = setId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case taskName, taskType, setId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.taskName = try? c.decode(String.self, forKey: .taskName)
+        self.taskType = try? c.decode(String.self, forKey: .taskType)
+        if let s = try? c.decode(String.self, forKey: .setId) {
+            self.setId = s
+        } else if let n = try? c.decode(Int.self, forKey: .setId) {
+            self.setId = String(n)
+        } else {
+            self.setId = nil
+        }
+    }
+}
+
 public struct AgentRun: Codable, Sendable, Equatable {
     public let runId: String
     public let operationId: String?
     public let state: String
     public let startedAt: String?
+    public let metadata: AgentRunMetadata?
     public let progress: AgentRunProgress?
     public let taskResults: [AgentRunTaskResult]?
 
     public var isActive: Bool {
         ["accepted", "waiting", "running", "stopping"].contains(state)
+    }
+
+    public var effectiveSetId: String? {
+        if let s = progress?.setId?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+            return s
+        }
+        if let s = metadata?.setId?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+            return s
+        }
+        return nil
     }
 
     public var allTaskResults: [AgentRunTaskResult] {
@@ -503,6 +543,7 @@ public struct AgentRun: Codable, Sendable, Equatable {
         operationId: String? = nil,
         state: String,
         startedAt: String? = nil,
+        metadata: AgentRunMetadata? = nil,
         progress: AgentRunProgress? = nil,
         taskResults: [AgentRunTaskResult]? = nil
     ) {
@@ -510,12 +551,13 @@ public struct AgentRun: Codable, Sendable, Equatable {
         self.operationId = operationId
         self.state = state
         self.startedAt = startedAt
+        self.metadata = metadata
         self.progress = progress
         self.taskResults = taskResults
     }
 
     private enum CodingKeys: String, CodingKey {
-        case runId, operationId, state, startedAt, progress, taskResults
+        case runId, operationId, state, startedAt, metadata, progress, taskResults
     }
 
     public init(from decoder: Decoder) throws {
@@ -524,6 +566,7 @@ public struct AgentRun: Codable, Sendable, Equatable {
         self.operationId = try? c.decode(String.self, forKey: .operationId)
         self.state = (try? c.decode(String.self, forKey: .state)) ?? ""
         self.startedAt = try? c.decode(String.self, forKey: .startedAt)
+        self.metadata = try? c.decode(AgentRunMetadata.self, forKey: .metadata)
         self.progress = try? c.decode(AgentRunProgress.self, forKey: .progress)
         self.taskResults = try? c.decode([AgentRunTaskResult].self, forKey: .taskResults)
     }

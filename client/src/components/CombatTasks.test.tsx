@@ -1312,4 +1312,91 @@ describe('CombatTasks execution recovery', () => {
 
     await act(async () => useRunStore.getState().applyRun(null))
   })
+
+  it('auto-hydrates an active copilot set started from another device without clicking preview', async () => {
+    mocks.getCopilotSetPlan.mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          { id: 77397, stage: 'UR-EX-1', stageId: 'act48side_ex01', supportsRaid: true, difficultyMode: 'both' },
+          { id: 77398, stage: 'UR-EX-2', stageId: 'act48side_ex02', supportsRaid: true, difficultyMode: 'both' },
+        ],
+        entries: [],
+      },
+    })
+
+    await act(async () => {
+      useRunStore.getState().applyRun({
+        runId: 'remote-pwa-run',
+        operationId: 'run_current_activity_copilots',
+        state: 'running',
+        metadata: { taskName: '当前活动作业', taskType: 'activity', setId: '39266' },
+        progress: {
+          setId: '39266',
+          phase: 'running',
+          currentStage: 'UR-EX-2',
+          currentMode: 'normal',
+          currentStep: 2,
+          totalSteps: 2,
+          message: '正在执行作业集',
+        },
+        taskResults: [
+          { copilotId: 77397, itemIndex: 0, mode: 'normal', stage: 'UR-EX-1', status: 'success' },
+          { copilotId: 77397, itemIndex: 0, mode: 'raid', stage: 'UR-EX-1', status: 'success' },
+          { copilotId: 77398, itemIndex: 1, mode: 'normal', stage: 'UR-EX-2', status: 'running' },
+          { copilotId: 77398, itemIndex: 1, mode: 'raid', stage: 'UR-EX-2', status: 'pending' },
+        ],
+      })
+    })
+
+    await renderComponent()
+    await flush()
+
+    expect(mocks.getCopilotSetPlan).toHaveBeenCalledWith('39266', expect.any(String))
+    const input = container.querySelector<HTMLInputElement>('input[name="maa-copilot-uri"]')
+    expect(input?.value).toBe('prts://s39266')
+    const firstRow = container.querySelector('[data-copilot-index="0"]')
+    const secondRow = container.querySelector('[data-copilot-index="1"]')
+    expect(firstRow?.textContent).toContain('UR-EX-1')
+    expect(firstRow?.querySelector('[data-status="done"]')).not.toBeNull()
+    expect(secondRow?.textContent).toContain('UR-EX-2')
+    expect(secondRow?.querySelector('[data-status="running"]')).not.toBeNull()
+    expect(container.querySelector('.combat-queue-panel')?.textContent).not.toContain('等待作业')
+
+    await act(async () => useRunStore.getState().applyRun(null))
+  })
+
+  it('synthesizes a live stage list for non-numeric composed activity runs on another device', async () => {
+    await act(async () => {
+      useRunStore.getState().applyRun({
+        runId: 'remote-composed-run',
+        operationId: 'run_current_activity_copilots',
+        state: 'running',
+        progress: {
+          setId: 'activity-UR-1797944000000',
+          name: '未许之地 活动作业',
+          phase: 'running',
+          currentStage: 'UR-2',
+          currentMode: 'normal',
+          currentStep: 2,
+          totalSteps: 2,
+        },
+        taskResults: [
+          { copilotId: 9001, itemIndex: 0, mode: 'normal', stage: 'UR-1', status: 'success' },
+          { copilotId: 9002, itemIndex: 1, mode: 'normal', stage: 'UR-2', status: 'running' },
+        ],
+      })
+    })
+
+    await renderComponent()
+    await flush()
+
+    expect(container.querySelector('[data-copilot-index="0"]')?.textContent).toContain('UR-1')
+    expect(container.querySelector('[data-copilot-index="1"]')?.textContent).toContain('UR-2')
+    expect(container.querySelector('[data-copilot-index="1"] [data-status="running"]')).not.toBeNull()
+    expect(container.querySelector('.combat-queue-panel')?.textContent).not.toContain('等待作业')
+    expect(container.querySelector('.combat-info-panel')?.textContent).not.toContain('prts://sactivity-')
+
+    await act(async () => useRunStore.getState().applyRun(null))
+  })
 })

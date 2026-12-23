@@ -70,6 +70,32 @@ describe('applyScheduleProgress', () => {
     })
   })
 
+  it('does not overwrite stage-driven copilot progress with legacy startup taskName', () => {
+    const copilotRun: AgentRun = {
+      runId: 'run-copilot',
+      operationId: 'run_current_activity_copilots',
+      state: 'running',
+      progress: {
+        currentStage: 'UR-EX-2',
+        currentMode: 'normal',
+        currentStep: 2,
+        totalSteps: 8,
+        message: '正在执行作业集',
+      },
+    }
+    const snapshot: CurrentRunSnapshot = {
+      run: copilotRun,
+      lastRun: null,
+      task: { isRunning: true, taskName: 'startup', currentStep: 0, totalSteps: 0 },
+      taskName: 'startup',
+    }
+
+    const merged = applyScheduleProgress(copilotRun, snapshot)
+
+    expect(merged?.progress?.currentStage).toBe('UR-EX-2')
+    expect(merged?.progress?.currentTask).toBeUndefined()
+  })
+
   it('returns the same Run object when there is nothing new to merge', () => {
     const snapshot: CurrentRunSnapshot = { run: runningRun, lastRun: null }
     expect(applyScheduleProgress(runningRun, snapshot)).toBe(runningRun)

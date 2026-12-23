@@ -49,6 +49,7 @@ struct CombatView: View {
 
     // Preview, search, Box & activity candidates
     @State private var preview: PreviewPayload?
+    @State private var hydratedRunSetKey: String?
     @State private var selectedSetIndexes: Set<Int> = []
     @State private var expandedStageIndex: Int?
     @State private var showCompletedStages = false
@@ -142,8 +143,8 @@ struct CombatView: View {
 
     private var runBelongsToPreviewSet: Bool {
         guard let run = currentRun, case .set(let plan) = preview else { return false }
-        if let rSet = run.progress?.setId, rSet == plan.setId { return true }
-        if run.progress?.setId == nil,
+        if let rSet = run.effectiveSetId, rSet == plan.setId { return true }
+        if run.effectiveSetId == nil,
            run.operationId == "run_current_activity_copilots",
            activityPrefillSetId == plan.setId
         {
@@ -230,9 +231,14 @@ struct CombatView: View {
             }
             .onChange(of: currentRun?.runId) { _, _ in
                 syncManualWaitingFromRun()
+                syncActiveCopilotSetFromRun()
             }
             .onChange(of: currentRun?.state) { _, _ in
                 syncManualWaitingFromRun()
+                syncActiveCopilotSetFromRun()
+            }
+            .onChange(of: currentRun?.effectiveSetId) { _, _ in
+                syncActiveCopilotSetFromRun()
             }
             .onReceive(elapsedTimer) { now in
                 if appState.isFlowRunning {
@@ -1887,6 +1893,7 @@ struct CombatView: View {
         }
 
         syncManualWaitingFromRun()
+        syncActiveCopilotSetFromRun()
 
         if appState.pendingCombatActivityPrefill {
             appState.pendingCombatActivityPrefill = false
@@ -1935,8 +1942,46 @@ struct CombatView: View {
         waitingManualRunId = run.runId
         waitingManualNextIndex = run.progress?.nextItemIndex
         localSetResults = run.allTaskResults
-        if let sid = run.progress?.setId, preview?.setId != sid {
-            Task { await loadSetPreview(setId: sid, preserveActivityFlag: false) }
+        if let sid = run.effectiveSetId, preview?.setId != sid {
+            Task { await loadSetPreview(setId: sid, preserveActivityFlag: false, silentError: true, autoDetectRaid: false) }
+        }
+    }
+
+    private func syncActiveCopilotSetFromRun() {
+        let copilotOps: Set<String> = ["run_copilot_set", "run_copilot_set_manual", "run_current_activity_copilots"]
+        guard let run = currentRun,
+              run.isActive,
+              let op = run.operationId,
+              copilotOps.contains(op)
+        else {
+            hydratedRunSetKey = nil
+            return
+        }
+        guard let sid = run.effectiveSetId,
+              !sid.isEmpty,
+              sid.allSatisfy(\.isNumber)
+        else { return }
+        if preview?.setId == sid { return }
+        let key = "\(run.runId):\(sid)"
+        guard hydratedRunSetKey != key else { return }
+        hydratedRunSetKey = key
+        let targetURI = "prts://s\(sid)"
+        let currentParsed = CopilotInputHelper.parseURI(
+            CopilotInputHelper.splitInputToArgs(config.taskInputs["copilot"] ?? "").first ?? ""
+        )
+        if currentParsed?.isSet != true || currentParsed?.id != sid {
+            config.taskInputs["copilot"] = targetURI
+        }
+        if op == "run_current_activity_copilots" {
+            activityPrefillSetId = sid
+        }
+        Task {
+            await loadSetPreview(
+                setId: sid,
+                preserveActivityFlag: op == "run_current_activity_copilots",
+                silentError: true,
+                autoDetectRaid: false
+            )
         }
     }
 

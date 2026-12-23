@@ -83,8 +83,7 @@ const TOUCH_MODE_OPTIONS = [
 ]
 const GPU_OCR_OPTIONS = [
   { value: '', label: 'CPU 推理（默认）' },
-  { value: 'webgpu:0', label: 'WebGPU 加速（Metal / Vulkan · 实验性）' },
-  { value: '0', label: 'GPU 0（Windows DirectML）' },
+  { value: '0', label: 'GPU 0（实验性 · 需 MaaCore 支持）' },
 ]
 const RESOURCE_SOURCE_OPTIONS = [
   { value: 'git', label: 'Git 官方仓库（默认）' },

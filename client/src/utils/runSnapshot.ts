@@ -6,7 +6,10 @@ const firstNum = (...vals: Array<number | null | undefined>): number | undefined
 export function applyScheduleProgress(run: AgentRun | null, snapshot: CurrentRunSnapshot | undefined): AgentRun | null {
   if (!run || !snapshot) return run
   const p = run.progress ?? {}, s = snapshot.schedule, l = snapshot.task
-  const currentTask = firstText(p.currentTask, s?.currentTask, l?.currentTask, l?.taskName, snapshot.taskName)
+  const hasExplicitStage = typeof p.currentStage === 'string' && p.currentStage.trim().length > 0
+  const currentTask = hasExplicitStage
+    ? firstText(p.currentTask, s?.currentTask)
+    : firstText(p.currentTask, s?.currentTask, l?.currentTask, l?.taskName, snapshot.taskName)
   const currentStage = firstText(p.currentStage, s?.currentStage, l?.currentStage)
   const currentMode = firstText(p.currentMode, l?.currentMode, snapshot.currentMode)
   const schedStep = firstNum(s?.currentStep, l?.currentStep)

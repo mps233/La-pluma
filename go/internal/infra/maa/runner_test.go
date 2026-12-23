@@ -114,6 +114,10 @@ func TestClassifyMAAFailureKnownFailures(t *testing.T) {
 	if !failure.Retryable || !strings.Contains(failure.Message, "网络失败") || failure.Kind != "network" {
 		t.Fatalf("network failure: %+v", failure)
 	}
+	failure = classifyMAAFailure(1, "Error: TOML parse error at line 8, column 11\ngpu_ocr = 'webgpu:0'\ninvalid type: string \"webgpu:0\", expected u32", "")
+	if failure.Retryable || !strings.Contains(failure.Message, "配置文件解析失败") || failure.Kind != "config_parse_error" {
+		t.Fatalf("toml parse failure: %+v", failure)
+	}
 	failure = classifyMAAFailure(1, "some other failure", "")
 	if !failure.Retryable || failure.Message != "MAA 退出码 1" || failure.Kind != "exit_code" {
 		t.Fatalf("other failure: %+v", failure)

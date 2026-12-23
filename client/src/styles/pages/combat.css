@@ -108,6 +108,3 @@
 .combat-info-operator-chip { border-radius: var(--app-radius-xs); padding: 0.125rem 0.4375rem; background: var(--app-surface-muted); color: var(--app-text-muted); font-size: var(--app-font-caption); font-weight: 500; line-height: 1.5; }
 .combat-info-operator-chip.is-more { background: transparent; box-shadow: inset 0 0 0 1px var(--app-border); color: var(--app-text-soft); }
 .combat-info-footer-meta { min-width: 0; overflow: hidden; color: var(--app-text-soft); font-size: var(--app-font-meta); text-overflow: ellipsis; white-space: nowrap; }
-@media (min-width: 640px) {
-  .la-pluma-app .combat-info-column .combat-info-panel .combat-info-surface, .la-pluma-app .combat-rail-column .combat-queue-panel .combat-panel-surface, .la-pluma-app .combat-workspace-column .combat-settings-panel .combat-panel-surface { border: 1px solid var(--app-border); }
-}

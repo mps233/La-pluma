@@ -374,6 +374,11 @@ func (s *Service) executeDynamicEntries(ctx context.Context, exec dynamicExecuti
 			"type":   "Copilot",
 			"params": BuildCopilotTaskParams(list, group.presetFormation, copOpts),
 		})
+		if displayName := strings.TrimSpace(exec.name); displayName != "" {
+			taskConfig["name"] = displayName
+		} else {
+			taskConfig["name"] = "自动战斗作业"
+		}
 		if exec.clientType != "" {
 			taskConfig["client_type"] = exec.clientType
 		}
