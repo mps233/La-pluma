@@ -713,6 +713,8 @@ export interface UsePopupMorphOptions {
   contentRef?: RefObject<HTMLElement | null>
   /** CSS transform-origin string (e.g. 'bottom right', 'top center'). */
   anchorOrigin?: string
+  /** Optional synchronous origin resolver read inside useLayoutEffect after useAnchoredOverlay measures. */
+  getAnchorOrigin?: () => string
   /** Called once the close morph finishes and the overlay can cleanly unmount. */
   onExited?: () => void
 }
@@ -723,27 +725,31 @@ export interface UsePopupMorphResult {
 }
 
 export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): UsePopupMorphResult {
-  const { panelRef, contentRef, anchorOrigin = 'top center', onExited } = options
+  const { panelRef, contentRef, anchorOrigin = 'top center', getAnchorOrigin, onExited } = options
 
   const [prevOpen, setPrevOpen] = useState(open)
   const [phase, setPhase] = useState<PopupMorphPhase>(open ? 'open' : 'closed')
   const onExitedRef = useRef(onExited)
   const anchorOriginRef = useRef(anchorOrigin)
+  const getAnchorOriginRef = useRef(getAnchorOrigin)
   const springRef = useRef<Spring | null>(null)
   const targetOpenRef = useRef(open)
   const hasOpenedRef = useRef(open)
+
+  const resolveOrigin = () => getAnchorOriginRef.current?.() || anchorOriginRef.current
 
   useEffect(() => {
     onExitedRef.current = onExited
   }, [onExited])
 
   useLayoutEffect(() => {
-    anchorOriginRef.current = anchorOrigin
+    getAnchorOriginRef.current = getAnchorOrigin
+    anchorOriginRef.current = getAnchorOrigin?.() || anchorOrigin
     const panel = panelRef.current
     if (panel) {
-      panel.style.setProperty('transform-origin', anchorOrigin)
+      panel.style.setProperty('transform-origin', anchorOriginRef.current)
     }
-  }, [anchorOrigin, panelRef])
+  }, [anchorOrigin, getAnchorOrigin, panelRef])
 
   if (open !== prevOpen) {
     setPrevOpen(open)
@@ -759,7 +765,8 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
   useLayoutEffect(() => {
     targetOpenRef.current = open
     const reduced = prefersReducedMotion()
-    const origin = anchorOriginRef.current
+    const origin = resolveOrigin()
+    anchorOriginRef.current = origin
 
     if (reduced) {
       const panel = panelRef.current
@@ -818,7 +825,8 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
       const panel = panelRef.current
       const content = contentRef?.current
       const opening = targetOpenRef.current
-      const currentOrigin = anchorOriginRef.current
+      const currentOrigin = resolveOrigin()
+      anchorOriginRef.current = currentOrigin
       const isCentered = currentOrigin.startsWith('center')
       const isBottomOrigin = currentOrigin.includes('bottom') || currentOrigin.endsWith('100%')
       const isTopOrigin = !isBottomOrigin && (currentOrigin.includes('top') || currentOrigin.endsWith('0%'))
@@ -839,12 +847,12 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
       // Pure GPU-composited spring anchored at a constant transform-origin.
       // Never mutate layout width/height/border-radius during open/close so iOS
       // Safari / WebKit CABackdropLayer stays 100% pixel-aligned with the glass rim.
-      const startScale = isCentered ? 0.9 : 0.88
+      const startScale = isCentered ? 0.92 : 0.92
       const scaleSpan = 1 - startScale
       const sx = startScale + scaleSpan * clampedP
       const sy = startScale + scaleSpan * clampedP
-      const tx = (1 - clampedP) * (isCentered ? 0 : isRightOrigin ? 4 : isLeftOrigin ? -4 : 0)
-      const ty = (1 - clampedP) * (isCentered ? 14 : isBottomOrigin ? 12 : isTopOrigin ? -10 : 0)
+      const tx = (1 - clampedP) * (isCentered ? 0 : isRightOrigin ? 2 : isLeftOrigin ? -2 : 0)
+      const ty = (1 - clampedP) * (isCentered ? 12 : isBottomOrigin ? 8 : isTopOrigin ? -8 : 0)
       const opacity = opening ? clamp01(clampedP * 2.6) : clamp01(clampedP * 1.9)
 
       if (panel) {

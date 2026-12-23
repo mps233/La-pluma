@@ -472,7 +472,7 @@ export function GlassMenuContent({
   )
 
   const fallbackAnchorRef = useRef<HTMLElement | null>(null)
-  const { position } = useAnchoredOverlay({
+  const { position, positionRef } = useAnchoredOverlay({
     open,
     onOpenChange: handleOpenChange,
     anchorRef: ctx?.triggerRef ?? fallbackAnchorRef,
@@ -483,17 +483,24 @@ export function GlassMenuContent({
     closeOnOutsidePress: true,
     closeOnEscape: true,
     restoreFocusOnClose: true,
+    applyToDOM: usePortal,
   })
 
-  const morphOrigin =
-    align === 'end'
-      ? `calc(100% - 31px) ${position.placement === 'top' ? '100%' : '0%'}`
-      : position.transformOrigin
+  const resolveMorphOrigin = useCallback(
+    (pos: { placement: OverlayPlacement; transformOrigin: string }) =>
+      align === 'end'
+        ? `calc(100% - 31px) ${pos.placement === 'top' ? '100%' : '0%'}`
+        : pos.transformOrigin,
+    [align],
+  )
+  const morphOrigin = resolveMorphOrigin(position)
+  const getAnchorOrigin = useCallback(() => resolveMorphOrigin(positionRef.current), [positionRef, resolveMorphOrigin])
 
   const { mounted, phase } = usePopupMorph(open, {
     panelRef,
     contentRef,
     anchorOrigin: morphOrigin,
+    getAnchorOrigin,
   })
 
   // Focus active checked radio item or first enabled item when menu opens.

@@ -252,10 +252,13 @@ export interface UseAnchoredOverlayOptions {
   closeOnOutsidePress?: boolean
   closeOnEscape?: boolean
   restoreFocusOnClose?: boolean
+  /** Synchronously write fixed left/top/transformOrigin to floatingRef inside useLayoutEffect before animation starts. */
+  applyToDOM?: boolean
 }
 
 export interface UseAnchoredOverlayResult {
   position: AnchoredOverlayPosition
+  positionRef: RefObject<AnchoredOverlayPosition>
   updatePosition: () => void
 }
 
@@ -369,6 +372,7 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
     closeOnOutsidePress = true,
     closeOnEscape = true,
     restoreFocusOnClose = true,
+    applyToDOM = false,
   } = options
 
   const [position, setPosition] = useState<AnchoredOverlayPosition>(() => {
@@ -381,6 +385,7 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
       transformOrigin: `${originY} ${originX}`,
     }
   })
+  const positionRef = useRef<AnchoredOverlayPosition>(position)
   const onOpenChangeRef = useRef(onOpenChange)
   useEffect(() => {
     onOpenChangeRef.current = onOpenChange
@@ -405,13 +410,17 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
       floating.style.setProperty('--available-height', `${Math.round(prelimAvailableHeight)}px`)
     }
 
-    const floatingRect = floating?.getBoundingClientRect()
-    const next = computeAnchoredPosition(
-      anchorRect,
-      {
+    const measureFloating = () => {
+      const floatingRect = floating?.getBoundingClientRect()
+      return {
         width: floating?.offsetWidth || floatingRect?.width || anchorRect.width || 256,
         height: floating?.offsetHeight || floatingRect?.height || 260,
-      },
+      }
+    }
+
+    let next = computeAnchoredPosition(
+      anchorRect,
+      measureFloating(),
       viewport,
       { placement, align, offset, viewportPadding },
     )
@@ -419,8 +428,25 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
     if (floating) {
       floating.style.setProperty('--available-width', `${Math.round(next.availableWidth)}px`)
       floating.style.setProperty('--available-height', `${Math.round(next.availableHeight)}px`)
+      // Re-compute synchronously if clamping --available-height changed the panel's layout height
+      // (prevents top-flipped popups from spawning too high on Frame 0 before ResizeObserver runs).
+      if (Math.abs(next.availableHeight - prelimAvailableHeight) > 1) {
+        next = computeAnchoredPosition(
+          anchorRect,
+          measureFloating(),
+          viewport,
+          { placement, align, offset, viewportPadding },
+        )
+      }
+      if (applyToDOM) {
+        floating.style.left = `${Math.round(next.x)}px`
+        floating.style.top = `${Math.round(next.y)}px`
+        floating.style.setProperty('transform-origin', next.transformOrigin)
+        floating.style.removeProperty('visibility')
+      }
     }
 
+    positionRef.current = next
     setPosition((prev) =>
       prev.x === next.x
       && prev.y === next.y
@@ -431,7 +457,7 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
         ? prev
         : next,
     )
-  }, [align, anchorRef, floatingRef, offset, placement, viewportPadding])
+  }, [align, anchorRef, applyToDOM, floatingRef, offset, placement, viewportPadding])
 
   useLayoutEffect(() => {
     if (!open || typeof window === 'undefined') return
@@ -487,7 +513,7 @@ export function useAnchoredOverlay(options: UseAnchoredOverlayOptions): UseAncho
     }
   }, [anchorRef, closeOnEscape, closeOnOutsidePress, floatingRef, open, restoreFocusOnClose])
 
-  return { position, updatePosition }
+  return { position, positionRef, updatePosition }
 }
 
 // ============================================================================

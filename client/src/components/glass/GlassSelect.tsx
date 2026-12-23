@@ -126,7 +126,7 @@ export function GlassSelect({
     }
   }, [open])
 
-  const { position } = useAnchoredOverlay({
+  const { position, positionRef } = useAnchoredOverlay({
     open,
     onOpenChange: setOpen,
     anchorRef: triggerRef,
@@ -137,12 +137,16 @@ export function GlassSelect({
     closeOnOutsidePress: true,
     closeOnEscape: true,
     restoreFocusOnClose: true,
+    applyToDOM: true,
   })
+
+  const getAnchorOrigin = useCallback(() => positionRef.current.transformOrigin, [positionRef])
 
   const { mounted, phase } = usePopupMorph(open, {
     panelRef,
     contentRef,
     anchorOrigin: position.transformOrigin,
+    getAnchorOrigin,
   })
 
   useEffect(() => {
