@@ -140,10 +140,15 @@
      Sliding Droplet Tabs & Segmented (.lg-tabs-track / .lg-track)
      ------------------------------------------------------------------------ */
   .lg-tabs-surface.lg-surface {
+    --lg-bar-tx: 0px;
+    --lg-bar-sx: 1;
+    --lg-bar-sy: 1;
     position: relative;
     overflow: visible;
     touch-action: pan-y;
     user-select: none;
+    transform: translate3d(var(--lg-bar-tx, 0px), 0, 0) scale(var(--lg-bar-sx, 1), var(--lg-bar-sy, 1));
+    transform-origin: center;
   }
 
   .lg-tabs-surface.lg-surface[data-orientation='vertical'] {
@@ -159,7 +164,9 @@
     cursor: pointer;
     outline: none;
     user-select: none;
-    transition: color var(--app-duration-base) var(--app-ease-standard);
+    transition:
+      color var(--app-duration-base) var(--app-ease-standard),
+      background-color var(--app-duration-fast) var(--app-ease-standard);
   }
 
   .lg-tabs-surface > [role='radio']:disabled {
@@ -167,9 +174,10 @@
     opacity: 0.4;
   }
 
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     .lg-tabs-surface > [role='radio']:not([aria-checked='true']):not(:disabled):hover {
       color: var(--app-text);
+      background-color: color-mix(in srgb, var(--app-text) 6%, transparent);
     }
   }
 
@@ -324,7 +332,15 @@
     border-radius: var(--app-radius-pill);
     background: var(--lg-tint, var(--app-glass-input-bg));
     cursor: text;
-    transition: box-shadow var(--app-duration-fast) var(--app-ease-standard);
+    transition:
+      background-color var(--app-duration-fast) var(--app-ease-standard),
+      box-shadow var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .lg-input-host.lg-surface:not([data-disabled='true']):not(:focus-within):hover {
+      background: color-mix(in srgb, var(--app-text) 3.5%, var(--lg-tint, var(--app-glass-input-bg)));
+    }
   }
 
   .lg-input-host.lg-surface > .lg-planes > .lg-fresnel-rim {

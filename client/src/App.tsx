@@ -1,4 +1,4 @@
-import React, { Activity, lazy, useEffect, useRef, useState } from 'react'
+import React, { Activity, lazy, useDeferredValue, useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion'
 import { PageSkeletonSuspense } from '@/components/skeleton'
 import { SPRING_SHELL } from './components/shellMotion'
@@ -11,6 +11,7 @@ import { isDesktopRuntime } from './desktop/bridge'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
 import { useRunStatusMonitor } from './hooks/useRunStatusMonitor'
 import { useMasteryStatusMonitor } from './hooks/useMasteryStatusMonitor'
+import { useSanityStatusMonitor } from './hooks/useSanityStatusMonitor'
 import { useAuthStore, useSklandStore, useUIStore } from '@/state'
 import { PreviewSessionProvider } from './contexts/PreviewSessionContext'
 import { RoundedDrawerProvider } from './components/rounded-drawer/provider'
@@ -99,17 +100,18 @@ class PageErrorBoundary extends React.Component<PageErrorBoundaryProps, { hasErr
 }
 
 function VisitedWorkspaces({ activeTab }: { activeTab: string }) {
-  const [visitedOrder] = useState<string[]>(() => [activeTab])
-  const existingIndex = visitedOrder.indexOf(activeTab)
+  const deferredTab = useDeferredValue(activeTab)
+  const [visitedOrder] = useState<string[]>(() => [deferredTab])
+  const existingIndex = visitedOrder.indexOf(deferredTab)
   if (existingIndex >= 0) visitedOrder.splice(existingIndex, 1)
-  visitedOrder.push(activeTab)
+  visitedOrder.push(deferredTab)
   while (visitedOrder.length > MAX_VISITED_WORKSPACES) visitedOrder.shift()
 
   const visiblePages = new Set(visitedOrder)
   return appPages
     .filter(({ id }) => visiblePages.has(id))
     .map(({ id, Component }) => (
-      <PageErrorBoundary key={id} activeKey={activeTab} pageKey={id}>
+      <PageErrorBoundary key={id} activeKey={deferredTab} pageKey={id}>
         {id === 'dashboard' ? (
           <Component />
         ) : (
@@ -125,6 +127,7 @@ function AuthenticatedWorkspace() {
   useBackendStatusMonitor()
   useRunStatusMonitor()
   useMasteryStatusMonitor()
+  useSanityStatusMonitor()
 
   return (
     <>

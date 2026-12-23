@@ -678,8 +678,9 @@ struct DashboardView: View {
                                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(Color.accentColor)
                                     .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.horizontal, 6.5)
+                                    .truncationMode(.tail)
+                                    .frame(width: 56, alignment: .center)
+                                    .padding(.horizontal, 5)
                                     .padding(.vertical, 2.5)
                                     .background(Color.accentColor.opacity(0.12), in: Capsule())
                                 if record.resolvedItems.isEmpty {

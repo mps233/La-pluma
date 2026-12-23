@@ -221,6 +221,19 @@ describe('top-level application navigation', () => {
     expect(getScrollHost().scrollTop).toBe(510)
   })
 
+  it('switches workspaces with a surface fade instead of an imperative vertical entrance', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+    const content = container.querySelector<HTMLElement>('.la-pluma-content')
+    await user.click(desktopLink('automation'))
+
+    expect(container.querySelector('[data-testid="active-tab"]')?.textContent).toBe('automation')
+    const contentCalls = mocks.animateSpy.mock.calls.filter(([target]) => target === content)
+    expect(contentCalls).toEqual([])
+    expect(content?.style.transform).toBe('')
+    expect(content?.style.opacity).toBe('')
+  })
+
   it('uses the fixed tinted body for the tab bar on touch devices', () => {
     window.matchMedia = vi.fn((query: string) => mediaQueryList(
       query,

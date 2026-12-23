@@ -80,7 +80,7 @@ function SanityBattery({ sanity }: { sanity: SanityProjection }) {
 export default function SanityBatteryIsland() {
   const wide = useMinWidth('(min-width: 640px)')
   const running = useStatusStore(s => s.runStatus.isRunning)
-  const sanity = useMaaSanity(running, wide)
+  const sanity = useMaaSanity(wide)
   const island = useIsland()
   if (!wide || !sanity || running || island.activities.some(a => a.id !== ACTIVITY_ID)) return null
   return <SanityBattery sanity={sanity} />

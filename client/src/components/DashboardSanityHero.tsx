@@ -1,4 +1,14 @@
-import { FlaskConical } from '@/icons'
+import {
+  CampaignIcon,
+  Check,
+  Clock3,
+  DailyMissionIcon,
+  DroneIcon,
+  FlaskConical,
+  GraduationCap,
+  WeeklyMissionIcon,
+  type IconComponent,
+} from '@/icons'
 import type { SklandStatus } from '@/types/components'
 import type { LiveSanityReading } from '@/utils/sklandSanity'
 import { formatRemainingDuration } from '@/utils/format'
@@ -14,7 +24,7 @@ function formatCompactEta(secs: number): string {
 
 interface MicroStat {
   key: string
-  short: string
+  Icon: IconComponent
   value: string
   tooltip: string
   tone?: 'done' | 'warn' | 'accent'
@@ -28,7 +38,7 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
     const max = status.routine.dailyTotal
     items.push({
       key: 'daily',
-      short: '日',
+      Icon: DailyMissionIcon,
       value: `${cur}/${max}`,
       tooltip: `日常任务 ${cur}/${max}`,
       tone: cur >= max ? 'done' : undefined,
@@ -39,7 +49,7 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
     const max = status.routine.weeklyTotal
     items.push({
       key: 'weekly',
-      short: '周',
+      Icon: WeeklyMissionIcon,
       value: `${cur}/${max}`,
       tooltip: `周常任务 ${cur}/${max}`,
       tone: cur >= max ? 'done' : undefined,
@@ -50,7 +60,7 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
     const max = status.campaign.total
     items.push({
       key: 'campaign',
-      short: '剿',
+      Icon: CampaignIcon,
       value: `${cur}`,
       tooltip: `本周剿灭 ${cur}/${max}`,
       tone: cur >= max ? 'done' : undefined,
@@ -64,7 +74,7 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
     if (status.building.recruitReady > 0) extra.push(`公招 ${status.building.recruitReady}`)
     items.push({
       key: 'labor',
-      short: '机',
+      Icon: DroneIcon,
       value: `${cur}`,
       tooltip: `基建无人机 ${cur}/${max}${extra.length ? ` · ${extra.join(' · ')}` : ''}`,
       tone: status.building.tiredCount > 0 || cur >= max ? 'warn' : status.building.recruitReady > 0 ? 'accent' : undefined,
@@ -72,7 +82,7 @@ function collectMicroStats(status?: SklandStatus | null): MicroStat[] {
   } else if (status.training && status.training.remainSecs > 0) {
     items.push({
       key: 'training',
-      short: '训',
+      Icon: GraduationCap,
       value: formatCompactEta(status.training.remainSecs),
       tooltip: `训练室 ${status.training.traineeName || '进行中'} · 剩余 ${formatRemainingDuration(status.training.remainSecs)}`,
       tone: 'accent',
@@ -140,16 +150,26 @@ export function SanityHeroDial({
           </div>
         </div>
         <span className={`dashboard-bento-sanity-eta tabular-nums ${tone}`}>
-          {clockLabel}
+          {sanity.isFull ? (
+            <Check className="dashboard-bento-sanity-eta-icon" strokeWidth={2.4} aria-hidden="true" />
+          ) : (
+            <Clock3 className="dashboard-bento-sanity-eta-icon" strokeWidth={2} aria-hidden="true" />
+          )}
+          <span>{clockLabel}</span>
         </span>
       </div>
 
       {microStats.length > 0 && (
         <div className="dashboard-bento-micro-stats tabular-nums" aria-label="罗德岛进度">
-          {microStats.map(item => (
-            <span key={item.key} className="dashboard-bento-micro-item" title={item.tooltip}>
-              <span className="dashboard-bento-micro-key">{item.short}</span>
-              <span className={`dashboard-bento-micro-val${item.tone ? ` is-${item.tone}` : ''}`}>{item.value}</span>
+          {microStats.map(({ key, Icon, value, tooltip, tone: itemTone }) => (
+            <span
+              key={key}
+              className={`dashboard-bento-micro-item${itemTone ? ` is-${itemTone}` : ''}`}
+              title={tooltip}
+              aria-label={tooltip}
+            >
+              <Icon className={`dashboard-bento-micro-icon${itemTone ? ` is-${itemTone}` : ''}`} aria-hidden="true" />
+              <span className={`dashboard-bento-micro-val${itemTone ? ` is-${itemTone}` : ''}`}>{value}</span>
             </span>
           ))}
         </div>

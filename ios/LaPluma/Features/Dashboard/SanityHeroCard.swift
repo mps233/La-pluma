@@ -32,10 +32,11 @@ struct SanityHeroCard: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 headerRow
-                Spacer(minLength: 0)
                 if let sanity = liveSanity {
                     sanityBody(sanity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
+                    Spacer(minLength: 0)
                     unboundBody
                 }
             }
@@ -191,7 +192,8 @@ struct SanityHeroCard: View {
     }
 
     private func sanityBody(_ sanity: LiveSanityReading) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
+            Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 HStack(alignment: .center, spacing: 6) {
                     LaPlumaGlyphView(.sanity, size: 24)
@@ -210,66 +212,118 @@ struct SanityHeroCard: View {
                 }
                 Spacer(minLength: 4)
                 if sanity.isFull {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 5, height: 5)
+                    HStack(spacing: 3) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9.5, weight: .bold))
                         Text("已满")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 7.5)
-                    .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20), lineWidth: 0.75)
-                    )
                 } else if let label = sanity.fullAtLabel {
-                    Text(label)
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(sanity.isHigh ? Color.accentColor : .secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .opacity(0.72)
+                        Text(label)
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(sanity.isHigh ? Color.accentColor : .secondary)
                 }
             }
-
+            Spacer(minLength: 0)
             microStatsRow
         }
     }
 
+    private enum MicroStatKind: String {
+        case daily, weekly, campaign, drone
+    }
+
+    private enum MicroStatTone {
+        case muted, bright, warn
+    }
+
+    private struct MicroStatItem: Identifiable {
+        let kind: MicroStatKind
+        let value: String
+        let tone: MicroStatTone
+        let label: String
+        var id: String { kind.rawValue }
+    }
+
     @ViewBuilder
     private var microStatsRow: some View {
-        let items: [(String, String, Color)] = {
-            var out: [(String, String, Color)] = []
+        let items: [MicroStatItem] = {
+            var out: [MicroStatItem] = []
             if let r = skland.routine {
-                out.append(("日", "\(r.dailyCurrent)/\(r.dailyTotal)", r.dailyCurrent >= r.dailyTotal ? .green : .secondary))
-                out.append(("周", "\(r.weeklyCurrent)/\(r.weeklyTotal)", r.weeklyCurrent >= r.weeklyTotal ? .green : .secondary))
+                if r.dailyTotal > 0 {
+                    out.append(MicroStatItem(
+                        kind: .daily,
+                        value: "\(r.dailyCurrent)/\(r.dailyTotal)",
+                        tone: r.dailyCurrent >= r.dailyTotal ? .bright : .muted,
+                        label: "日常任务 \(r.dailyCurrent)/\(r.dailyTotal)"
+                    ))
+                }
+                if r.weeklyTotal > 0 {
+                    out.append(MicroStatItem(
+                        kind: .weekly,
+                        value: "\(r.weeklyCurrent)/\(r.weeklyTotal)",
+                        tone: r.weeklyCurrent >= r.weeklyTotal ? .bright : .muted,
+                        label: "周常任务 \(r.weeklyCurrent)/\(r.weeklyTotal)"
+                    ))
+                }
             }
-            if let c = skland.campaign {
-                out.append(("剿", "\(c.current)", c.current >= c.total ? .green : .secondary))
+            if let c = skland.campaign, c.total > 0 {
+                out.append(MicroStatItem(
+                    kind: .campaign,
+                    value: "\(c.current)",
+                    tone: c.current >= c.total ? .bright : .muted,
+                    label: "本周剿灭 \(c.current)/\(c.total)"
+                ))
             }
-            if let b = skland.building {
-                out.append(("机", "\(b.laborCurrent)", b.laborCurrent >= b.laborMax ? .orange : .accentColor))
+            if let b = skland.building, b.laborMax > 0 {
+                let tone: MicroStatTone = ((b.tiredCount ?? 0) > 0 || b.laborCurrent >= b.laborMax)
+                    ? .warn
+                    : ((b.recruitReady ?? 0) > 0 ? .bright : .muted)
+                out.append(MicroStatItem(
+                    kind: .drone,
+                    value: "\(b.laborCurrent)",
+                    tone: tone,
+                    label: "基建无人机 \(b.laborCurrent)/\(b.laborMax)"
+                ))
             }
             return out
         }()
 
         if !items.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(items, id: \.0) { key, val, color in
-                    HStack(spacing: 2) {
-                        Text(key)
-                            .foregroundStyle(.secondary.opacity(0.75))
-                        Text(val)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(color)
+            HStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    if idx > 0 {
+                        Spacer(minLength: 4)
                     }
-                    .font(.system(size: 9.5))
-                    .monospacedDigit()
-                    .lineLimit(1)
+                    HStack(spacing: 3) {
+                        ArknightsMicroGlyph(kind: item.kind, size: 12)
+                        Text(item.value)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(microStatColor(item.tone))
+                    .opacity(item.tone == .muted ? 0.7 : 1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.label)
                 }
             }
+        }
+    }
+
+    private func microStatColor(_ tone: MicroStatTone) -> Color {
+        switch tone {
+        case .muted: return .secondary
+        case .bright: return .primary
+        case .warn: return .orange
         }
     }
 
@@ -285,6 +339,132 @@ struct SanityHeroCard: View {
         }
         .buttonStyle(.plain)
         .padding(.bottom, 2)
+    }
+
+    /// Vector Arknights in-game micro glyphs (24x24 design grid): Daily 24, Weekly 7, Annihilation emblem, Base Drone.
+    private struct ArknightsMicroGlyph: View {
+        let kind: MicroStatKind
+        let size: CGFloat
+
+        var body: some View {
+            Canvas { context, canvasSize in
+                let s = min(canvasSize.width, canvasSize.height) / 24.0
+                let p: (CGFloat, CGFloat) -> CGPoint = { CGPoint(x: $0 * s, y: $1 * s) }
+                let roundStroke: (CGFloat) -> StrokeStyle = { StrokeStyle(lineWidth: $0 * s, lineCap: .round, lineJoin: .round) }
+
+                switch kind {
+                case .daily:
+                    var topArc = Path()
+                    topArc.addArc(center: p(12, 12), radius: 8.8 * s, startAngle: .degrees(-88), endAngle: .degrees(-8), clockwise: false)
+                    context.stroke(topArc, with: .foreground, style: roundStroke(2.1))
+
+                    var topHead = Path()
+                    topHead.move(to: p(22.8, 9.6))
+                    topHead.addLine(to: p(20.4, 13.4))
+                    topHead.addLine(to: p(17.6, 10.2))
+                    topHead.closeSubpath()
+                    context.fill(topHead, with: .foreground)
+
+                    var botArc = Path()
+                    botArc.addArc(center: p(12, 12), radius: 8.8 * s, startAngle: .degrees(92), endAngle: .degrees(172), clockwise: false)
+                    context.stroke(botArc, with: .foreground, style: roundStroke(2.1))
+
+                    var botHead = Path()
+                    botHead.move(to: p(1.2, 14.4))
+                    botHead.addLine(to: p(3.6, 10.6))
+                    botHead.addLine(to: p(6.4, 13.8))
+                    botHead.closeSubpath()
+                    context.fill(botHead, with: .foreground)
+
+                    var two = Path()
+                    two.move(to: p(7.2, 10.1))
+                    two.addCurve(to: p(11.1, 10.2), control1: p(7.4, 8.5), control2: p(11.1, 8.6))
+                    two.addCurve(to: p(7.3, 14.3), control1: p(11.1, 11.4), control2: p(8.8, 12.6))
+                    two.addLine(to: p(7.3, 15.3))
+                    two.addLine(to: p(11.3, 15.3))
+                    context.stroke(two, with: .foreground, style: roundStroke(1.8))
+
+                    var four = Path()
+                    four.move(to: p(16.2, 15.3))
+                    four.addLine(to: p(16.2, 8.7))
+                    four.addLine(to: p(12.9, 13.2))
+                    four.addLine(to: p(17.3, 13.2))
+                    context.stroke(four, with: .foreground, style: roundStroke(1.8))
+
+                case .weekly:
+                    let box = Path(roundedRect: CGRect(x: 3.2 * s, y: 5 * s, width: 17.6 * s, height: 15.8 * s), cornerRadius: 3 * s)
+                    context.stroke(box, with: .foreground, style: roundStroke(2.0))
+
+                    var bar = Path()
+                    bar.move(to: p(3.2, 9.4))
+                    bar.addLine(to: p(20.8, 9.4))
+                    context.stroke(bar, with: .foreground, style: roundStroke(2.0))
+
+                    var pins = Path()
+                    pins.move(to: p(8, 2.8))
+                    pins.addLine(to: p(8, 6.2))
+                    pins.move(to: p(16, 2.8))
+                    pins.addLine(to: p(16, 6.2))
+                    context.stroke(pins, with: .foreground, style: roundStroke(2.2))
+
+                    var seven = Path()
+                    seven.move(to: p(9.4, 12.2))
+                    seven.addLine(to: p(14.8, 12.2))
+                    seven.addLine(to: p(11.1, 18))
+                    context.stroke(seven, with: .foreground, style: roundStroke(2.1))
+
+                case .campaign:
+                    var outer = Path()
+                    outer.move(to: p(12, 3.2))
+                    outer.addLine(to: p(20.8, 12))
+                    outer.addLine(to: p(12, 20.8))
+                    outer.addLine(to: p(3.2, 12))
+                    outer.closeSubpath()
+                    context.stroke(outer, with: .foreground, style: roundStroke(1.9))
+
+                    var inner = Path()
+                    inner.move(to: p(12, 8.4))
+                    inner.addLine(to: p(15.6, 12))
+                    inner.addLine(to: p(12, 15.6))
+                    inner.addLine(to: p(8.4, 12))
+                    inner.closeSubpath()
+                    context.stroke(inner, with: .foreground, style: roundStroke(1.6))
+
+                    var hilts = Path()
+                    hilts.move(to: p(3.5, 3.5)); hilts.addLine(to: p(7.6, 7.6))
+                    hilts.move(to: p(20.5, 3.5)); hilts.addLine(to: p(16.4, 7.6))
+                    hilts.move(to: p(3.5, 20.5)); hilts.addLine(to: p(7.6, 16.4))
+                    hilts.move(to: p(20.5, 20.5)); hilts.addLine(to: p(16.4, 16.4))
+                    context.stroke(hilts, with: .foreground, style: roundStroke(1.8))
+
+                    var guards = Path()
+                    guards.move(to: p(4.8, 7.6)); guards.addLine(to: p(7.6, 4.8))
+                    guards.move(to: p(16.4, 4.8)); guards.addLine(to: p(19.2, 7.6))
+                    guards.move(to: p(4.8, 16.4)); guards.addLine(to: p(7.6, 19.2))
+                    guards.move(to: p(16.4, 19.2)); guards.addLine(to: p(19.2, 16.4))
+                    context.stroke(guards, with: .foreground, style: roundStroke(1.7))
+
+                case .drone:
+                    let core = Path(roundedRect: CGRect(x: 8.3 * s, y: 8.3 * s, width: 7.4 * s, height: 7.4 * s), cornerRadius: 1.8 * s)
+                    context.fill(core, with: .foreground)
+
+                    var arms = Path()
+                    arms.move(to: p(9.2, 9.2)); arms.addLine(to: p(4.6, 4.6))
+                    arms.move(to: p(14.8, 9.2)); arms.addLine(to: p(19.4, 4.6))
+                    arms.move(to: p(9.2, 14.8)); arms.addLine(to: p(4.6, 19.4))
+                    arms.move(to: p(14.8, 14.8)); arms.addLine(to: p(19.4, 19.4))
+                    context.stroke(arms, with: .foreground, style: roundStroke(2.1))
+
+                    var rotors = Path()
+                    rotors.move(to: p(2.6, 6.6)); rotors.addLine(to: p(6.6, 2.6))
+                    rotors.move(to: p(17.4, 2.6)); rotors.addLine(to: p(21.4, 6.6))
+                    rotors.move(to: p(2.6, 17.4)); rotors.addLine(to: p(6.6, 21.4))
+                    rotors.move(to: p(17.4, 21.4)); rotors.addLine(to: p(21.4, 17.4))
+                    context.stroke(rotors, with: .foreground, style: roundStroke(2.1))
+                }
+            }
+            .frame(width: size, height: size)
+        }
     }
 }
 

@@ -1,17 +1,20 @@
 # La Pluma
 
-Go 1.27+ backend & MyGo desktop shell in `go/`; React/TypeScript/Vite frontend in `client/`.
+Go 1.27+ backend & MyGo desktop shell in `go/`; React/TypeScript/Vite frontend in `client/`; SwiftUI iOS client and `LaPlumaCore` Swift package in `ios/`.
 
 ## Verification
 
 ```bash
-cd go && gofmt -l . && go vet ./... && go test ./...
+(cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
 npm run lint --prefix client
+# required on Node 26: built-in Web Storage breaks jsdom localStorage (CI uses Node 22)
 NODE_OPTIONS=--no-experimental-webstorage npm run test --prefix client
-cd client && ./node_modules/.bin/tsc --noEmit
+(cd client && ./node_modules/.bin/tsc --noEmit)
+# when changing ios/:
+swift test --package-path ios/Packages/LaPlumaCore
 ```
 
 ## Safety
 
-- Never trigger real combat, consume sanity/medicine/originium, send notifications, update MAA Core/CLI/resources, delete user configs, or run network data-generation scripts unless explicitly requested.
-- Do not commit, push, or modify `.github/` unless explicitly requested. Preserve unrelated dirty worktree changes and never expose secrets or runtime data (`data/`, `.env*`).
+- Never trigger real combat, consume sanity/medicine/originium, send notifications, update MAA Core/CLI/resources, delete user configs, or run network data-generation scripts unless explicitly requested. These act on a real game account/device, consume limited in-game resources, and may not be undoable.
+- Do not commit, push, or modify `.github/` unless explicitly requested. Preserve unrelated dirty worktree changes and never expose secrets or runtime data (`data/`, `.env*`). This repo is public and `.github/` workflows publish the Docker image; the worktree often contains unrelated in-progress edits.

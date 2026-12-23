@@ -1,4 +1,5 @@
 import type { SklandSanity } from '@/types/components'
+import type { SanityProjection } from './maaSanity'
 
 const SANITY_RECOVERY_SECONDS = 360
 
@@ -59,5 +60,20 @@ export function computeLiveSanity(sanity: SklandSanity | null | undefined, nowMs
   const isHigh = !isFull && percent >= 85
   const fullAtLabel = !isFull && remainSecs > 0 ? formatClockTarget(nowMs + remainSecs * 1000, nowMs) : null
 
+  return { current, max, percent, remainSecs, isFull, isHigh, fullAtLabel }
+}
+
+/**
+ * Adapts a MAA-driven sanity projection to the live reading shape used by the
+ * Dashboard hero card so both surfaces render the same value and recovery ETA.
+ */
+export function liveSanityFromProjection(projection: SanityProjection, nowMs: number): LiveSanityReading {
+  const max = Math.max(1, Math.round(projection.max))
+  const current = Math.max(0, Math.round(projection.value))
+  const remainSecs = Math.max(0, Math.round(projection.timeToFull / 1000))
+  const percent = Math.max(0, Math.min(100, (current / max) * 100))
+  const isFull = current >= max
+  const isHigh = !isFull && percent >= 85
+  const fullAtLabel = !isFull && remainSecs > 0 ? formatClockTarget(nowMs + remainSecs * 1000, nowMs) : null
   return { current, max, percent, remainSecs, isFull, isHigh, fullAtLabel }
 }

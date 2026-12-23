@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useDashboardStore, useMasteryStore, useSklandStore } from '@/state'
+import { useDashboardStore, useMasteryStore, useRunStore, useSanityStore, useSklandStore } from '@/state'
 import { useStatusStore } from '@/state'
 import type { MasteryQueueItem, MasteryQueueStatus } from '@/types/components'
 import { IDLE_RUN_STATUS } from '@/types/run'
@@ -231,7 +231,10 @@ async function waitForDashboardReady() {
   await waitFor(() => expect(view.container.textContent).toContain('准备就绪'))
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useSanityStore.getState().reset()
+})
 
 describe('Dashboard connectivity state', () => {
   beforeEach(() => {
@@ -767,6 +770,42 @@ describe('Dashboard connectivity state', () => {
       useStatusStore.getState().applyRunStatus(IDLE_RUN_STATUS)
     }
   })
+
+  it('shows current copilot stage and mode instead of raw startup label when running a copilot set', async () => {
+    useRunStore.getState().applyRun({
+      runId: 'run-copilot-ex',
+      operationId: 'run_current_activity_copilots',
+      state: 'running',
+      progress: {
+        currentStage: 'UR-EX-2',
+        currentMode: 'raid',
+        currentTask: 'startup',
+        currentStep: 2,
+        totalSteps: 8,
+        message: '正在执行作业集',
+      },
+    })
+    useStatusStore.getState().applyRunStatus({
+      phase: 'running',
+      isRunning: true,
+      runId: 'run-copilot-ex',
+      label: '正在执行: startup',
+      detail: null,
+    })
+
+    try {
+      mountDashboard()
+      await waitFor(() => expect(view.container.querySelector('.dashboard-bento-status-body')?.textContent).toContain('UR-EX-2'))
+
+      const statusBodyText = (view.container.querySelector('.dashboard-bento-status-body')?.textContent ?? '').replace(/\u00A0/g, ' ')
+      expect(statusBodyText).toContain('UR-EX-2 · 突袭')
+      expect(statusBodyText).toContain('第 2 / 8 步')
+      expect(statusBodyText).not.toContain('startup')
+    } finally {
+      useRunStore.getState().applyRun(null)
+      useStatusStore.getState().applyRunStatus(IDLE_RUN_STATUS)
+    }
+  })
 })
 
 
@@ -901,6 +940,30 @@ describe('Dashboard onboarding', () => {
     expect(dropImg?.getAttribute('src')).toBe('/api/maa-assets/items/MTL_SL_RMA7012.png')
     expect(dropTile?.getAttribute('title')).toBe('凝胶×3')
     expect(dropTile?.textContent).toBe('×3')
+  })
+
+  it('prefers a newer MAA sanity reading over a stale Skland snapshot', async () => {
+    window.localStorage.setItem('onboarding-seen-at', '1')
+    const now = Date.now()
+    useSklandStore.setState({
+      initialized: true,
+      status: {
+        configured: true,
+        uid: '71345635',
+        channel: '官服',
+        nickname: '喵帕斯',
+        characterCount: 280,
+        profile: { level: 120, secretaryCharId: 'char_999_test', mainStageProgress: '17-18' },
+        sanity: { current: 138, max: 210, reportAt: new Date(now - 3_600_000).toISOString() },
+      },
+    })
+    useSanityStore.setState({ reading: { current: 14, max: 210, reportAt: now } })
+
+    mountDashboard()
+    await waitFor(() => expect(view.container.textContent).toContain('喵帕斯'))
+
+    expect(screen.getByRole('progressbar', { name: '当前理智' }).getAttribute('aria-valuenow')).toBe('14')
+    expect(view.container.textContent).toContain('/210')
   })
 
   it('integrates Skland doctor identity and live sanity hero directly into Today Flow card when bound', async () => {

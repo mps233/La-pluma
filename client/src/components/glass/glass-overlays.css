@@ -8,6 +8,9 @@
      Floating Bottom Navigation (GlassNav)
      ------------------------------------------------------------------------ */
   .lg-nav-track {
+    --lg-bar-tx: 0px;
+    --lg-bar-sx: 1;
+    --lg-bar-sy: 1;
     position: relative;
     display: flex;
     align-items: stretch;
@@ -17,6 +20,8 @@
     overflow: visible;
     touch-action: pan-y;
     user-select: none;
+    transform: translate3d(var(--lg-bar-tx, 0px), 0, 0) scale(var(--lg-bar-sx, 1), var(--lg-bar-sy, 1));
+    transform-origin: center;
   }
 
   .lg-nav-track > .lg-droplet {
@@ -129,6 +134,7 @@
 
   .lg-menu-scroll,
   .lg-select-scroll {
+    --lg-menu-edge: calc(var(--app-glass-radius-menu) - 0.5rem);
     max-height: min(22rem, var(--available-height, 60dvh));
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -138,6 +144,25 @@
   .lg-menu-scroll::-webkit-scrollbar,
   .lg-select-scroll::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Dynamic 24px edge fade when a menu or select list can scroll further */
+  .lg-menu-scroll[data-scroll-top='true']:not([data-scroll-bottom='true']),
+  .lg-select-scroll[data-scroll-top='true']:not([data-scroll-bottom='true']) {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, var(--la-black) 24px);
+    mask-image: linear-gradient(to bottom, transparent, var(--la-black) 24px);
+  }
+
+  .lg-menu-scroll[data-scroll-bottom='true']:not([data-scroll-top='true']),
+  .lg-select-scroll[data-scroll-bottom='true']:not([data-scroll-top='true']) {
+    -webkit-mask-image: linear-gradient(to top, transparent, var(--la-black) 24px);
+    mask-image: linear-gradient(to top, transparent, var(--la-black) 24px);
+  }
+
+  .lg-menu-scroll[data-scroll-top='true'][data-scroll-bottom='true'],
+  .lg-select-scroll[data-scroll-top='true'][data-scroll-bottom='true'] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, var(--la-black) 24px, var(--la-black) calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to bottom, transparent, var(--la-black) 24px, var(--la-black) calc(100% - 24px), transparent);
   }
 
   .lg-menu-row,
@@ -150,7 +175,7 @@
     gap: 0.875rem;
     padding: 0.375rem 1.125rem;
     border: 0;
-    border-radius: calc(var(--app-glass-radius-menu) - 0.625rem);
+    border-radius: var(--app-radius-md);
     corner-shape: superellipse(1.37);
     background: transparent;
     color: var(--app-text);
@@ -166,6 +191,21 @@
     transition:
       background-color var(--app-duration-fast) var(--app-ease-standard),
       color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  /* Concentric outer corners on first & last rows so highlight pills hug the menu shell */
+  .lg-menu-scroll > .lg-menu-row:first-child,
+  .lg-select-scroll > .lg-select-option:first-child {
+    border-start-start-radius: var(--lg-menu-edge, var(--app-radius-lg));
+    border-start-end-radius: var(--lg-menu-edge, var(--app-radius-lg));
+  }
+
+  .lg-menu-scroll > .lg-menu-row:last-child,
+  .lg-select-scroll > .lg-select-option:last-child,
+  .lg-menu-scroll > [role='group']:last-child > .lg-menu-row:last-child,
+  .lg-menu-scroll > [role='group']:last-child > [role='group']:last-child > .lg-menu-row:last-child {
+    border-end-start-radius: var(--lg-menu-edge, var(--app-radius-lg));
+    border-end-end-radius: var(--lg-menu-edge, var(--app-radius-lg));
   }
 
   .lg-menu-row[data-destructive='true'] {
@@ -632,7 +672,7 @@
   .lg-sidebar-panel .lg-sidebar-menu {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0.375rem;
     min-width: 0;
     margin: 0;
     padding: 0;

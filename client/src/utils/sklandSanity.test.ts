@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeLiveSanity } from './sklandSanity'
+import { computeLiveSanity, liveSanityFromProjection } from './sklandSanity'
 
 describe('computeLiveSanity', () => {
   it('extrapolates live sanity from completeRecoveryTime', () => {
@@ -31,5 +31,44 @@ describe('computeLiveSanity', () => {
     expect(reading?.current).toBe(135)
     expect(reading?.isFull).toBe(true)
     expect(reading?.remainSecs).toBe(0)
+  })
+})
+
+describe('liveSanityFromProjection', () => {
+  it('maps a MAA sanity projection to the dashboard live reading shape', () => {
+    const nowMs = Date.parse('2026-12-23T01:20:00.000Z')
+    const reading = liveSanityFromProjection({
+      current: 14,
+      max: 210,
+      reportAt: nowMs,
+      value: 14,
+      level: 14 / 210,
+      charging: true,
+      timeToFull: (210 - 14) * 360_000,
+    }, nowMs)
+
+    expect(reading.current).toBe(14)
+    expect(reading.max).toBe(210)
+    expect(reading.isFull).toBe(false)
+    expect(reading.isHigh).toBe(false)
+    expect(reading.remainSecs).toBe((210 - 14) * 360)
+    expect(reading.fullAtLabel).not.toBeNull()
+  })
+
+  it('marks a full projection as full with no remaining time', () => {
+    const nowMs = Date.parse('2026-12-23T01:20:00.000Z')
+    const reading = liveSanityFromProjection({
+      current: 210,
+      max: 210,
+      reportAt: nowMs,
+      value: 210,
+      level: 1,
+      charging: false,
+      timeToFull: 0,
+    }, nowMs)
+
+    expect(reading.isFull).toBe(true)
+    expect(reading.remainSecs).toBe(0)
+    expect(reading.fullAtLabel).toBeNull()
   })
 })

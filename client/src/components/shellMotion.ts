@@ -37,6 +37,17 @@ export const SPRING_REDUCED: Transition = {
   duration: 0.01,
 }
 
+/**
+ * Soft, front-loaded fade (with a micro-scale settle on the navbar title) for
+ * workspace-level surface swaps. Base timing mirrors `la-pluma-page-enter` in
+ * shell-motion.css so switching pages reads as one gentle dissolve rather
+ * than vertical travel.
+ */
+export const SURFACE_FADE: Transition = {
+  duration: 0.22,
+  ease: [0.22, 1, 0.36, 1],
+}
+
 export const DESKTOP_SHELL_QUERY = '(min-width: 960px)'
 export const COMPACT_RAIL_QUERY = '(min-width: 960px) and (max-width: 1023px)'
 export const WIDE_NAVBAR_QUERY = '(min-width: 1280px)'

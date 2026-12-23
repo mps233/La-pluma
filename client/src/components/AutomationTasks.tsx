@@ -12,6 +12,7 @@ import { Modal } from './common/Modal'
 import { AutomationEditorSkeleton, AutomationSequenceSkeleton, SkeletonGate } from '@/components/skeleton'
 import { CheckboxField, GlassSelectWithFill } from '@/components/common/fields'
 import { GlassDateReel } from '@/components/glass'
+import { syncScrollEdgeCues } from '@/components/glass/core/liquidPhysics'
 import {
   SpringCard,
   SpringLayoutGroup,
@@ -20,7 +21,6 @@ import {
   SpringReflow,
   useBreakpointReflowKey,
   useSpringTransition,
-  useWindowResizing,
 } from '@/components/motion'
 import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
@@ -625,7 +625,6 @@ export default function AutomationTasks() {
     if (id) runResultById.set(id, r)
   }
   const shouldReduceMotion = useReducedMotion()
-  const isWindowResizing = useWindowResizing()
   const workspaceReflowKey = useBreakpointReflowKey()
   const snappyTransition = useSpringTransition('snappy')
   const reflowTransition = useSpringTransition('reflow')
@@ -702,8 +701,39 @@ export default function AutomationTasks() {
   const fetchingExecRevRef = useRef<number | null>(null)
   const pointerSortRef = useRef<PointerSortSession | null>(null)
   const sequenceItemRefs = useRef(new Map<string, HTMLDivElement>())
+  const sequenceListRef = useRef<HTMLDivElement>(null)
+  const sequenceIndicatorRef = useRef<HTMLSpanElement>(null)
+  const indicatorReadyRef = useRef(false)
   const editorColumnRef = useRef<HTMLDivElement>(null)
   const activeTaskId = selectedTaskId && taskFlow.some(t => t.id === selectedTaskId) ? selectedTaskId : taskFlow[0]?.id ?? null
+
+  useLayoutEffect(() => {
+    const list = sequenceListRef.current
+    const indicator = sequenceIndicatorRef.current
+    if (!list || !indicator) return
+    const syncIndicator = () => {
+      syncScrollEdgeCues(list)
+      const row = activeTaskId ? sequenceItemRefs.current.get(activeTaskId) : null
+      if (!row || draggedIndex !== null) {
+        indicator.dataset.visible = 'false'
+        return
+      }
+      indicator.style.setProperty('--seq-ind-y', `${row.offsetTop}px`)
+      indicator.style.setProperty('--seq-ind-h', `${row.offsetHeight}px`)
+      indicator.dataset.visible = 'true'
+      if (!indicatorReadyRef.current) {
+        indicatorReadyRef.current = true
+        window.requestAnimationFrame(() => {
+          if (sequenceIndicatorRef.current) sequenceIndicatorRef.current.dataset.ready = 'true'
+        })
+      }
+    }
+    syncIndicator()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(syncIndicator)
+    ro.observe(list)
+    return () => ro.disconnect()
+  }, [activeTaskId, draggedIndex, isRunning, currentStep, taskFlow])
 
   const selectTaskForEditing = (taskId: string) => {
     setSelectedTaskId(taskId)
@@ -1314,10 +1344,18 @@ export default function AutomationTasks() {
                 <SmoothPanel className="automation-sequence-panel" surfaceClassName="automation-sequence-surface">
                 <div className="automation-flow-header">
                   <div className="min-w-0">
-                    <h3><ClipboardList size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>任务流程</CjkText></span></h3>
+                    <h3>
+                      <ClipboardList size={16} strokeWidth={1.8} aria-hidden="true" />
+                      <span><CjkText>任务流程</CjkText></span>
+                    </h3>
                     {(currentActivity || isRunning) && (
                       <p className="automation-flow-meta">
-                        {currentActivity && <span className="automation-flow-activity">当前活动 · {activityName || currentActivity}</span>}
+                        {currentActivity && (
+                          <span className="automation-flow-activity">
+                            <span className="automation-flow-activity-dot" aria-hidden="true" />
+                            <span>当前活动 · {activityName || currentActivity}</span>
+                          </span>
+                        )}
                         {isRunning && (
                           <span className={`automation-flow-progress${isStopping ? ' is-stopping' : ''}`}>
                             <span className="sr-only">{runProgress ? `第 ${runProgress.current} 步，共 ${runProgress.total} 步` : '任务执行中'}{isStopping ? '，正在终止' : ''}</span>
@@ -1331,7 +1369,9 @@ export default function AutomationTasks() {
                       </p>
                     )}
                   </div>
-                  <span className="automation-flow-summary">{isRunning && runProgress ? `${runProgress.current}/${runProgress.total}` : `${taskFlow.filter(t => t.enabled).length}/${taskFlow.length}`}</span>
+                  <span className={`automation-flow-summary${isRunning ? ' is-running' : ''}`}>
+                    {isRunning && runProgress ? `${runProgress.current}/${runProgress.total}` : `${taskFlow.filter(t => t.enabled).length}/${taskFlow.length}`}
+                  </span>
                   <span className="sr-only" aria-live="polite">{sortAnnouncement}</span>
                 </div>
 
@@ -1346,9 +1386,13 @@ export default function AutomationTasks() {
                   ) : !taskFlow.length ? (
                     <EmptyState className="automation-sequence-empty" compact icon={<ListPlus size={20} strokeWidth={1.8} />} title="流程为空" />
                   ) : (
-                    <SpringLayoutGroup id="automation-sequence-list" inherit={false}>
-                      <div className="automation-sequence-list">
-                        <AnimatePresence initial={false}>
+                    <div
+                      ref={sequenceListRef}
+                      className="automation-sequence-list"
+                      onScroll={e => syncScrollEdgeCues(e.currentTarget)}
+                    >
+                      <span ref={sequenceIndicatorRef} className="automation-sequence-indicator" aria-hidden="true" />
+                      <AnimatePresence initial={false}>
                         {taskFlow.map((task, index) => {
                           const isCur = isRunning && currentStep === index
                           const rr = runResultById.get(task.id)
@@ -1361,29 +1405,28 @@ export default function AutomationTasks() {
                           return (
                             <motion.div
                               key={task.id}
-                              layout={!shouldReduceMotion && draggedIndex === null && !isWindowResizing ? 'position' : false}
-                              initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -16 }}
+                              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.98 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
                               transition={reflowTransition}
                               ref={n => { if (n) sequenceItemRefs.current.set(task.id, n); else sequenceItemRefs.current.delete(task.id) }}
                               className={`automation-sequence-item${isSel ? ' is-selected' : ''}${isCur ? ' is-current' : ''}${isDone ? ' is-completed' : ''}${!task.enabled ? ' is-disabled' : ''}${draggedIndex === index ? ' is-dragging' : ''}`}
                               data-selected={isSel ? 'true' : 'false'} data-execution-state={isCur ? 'running' : isDone ? 'completed' : 'idle'}
                               onPointerDown={e => { if (e.pointerType !== 'touch' && !(e.target as HTMLElement).closest('[data-drag-ignore]')) handleSortPointerDown(e, task.id) }}
                             >
-                            <button type="button" onPointerDown={e => handleSortPointerDown(e, task.id)} onKeyDown={e => handleSortKeyDown(e, task.id)} className={`automation-sequence-drag touch-none${isRunning ? ' is-placeholder' : ''}`} title={isRunning ? '执行期间不能排序' : '拖动排序，或使用上下方向键调整'} aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`} disabled={isRunning}><GripVertical size={15} strokeWidth={1.8} /></button>
+                            <button type="button" onPointerDown={e => handleSortPointerDown(e, task.id)} onKeyDown={e => handleSortKeyDown(e, task.id)} className={`automation-sequence-drag touch-none${isRunning ? ' is-placeholder' : ''}`} title={isRunning ? '执行期间不能排序' : '拖动排序，或使用上下方向键调整'} aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`} disabled={isRunning}><GripVertical size={14} strokeWidth={1.8} /></button>
                             <button type="button" className="automation-sequence-select" onPointerDown={() => { suppressSelectClickRef.current = false }} onClick={() => { if (suppressSelectClickRef.current) { suppressSelectClickRef.current = false; return }; selectTaskForEditing(task.id) }} aria-controls="automation-task-editor" aria-pressed={isSel} aria-current={isCur ? 'step' : undefined}>
                               <span className="automation-sequence-node" aria-hidden="true">
                                 <AnimatePresence initial={false} mode="wait">
-                                  <motion.span key={state} initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} transition={snappyTransition}>
+                                  <motion.span key={state} initial={false} animate={{ opacity: 1, scale: 1 }} exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }} transition={snappyTransition}>
                                     {state === 'failed' ? <AlertTriangle size={14} strokeWidth={2.4} /> : state === 'skipped' || state === 'stopped' ? <Minus size={14} strokeWidth={2.4} /> : isDone ? <Check size={14} strokeWidth={2.5} /> : isCur ? <LoaderCircle className="automation-sequence-progress" size={15} strokeWidth={2.2} /> : (task.icon ?? String(index + 1).padStart(2, '0'))}
                                   </motion.span>
                                 </AnimatePresence>
                               </span>
                               <span className="automation-sequence-copy">
                                 <span className="automation-sequence-title-row">
-                                  <TruncatedText as="strong" tooltip={task.name}>{task.name}</TruncatedText>
                                   <span className="automation-sequence-step" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                                  <TruncatedText as="strong" tooltip={task.name}>{task.name}</TruncatedText>
                                 </span>
                                 {label && <TruncatedText as="small" tooltip={label}>{label}</TruncatedText>}
                               </span>
@@ -1398,14 +1441,13 @@ export default function AutomationTasks() {
                             ) : isDone ? (
                               <span className="automation-completed-mark" role="img" aria-label="已完成" title="已完成"><Check size={13} strokeWidth={2.6} aria-hidden="true" /></span>
                             ) : !isCur ? (
-                              <button type="button" onClick={() => removeTaskFromFlow(index)} disabled={isRunning} className="automation-sequence-delete min-h-11 min-w-11" data-drag-ignore title="删除任务" aria-label={`删除${task.name}`}><Trash2 size={14} strokeWidth={1.9} /></button>
+                              <button type="button" onClick={() => removeTaskFromFlow(index)} disabled={isRunning} className="automation-sequence-delete min-h-11 min-w-11" data-drag-ignore title="删除任务" aria-label={`删除${task.name}`}><Trash2 size={14} strokeWidth={1.85} /></button>
                             ) : null}
                             </motion.div>
                           )
                         })}
                         </AnimatePresence>
-                      </div>
-                    </SpringLayoutGroup>
+                    </div>
                   )}
                 </SkeletonGate>
 

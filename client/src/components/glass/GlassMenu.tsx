@@ -31,7 +31,7 @@ import {
   type OverlayAlign,
   type OverlayPlacement,
 } from './core/ariaPrimitives'
-import { usePopupMorph, type GlassInteractiveMode } from './core/liquidPhysics'
+import { syncScrollEdgeCues, usePopupMorph, type GlassInteractiveMode } from './core/liquidPhysics'
 import './glass-overlays.css'
 
 // ============================================================================
@@ -502,6 +502,7 @@ export function GlassMenuContent({
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current
       if (!panel) return
+      syncScrollEdgeCues(contentRef.current)
       const checkedItem = panel.querySelector<HTMLElement>('[aria-checked="true"]:not([disabled]):not([aria-disabled="true"])')
       const items = getMenuItems(panel)
       const target = checkedItem ?? items[0] ?? panel
@@ -589,7 +590,11 @@ export function GlassMenuContent({
       onKeyDown={handlePanelKeyDown}
       {...rest}
     >
-      <div ref={contentRef} className="lg-popup-inner lg-menu-scroll flex w-full flex-col gap-0.5 px-2.5 py-2.5">
+      <div
+        ref={contentRef}
+        className="lg-popup-inner lg-menu-scroll flex w-full flex-col gap-0.5 px-2.5 py-2.5"
+        onScroll={(event) => syncScrollEdgeCues(event.currentTarget)}
+      >
         {children}
       </div>
     </GlassSurface>

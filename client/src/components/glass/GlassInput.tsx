@@ -229,7 +229,7 @@ export const GlassInput = forwardRef<HTMLInputElement, GlassInputProps>(function
       material={material}
       interactive="none"
       meniscus={false}
-      caustic
+      caustic={false}
       tint={resolvedTint}
       blur={blur}
       optics={optics === true}

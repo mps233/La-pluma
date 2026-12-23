@@ -44,6 +44,7 @@ import {
   SPRING_REDUCED,
   SPRING_SHELL,
   SPRING_SNAPPY,
+  SURFACE_FADE,
   WIDE_NAVBAR_QUERY,
   bindMediaQuery,
   matchesMedia,
@@ -147,7 +148,6 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
   const pageRef = useRef<HTMLDivElement>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
   const sidebarPanelRef = useRef<HTMLElement>(null)
   const collapseSpringRef = useRef<Spring | null>(null)
   const scrollPositions = useRef(new Map<AppTab, number>())
@@ -162,7 +162,6 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const autoCollapsedRef = useRef(matchesMedia(COMPACT_RAIL_QUERY))
   const sidebarSearchRef = useRef<HTMLElement>(null)
   const prevDesktopRef = useRef(isDesktop)
-  const hasMountedTabRef = useRef(false)
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -273,31 +272,6 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     }
   }, [isDesktop, prefersReducedMotion])
 
-  // Crisp GPU-composited spring entrance when switching active workspaces.
-  useEffect(() => {
-    if (!hasMountedTabRef.current) {
-      hasMountedTabRef.current = true
-      return
-    }
-    if (prefersReducedMotion) return
-    const el = contentRef.current
-    if (!el || typeof animate !== 'function') return
-    let cancelled = false
-    const controls = animate(el, { opacity: [0.72, 1], y: [8, 0] }, SPRING_PRESENCE)
-    void controls.then(() => {
-      if (cancelled) return
-      el.style.transform = ''
-      el.style.opacity = ''
-      refreshSpringReflowBaselines()
-    })
-    return () => {
-      cancelled = true
-      controls.stop?.()
-      el.style.transform = ''
-      el.style.opacity = ''
-    }
-  }, [activeTab, prefersReducedMotion])
-
   useEffect(() => {
     let active = true
     void loadDailyOperatorQuote().then(q => { if (active) setSidebarIdentity(q) }).catch(() => undefined)
@@ -365,8 +339,16 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     scrollRestoreCleanupRef.current = cleanup
     apply(); schedule()
     if (top <= 0) return
-    const content = getScrollHost()
-    if (content && typeof ResizeObserver !== 'undefined') { observer = new ResizeObserver(schedule); observer.observe(content) }
+    const host = getScrollHost()
+    const pageContent = document.querySelector<HTMLElement>('.la-pluma-content')
+    if (typeof ResizeObserver !== 'undefined' && (host || pageContent)) {
+      observer = new ResizeObserver(schedule)
+      // The scroll host has a fixed height; observe the page content too so a
+      // deferred/lazy workspace swap that grows the page re-applies the saved
+      // offset instead of leaving it clamped against the previous page.
+      if (host) observer.observe(host)
+      if (pageContent) observer.observe(pageContent)
+    }
     window.addEventListener('wheel', cleanup, { passive: true })
     window.addEventListener('touchstart', cleanup, { passive: true })
     window.addEventListener('pointerdown', cleanup, { passive: true })
@@ -450,6 +432,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
     [],
   )
   const presenceTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_PRESENCE
+  const surfaceFadeTransition = prefersReducedMotion ? SPRING_REDUCED : SURFACE_FADE
   const shellTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_SHELL
   const snappyTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_SNAPPY
 
@@ -512,14 +495,14 @@ export default function Layout({ children }: { children: (props: { activeTab: st
               </div>
             </div>
             <div className="title">
-              <AnimatePresence mode="popLayout" initial={false}>
+              <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={activeTab}
                   className="la-pluma-navbar-title-group"
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 7, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -7, scale: 0.96 }}
-                  transition={presenceTransition}
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, transition: { duration: 0.08, ease: 'easeOut' } }}
+                  transition={surfaceFadeTransition}
                 >
                   {activeTabDef && <span className="la-pluma-navbar-title-icon" aria-hidden="true"><TabIcon tab={activeTabDef} size="h-[1.375rem] w-[1.375rem]" /></span>}
                   <h1 className="la-pluma-navbar-title">{activeTabDef?.name ?? ''}</h1>
@@ -701,7 +684,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
           </Sidebar>
 
           <main className="la-pluma-scroll-host">
-            <div ref={contentRef} className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
+            <div className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
           </main>
         </SidebarProvider>
 

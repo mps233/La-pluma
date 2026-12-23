@@ -103,7 +103,7 @@
     pointer-events: none;
   }
 
-  /* Plane 2: Convex Liquid Glass Meniscus Dome (10-14pt Top/Bottom Refractive Cushion + Clear Core & Sides) */
+  /* Plane 2: Convex Liquid Glass Meniscus Dome (Top/Bottom Refractive Sheen + Faint Flank Shade) */
   .lg-meniscus {
     position: absolute;
     inset: 0;
@@ -111,19 +111,27 @@
     border-radius: inherit;
     corner-shape: inherit;
     pointer-events: none;
-    background: linear-gradient(
-      180deg,
-      var(--app-glass-meniscus-top) 0%,
-      transparent 10%,
-      transparent 84%,
-      var(--app-glass-meniscus-bottom) 100%
-    );
+    background:
+      linear-gradient(
+        180deg,
+        var(--app-glass-meniscus-top) 0%,
+        transparent 14%,
+        transparent 84%,
+        var(--app-glass-meniscus-bottom) 100%
+      ),
+      linear-gradient(
+        90deg,
+        var(--app-glass-meniscus-shade) 0%,
+        transparent 12%,
+        transparent 88%,
+        var(--app-glass-meniscus-shade) 100%
+      );
     box-shadow:
-      inset 0 4px 8px -5px var(--app-glass-meniscus-top),
-      inset 0 -6px 12px -6px var(--app-glass-meniscus-bottom);
+      inset 0 4px 10px -5px var(--app-glass-meniscus-top),
+      inset 0 -6px 14px -6px var(--app-glass-meniscus-bottom);
   }
 
-  /* Plane 3: Silky Top/Bottom Cosine Specular Rim (Sides Melt Naturally Into Backdrop) */
+  /* Plane 3: Dual 1.2px Bevel Specular Rim + Outer Hairline Moat */
   .lg-fresnel-rim {
     position: absolute;
     inset: 0;
@@ -132,7 +140,8 @@
     corner-shape: inherit;
     pointer-events: none;
     box-shadow:
-      inset 0 0.5px 0.5px var(--app-glass-bevel-glow),
+      inset 0 1px 0.75px -0.25px var(--app-glass-bevel-glow),
+      inset 0 -0.75px 0.75px -0.25px var(--app-glass-meniscus-caustic),
       0 0 0 0.5px var(--app-glass-moat);
   }
 
@@ -140,17 +149,17 @@
     content: '';
     position: absolute;
     inset: 0;
-    padding: 1px;
+    padding: 1.2px;
     border-radius: inherit;
     corner-shape: inherit;
     pointer-events: none;
     background: linear-gradient(
       180deg,
       var(--app-glass-rim-peak) 0%,
-      var(--app-glass-rim-mid) 4.5%,
-      var(--app-glass-rim-base) 13%,
-      var(--app-glass-rim-base) 87%,
-      var(--app-glass-rim-mid) 95.5%,
+      var(--app-glass-rim-mid) 8%,
+      var(--app-glass-rim-base) 22%,
+      var(--app-glass-rim-base) 78%,
+      var(--app-glass-rim-mid) 92%,
       var(--app-glass-rim-bottom) 100%
     );
     -webkit-mask: linear-gradient(var(--la-black) 0 0) content-box, linear-gradient(var(--la-black) 0 0);
@@ -170,7 +179,7 @@
     display: none;
   }
 
-  /* Plane 4: Proximity-Gated Pointer Caustic, Press Specular Bloom & Chrome Neighbor-Bridge Glow */
+  /* Plane 4: Restrained Uniform Hover Lift & Press Specular Bloom */
   .lg-caustic {
     position: absolute;
     inset: 0;
@@ -187,12 +196,9 @@
     inset: 0;
     border-radius: inherit;
     corner-shape: inherit;
-    background: radial-gradient(
-      circle at var(--lg-px, 50%) var(--lg-py, 50%),
-      var(--app-glass-caustic-tint) 0%,
-      transparent 66%
-    );
-    opacity: calc(var(--lg-prox, 0) * 0.44);
+    background: color-mix(in srgb, var(--app-text) 4.5%, transparent);
+    opacity: 0;
+    transition: opacity var(--app-duration-fast) var(--app-ease-standard);
   }
 
   .lg-caustic::after {
@@ -201,14 +207,8 @@
     inset: 0;
     border-radius: inherit;
     corner-shape: inherit;
-    background:
-      radial-gradient(
-        circle at var(--lg-px, 50%) var(--lg-py, 50%),
-        var(--app-glass-bloom-tint) 0%,
-        color-mix(in srgb, var(--app-glass-bloom-tint) 62%, transparent) 52%,
-        color-mix(in srgb, var(--app-glass-bloom-tint) 36%, transparent) 100%
-      );
-    opacity: var(--lg-bloom, 0);
+    background: color-mix(in srgb, var(--app-glass-bloom-tint) 58%, transparent);
+    opacity: calc(var(--lg-bloom, 0) * 0.55);
   }
 
   /* Subtle neighbor-bridge edge glow for adjacent chrome circular buttons */
@@ -224,15 +224,20 @@
       var(--app-glass-bridge-tint) 0%,
       transparent 58%
     );
-    opacity: calc(var(--lg-bridge, 0) * 0.65);
+    opacity: calc(var(--lg-bridge, 0) * 0.38);
     filter: blur(4px);
   }
 
-  /* Subtle hover luminance lift on fine pointers only — zero jello wobble */
-  @media (hover: hover) {
+  /* Quiet uniform hover tint lift on fine pointers — zero spotlight blob or neighbor bleed */
+  @media (hover: hover) and (pointer: fine) {
+    .lg-surface:is([data-glass-interactive='card'], [data-glass-interactive='chrome']):not([data-glass-material='prominent']):not([aria-disabled='true']):not(:disabled):hover > .lg-planes > .lg-caustic::before {
+      opacity: 1;
+    }
+
     .lg-surface[data-glass-interactive='card']:not([data-glass-material='prominent']):not([aria-disabled='true']):not(:disabled):hover > .lg-planes > .lg-fresnel-rim {
       box-shadow:
-        inset 0 0.75px 0.75px var(--app-glass-rim-mid),
+        inset 0 1px 0.75px -0.25px var(--app-glass-bevel-glow),
+        inset 0 -0.75px 0.75px -0.25px var(--app-glass-meniscus-caustic),
         0 0 0 0.5px var(--app-glass-moat);
     }
   }
@@ -293,20 +298,26 @@
     box-shadow: var(--app-glass-shadow-droplet);
   }
 
-  /* Crystal-clear liquid water interior — pure transparency with delicate meniscus bevel */
+  /* Crystal-clear liquid water interior — pure transparency with dual meniscus bevel */
   .lg-droplet-lens {
     position: absolute;
     inset: 0;
     z-index: 1;
     border-radius: inherit;
     opacity: var(--lg-glass-opacity, var(--lg-lift, 0));
-    -webkit-backdrop-filter: blur(0.8px) saturate(145%) brightness(106%);
-    backdrop-filter: var(--lg-droplet-optics-filter, blur(0.8px) saturate(145%) brightness(106%));
-    background: color-mix(in srgb, var(--la-white) 3.5%, transparent);
+    -webkit-backdrop-filter: blur(1px) saturate(160%) brightness(108%);
+    backdrop-filter: var(--lg-droplet-optics-filter, blur(1px) saturate(160%) brightness(108%));
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--la-white) 10%, transparent) 0%,
+      color-mix(in srgb, var(--la-white) 2.5%, transparent) 24%,
+      color-mix(in srgb, var(--la-white) 2.5%, transparent) 78%,
+      color-mix(in srgb, var(--la-white) 8%, transparent) 100%
+    );
     box-shadow:
-      inset 0 1.5px 4px -1px color-mix(in srgb, var(--la-white) 34%, transparent),
-      inset 0 -1.5px 4px -1px color-mix(in srgb, var(--la-white) 24%, transparent),
-      inset 0 0 0 0.5px color-mix(in srgb, var(--la-black) 22%, transparent);
+      inset 0 2px 5px -1.5px color-mix(in srgb, var(--la-white) 46%, transparent),
+      inset 0 -2px 5px -1.5px color-mix(in srgb, var(--la-white) 32%, transparent),
+      inset 0 0 0 0.5px color-mix(in srgb, var(--la-black) 20%, transparent);
   }
 
   /* 1.21x crisp vector/CoreText counter-translated optical mirror (stays 100% opaque while lifted -> zero handoff blink!) */
@@ -326,7 +337,7 @@
     opacity: 1;
   }
 
-  /* Whisper-subtle cool water-glass internal meniscus refraction sheen (zero painted amber/orange) */
+  /* Subtle chromatic water-glass edge dispersion (cool top, warm-cool bottom bounce) */
   .lg-droplet-dispersion {
     position: absolute;
     inset: 0;
@@ -335,8 +346,8 @@
     pointer-events: none;
     opacity: var(--lg-glass-opacity, var(--lg-lift, 0));
     box-shadow:
-      inset 0 3px 8px -5px color-mix(in srgb, var(--app-glass-dispersion-cyan) 24%, transparent),
-      inset 0 -3px 8px -5px color-mix(in srgb, var(--app-glass-dispersion-cyan) 18%, transparent);
+      inset 0 3.5px 9px -4.5px color-mix(in srgb, var(--app-glass-dispersion-cyan) 32%, transparent),
+      inset 0 -3.5px 9px -4.5px color-mix(in srgb, var(--app-glass-dispersion-cyan) 24%, transparent);
   }
 
   /* Release cooling intermediate: milky frost for white pills, smoky cool depth for dark recessed TabBar (never flashes white!) */

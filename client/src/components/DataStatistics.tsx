@@ -7,7 +7,6 @@ import { VirtuosoGrid } from 'react-virtuoso'
 import type { GridComponents, GridItemProps, GridListProps } from 'react-virtuoso'
 import { maaApi, getAllOperators, getDropStatistics, getItemIconUrl, getOperBoxData, fetchOperatorMaterials, getTrainingQueue } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
-import { motion, useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
 import { formatDateTime } from '../utils/format'
 import { ArkSortChevron, Check, ChessRook, Download, MenuBars, Package as PackageIcon, Play, RotateCcw, Search, TrendingUp, Users } from '@/icons'
@@ -17,7 +16,7 @@ import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
 import DropRecords from './DropRecords'
 import StatisticsSummary from './StatisticsSummary'
 import { PageHeader, Button, Card, EmptyState, Input, Loading, CjkText, SwipeModePager } from './common'
-import { SPRING_PRESENCE, SpringLayoutGroup, SpringPresence, SpringReflow, refreshSpringReflowBaselines } from '@/components/motion'
+import { SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
@@ -322,7 +321,6 @@ export default function DataStatistics() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(readStatisticsTabFromUrl)
   const requestedStatisticsTab = useUIStore(s => s.statisticsTab)
   const setRequestedStatisticsTab = useUIStore(s => s.setStatisticsTab)
-  const shouldReduceMotion = useReducedMotion()
   const statisticsTabsRef = useRef<HTMLDivElement>(null)
   const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null)
   const [isSingleScreen, setIsSingleScreen] = useState(() =>
@@ -718,13 +716,7 @@ export default function DataStatistics() {
     extraIgnoreSelector: '.data-statistics-view-switcher, .data-statistics-mode-shell',
   })
 
-  const panelMotion = {
-    initial: shouldReduceMotion ? false as const : { opacity: 0, y: 8 },
-    animate: { opacity: 1, y: 0 },
-    transition: shouldReduceMotion ? { duration: 0 } : SPRING_PRESENCE,
-    onAnimationComplete: () => refreshSpringReflowBaselines(),
-    className: 'data-statistics-tabpanel min-w-0',
-  }
+  const panelClassName = 'data-statistics-tabpanel min-w-0'
 
   return (
     <SpringLayoutGroup id="data-statistics">
@@ -746,7 +738,7 @@ export default function DataStatistics() {
 
         <div className="data-statistics-pager-shell">
           <SwipeModePager track={statisticsTrack} index={activeTabIndex}>
-            <motion.div id="data-statistics-panel-operbox" role="tabpanel" aria-labelledby="data-statistics-tab-operbox" {...panelMotion}>
+            <div id="data-statistics-panel-operbox" role="tabpanel" aria-labelledby="data-statistics-tab-operbox" className={panelClassName}>
               <Card smoothCorners padding="none" className={`data-statistics-task-card${activeTask === 'operbox' && isRunning ? ' is-active' : ''}`}>
                 <div className="data-statistics-task-content app-stack-card">
                   <div className="data-statistics-task-header flex items-start gap-4 sm:items-center">
@@ -1026,9 +1018,9 @@ export default function DataStatistics() {
                   )}
                 </div>
               </Card>
-            </motion.div>
+            </div>
 
-            <motion.div id="data-statistics-panel-depot" role="tabpanel" aria-labelledby="data-statistics-tab-depot" {...panelMotion}>
+            <div id="data-statistics-panel-depot" role="tabpanel" aria-labelledby="data-statistics-tab-depot" className={panelClassName}>
               <Card smoothCorners padding="none" className={`data-statistics-task-card${activeTask === 'depot' && isRunning ? ' is-active' : ''}`}>
                 <div className="data-statistics-task-content app-stack-card">
                   <div className="data-statistics-task-header flex items-start gap-4 sm:items-center">
@@ -1145,11 +1137,11 @@ export default function DataStatistics() {
                   )}
                 </div>
               </Card>
-            </motion.div>
+            </div>
 
-            <motion.div id="data-statistics-panel-drops" role="tabpanel" aria-labelledby="data-statistics-tab-drops" {...panelMotion}>
+            <div id="data-statistics-panel-drops" role="tabpanel" aria-labelledby="data-statistics-tab-drops" className={panelClassName}>
               <DropRecords dropStatistics={dropStatistics} dropDays={dropDays} setDropDays={setDropDays} onRefresh={loadDropData} isLoading={dropDataLoading} error={dropDataError} />
-            </motion.div>
+            </div>
           </SwipeModePager>
         </div>
       </div>

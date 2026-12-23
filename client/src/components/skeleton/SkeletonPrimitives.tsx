@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import './skeleton.css'
 
 export interface SkelBarProps {
@@ -101,14 +101,24 @@ export function SkeletonGate({
   label = '正在加载',
 }: SkeletonGateProps) {
   const [prevLoading, setPrevLoading] = useState(loading)
-  const [justRevealed, setJustRevealed] = useState(false)
+  const [hasRevealed, setHasRevealed] = useState(false)
+  const [revealAnimating, setRevealAnimating] = useState(false)
 
   if (prevLoading !== loading) {
     setPrevLoading(loading)
     if (prevLoading && !loading) {
-      setJustRevealed(true)
+      setHasRevealed(true)
+      setRevealAnimating(true)
     }
   }
+
+  useEffect(() => {
+    if (!revealAnimating) return
+    // Drop the one-shot reveal class once it settles so a hidden workspace
+    // (Activity display toggles) does not replay it from opacity 0 on return.
+    const timer = window.setTimeout(() => setRevealAnimating(false), 260)
+    return () => window.clearTimeout(timer)
+  }, [revealAnimating])
 
   const modeClass = fill ? 'skel-fill' : shrink ? 'skel-shrink' : ''
   const hostClass = `skel-host ${modeClass} ${className}`.trim()
@@ -121,12 +131,17 @@ export function SkeletonGate({
     )
   }
 
-  if (!justRevealed && !fill && !shrink && !className) {
+  if (!hasRevealed && !fill && !shrink && !className) {
     return <>{children}</>
   }
 
   return (
-    <div className={`${hostClass}${justRevealed ? ' skel-content-reveal' : ''}`.trim()}>
+    <div
+      className={`${hostClass}${revealAnimating ? ' skel-content-reveal' : ''}`.trim()}
+      onAnimationEnd={event => {
+        if (event.target === event.currentTarget) setRevealAnimating(false)
+      }}
+    >
       {children}
     </div>
   )

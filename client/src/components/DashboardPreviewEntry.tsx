@@ -403,7 +403,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       side="bottom"
                       sideOffset={8}
                       aria-label="预览选项"
-                      className="la-pluma-plain-menu-content dashboard-preview-menu-content min-w-52 p-1.5 text-[14px]"
+                      className="la-pluma-plain-menu-content dashboard-preview-menu-content min-w-52 text-[14px]"
                     >
                       <GlassMenuGroup>
                         <GlassMenuLabel className="dashboard-preview-menu-label">画质预设</GlassMenuLabel>

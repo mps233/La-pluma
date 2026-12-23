@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SmoothSurface from '../common/SmoothSurface'
 import {
   SpringCard,
   SpringMotionProvider,
+  SpringPanelTransition,
   SpringPresence,
   SpringReflow,
 } from './index'
@@ -346,5 +347,36 @@ describe('SpringMotion primitives and resize integration', () => {
     expect(card.style.transform).toBe('')
 
     rectSpy.mockRestore()
+  })
+})
+
+describe('SpringPanelTransition', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('skips spring-panel-enter on initial mount when initial=false and animates once on panel switch', async () => {
+    const { container, rerender } = render(
+      <SpringPanelTransition panelKey="panel-a" className="panel-box">
+        <div>A</div>
+      </SpringPanelTransition>,
+    )
+
+    expect(container.querySelector('.panel-box')?.classList.contains('spring-panel-enter')).toBe(false)
+
+    rerender(
+      <SpringPanelTransition panelKey="panel-b" className="panel-box">
+        <div>B</div>
+      </SpringPanelTransition>,
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('.panel-box')?.textContent).toContain('B')
+    })
+    expect(container.querySelector('.panel-box')?.classList.contains('spring-panel-enter')).toBe(true)
+
+    await waitFor(() => {
+      expect(container.querySelector('.panel-box')?.classList.contains('spring-panel-enter')).toBe(false)
+    })
   })
 })

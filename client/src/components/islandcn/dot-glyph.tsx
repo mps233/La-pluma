@@ -8,8 +8,8 @@ import { NumberText } from "./island-text";
 import { mediaCompact, mediaRow } from "./media-row";
 import { islandFont, islandInk, tint } from "./theme";
 
-const BATTERY_LATTICE: DotMatrixLatticeSpec = { cols: 7, rows: 3 };
-const SMALL_BATTERY_LATTICE: DotMatrixLatticeSpec = { cols: 5, rows: 3 };
+const BATTERY_LATTICE: DotMatrixLatticeSpec = { cols: 11, rows: 5, mask: "capsule" };
+const SMALL_BATTERY_LATTICE: DotMatrixLatticeSpec = { cols: 7, rows: 3, mask: "capsule" };
 
 const figureStyle = (size: number): CSSProperties => ({
   display: "block",
@@ -160,7 +160,6 @@ export function IslandDotBattery({
   size?: "sm" | "md";
 }) {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0));
-  const full = clamped >= 0.99;
   const small = size === "sm";
   const visualValue = Math.max(0.08, clamped);
 
@@ -170,40 +169,21 @@ export function IslandDotBattery({
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: small ? 1 : 1.5,
+        justifyContent: "center",
         flex: "none",
+        lineHeight: 0,
       }}
     >
-      <span
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: small ? 1.5 : 2,
-          borderRadius: small ? 3.5 : 4.5,
-          background: `color-mix(in srgb, ${color} 8%, var(--la-island-battery-empty, rgba(128, 128, 128, 0.14)))`,
-          boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${color} 32%, transparent)`,
-          lineHeight: 0,
-        }}
-      >
-        <DotMatrix
-          pattern="progress"
-          lattice={small ? SMALL_BATTERY_LATTICE : BATTERY_LATTICE}
-          size={small ? 9 : 12}
-          color={color}
-          value={visualValue}
-          look={{ dot: "square", floor: 1, glow: 0.26, speed: full ? 0.5 : 0.9, morph: "wave" }}
-          aria-hidden="true"
-        />
-      </span>
-      <span
-        style={{
-          width: small ? 1.5 : 2,
-          height: small ? 5 : 6,
-          borderRadius: 1,
-          background: full ? color : `color-mix(in srgb, ${color} 44%, transparent)`,
-          flex: "none",
-        }}
+      <DotMatrix
+        pattern="progress"
+        lattice={small ? SMALL_BATTERY_LATTICE : BATTERY_LATTICE}
+        size={small ? 11 : 16}
+        color={color}
+        value={visualValue}
+        enter={false}
+        active
+        look={{ dot: "diamond", floor: 1, glow: 1, speed: 1.25, morph: "wave" }}
+        aria-hidden="true"
       />
     </span>
   );

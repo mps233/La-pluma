@@ -499,3 +499,59 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     will-change: auto;
   }
 }
+
+/* --------------------------------------------------------------------------
+   6. Workspace Surface Entrance (fade-only)
+   Activity reveals a workspace by toggling display on its page root — the
+   `.app-page` root, Dashboard's `.skel-host` wrapper, or a Suspense
+   `.skel-page-host` — so this animation replays whenever a tab becomes visible
+   again and starts on the first rendered frame. Opacity-only: no vertical
+   travel and no post-paint jump. Timing mirrors SURFACE_FADE in shellMotion.ts.
+   -------------------------------------------------------------------------- */
+@keyframes la-pluma-page-enter {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.la-pluma-app .la-pluma-content > .app-page,
+.la-pluma-app .la-pluma-content > .skel-page-host,
+.la-pluma-app .la-pluma-content > .skel-host > .app-page {
+  animation: la-pluma-page-enter 220ms var(--app-ease-emphasized);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .la-pluma-app .la-pluma-content > .app-page,
+  .la-pluma-app .la-pluma-content > .skel-page-host,
+  .la-pluma-app .la-pluma-content > .skel-host > .app-page {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   7. Workspace Panel Entrance (fade-only)
+   One-shot animation for SpringPanelTransition when switching panels inside a
+   page. The class is removed after it settles, so React Activity reconnects
+   leave already-shown panels at rest.
+   -------------------------------------------------------------------------- */
+@keyframes spring-panel-enter {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.spring-panel-enter {
+  animation: spring-panel-enter 180ms var(--app-ease-emphasized);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spring-panel-enter {
+    animation: none;
+  }
+}

@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { GlassDropletLens } from './GlassDropletLens'
 import { GlassSurface, type GlassMaterial } from './GlassSurface'
 import { useRovingFocus } from './core/ariaPrimitives'
-import { buildInvertedStadiumClipPath, useSlidingDroplet, type DropletRect } from './core/liquidPhysics'
+import { buildInvertedStadiumClipPath, useBarEdgeStretch, useSlidingDroplet, type DropletRect } from './core/liquidPhysics'
 import './glass-overlays.css'
 
 export interface GlassNavItem<T extends string = string> {
@@ -66,6 +66,7 @@ export function GlassNav<T extends string = string>({
   const [targetRect, setTargetRect] = useState<DropletRect | null>(null)
   const [trackSize, setTrackSize] = useState<{ width: number; height: number } | undefined>(undefined)
   const [lifted, setLifted] = useState(false)
+  const barStretch = useBarEdgeStretch(trackRef)
 
   const dragRef = useRef<{
     pointerId: number
@@ -262,8 +263,9 @@ export function GlassNav<T extends string = string>({
       if (resolvedIndex >= 0 && hitIndex === resolvedIndex) {
         droplet.lift()
       }
+      barStretch.press()
     },
-    [droplet, indexAtClientX, items.length, measureItemRect, resolvedIndex],
+    [barStretch, droplet, indexAtClientX, items.length, measureItemRect, resolvedIndex],
   )
 
   const handleTrackPointerMove = useCallback(
@@ -288,14 +290,17 @@ export function GlassNav<T extends string = string>({
       const maxX = Math.max(0, track.offsetWidth - drag.pillWidth)
       const desiredX = event.clientX - trackBox.left - drag.offsetInPill
       const clampedX = Math.max(0, Math.min(maxX, desiredX))
-      droplet.dragTo(clampedX, drag.pillTop)
+      const overshoot = desiredX - clampedX
+      barStretch.pull(overshoot)
+      const rimPush = overshoot === 0 ? 0 : Math.tanh(overshoot / 68) * 4.5
+      droplet.dragTo(clampedX + rimPush, drag.pillTop)
 
       const over = indexAtClientX(event.clientX)
       if (over >= 0) {
         drag.hoveredIndex = over
       }
     },
-    [droplet, indexAtClientX],
+    [barStretch, droplet, indexAtClientX],
   )
 
   const finishTrackDrag = useCallback(
@@ -314,6 +319,7 @@ export function GlassNav<T extends string = string>({
       }
 
       droplet.settle()
+      barStretch.release()
 
       if (drag.moved) {
         suppressNextClickRef.current = true
@@ -331,7 +337,7 @@ export function GlassNav<T extends string = string>({
         }
       }
     },
-    [droplet, items, measureItemRect, onChange, onValueChange, resolvedIndex],
+    [barStretch, droplet, items, measureItemRect, onChange, onValueChange, resolvedIndex],
   )
 
   const handleItemKeyDown = useCallback(

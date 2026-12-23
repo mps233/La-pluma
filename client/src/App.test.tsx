@@ -76,6 +76,7 @@ vi.mock('./components/Layout', () => ({
 vi.mock('./components/PWAInstallPrompt', () => ({ default: () => null }))
 vi.mock('./hooks/useBackendStatusMonitor', () => ({ useBackendStatusMonitor: () => undefined }))
 vi.mock('./hooks/useRunStatusMonitor', () => ({ useRunStatusMonitor: () => undefined }))
+vi.mock('./hooks/useSanityStatusMonitor', () => ({ useSanityStatusMonitor: () => undefined }))
 vi.mock('./components/common', () => ({
   Modal: ({ isOpen, children }: { isOpen: boolean; children?: ReactNode }) => (isOpen ? <div>{children}</div> : null),
   Input: ({ value, onChange, placeholder }: { value?: string; onChange?: (value: string) => void; placeholder?: string }) => (

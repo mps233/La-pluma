@@ -38,6 +38,7 @@ vi.mock('../components/common', () => ({
   Input: () => null,
 }))
 vi.mock('./useRunStatusMonitor', () => ({ useRunStatusMonitor: () => undefined }))
+vi.mock('./useSanityStatusMonitor', () => ({ useSanityStatusMonitor: () => undefined }))
 vi.mock('../components/AutomationTasks', async () => {
   const { useStatusStore: useMockStatusStore } = await import('@/state')
 

@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
@@ -225,38 +226,76 @@ export interface SpringPanelTransitionProps {
   initial?: boolean
 }
 
+interface SpringPanelItemProps {
+  animateEnter: boolean
+  className?: string
+  style?: CSSProperties
+  children: ReactNode
+}
+
+function SpringPanelItem({
+  animateEnter,
+  className = '',
+  style,
+  children,
+}: SpringPanelItemProps) {
+  const [entering, setEntering] = useState(animateEnter)
+
+  useEffect(() => {
+    if (!entering) return
+    const timer = window.setTimeout(() => setEntering(false), 220)
+    return () => window.clearTimeout(timer)
+  }, [entering])
+
+  const enterClass = entering ? 'spring-panel-enter' : ''
+
+  return (
+    <div
+      className={`${enterClass}${enterClass && className ? ' ' : ''}${className}`.trim() || undefined}
+      style={style}
+      onAnimationEnd={event => {
+        if (event.target !== event.currentTarget || event.animationName !== 'spring-panel-enter') return
+        setEntering(false)
+        refreshSpringReflowBaselines()
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
 /**
- * Smooth spring cross-fade & subtle lift when switching between workspace panels or tabs.
+ * Smooth opacity cross-fade when switching between workspace panels or tabs.
+ * Respects `initial = false` so first page mount never plays a panel entrance,
+ * mounts the next panel immediately on switch (zero exit-wait stall), and drops
+ * its one-shot CSS class after settling so React Activity reconnects leave
+ * already-shown panels at rest.
  */
 export function SpringPanelTransition({
   panelKey,
   children,
-  spring = 'presence',
   className,
   style,
   initial = false,
 }: SpringPanelTransitionProps) {
   const reduced = Boolean(useReducedMotion())
-  const enterTransition = resolveSpringTransition(spring, reduced)
-  const exitTransition = reduced
-    ? { duration: 0.01 }
-    : { duration: 0.08, ease: [0.4, 0, 1, 1] as const }
+  const [hasSwitched, setHasSwitched] = useState(false)
+  const [lastKey, setLastKey] = useState(panelKey)
+  if (lastKey !== panelKey) {
+    setLastKey(panelKey)
+    setHasSwitched(true)
+  }
+  const animateEnter = !reduced && (initial || hasSwitched)
 
   return (
-    <AnimatePresence initial={initial} mode="wait">
-      <motion.div
-        key={panelKey}
-        className={className}
-        style={style}
-        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
-        animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
-        exit={reduced ? { opacity: 0, transition: exitTransition } : { opacity: 0, y: -4, transition: exitTransition }}
-        transition={enterTransition}
-        onAnimationComplete={() => refreshSpringReflowBaselines()}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
+    <SpringPanelItem
+      key={panelKey}
+      animateEnter={animateEnter}
+      className={className}
+      style={style}
+    >
+      {children}
+    </SpringPanelItem>
   )
 }
 

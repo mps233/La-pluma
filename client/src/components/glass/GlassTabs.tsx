@@ -15,6 +15,7 @@ import { GlassSurface, type GlassMaterial } from './GlassSurface'
 import { useControllableState, useRovingFocus } from './core/ariaPrimitives'
 import {
   buildInvertedStadiumClipPath,
+  useBarEdgeStretch,
   useSlidingDroplet,
   type DropletFrameState,
   type DropletRect,
@@ -111,6 +112,7 @@ export function GlassTabs<T extends string>({
   const dragRef = useRef<DragSession | null>(null)
   const suppressClickRef = useRef(false)
   const liftedAttrRef = useRef(false)
+  const barStretch = useBarEdgeStretch(trackRef)
 
   const handleStateChange = useCallback(
     (next: T | null) => {
@@ -325,8 +327,11 @@ export function GlassTabs<T extends string>({
       if (activeIndex >= 0) {
         droplet.lift()
       }
+      if (!vertical) {
+        barStretch.press()
+      }
     },
-    [activeIndex, droplet, measureGeometry, options],
+    [activeIndex, barStretch, droplet, measureGeometry, options, vertical],
   )
 
   const handleTrackPointerMove = useCallback(
@@ -365,11 +370,15 @@ export function GlassTabs<T extends string>({
       } else {
         const minX = first.x
         const maxX = Math.max(minX, last.x + last.width - drag.startRect.width)
-        const nextX = clamp(drag.startRect.x + dx, minX, maxX)
-        droplet.dragTo(nextX, drag.startRect.y)
+        const desiredX = drag.startRect.x + dx
+        const nextX = clamp(desiredX, minX, maxX)
+        const overshoot = desiredX - nextX
+        barStretch.pull(overshoot)
+        const rimPush = overshoot === 0 ? 0 : Math.tanh(overshoot / 68) * 3.5
+        droplet.dragTo(nextX + rimPush, drag.startRect.y)
       }
     },
-    [droplet, vertical],
+    [barStretch, droplet, vertical],
   )
 
   const handleTrackPointerEnd = useCallback(
@@ -377,6 +386,7 @@ export function GlassTabs<T extends string>({
       const drag = dragRef.current
       if (!drag || event.pointerId !== drag.pointerId) return
       dragRef.current = null
+      barStretch.release()
 
       if (drag.moved) {
         if (trackRef.current?.hasPointerCapture?.(event.pointerId)) {
@@ -416,7 +426,7 @@ export function GlassTabs<T extends string>({
         droplet.settle()
       }
     },
-    [activeIndex, commitSelection, droplet, findNearestOptionIndex, options, trackSize.height, trackSize.width, vertical],
+    [activeIndex, barStretch, commitSelection, droplet, findNearestOptionIndex, options, trackSize.height, trackSize.width, vertical],
   )
 
   useEffect(() => {

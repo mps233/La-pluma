@@ -15,7 +15,7 @@ import { Check, ChevronDown } from '@/icons'
 import { cn } from '@/lib/utils'
 import { GlassSurface } from './GlassSurface'
 import { useAnchoredOverlay, useControllableState, useRovingFocus } from './core/ariaPrimitives'
-import { usePopupMorph } from './core/liquidPhysics'
+import { syncScrollEdgeCues, usePopupMorph } from './core/liquidPhysics'
 import './glass-overlays.css'
 
 export interface GlassSelectOption {
@@ -148,6 +148,7 @@ export function GlassSelect({
   useEffect(() => {
     if (!open || !mounted) return
     const frame = requestAnimationFrame(() => {
+      syncScrollEdgeCues(contentRef.current)
       const startIdx = selectedIndex >= 0 && !options[selectedIndex]?.disabled
         ? selectedIndex
         : options.findIndex((o) => !o.disabled)
@@ -214,6 +215,7 @@ export function GlassSelect({
         role={open ? 'listbox' : undefined}
         aria-labelledby={labelId}
         className="lg-popup-inner lg-select-scroll flex w-full flex-col gap-0.5 px-2.5 py-2.5"
+        onScroll={(event) => syncScrollEdgeCues(event.currentTarget)}
       >
         {options.map((opt, idx) => {
           const isSelected = selectedValue === opt.value

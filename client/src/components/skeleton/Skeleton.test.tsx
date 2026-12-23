@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cwd } from 'node:process'
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppTab } from '@/state'
 import {
   AutomationEditorSkeleton,
@@ -107,6 +107,30 @@ describe('card-aligned skeleton system', () => {
     expect(screen.getByText('实时内容')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
     expect(container.querySelector('.skel-content-reveal')).not.toBeNull()
+  })
+
+  it('drops the one-shot reveal class after it settles so hidden workspaces do not replay it', () => {
+    vi.useFakeTimers()
+    try {
+      const { container, rerender } = render(
+        <SkeletonGate loading skeleton={<SkelBar width="50%" />}>
+          <p>实时内容</p>
+        </SkeletonGate>,
+      )
+
+      rerender(
+        <SkeletonGate loading={false} skeleton={<SkelBar width="50%" />}>
+          <p>实时内容</p>
+        </SkeletonGate>,
+      )
+
+      expect(container.querySelector('.skel-content-reveal')).not.toBeNull()
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(container.querySelector('.skel-content-reveal')).toBeNull()
+      expect(container.querySelector('.skel-host')?.textContent).toContain('实时内容')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('adds zero extra wrapper when SkeletonGate starts already loaded without layout flags', () => {

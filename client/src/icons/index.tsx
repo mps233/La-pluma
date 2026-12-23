@@ -173,6 +173,59 @@ export const UserRoundSearch = /* @__PURE__ */ createPrtsIcon(operator_dossier, 
 export const Users = /* @__PURE__ */ createPrtsIcon(users, 'Users')
 export const Wrench = /* @__PURE__ */ createPrtsIcon(tools, 'Wrench')
 
+/** Arknights Daily Mission glyph: two clockwise cycle arrows around "24". */
+export function DailyMissionIcon({ size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="none" {...rest}>
+      <path d="M12.2 3.2A8.8 8.8 0 0 1 20.6 10.6" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M22.8 9.6L20.4 13.4L17.6 10.2Z" fill="currentColor" />
+      <path d="M11.8 20.8A8.8 8.8 0 0 1 3.4 13.4" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M1.2 14.4L3.6 10.6L6.4 13.8Z" fill="currentColor" />
+      <path d="M7.2 10.1C7.3 9.2 8.1 8.6 9.2 8.6C10.3 8.6 11.1 9.2 11.1 10.2C11.1 11 10.6 11.6 9.5 12.5L7.3 14.3V15.3H11.3" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16.2 15.3V8.7L12.9 13.2H17.3" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+DailyMissionIcon.displayName = 'DailyMissionIcon'
+
+/** Arknights Weekly Mission glyph: calendar with top rings and "7". */
+export function WeeklyMissionIcon({ size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="none" {...rest}>
+      <rect x="3.2" y="5" width="17.6" height="15.8" rx="3" stroke="currentColor" strokeWidth="2" />
+      <path d="M3.2 9.4H20.8" stroke="currentColor" strokeWidth="2" />
+      <path d="M8 2.8V6.2M16 2.8V6.2" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M9.4 12.2H14.8L11.1 18" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+WeeklyMissionIcon.displayName = 'WeeklyMissionIcon'
+
+/** Arknights Annihilation (剿灭作战) emblem: nested diamond with 4 corner sword hilts. */
+export function CampaignIcon({ size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="none" {...rest}>
+      <path d="M12 3.2L20.8 12L12 20.8L3.2 12Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+      <path d="M12 8.4L15.6 12L12 15.6L8.4 12Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M3.5 3.5L7.6 7.6M20.5 3.5L16.4 7.6M3.5 20.5L7.6 16.4M20.5 20.5L16.4 16.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M4.8 7.6L7.6 4.8M16.4 4.8L19.2 7.6M4.8 16.4L7.6 19.2M16.4 19.2L19.2 16.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  )
+}
+CampaignIcon.displayName = 'CampaignIcon'
+
+/** Arknights Rhodes Island Base Drone glyph: X-frame quadcopter with 4 rotor bars. */
+export function DroneIcon({ size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="none" {...rest}>
+      <rect x="8.3" y="8.3" width="7.4" height="7.4" rx="1.8" fill="currentColor" />
+      <path d="M9.2 9.2L4.6 4.6M14.8 9.2L19.4 4.6M9.2 14.8L4.6 19.4M14.8 14.8L19.4 19.4" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M2.6 6.6L6.6 2.6M17.4 2.6L21.4 6.6M2.6 17.4L6.6 21.4M17.4 21.4L21.4 17.4" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+    </svg>
+  )
+}
+DroneIcon.displayName = 'DroneIcon'
+
 /** Solid Arknights chess rook glyph for the operator filter bar (tall 22:28 monolith). */
 export function ChessRook({ size = 28, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
   const numericHeight = typeof size === 'number' ? size : Number.parseFloat(size) || 28

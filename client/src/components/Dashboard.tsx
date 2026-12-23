@@ -23,11 +23,13 @@ import DashboardPreviewEntry from './DashboardPreviewEntry'
 import DeviceTelemetryStrip from './DeviceTelemetryStrip'
 import { formatActivityCompactBadge, formatActivityEndDate, formatActivitySubtitle, getActivityCardTone } from '../utils/activitySummary'
 import { keepNumberWithUnit } from '../utils/typography'
+import { formatExecutionModeLabel, resolveRunCurrentMode } from '../utils/copilotDifficulty'
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
 import { buildDashboardFeed, extractScheduleEvents, type DashboardFeedTarget } from '../utils/dashboardFeed'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
-import { computeLiveSanity } from '../utils/sklandSanity'
+import { computeLiveSanity, liveSanityFromProjection } from '../utils/sklandSanity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { useMaaSanity } from '../hooks/useMaaSanity'
 import { useShallow } from 'zustand/react/shallow'
 import { useDashboardStore, useMasteryStore, useRunStore, useSklandStore, useStatusStore, useUIStore, type DashboardBusinessSnapshot, type DropSummaryItem, type TrainingSummaryOperator } from '@/state'
 import { isActiveRunState } from '@/types/run'
@@ -62,6 +64,7 @@ const formatRunningProgress = (step?: number | null, total?: number | null, mess
 
 const normalizeFlowTaskTitle = (raw: string, compact: boolean): string => {
   let title = raw.trim().replace(/^正在执行[:：]\s*/, '')
+  if (/^startup$/i.test(title)) title = '启动游戏'
   if (/^(?:今日流程|定时任务)\s+\S+/.test(title)) title = '今日流程'
   if (compact && title === '自动战斗作业') return '自动战斗'
   return title
@@ -447,10 +450,12 @@ export default function Dashboard() {
 
   const lastUpdateDate = lastUpdate ? new Date(lastUpdate) : null
   const sklandConfigured = Boolean(sklandStatus?.configured)
-  const liveSanity = useMemo(
-    () => (sklandConfigured ? computeLiveSanity(sklandStatus?.sanity, sanityClockMs) : null),
-    [sklandConfigured, sklandStatus?.sanity, sanityClockMs],
-  )
+  const sanityProjection = useMaaSanity(sklandConfigured)
+  const liveSanity = useMemo(() => {
+    if (!sklandConfigured) return null
+    if (sanityProjection) return liveSanityFromProjection(sanityProjection, sanityClockMs)
+    return computeLiveSanity(sklandStatus?.sanity, sanityClockMs)
+  }, [sklandConfigured, sanityProjection, sanityClockMs, sklandStatus?.sanity])
 
   useEffect(() => {
     if (!sklandConfigured || !liveSanity || liveSanity.isFull) return
@@ -491,7 +496,10 @@ export default function Dashboard() {
 
   const liveRun = activeRun && isActiveRunState(activeRun.state) ? activeRun : null
   const flowIsRunning = scheduleSummary.isRunning || runStatus.isRunning
-  const rawTaskName = (typeof liveRun?.progress?.currentTask === 'string' && liveRun.progress.currentTask.trim()) || scheduleSummary.currentTask || runStatus.label || ''
+  const liveStage = typeof liveRun?.progress?.currentStage === 'string' ? liveRun.progress.currentStage.trim() : ''
+  const liveModeLabel = liveStage ? formatExecutionModeLabel(resolveRunCurrentMode(liveRun)) : null
+  const liveStageTitle = liveStage ? [liveStage, liveModeLabel].filter(Boolean).join(' · ') : ''
+  const rawTaskName = liveStageTitle || (typeof liveRun?.progress?.currentTask === 'string' && liveRun.progress.currentTask.trim()) || scheduleSummary.currentTask || runStatus.label || ''
   const liveTaskName = normalizeFlowTaskTitle(rawTaskName, isNarrowViewport)
   const liveStep = typeof liveRun?.progress?.currentStep === 'number' && liveRun.progress.currentStep > 0 ? Math.trunc(liveRun.progress.currentStep) : scheduleSummary.currentStep
   const liveTotal = typeof liveRun?.progress?.totalSteps === 'number' && liveRun.progress.totalSteps > 0 ? Math.trunc(liveRun.progress.totalSteps) : scheduleSummary.totalSteps
@@ -1056,8 +1064,8 @@ export default function Dashboard() {
                             )}
                           </span>
                           <span className={`dashboard-feed-badge is-${entry.tone}`}>{entry.badge}</span>
-                          <span className="dashboard-feed-main">
-                            <span className="dashboard-feed-title">{entry.title}</span>
+                          <span className={`dashboard-feed-main${entry.itemDetails && entry.itemDetails.length > 0 ? ' has-drops' : ''}`}>
+                            <TruncatedText as="span" className="dashboard-feed-title" triggerClassName="inline-flex flex-none min-w-0" tooltip={entry.title}>{entry.title}</TruncatedText>
                             {entry.modeBadge && <span className="dashboard-feed-mode">{entry.modeBadge}</span>}
                             {entry.itemDetails && entry.itemDetails.length > 0 ? (
                               <span className="dashboard-drop-item-list">

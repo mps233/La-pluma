@@ -149,7 +149,9 @@ export function buildSuperellipseDisplacementDataUrl(
   const r = Math.max(4, Math.min(radius, Math.min(halfW, halfH)))
   const innerW = Math.max(0, halfW - r)
   const innerH = Math.max(0, halfH - r)
-  const bevel = kind === 'droplet' ? Math.min(10, Math.min(halfW, halfH) * 0.45) : 6
+  const bevel = kind === 'droplet'
+    ? Math.min(13, Math.min(halfW, halfH) * 0.48)
+    : Math.min(13, Math.min(halfW, halfH) * 0.36)
   const exponent = 4.6
   const invExponent = 1 / exponent
 
@@ -189,8 +191,8 @@ export function buildSuperellipseDisplacementDataUrl(
       let mag = 0
       if (distFromEdge >= 0 && distFromEdge < bevel) {
         const t = 1 - distFromEdge / bevel
-        // Smooth convex glass meniscus normal profile (cubic falloff inward)
-        mag = kind === 'droplet' ? Math.sin(t * Math.PI * 0.5) : t * t
+        // Calibrated 2.5th-power edge pull profile (smooth inward refraction with optical depth)
+        mag = kind === 'droplet' ? Math.pow(t, 1.85) : Math.pow(t, 2.5)
       }
 
       const idx = (y * w + x) * 4
@@ -234,23 +236,23 @@ function buildSvgFilterNode(
     const disp = document.createElementNS(SVG_NS, 'feDisplacementMap')
     disp.setAttribute('in', 'SourceGraphic')
     disp.setAttribute('in2', 'lg-map')
-    disp.setAttribute('scale', '7')
+    disp.setAttribute('scale', '9')
     disp.setAttribute('xChannelSelector', 'R')
     disp.setAttribute('yChannelSelector', 'G')
     filter.appendChild(disp)
     return filter
   }
 
-  // Droplet lens: subtle physical liquid-edge refraction (0.95 : 1.00 : 1.05 micro-chromatic spread)
-  const baseScale = 4
+  // Droplet lens: physical liquid-edge refraction with 22% R/B chromatic dispersion split
+  const baseScale = 6
   const channels: ReadonlyArray<{
     name: string
     matrix: string
     scale: number
   }> = [
-    { name: 'r', matrix: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', scale: baseScale * 0.95 },
+    { name: 'r', matrix: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', scale: baseScale * 0.89 },
     { name: 'g', matrix: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', scale: baseScale * 1.0 },
-    { name: 'b', matrix: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', scale: baseScale * 1.05 },
+    { name: 'b', matrix: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', scale: baseScale * 1.11 },
   ]
 
   for (const ch of channels) {

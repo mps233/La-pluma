@@ -616,6 +616,93 @@ export function useSlidingDroplet(options: UseSlidingDropletOptions): UseSliding
 }
 
 // ============================================================================
+// 2b. useBarEdgeStretch — Elastic Rubber-Band Bar Pull (unzoid/liquid-glass)
+// ============================================================================
+
+export interface UseBarEdgeStretchResult {
+  press: () => void
+  pull: (overshootPx: number) => void
+  release: () => void
+}
+
+const BAR_STRETCH_SPRING = springFrom(0.24, 0.74)
+
+export function useBarEdgeStretch(trackRef: RefObject<HTMLElement | null>): UseBarEdgeStretchResult {
+  const pullSpringRef = useRef<Spring | null>(null)
+  const pressSpringRef = useRef<Spring | null>(null)
+  const stateRef = useRef({ pull: 0, press: 0 })
+
+  const flush = useCallback(() => {
+    const el = trackRef.current
+    if (!el) return
+    const { pull: tx, press: pr } = stateRef.current
+    const absTx = Math.abs(tx)
+    const sx = 1 + pr * 0.012 + absTx * 0.0055
+    const sy = 1 + pr * 0.008 - absTx * 0.0025
+    el.style.setProperty('--lg-bar-tx', `${tx.toFixed(2)}px`)
+    el.style.setProperty('--lg-bar-sx', sx.toFixed(4))
+    el.style.setProperty('--lg-bar-sy', sy.toFixed(4))
+  }, [trackRef])
+
+  useEffect(() => {
+    const pullSpring = createSpring(0, BAR_STRETCH_SPRING, (v) => {
+      stateRef.current.pull = v
+      flush()
+    })
+    const pressSpring = createSpring(0, GLASS_SPRINGS.dropletLift, (v) => {
+      stateRef.current.press = v
+      flush()
+    })
+    pullSpringRef.current = pullSpring
+    pressSpringRef.current = pressSpring
+    flush()
+    return () => {
+      pullSpring.stop()
+      pressSpring.stop()
+      pullSpringRef.current = null
+      pressSpringRef.current = null
+    }
+  }, [flush])
+
+  const press = useCallback(() => {
+    if (prefersReducedMotion()) return
+    pressSpringRef.current?.set(1, false)
+  }, [])
+
+  const pull = useCallback(
+    (overshootPx: number) => {
+      if (prefersReducedMotion()) return
+      const damped = overshootPx === 0 ? 0 : Math.tanh(overshootPx / 68) * 9
+      pullSpringRef.current?.stop()
+      pullSpringRef.current?.jump(damped, true)
+      stateRef.current.pull = damped
+      flush()
+    },
+    [flush],
+  )
+
+  const release = useCallback(() => {
+    const reduced = prefersReducedMotion()
+    pullSpringRef.current?.set(0, reduced)
+    pressSpringRef.current?.set(0, reduced)
+  }, [])
+
+  return { press, pull, release }
+}
+
+/** Updates `data-scroll-top` / `data-scroll-bottom` edge-fade cues on a scroll container. */
+export function syncScrollEdgeCues(el: HTMLElement | null): void {
+  if (!el) return
+  const hasOverflow = el.scrollHeight > el.clientHeight + 2
+  const canScrollUp = hasOverflow && el.scrollTop > 2
+  const canScrollDown = hasOverflow && el.scrollTop + el.clientHeight < el.scrollHeight - 2
+  if (canScrollUp) el.setAttribute('data-scroll-top', 'true')
+  else el.removeAttribute('data-scroll-top')
+  if (canScrollDown) el.setAttribute('data-scroll-bottom', 'true')
+  else el.removeAttribute('data-scroll-bottom')
+}
+
+// ============================================================================
 // 3. usePopupMorph — Asymmetric 483ms Open / 333ms Close Circle-to-Squircle
 // ============================================================================
 
