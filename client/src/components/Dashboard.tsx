@@ -410,6 +410,14 @@ export default function Dashboard() {
     return () => { disposed = true; document.removeEventListener('visibilitychange', onVis); if (timer !== null) window.clearTimeout(timer) }
   }, [])
 
+  const wasRunningRef = useRef(runStatus.isRunning)
+  useEffect(() => {
+    if (wasRunningRef.current && !runStatus.isRunning) {
+      void refreshDashboardData(true)
+    }
+    wasRunningRef.current = runStatus.isRunning
+  }, [runStatus.isRunning])
+
   useEffect(() => { if (isOnline && !wasOnlineRef.current) void refreshDashboardData(true); wasOnlineRef.current = isOnline }, [isOnline])
 
   const unavailableText = serviceStatus === 'offline' ? '当前网络已断开，恢复连接后再试。' : '后端服务暂不可用，请重试连接。'

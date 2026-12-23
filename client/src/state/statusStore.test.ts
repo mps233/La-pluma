@@ -100,4 +100,26 @@ describe('statusStore', () => {
     useStatusStore.getState().setBackendStatus('available')
     expect(useStatusStore.getState().backendMessage).toBe('')
   })
+
+  it('clears stale info message when live Run status advances to a newer step', () => {
+    useStatusStore.getState().applyRunStatus({
+      phase: 'running',
+      isRunning: true,
+      runId: 'run-flow',
+      label: '正在执行: 信用收支 (5/7)',
+      detail: '正在执行: 信用收支 (5/7)',
+    })
+    useStatusStore.getState().setMessage('正在执行: 信用收支 (5/7)', 'info')
+
+    useStatusStore.getState().applyRunStatus({
+      phase: 'running',
+      isRunning: true,
+      runId: 'run-flow',
+      label: '正在执行: 领取奖励 (6/7)',
+      detail: '正在执行: 领取奖励 (6/7)',
+    })
+
+    expect(useStatusStore.getState().message).toBe('')
+    expect(useStatusStore.getState().runStatus.label).toBe('正在执行: 领取奖励 (6/7)')
+  })
 })

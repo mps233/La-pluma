@@ -56,10 +56,20 @@ export const useStatusStore = create<StatusState>((set, get) => {
       const prev = get().runStatus
       if (isSameGlobalRunStatus(prev, runStatus)) return
       const wasBusy = isRunStatusBusy(prev)
-      set({ runStatus })
-      if (isRunStatusBusy(runStatus)) { cancelDismiss(); return }
-      if (!wasBusy) return
+      const nowBusy = isRunStatusBusy(runStatus)
       const { message, messageType } = get()
+      // Drop stale transient 'info' notices (e.g. "开始执行任务流程..." or an old
+      // step toast from another tab) whenever the authoritative live Run label
+      // advances so the global status bar always reflects the real current step.
+      if (nowBusy && runStatus.label !== prev.label && message && messageType === 'info') {
+        cancelDismiss()
+        messageRevision += 1
+        set({ runStatus, message: '', messageType: null })
+        return
+      }
+      set({ runStatus })
+      if (nowBusy) { cancelDismiss(); return }
+      if (!wasBusy) return
       if (message && messageType) scheduleDismiss(messageType, messageRevision)
     },
     setBackendStatus: (backendStatus, backendMessage = '') => set({ backendStatus, backendMessage }),

@@ -800,7 +800,6 @@ export default function AutomationTasks() {
             const idx = target ? taskFlow.findIndex(t => t.id === target.id) : -1
             setCurrentStep(idx !== -1 ? idx : st.currentStep)
           }
-          if (!stopConfirmFailedRef.current) setStatusMessage(st.message || `正在执行: ${st.currentTask}`, 'info')
         } else {
           const justFinished = scheduleWasRunningRef.current
           scheduleWasRunningRef.current = false; stopConfirmFailedRef.current = false

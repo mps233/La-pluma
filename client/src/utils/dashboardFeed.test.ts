@@ -123,4 +123,39 @@ describe('buildDashboardFeed', () => {
     expect(entries[0]?.detail).toBe('刷图完成 · 6 理智')
     expect(entries[0]?.detail).not.toContain('暂无材料明细')
   })
+
+  it('prefers live activeRun progress over stale scheduleSummary snapshot', () => {
+    const entries = buildDashboardFeed({
+      drops: [],
+      schedule: {
+        isRunning: true,
+        currentTask: '理智作战',
+        currentStep: 2,
+        totalSteps: 7,
+        message: '正在执行: 理智作战 (2/7)',
+      },
+      activeRun: {
+        runId: 'run-live-6',
+        operationId: 'execute_schedule',
+        state: 'running',
+        progress: {
+          currentTask: '领取奖励',
+          currentStep: 6,
+          totalSteps: 7,
+          message: '正在执行: 领取奖励 (6/7)',
+        },
+      },
+      lastRun: null,
+      masteryStatus: null,
+      masteryOutcome: null,
+    })
+
+    expect(entries[0]).toMatchObject({
+      badge: '运行',
+      title: '领取奖励',
+      detail: '第 6/7 步',
+      live: true,
+      target: 'automation',
+    })
+  })
 })

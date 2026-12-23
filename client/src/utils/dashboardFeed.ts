@@ -157,8 +157,30 @@ export function buildDashboardFeed(input: DashboardFeedInput): DashboardFeedEntr
   const timedEntries: DashboardFeedEntry[] = []
   const summaryEntries: DashboardFeedEntry[] = []
 
-  // 1. Live active operations (pinned to top)
-  if (input.schedule.isRunning) {
+  // 1. Live active operations (pinned to top) — always prefer the 2s live Run
+  //    over Dashboard's 5-minute scheduleSummary snapshot so step numbers stay
+  //    100% synchronized with the top status bar, hero card, and Automation page.
+  if (input.activeRun && isActiveRunState(input.activeRun.state)) {
+    const stage = nonEmptyStr(input.activeRun.progress?.currentStage)
+    const task = runTaskName(input.activeRun)
+    const step = input.activeRun.progress?.currentStep
+    const total = input.activeRun.progress?.totalSteps
+    const stepText = typeof step === 'number' && step > 0 && typeof total === 'number' && total > 0
+      ? `第 ${Math.trunc(step)}/${Math.trunc(total)} 步`
+      : undefined
+    const rawMsg = nonEmptyStr(input.activeRun.progress?.message)
+    const redundantMsg = rawMsg && stepText && rawMsg.includes(`(${Math.trunc(step!)}/${Math.trunc(total!)})`) && (!task || rawMsg.includes(task))
+    const detail = [stepText, redundantMsg ? undefined : rawMsg].filter(Boolean).join(' · ') || '任务执行中'
+    liveEntries.push({
+      id: `live-run-${input.activeRun.runId}`,
+      badge: input.activeRun.kind === 'copilot' ? '作业' : '运行',
+      tone: 'info',
+      title: stage && stage !== task ? `${stage} · ${task}` : (stage || task),
+      detail,
+      live: true,
+      target: formatRunTarget(input.activeRun),
+    })
+  } else if (input.schedule.isRunning) {
     const stepText = input.schedule.currentStep && input.schedule.totalSteps
       ? `第 ${input.schedule.currentStep}/${input.schedule.totalSteps} 步`
       : undefined
@@ -170,21 +192,6 @@ export function buildDashboardFeed(input: DashboardFeedInput): DashboardFeedEntr
       detail: [stepText, input.schedule.message].filter(Boolean).join(' · ') || '正在执行自动化流程',
       live: true,
       target: 'automation',
-    })
-  } else if (input.activeRun && isActiveRunState(input.activeRun.state)) {
-    const stage = nonEmptyStr(input.activeRun.progress?.currentStage)
-    const task = runTaskName(input.activeRun)
-    const step = input.activeRun.progress?.currentStep
-    const total = input.activeRun.progress?.totalSteps
-    const stepText = step && total ? `第 ${step}/${total} 步` : undefined
-    liveEntries.push({
-      id: `live-run-${input.activeRun.runId}`,
-      badge: input.activeRun.kind === 'copilot' ? '作业' : '运行',
-      tone: 'info',
-      title: stage ? `${stage} · ${task}` : task,
-      detail: [stepText, nonEmptyStr(input.activeRun.progress?.message)].filter(Boolean).join(' · ') || '任务执行中',
-      live: true,
-      target: formatRunTarget(input.activeRun),
     })
   }
 
