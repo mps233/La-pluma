@@ -556,7 +556,8 @@ export function GlassMenuContent({
 
   const positionStyle: CSSProperties = usePortal
     ? {
-        transform: `translate3d(calc(${Math.round(position.x)}px + var(--lg-morph-tx, 0px)), calc(${Math.round(position.y)}px + var(--lg-morph-ty, 0px)), 0) scale(var(--lg-morph-sx, 1), var(--lg-morph-sy, 1))`,
+        left: `${Math.round(position.x)}px`,
+        top: `${Math.round(position.y)}px`,
         ...style,
       }
     : {

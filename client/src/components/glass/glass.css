@@ -389,7 +389,9 @@
   }
 
   /* ------------------------------------------------------------------------
-     Asymmetric Circle-to-Squircle Popup Morph (.lg-popup)
+     Asymmetric Popup Spring Morph (.lg-popup)
+     Pure GPU transform/opacity without layout width/height mutation so iOS
+     WebKit CABackdropLayer never desynchronizes from the glass surface bounds.
      ------------------------------------------------------------------------ */
   .lg-popup {
     --lg-morph-sx: 1;
@@ -404,15 +406,16 @@
     corner-shape: var(--lg-morph-corner-shape, superellipse(1.37));
     transform: translate3d(var(--lg-morph-tx, 0px), var(--lg-morph-ty, 0px), 0) scale(var(--lg-morph-sx, 1), var(--lg-morph-sy, 1));
     opacity: var(--lg-morph-opacity, 1);
-    will-change: transform, opacity, width, height, border-radius;
   }
 
-  .lg-popup[data-morphing='true'] {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0 !important;
-    padding: 0 !important;
+  .lg-popup[data-phase='opening'],
+  .lg-popup[data-phase='closing'] {
+    will-change: transform, opacity;
+  }
+
+  .lg-popup[data-phase='open'] {
+    transform: none;
+    will-change: auto;
   }
 
   .lg-popup[data-phase='opening'] {
@@ -425,7 +428,17 @@
     filter: blur(var(--lg-morph-blur, 0px));
     transform: scale(var(--lg-morph-content-scale, 1));
     transform-origin: center;
+  }
+
+  .lg-popup[data-phase='opening'] > .lg-popup-inner,
+  .lg-popup[data-phase='closing'] > .lg-popup-inner {
     will-change: filter, opacity, transform;
+  }
+
+  .lg-popup[data-phase='open'] > .lg-popup-inner {
+    filter: none;
+    transform: none;
+    will-change: auto;
   }
 
   /* Card convenience base */

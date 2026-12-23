@@ -791,30 +791,6 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
       return
     }
 
-    // Measure natural full dimensions of the panel before morphing begins.
-    let fullW = 0
-    let fullH = 0
-    const measureFullSize = () => {
-      const panel = panelRef.current
-      if (!panel) return
-      const hadMorphing = panel.hasAttribute('data-morphing')
-      const prevW = panel.style.width
-      const prevH = panel.style.height
-      if (hadMorphing) panel.removeAttribute('data-morphing')
-      panel.style.removeProperty('width')
-      panel.style.removeProperty('height')
-      const w = panel.offsetWidth
-      const h = panel.offsetHeight
-      if (w > 40 && h > 40) {
-        fullW = w
-        fullH = h
-      }
-      if (prevW) panel.style.width = prevW
-      if (prevH) panel.style.height = prevH
-      if (hadMorphing) panel.setAttribute('data-morphing', 'true')
-    }
-    measureFullSize()
-
     const clearMorphBox = (panel: HTMLElement | null, content: HTMLElement | null | undefined) => {
       if (panel) {
         panel.style.removeProperty('width')
@@ -849,11 +825,7 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
       const isRightOrigin = currentOrigin.includes('right') || currentOrigin.includes('100% -')
       const isLeftOrigin = !isRightOrigin && currentOrigin.includes('left')
 
-      if (fullW <= 0 || fullH <= 0) {
-        measureFullSize()
-      }
-
-      // Allow gentle elastic overshoot (~1.02x) during opening; clamp cleanly on critically-damped close.
+      // Allow gentle elastic overshoot (~1.015x) during opening; clamp cleanly on close.
       const clampedP = opening ? Math.max(0, p) : clamp01(p)
       const unitP = clamp01(clampedP)
       const settledOpen = opening && Math.abs(1 - p) < 0.004 && Math.abs(springRef.current?.velocity ?? 0) < 0.015
@@ -864,122 +836,33 @@ export function usePopupMorph(open: boolean, options: UsePopupMorphOptions): Use
         return
       }
 
-      if (isCentered || fullW <= 40 || fullH <= 40) {
-        // Centered modal / sheet spring lift (or JSDOM fallback when layout size is 0)
-        const sx = isCentered ? 0.88 + 0.12 * clampedP : 0.28 + 0.72 * clampedP
-        const sy = isCentered ? 0.88 + 0.12 * clampedP : 0.26 + 0.74 * clampedP
-        const ty = (1 - clampedP) * (isCentered ? 14 : isBottomOrigin ? 36 : -28)
-        const opacity = opening ? clamp01(clampedP * 2.4) : clamp01(clampedP * 1.8)
-        if (panel) {
-          panel.style.setProperty('transform-origin', currentOrigin)
-          panel.style.setProperty('--lg-morph-sx', sx.toFixed(4))
-          panel.style.setProperty('--lg-morph-sy', sy.toFixed(4))
-          panel.style.setProperty('--lg-morph-tx', '0px')
-          panel.style.setProperty('--lg-morph-ty', `${ty.toFixed(2)}px`)
-          panel.style.setProperty('--lg-morph-opacity', opacity.toFixed(3))
-        }
-        if (content) {
-          const blurPx = opening
-            ? Math.pow(Math.max(0, 1 - unitP / 0.78), 1.35) * 6
-            : (1 - clamp01((clampedP - 0.4) / 0.6)) * 6
-          const contentOpacity = opening ? clamp01(clampedP * 1.8) : clamp01((clampedP - 0.4) / 0.6)
-          content.style.setProperty('--lg-morph-blur', `${blurPx.toFixed(2)}px`)
-          content.style.setProperty('--lg-morph-content-scale', '1')
-          content.style.setProperty('opacity', contentOpacity.toFixed(3))
-        }
-      } else {
-        // Native iOS 27 two-stage circular glass aperture morph:
-        // Stage 1 (p = 0 -> 0.60, t = 0 -> 100ms):
-        //   True geometric circle (curW === curH === D, R = D/2 = 50% circle!)
-        //   expands from ~78pt orb up to ~84% diameter while full-size blurred menu rows
-        //   emerge inside the circular glass lens (zero miniature text scaling!).
-        // Stage 2 (p = 0.60 -> 1.00, t = 100 -> 260ms):
-        //   Circle un-rounds smoothly into full W x H squircle (R = D/2 -> 40px)
-        //   with ~1.022x elastic peak at ~287ms as inner rows snap razor sharp!
-        const minDim = Math.min(fullW, fullH)
-        const startD = Math.min(minDim * 0.42, 82)
-        const midD = minDim * 0.85
-        const split = 0.6
-        const supportsSuperellipse =
-          typeof CSS !== 'undefined'
-          && typeof CSS.supports === 'function'
-          && CSS.supports('corner-shape', 'superellipse(1.37)')
+      // Pure GPU-composited spring anchored at a constant transform-origin.
+      // Never mutate layout width/height/border-radius during open/close so iOS
+      // Safari / WebKit CABackdropLayer stays 100% pixel-aligned with the glass rim.
+      const startScale = isCentered ? 0.9 : 0.88
+      const scaleSpan = 1 - startScale
+      const sx = startScale + scaleSpan * clampedP
+      const sy = startScale + scaleSpan * clampedP
+      const tx = (1 - clampedP) * (isCentered ? 0 : isRightOrigin ? 4 : isLeftOrigin ? -4 : 0)
+      const ty = (1 - clampedP) * (isCentered ? 14 : isBottomOrigin ? 12 : isTopOrigin ? -10 : 0)
+      const opacity = opening ? clamp01(clampedP * 2.6) : clamp01(clampedP * 1.9)
 
-        let curW: number
-        let curH: number
-        let radiusPx: number
-        let cornerShapeValue: string
-
-        if (unitP <= split) {
-          const t1 = unitP / split
-          const eased = 1 - Math.pow(1 - t1, 1.35)
-          const d = startD + (midD - startD) * eased
-          curW = d
-          curH = d
-          radiusPx = d * 0.5
-          cornerShapeValue = 'round'
-        } else {
-          const t2 = (unitP - split) / (1 - split)
-          const smooth = t2 * t2 * (3 - 2 * t2)
-          curW = midD + (fullW - midD) * smooth
-          curH = midD + (fullH - midD) * smooth
-          const targetR = Math.min(supportsSuperellipse ? 40 : 32, minDim * 0.5)
-          radiusPx = midD * 0.5 + (targetR - midD * 0.5) * smooth
-          cornerShapeValue = supportsSuperellipse ? `superellipse(${(1 + 0.37 * smooth).toFixed(3)})` : 'round'
-        }
-
-        // Keep morphing glass circle centered inside final box, plus subtle emergence drift from trigger circle.
-        const centerShiftX = isRightOrigin ? -(fullW - curW) * 0.5 : isLeftOrigin ? (fullW - curW) * 0.5 : 0
-        const centerShiftY = isBottomOrigin ? -(fullH - curH) * 0.5 : isTopOrigin ? (fullH - curH) * 0.5 : 0
-        const driftEase = Math.pow(1 - unitP, 1.4)
-        const driftX = (isRightOrigin ? 24 : isLeftOrigin ? -24 : 0) * driftEase
-        const driftY = (isBottomOrigin ? 44 : isTopOrigin ? -34 : 0) * driftEase
-        const tx = centerShiftX + driftX
-        const ty = centerShiftY + driftY
-
-        let sx = 1
-        let sy = 1
-        if (opening && clampedP > 1) {
-          const extra = (clampedP - 1) * 1.15
-          sx = 1 + extra
-          sy = 1 + extra * 0.85
-        }
-
-        const opacity = opening ? clamp01(clampedP * 4.5) : clamp01(clampedP * 2.6)
-
-        if (panel) {
-          panel.setAttribute('data-morphing', 'true')
-          panel.style.width = `${curW.toFixed(1)}px`
-          panel.style.height = `${curH.toFixed(1)}px`
-          panel.style.setProperty('transform-origin', 'center center')
-          panel.style.setProperty('--lg-morph-sx', sx.toFixed(4))
-          panel.style.setProperty('--lg-morph-sy', sy.toFixed(4))
-          panel.style.setProperty('--lg-morph-tx', `${tx.toFixed(2)}px`)
-          panel.style.setProperty('--lg-morph-ty', `${ty.toFixed(2)}px`)
-          panel.style.setProperty('--lg-morph-opacity', opacity.toFixed(3))
-          panel.style.setProperty('--lg-morph-radius', `${radiusPx.toFixed(1)}px`)
-          panel.style.setProperty('--lg-morph-corner-shape', cornerShapeValue)
-        }
-
-        if (content) {
-          // Keep menu rows at FULL 1:1 native layout size inside the circular aperture!
-          content.style.width = `${fullW.toFixed(1)}px`
-          content.style.height = `${fullH.toFixed(1)}px`
-          if (opening) {
-            const blurPx = Math.pow(Math.max(0, 1 - unitP / 0.88), 1.3) * 14
-            const contentOpacity = clamp01((clampedP - 0.08) / 0.58)
-            const contentScale = 0.94 + 0.06 * unitP
-            content.style.setProperty('--lg-morph-blur', `${blurPx.toFixed(2)}px`)
-            content.style.setProperty('--lg-morph-content-scale', contentScale.toFixed(4))
-            content.style.setProperty('opacity', contentOpacity.toFixed(3))
-          } else {
-            const fadeP = clamp01((clampedP - 0.45) / 0.55)
-            const blurPx = (1 - fadeP) * 12
-            content.style.setProperty('--lg-morph-blur', `${blurPx.toFixed(2)}px`)
-            content.style.setProperty('--lg-morph-content-scale', (0.95 + 0.05 * fadeP).toFixed(4))
-            content.style.setProperty('opacity', fadeP.toFixed(3))
-          }
-        }
+      if (panel) {
+        panel.style.setProperty('transform-origin', currentOrigin)
+        panel.style.setProperty('--lg-morph-sx', sx.toFixed(4))
+        panel.style.setProperty('--lg-morph-sy', sy.toFixed(4))
+        panel.style.setProperty('--lg-morph-tx', `${tx.toFixed(2)}px`)
+        panel.style.setProperty('--lg-morph-ty', `${ty.toFixed(2)}px`)
+        panel.style.setProperty('--lg-morph-opacity', opacity.toFixed(3))
+      }
+      if (content) {
+        const blurPx = opening
+          ? Math.pow(Math.max(0, 1 - unitP / 0.72), 1.3) * 4.5
+          : (1 - clamp01((clampedP - 0.4) / 0.6)) * 4.5
+        const contentOpacity = opening ? clamp01(clampedP * 2.1) : clamp01((clampedP - 0.35) / 0.65)
+        content.style.setProperty('--lg-morph-blur', `${blurPx.toFixed(2)}px`)
+        content.style.setProperty('--lg-morph-content-scale', '1')
+        content.style.setProperty('opacity', contentOpacity.toFixed(3))
       }
 
       if (!opening && p <= 0.008) {
