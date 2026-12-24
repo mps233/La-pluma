@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,8 +17,11 @@ import (
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	maaresults "github.com/mps233/la-pluma/go/internal/infra/maa/results"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
+
+const lastExecutionSummaryFile = "last-execution-summary.json"
 
 var (
 	transientRetryDelay = 2 * time.Second
@@ -36,6 +40,8 @@ type executionStatus struct {
 	shouldStop         bool
 	lastResult         any
 	lastResultRevision int64
+	liveResult         any
+	liveResultRevision int64
 }
 
 type dailyJob struct {
@@ -80,11 +86,16 @@ func New(executor TaskExecutor, paths config.Paths, options Options) *Service {
 		options.ConfigSource = NewFileConfigSource(paths)
 	}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
-	return &Service{
+	svc := &Service{
 		executor: executor, options: options, paths: paths, logger: options.Logger,
 		now: options.Now, delay: options.Delay, baseCtx: baseCtx, baseCancel: baseCancel,
 		schedules: map[string][]*dailyJob{}, status: executionStatus{currentStep: -1},
 	}
+	if persisted := svc.loadPersistedSummary(); persisted != nil {
+		svc.status.lastResult = persisted
+		svc.status.lastResultRevision = 1
+	}
+	return svc
 }
 
 func waitForDelay(ctx context.Context, d time.Duration) bool {
@@ -346,6 +357,7 @@ func (s *Service) executionStatus(includeResult bool) ExecutionStatus {
 		CurrentTask: cloneStr(s.status.currentTask), CurrentTaskID: cloneStr(s.status.currentTaskID),
 		Message: s.status.message, ShouldStop: s.status.shouldStop,
 		HasLastResult: s.status.lastResult != nil, LastResultRevision: s.status.lastResultRevision,
+		HasLiveResult: s.status.liveResult != nil, LiveResultRevision: s.status.liveResultRevision,
 	}
 	if s.status.startTime != nil {
 		v := *s.status.startTime
@@ -353,6 +365,7 @@ func (s *Service) executionStatus(includeResult bool) ExecutionStatus {
 	}
 	if includeResult {
 		st.LastResult = s.status.lastResult
+		st.LiveResult = s.status.liveResult
 	}
 	return st
 }
@@ -483,6 +496,37 @@ func (e *flowExecution) finalizeActive(forcedState, now string) {
 	e.lastSuccess, e.lastFailed, e.activeIndex = e.successCount, e.failedCount, -1
 }
 
+func (e *flowExecution) snapshot(duration int64) *ExecutionSummary {
+	summaries := make([]TaskSummary, len(e.summaries))
+	for i, item := range e.summaries {
+		item.DropItems = slices.Clone(item.DropItems)
+		item.Recruits = slices.Clone(item.Recruits)
+		summaries[i] = item
+	}
+	actions := make([]TaskActionResult, len(e.actions))
+	for i, item := range e.actions {
+		item.PreservedTags = slices.Clone(item.PreservedTags)
+		item.ObservedFacilities = slices.Clone(item.ObservedFacilities)
+		if item.ConfiguredFacilities != nil {
+			cloned := slices.Clone(*item.ConfiguredFacilities)
+			item.ConfiguredFacilities = &cloned
+		}
+		actions[i] = item
+	}
+	return &ExecutionSummary{
+		SuccessCount: e.successCount,
+		FailedCount:  e.failedCount,
+		SkippedCount: e.skippedCount,
+		DurationMS:   duration,
+		Summaries:    summaries,
+		Reports:      slices.Clone(e.reports),
+		Actions:      actions,
+		TaskResults:  slices.Clone(e.taskResults),
+		Errors:       slices.Clone(e.errors),
+		Warnings:     slices.Clone(e.warnings),
+	}
+}
+
 func EnabledTaskCount(taskFlow any) int {
 	tasks, ok := taskFlowSlice(taskFlow)
 	if !ok {
@@ -571,6 +615,7 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 			e.taskResults = append(e.taskResults, ScheduleTaskResult{ID: id, Name: name, State: "running", StartedAt: ts})
 			e.activeIndex = len(e.taskResults) - 1
 			e.finalizeActive("skipped", ts)
+			s.publishLiveSummary(e, startMillis)
 			msg := fmt.Sprintf("已跳过: %s（启动游戏失败）", name)
 			s.setCurrentTask(i, name, id, msg)
 			s.emitProgress(i+1, totalSteps, name, id, msg, e.taskResults)
@@ -602,6 +647,8 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 			s.markStopping()
 			break
 		}
+		e.finalizeActive("", s.nowISO())
+		s.publishLiveSummary(e, startMillis)
 	}
 
 	wasStopped := stopped || s.stopRequested(runCtx)
@@ -632,10 +679,7 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 	case e.skippedCount > 0:
 		msg += skipSuffix
 	}
-	summary := &ExecutionSummary{
-		SuccessCount: e.successCount, FailedCount: e.failedCount, SkippedCount: e.skippedCount, DurationMS: duration,
-		Summaries: e.summaries, Reports: e.reports, Actions: e.actions, TaskResults: e.taskResults, Errors: e.errors, Warnings: e.warnings,
-	}
+	summary := e.snapshot(duration)
 	curStep := totalSteps
 	s.mu.Lock()
 	if wasStopped {
@@ -644,7 +688,9 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 	s.status.isRunning, s.status.scheduleID, s.status.currentStep, s.status.currentTask, s.status.currentTaskID = false, nil, curStep, nil, nil
 	s.status.message, s.status.shouldStop, s.status.lastResult = msg, false, summary
 	s.status.lastResultRevision++
+	s.status.liveResult, s.status.liveResultRevision = nil, 0
 	s.mu.Unlock()
+	s.persistSummary(summary)
 
 	s.emitProgress(curStep, totalSteps, "", "", msg, e.taskResults)
 	if !wasStopped && s.options.SmartStagesUpdater != nil {
@@ -687,6 +733,71 @@ func (s *Service) setCurrentTask(index int, name, id, message string) {
 	s.mu.Lock()
 	s.status.currentStep, s.status.currentTask, s.status.currentTaskID, s.status.message = index, &name, &id, message
 	s.mu.Unlock()
+}
+
+func (s *Service) publishLiveSummary(e *flowExecution, startMillis int64) {
+	snapshot := e.snapshot(max(s.nowMillis()-startMillis, int64(0)))
+	s.mu.Lock()
+	if s.status.isRunning {
+		s.status.liveResult = snapshot
+		s.status.liveResultRevision++
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) lastSummaryPath() string {
+	if strings.TrimSpace(s.paths.DataDir) == "" {
+		return ""
+	}
+	return filepath.Join(s.paths.DataDir, lastExecutionSummaryFile)
+}
+
+func (s *Service) loadPersistedSummary() *ExecutionSummary {
+	path := s.lastSummaryPath()
+	if path == "" {
+		return nil
+	}
+	loaded, err := jsonstore.ReadTyped[*ExecutionSummary](path, nil)
+	if err != nil {
+		s.logger.Warn("加载最近执行记录失败", "path", path, "error", err.Error())
+		return nil
+	}
+	if loaded == nil {
+		return nil
+	}
+	if loaded.Summaries == nil {
+		loaded.Summaries = []TaskSummary{}
+	}
+	if loaded.Reports == nil {
+		loaded.Reports = []FightReportResult{}
+	}
+	if loaded.Actions == nil {
+		loaded.Actions = []TaskActionResult{}
+	}
+	if loaded.TaskResults == nil {
+		loaded.TaskResults = []ScheduleTaskResult{}
+	}
+	if loaded.Errors == nil {
+		loaded.Errors = []TaskErrorEntry{}
+	}
+	if loaded.Warnings == nil {
+		loaded.Warnings = []string{}
+	}
+	if loaded.SuccessCount == 0 && loaded.FailedCount == 0 && loaded.SkippedCount == 0 &&
+		len(loaded.Summaries) == 0 && len(loaded.Actions) == 0 && len(loaded.TaskResults) == 0 && len(loaded.Errors) == 0 {
+		return nil
+	}
+	return loaded
+}
+
+func (s *Service) persistSummary(summary *ExecutionSummary) {
+	path := s.lastSummaryPath()
+	if path == "" || summary == nil {
+		return
+	}
+	if err := jsonstore.Write(path, summary, false); err != nil {
+		s.logger.Warn("保存最近执行记录失败", "path", path, "error", err.Error())
+	}
 }
 
 func (s *Service) emitProgress(cur, total int, name, id, msg string, results []ScheduleTaskResult) {
@@ -1148,11 +1259,14 @@ func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[s
 			if !slices.Contains(rest, "--times") {
 				args = append(args, "--times", entry.Times)
 			}
+			timesVal, hasTimesVal := configuredNumber(entry.Times)
 			for j := 0; j < len(rest); j++ {
-				if strings.HasPrefix(rest[j], "--series=") {
+				if rawVal, ok := strings.CutPrefix(rest[j], "--series="); ok {
+					args = append(args, "--series="+clampSeriesForTimes(rawVal, timesVal, hasTimesVal))
 					continue
 				}
-				if rest[j] == "--series" {
+				if rest[j] == "--series" && j+1 < len(rest) {
+					args = append(args, "--series", clampSeriesForTimes(rest[j+1], timesVal, hasTimesVal))
 					j++
 					continue
 				}
@@ -1298,6 +1412,21 @@ func (s *Service) recordDrops(summary *TaskSummary, scheduleID string) {
 	if err := s.options.DropRecorder.RecordDrops(payload); err != nil {
 		s.logger.Error("掉落记录保存失败", "scheduleId", scheduleID, "error", err.Error())
 	}
+}
+
+func clampSeriesForTimes(rawSeries string, times float64, hasTimes bool) string {
+	if !hasTimes || times < 1 {
+		return rawSeries
+	}
+	seriesVal, ok := configuredNumber(rawSeries)
+	if !ok || seriesVal <= 0 {
+		// Keep -1 (disabled) and 0 (auto max series) untouched.
+		return rawSeries
+	}
+	if seriesVal > times {
+		return strconv.Itoa(int(times))
+	}
+	return rawSeries
 }
 
 func configuredFightStage(task map[string]any) string {

@@ -1,3 +1,5 @@
+import type { AgentRunState } from '@/types/run'
+
 type Rec = Record<string, unknown>
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : null }
 const sumField = (list: Rec[], key: string) => list.reduce((s, a) => s + (num(a[key]) || 0), 0)
@@ -31,7 +33,7 @@ export function getExecutionLastTask(value: unknown): string | undefined {
   return lastTaskOf(s.actions) || lastTaskOf(s.summaries) || lastTaskOf(s.errors)
 }
 
-export function formatExecutionActionSummary(actions: unknown): string | undefined {
+export function formatExecutionActionSummary(actions: unknown, state?: AgentRunState): string | undefined {
   if (!Array.isArray(actions) || actions.length === 0) return undefined
   const list = actions.filter((a): a is Rec => Boolean(a && typeof a === 'object'))
   if (list.length === 0) return undefined
@@ -106,9 +108,18 @@ export function formatExecutionActionSummary(actions: unknown): string | undefin
   }
 
   const isAward = all('award')
+  const lead = state === 'stopped'
+    ? '流程已终止'
+    : state === 'interrupted'
+      ? '流程已中断'
+      : state === 'failed'
+        ? (ok > 0 ? '流程部分失败' : '流程执行失败')
+        : isAward
+          ? '奖励检查完成'
+          : '流程执行完成'
   return [
-    isAward ? '奖励检查完成' : '流程执行完成',
-    ok > 0 && `${isAward ? '领取' : '成功'} ${ok} 项`,
+    lead,
+    ok > 0 && `${isAward && !state ? '领取' : '成功'} ${ok} 项`,
     skip > 0 && `跳过 ${skip} 项`,
     fail > 0 && `失败 ${fail} 项`,
   ].filter(Boolean).join(' · ')

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mps233/la-pluma/go/internal/config"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
@@ -416,5 +417,120 @@ func TestFightRecordsDropsFromCallbacksWhenSummaryIsMissing(t *testing.T) {
 	}
 	if len(result.Summary.Actions) != 1 || result.Summary.Actions[0].DropCount != 2 {
 		t.Fatalf("actions = %+v", result.Summary.Actions)
+	}
+}
+
+func TestFightPreservesSeriesWithTimesAndClampsOversizedSeries(t *testing.T) {
+	executor := &fakeExecutor{}
+	service := newTestService(executor, Options{})
+	defer service.Close()
+
+	flow := []any{
+		map[string]any{
+			"id":        "fight-auto",
+			"commandId": "fight",
+			"name":      "理智作战",
+			"enabled":   true,
+			"params": map[string]any{
+				"stages": []any{map[string]any{"stage": "1-7", "times": "6"}},
+				"series": "0",
+			},
+		},
+		map[string]any{
+			"id":        "fight-clamped",
+			"commandId": "fight",
+			"name":      "理智作战",
+			"enabled":   true,
+			"params": map[string]any{
+				"stages": []any{map[string]any{"stage": "CE-6", "times": "3"}},
+				"series": "6",
+			},
+		},
+	}
+	result := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "series", TaskFlow: flow})
+	if !result.Success {
+		t.Fatalf("result = %+v", result)
+	}
+	calls := executor.callsSnapshot()
+	if len(calls) != 2 {
+		t.Fatalf("calls = %+v", calls)
+	}
+	wantFirst := []string{"1-7", "--times", "6", "--series=0"}
+	if len(calls[0].Args) != len(wantFirst) {
+		t.Fatalf("first call args = %v, want %v", calls[0].Args, wantFirst)
+	}
+	for i := range wantFirst {
+		if calls[0].Args[i] != wantFirst[i] {
+			t.Fatalf("first call args = %v, want %v", calls[0].Args, wantFirst)
+		}
+	}
+	wantSecond := []string{"CE-6", "--times", "3", "--series=3"}
+	if len(calls[1].Args) != len(wantSecond) {
+		t.Fatalf("second call args = %v, want %v", calls[1].Args, wantSecond)
+	}
+	for i := range wantSecond {
+		if calls[1].Args[i] != wantSecond[i] {
+			t.Fatalf("second call args = %v, want %v", calls[1].Args, wantSecond)
+		}
+	}
+}
+
+func TestStartDailyFlowPublishesLiveResultDuringRun(t *testing.T) {
+	executor := &fakeExecutor{}
+	var seenLive ExecutionStatus
+	var service *Service
+	service = newTestService(executor, Options{
+		OnProgress: func(progress map[string]any, _ []ScheduleTaskResult) {
+			if step, _ := progress["currentStep"].(int); step == 2 && progress["currentTask"] != nil {
+				seenLive = service.ExecutionStatusWithResult()
+			}
+		},
+	})
+	defer service.Close()
+
+	flow := []any{
+		map[string]any{"id": "award-1", "commandId": "award", "name": "领取奖励", "enabled": true, "params": map[string]any{"award": true}},
+		map[string]any{"id": "mall-1", "commandId": "mall", "name": "信用收支", "enabled": true, "params": map[string]any{}},
+	}
+	res := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "live", TaskFlow: flow})
+	if !res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+	if !seenLive.IsRunning || !seenLive.HasLiveResult || seenLive.LiveResultRevision != 1 {
+		t.Fatalf("live status on step 2 = %+v", seenLive)
+	}
+	liveSummary, ok := seenLive.LiveResult.(*ExecutionSummary)
+	if !ok || liveSummary == nil || liveSummary.SuccessCount != 1 || len(liveSummary.TaskResults) != 1 || liveSummary.TaskResults[0].State != "success" {
+		t.Fatalf("live summary on step 2 = %#v", seenLive.LiveResult)
+	}
+	after := service.ExecutionStatusWithResult()
+	if after.IsRunning || after.HasLiveResult || after.LiveResult != nil || !after.HasLastResult || after.LastResultRevision != 1 {
+		t.Fatalf("status after completion = %+v", after)
+	}
+}
+
+func TestLastExecutionSummaryPersistsAcrossRestarts(t *testing.T) {
+	dataDir := t.TempDir()
+	executor := &fakeExecutor{}
+	first := New(executor, config.Paths{DataDir: dataDir}, Options{Delay: noDelay, DisableCronSchedule: true})
+	defer first.Close()
+
+	flow := []any{
+		map[string]any{"id": "award-1", "commandId": "award", "name": "领取奖励", "enabled": true, "params": map[string]any{"award": true}},
+	}
+	if res := first.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "persist", TaskFlow: flow}); !res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+
+	restarted := New(executor, config.Paths{DataDir: dataDir}, Options{Delay: noDelay, DisableCronSchedule: true})
+	defer restarted.Close()
+
+	status := restarted.ExecutionStatusWithResult()
+	if !status.HasLastResult || status.LastResultRevision != 1 {
+		t.Fatalf("restarted status = %+v", status)
+	}
+	summary, ok := status.LastResult.(*ExecutionSummary)
+	if !ok || summary == nil || summary.SuccessCount != 1 || len(summary.TaskResults) != 1 {
+		t.Fatalf("restarted summary = %#v", status.LastResult)
 	}
 }

@@ -196,7 +196,7 @@ function refreshDashboardData(force = false): Promise<void> {
 
         const code = firstString(activity.code, activity.id)
         const name = firstString(activity.name, activity.displayName, activity.stageName)
-        const rawLastResult = execution.lastResult || execution.result || execution.lastMessage
+        const rawLastResult = (execution.isRunning && execution.liveResult) || execution.lastResult || execution.result || execution.lastMessage
         snapshot = {
           activitySummary: {
             available: activity.isActive === true || activity.available === true || Boolean(code || name),

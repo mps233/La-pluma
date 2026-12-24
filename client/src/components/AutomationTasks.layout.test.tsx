@@ -1067,4 +1067,132 @@ describe('AutomationTasks layout surfaces', () => {
       times: ['08:30', '09:30', '12:45'],
     })
   })
+
+  it('renders a compact recent execution summary card and opens full details in a modal', async () => {
+    const user = userEvent.setup()
+    mocks.getScheduleExecutionStatus.mockResolvedValue({
+      success: true,
+      data: {
+        isRunning: false,
+        hasLastResult: true,
+        lastResultRevision: 3,
+        lastResult: {
+          successCount: 7,
+          failedCount: 0,
+          skippedCount: 0,
+          durationMs: 1908000,
+          summaries: [{ task: '理智作战', stage: '1-7', times: '5', duration: '3 分', drops: '固源岩 × 6' }],
+          actions: [{ action: 'fight', task: '理智作战', status: 'success', message: '完成 1-7 作战 5 次' }],
+          reports: [],
+          errors: [],
+          warnings: [],
+        },
+      },
+    })
+
+    await renderTasks()
+
+    const trigger = container.querySelector<HTMLButtonElement>('.automation-recent-panel .automation-recent-compact')
+    expect(trigger).not.toBeNull()
+    expect(trigger?.textContent).toContain('最近执行')
+    expect(trigger?.textContent).toContain('成功 7')
+    expect(trigger?.textContent).toContain('详情')
+    // Inline details must not bloat the compact card, and the modal stays closed until clicked.
+    expect(container.querySelector('.automation-recent-panel .automation-recent-stage-row')).toBeNull()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    await user.click(trigger!)
+    await flush()
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain('最近执行详情')
+    expect(dialog?.textContent).toContain('固源岩 × 6')
+    expect(dialog?.textContent).toContain('完成 1-7 作战 5 次')
+  })
+
+  it('shows live partial execution progress while a task flow is still running', async () => {
+    const user = userEvent.setup()
+    mocks.getScheduleExecutionStatus.mockResolvedValue({
+      success: true,
+      data: {
+        isRunning: true,
+        currentStep: 2,
+        totalSteps: 7,
+        currentTask: '理智作战',
+        currentTaskId: 'fight-1',
+        startTime: Date.now() - 120_000,
+        hasLastResult: false,
+        lastResultRevision: 0,
+        hasLiveResult: true,
+        liveResultRevision: 2,
+        liveResult: {
+          successCount: 2,
+          failedCount: 0,
+          skippedCount: 0,
+          durationMs: 120_000,
+          summaries: [{ task: '理智作战', stage: '1-7', times: '6', duration: '2 分', drops: '固源岩 × 7' }],
+          actions: [{ action: 'fight', task: '理智作战', status: 'success', message: '完成 1-7 作战 6 次' }],
+          reports: [],
+          errors: [],
+          warnings: [],
+        },
+      },
+    })
+
+    await renderTasks()
+
+    const trigger = container.querySelector<HTMLButtonElement>('.automation-recent-panel .automation-recent-compact')
+    expect(trigger).not.toBeNull()
+    expect(trigger?.classList.contains('is-running')).toBe(true)
+    expect(trigger?.textContent).toContain('本次执行')
+    expect(trigger?.textContent).toContain('正在执行 · 理智作战')
+    expect(trigger?.textContent).not.toContain('流程执行完成')
+    expect(trigger?.textContent).toMatch(/已完 2\/7\s项/)
+    expect(trigger?.textContent).toContain('成功 2')
+    expect(container.querySelector('.automation-recent-empty')).toBeNull()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    await user.click(trigger!)
+    await flush()
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain('本次执行详情')
+    expect(dialog?.textContent).toContain('固源岩 × 7')
+  })
+
+  it('renders stopped flows with warning tone instead of completed', async () => {
+    mocks.getScheduleExecutionStatus.mockResolvedValue({
+      success: true,
+      data: {
+        isRunning: false,
+        hasLastResult: true,
+        lastResultRevision: 4,
+        lastResult: {
+          successCount: 1,
+          failedCount: 0,
+          skippedCount: 0,
+          durationMs: 41_000,
+          summaries: [],
+          actions: [{ action: 'startup', task: '启动游戏', status: 'success', message: '游戏已启动' }],
+          taskResults: [
+            { id: 'startup-1', name: '启动游戏', state: 'success' },
+            { id: 'fight-1', name: '理智作战', state: 'stopped' },
+          ],
+          reports: [],
+          errors: [],
+          warnings: [],
+        },
+      },
+    })
+
+    await renderTasks()
+
+    const trigger = container.querySelector<HTMLButtonElement>('.automation-recent-panel .automation-recent-compact')
+    expect(trigger).not.toBeNull()
+    expect(trigger?.classList.contains('is-warning')).toBe(true)
+    expect(trigger?.textContent).toContain('流程已终止')
+    expect(trigger?.textContent).not.toContain('流程执行完成')
+  })
 })

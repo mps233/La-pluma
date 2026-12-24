@@ -94,6 +94,7 @@ export interface ScheduleExecutionStatusData {
   isRunning: boolean; scheduleId: string | null; currentStep: number; totalSteps: number
   currentTask: string | null; currentTaskId?: string | null; message: string; startTime: number | null
   shouldStop: boolean; lastResult?: unknown; hasLastResult?: boolean; lastResultRevision?: number
+  liveResult?: unknown; hasLiveResult?: boolean; liveResultRevision?: number
 }
 export interface MaaCallbackLogData { content: string; logPath: string; totalLines: number; returnedLines: number; sanity?: MaaSanityReadingData }
 export interface ActivityData {

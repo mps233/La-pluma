@@ -158,4 +158,15 @@ describe('execution summary formatting', () => {
       },
     ])).toBe('作战任务 · 跳过 1 个 · 理智耗尽')
   })
+
+  it('uses explicit AgentRunState leads for stopped and failed flows', () => {
+    expect(formatExecutionActionSummary([
+      { action: 'startup', status: 'success' },
+      { action: 'closedown', status: 'failed' },
+    ], 'failed')).toBe('流程部分失败 · 成功 1 项 · 失败 1 项')
+
+    expect(formatExecutionActionSummary([
+      { action: 'startup', status: 'success' },
+    ], 'stopped')).toBe('流程已终止 · 成功 1 项')
+  })
 })

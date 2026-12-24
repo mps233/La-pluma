@@ -276,6 +276,9 @@ type ExecutionStatus struct {
 	HasLastResult      bool    `json:"hasLastResult"`
 	LastResultRevision int64   `json:"lastResultRevision"`
 	LastResult         any     `json:"lastResult,omitempty"`
+	HasLiveResult      bool    `json:"hasLiveResult,omitempty"`
+	LiveResultRevision int64   `json:"liveResultRevision,omitempty"`
+	LiveResult         any     `json:"liveResult,omitempty"`
 }
 
 type DailyFlowRequest struct {

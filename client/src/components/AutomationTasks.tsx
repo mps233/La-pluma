@@ -26,10 +26,11 @@ import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
 import { keepNumberWithUnit } from '../utils/typography'
 import { useStatusStore, useRunStore } from '@/state'
-import type { RunTaskResult } from '../types/run'
+import type { AgentRunState, RunTaskResult } from '../types/run'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import type { AutomationAvailableTask, TaskFlowItem, TaskParamValue, ConnectionTestStatus, StageConfig } from '@/types/components'
 import { formatExecutionActionSummary } from '../utils/executionSummary'
+import { runTaskName } from '../utils/runIsland'
 import { waitForTaskIdle } from '../utils/taskStatus'
 import { useAutomationAvailability } from '../hooks/useBackendStatusMonitor'
 import { DEFAULT_SCHEDULE_ENTRIES, activeScheduleTimes, normalizeScheduleEntries, readScheduleEntries, type ScheduleTimeEntry } from '../utils/automationSchedule'
@@ -67,6 +68,7 @@ interface AutomationExecutionSummary {
   }>
   errors: Array<string | { task: string; error: string }>
   warnings: string[]
+  taskResults?: RunTaskResult[]
 }
 type SavedTaskFlowItem = Omit<TaskFlowItem, 'icon' | 'paramFields'>
 interface SavedAutomationSchedule { enabled?: boolean; times?: unknown; entries?: unknown }
@@ -302,7 +304,7 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
     id: 'fight', name: '理智作战', icon: <Icons.Sword />, description: '',
     defaultParams: {
       stage: '1-7', stages: [{ stage: '1-7', times: '' }], medicine: 0, expiringMedicine: 0, medicineExpireDays: 0,
-      expiryUnit: 'days', server: '', stone: 0, series: '1', drops: '', clientType: '', DrGrandet: false,
+      expiryUnit: 'days', server: '', stone: 0, series: '0', drops: '', clientType: '', DrGrandet: false,
       report_to_penguin: false, penguin_id: '', report_to_yituliu: false, yituliu_id: '',
     },
     paramFields: [
@@ -507,8 +509,17 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
       <div className="automation-stage-editor-header">
         <div className="automation-stage-editor-title">
           <label htmlFor={`${fieldId}-0`}>{field.label}计划</label>
-          <span>{validCount > 0 ? `${validCount} 个关卡` : '尚未配置'}</span>
+          <span className="automation-stage-count-meta tabular-nums">{validCount > 0 ? `${validCount} 关` : '未配置'}</span>
         </div>
+        <button
+          type="button"
+          onClick={() => updateStages([...stages, { stage: '', times: '' }])}
+          disabled={disabled}
+          className="automation-stage-add"
+        >
+          <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
+          <span>添加关卡</span>
+        </button>
       </div>
 
       <div className="automation-stage-list">
@@ -517,12 +528,17 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
           const isPinned = typeof item === 'object' && item.pinned === true
           const name = typeof item === 'string' ? item : item.stage
           const times = typeof item === 'string' ? '' : (item.times || '')
+          const numericTimes = Number(times) || 0
+          const displayTimes = numericTimes > 0 ? String(numericTimes) : ''
+          const isBlankStage = !name.trim()
           const sugId = `${fieldId}-${idx}-suggestions`
           return (
-            <div key={idx} className={`automation-stage-item${isSmart ? ' is-smart' : ''}${isPinned ? ' is-pinned' : ''}`}>
+            <div key={idx} className={`automation-stage-item${isSmart ? ' is-smart' : ''}${isPinned ? ' is-pinned' : ''}${isBlankStage ? ' is-blank' : ''}`}>
               <div className="automation-stage-row">
                 {isSmart ? (
-                  <span className="automation-stage-kind" title="智能养成关卡" aria-label={`智能养成关卡：${field.label} ${idx + 1}`}><GraduationCap size={17} strokeWidth={1.9} aria-hidden="true" /></span>
+                  <span className="automation-stage-kind" title="智能养成关卡" aria-label={`智能养成关卡：${field.label} ${idx + 1}`}>
+                    <span className="automation-stage-icon-pill is-smart" aria-hidden="true"><GraduationCap size={13} strokeWidth={2.1} /></span>
+                  </span>
                 ) : (
                   <button
                     type="button" disabled={disabled}
@@ -530,61 +546,57 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
                     className={`automation-stage-pin min-h-11 min-w-11${isPinned ? ' is-active' : ''}`}
                     title={isPinned ? '取消置顶' : '置顶'} aria-label={`${isPinned ? '取消置顶' : '置顶'}：${field.label} ${idx + 1}`} aria-pressed={isPinned}
                   >
-                    <Pin size={16} strokeWidth={1.9} aria-hidden="true" />
+                    <span className="automation-stage-icon-pill" aria-hidden="true"><Pin size={13} strokeWidth={2.1} /></span>
                   </button>
                 )}
                 <Input
-                  id={`${fieldId}-${idx}`} type="text" list={sugId} aria-label={idx === 0 ? undefined : `${field.label} ${idx + 1}`}
+                  id={`${fieldId}-${idx}`} type="text" size="sm" list={sugId} aria-label={idx === 0 ? undefined : `${field.label} ${idx + 1}`}
                   value={name} onChange={v => mutateStage(idx, c => typeof c === 'string' ? { stage: v, times: '' } : { ...c, stage: v })}
                   placeholder={field.placeholder} disabled={disabled || isSmart} clearable={false}
-                  className="automation-stage-name-input min-w-0 flex-1" glassClassName="!px-3" inputClassName="text-center font-semibold tracking-tight"
+                  className="automation-stage-name-input min-w-0 flex-1" glassClassName="!px-2.5" inputClassName="text-left font-semibold tabular-nums tracking-tight"
                 />
                 <datalist id={sugId}>{STAGE_SUGGESTIONS.map(([v, d]) => <option key={v} value={v}>{`${v} (${d})`}</option>)}</datalist>
-                <div className="automation-stage-times">
-                  <Input
-                    id={`${fieldId}-${idx}-times`} type="number" aria-label={`${field.label} ${idx + 1} 执行次数`}
-                    value={times} onChange={v => mutateStage(idx, c => typeof c === 'string' ? { stage: c, times: v } : { ...c, times: v })}
-                    placeholder="0" disabled={disabled || isSmart} min="0" clearable={false} end="次"
-                    className="w-full" glassClassName="!gap-1 !px-2.5" inputClassName="text-center tabular-nums font-semibold"
-                  />
-                </div>
-                {isSmart ? (
-                  <span className="automation-stage-stepper-placeholder hidden min-[900px]:block" aria-hidden="true" />
-                ) : (
-                  <div className="automation-stage-stepper hidden min-[900px]:flex">
-                    <button type="button" onClick={() => mutateStage(idx, c => ({ ...(typeof c === 'string' ? { stage: c } : c), times: String(Math.max(0, (Number(times) || 0) - 1)) }))} disabled={disabled || Number(times) <= 0} aria-label={`减少${field.label} ${idx + 1} 的执行次数`}><Minus size={14} strokeWidth={2.1} aria-hidden="true" /></button>
-                    <button type="button" onClick={() => mutateStage(idx, c => ({ ...(typeof c === 'string' ? { stage: c } : c), times: String(Math.max(0, (Number(times) || 0) + 1)) }))} disabled={disabled} aria-label={`增加${field.label} ${idx + 1} 的执行次数`}><Plus size={14} strokeWidth={2.1} aria-hidden="true" /></button>
+                <div className={`automation-stage-count-capsule${isSmart ? ' is-smart' : ''}${numericTimes <= 0 ? ' is-unlimited' : ''}`}>
+                  <div className="automation-stage-times">
+                    <Input
+                      id={`${fieldId}-${idx}-times`} type="number" size="sm" aria-label={`${field.label} ${idx + 1} 执行次数`}
+                      value={displayTimes} onChange={v => mutateStage(idx, c => typeof c === 'string' ? { stage: c, times: v } : { ...c, times: v })}
+                      placeholder="不限" disabled={disabled || isSmart} min="0" clearable={false} end={numericTimes > 0 ? '次' : undefined}
+                      className="w-full" glassClassName="!gap-0.5 !px-1" inputClassName="text-center tabular-nums font-semibold"
+                    />
                   </div>
-                )}
-                {!isSmart && stages.length > 1 ? (
-                  <button
-                    type="button" disabled={disabled}
-                    onClick={() => { setLastDeleted({ taskId: task.id, stage: item, index: idx }); const next = stages.filter((_, i) => i !== idx); updateStages(next.length ? next : [{ stage: '', times: '' }]) }}
-                    className="automation-stage-delete min-h-11 min-w-11" title="删除此关卡" aria-label={`删除${field.label} ${idx + 1}`}
-                  >
-                    <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <span className="automation-stage-delete-placeholder" aria-hidden="true" />
-                )}
+                  {isSmart ? (
+                    <span className="automation-stage-stepper-placeholder hidden min-[900px]:block" aria-hidden="true" />
+                  ) : (
+                    <div className="automation-stage-stepper hidden min-[900px]:flex">
+                      <button type="button" onClick={() => mutateStage(idx, c => ({ ...(typeof c === 'string' ? { stage: c } : c), times: numericTimes > 1 ? String(numericTimes - 1) : '' }))} disabled={disabled || numericTimes <= 0} aria-label={`减少${field.label} ${idx + 1} 的执行次数`}><Minus size={11} strokeWidth={2.4} aria-hidden="true" /></button>
+                      <button type="button" onClick={() => mutateStage(idx, c => ({ ...(typeof c === 'string' ? { stage: c } : c), times: String(numericTimes + 1) }))} disabled={disabled} aria-label={`增加${field.label} ${idx + 1} 的执行次数`}><Plus size={11} strokeWidth={2.4} aria-hidden="true" /></button>
+                    </div>
+                  )}
+                </div>
+                <div className="automation-stage-tail">
+                  {isSmart ? (
+                    <span className="automation-stage-smart-tag" aria-hidden="true">养成</span>
+                  ) : stages.length > 1 ? (
+                    <button
+                      type="button" disabled={disabled}
+                      onClick={() => { setLastDeleted({ taskId: task.id, stage: item, index: idx }); const next = stages.filter((_, i) => i !== idx); updateStages(next.length ? next : [{ stage: '', times: '' }]) }}
+                      className="automation-stage-delete min-h-11 min-w-11" title="删除此关卡" aria-label={`删除${field.label} ${idx + 1}`}
+                    >
+                      <span className="automation-stage-delete-pill" aria-hidden="true"><Trash2 size={13} strokeWidth={1.9} /></span>
+                    </button>
+                  ) : (
+                    <span className="automation-stage-delete-placeholder" aria-hidden="true" />
+                  )}
+                </div>
               </div>
             </div>
           )
         })}
 
-        <button
-          type="button"
-          onClick={() => updateStages([...stages, { stage: '', times: '' }])}
-          disabled={disabled}
-          className="automation-stage-add min-h-11"
-        >
-          <Plus size={15} strokeWidth={2.3} aria-hidden="true" />
-          <span>添加关卡</span>
-        </button>
-
         <SpringPresence show={lastDeleted?.taskId === task.id} preset="collapse" spring="collapse" presenceKey="automation-deleted-stage">
           {lastDeleted?.taskId === task.id ? (
-            <div className="flex min-h-11 items-center justify-between gap-4 border-t border-[var(--app-border)] px-1 text-xs text-secondary" role="status">
+            <div className="automation-stage-undo" role="status">
               <span className="min-w-0 truncate">已删除关卡{deletedName ? `「${deletedName}」` : ''}</span>
               <button
                 type="button" disabled={disabled}
@@ -602,11 +614,11 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
       </div>
 
       <div className={`automation-smart-stage-entry${hasSmart ? ' is-active' : ''}`}>
-        <span className="automation-smart-stage-icon" aria-hidden="true"><GraduationCap size={19} strokeWidth={1.8} /></span>
+        <span className="automation-smart-stage-icon" aria-hidden="true"><GraduationCap size={13} strokeWidth={2.1} /></span>
         <div className="automation-smart-stage-copy"><strong>智能养成关卡</strong><span title={smartDesc}>{smartDesc}</span></div>
         <Button
-          variant={hasSmart ? 'ghost' : 'secondary'} size="md"
-          icon={hasSmart ? <CircleMinus size={16} strokeWidth={1.9} aria-hidden="true" /> : <CirclePlus size={16} strokeWidth={1.9} aria-hidden="true" />}
+          variant={hasSmart ? 'ghost' : 'secondary'} size="sm"
+          icon={hasSmart ? <CircleMinus size={13} strokeWidth={2.1} aria-hidden="true" /> : <CirclePlus size={13} strokeWidth={2.1} aria-hidden="true" />}
           onClick={() => void toggleSmartStages()} disabled={controlsDisabled} loading={isSmartLoading} loadingText={hasSmart ? '移除中' : '同步中'}
           aria-pressed={hasSmart} aria-label={hasSmart ? '移除智能养成关卡' : '加入智能养成关卡'} className="automation-smart-stage-action"
         >
@@ -619,6 +631,7 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
 
 export default function AutomationTasks() {
   const currentRun = useRunStore(s => s.run)
+  const lastRun = useRunStore(s => s.lastRun)
   const runResultById = new Map<string, RunTaskResult>()
   for (const r of currentRun?.taskResults ?? currentRun?.progress?.taskResults ?? []) {
     const id = typeof r.id === 'string' ? r.id : typeof r.name === 'string' ? r.name : null
@@ -669,6 +682,7 @@ export default function AutomationTasks() {
   const [scheduleDraftTime, setScheduleDraftTime] = useState('08:00')
   const [schedulePickerSession, setSchedulePickerSession] = useState(0)
   const [currentStep, setCurrentStep] = useState(-1)
+  const [runningTaskName, setRunningTaskName] = useState<string | null>(null)
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
   const [runProgress, setRunProgress] = useState<{ current: number; total: number } | null>(null)
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
@@ -682,6 +696,7 @@ export default function AutomationTasks() {
   const [connectionStatus, setConnectionStatus] = useState<Record<string, ConnectionTestStatus>>({})
   const [testingConnectionTaskId, setTestingConnectionTaskId] = useState<string | null>(null)
   const [lastExecutionSummary, setLastExecutionSummary] = useState<AutomationExecutionSummary | null>(null)
+  const [lastExecutionIsLive, setLastExecutionIsLive] = useState(false)
   const [executionDetailsOpen, setExecutionDetailsOpen] = useState(false)
 
   const autoSaveRevRef = useRef(0)
@@ -697,8 +712,8 @@ export default function AutomationTasks() {
   const connTestAbortRef = useRef<AbortController | null>(null)
   const connTestMountedRef = useRef(true)
   const lastExecFpRef = useRef('')
-  const appliedExecRevRef = useRef(-1)
-  const fetchingExecRevRef = useRef<number | null>(null)
+  const appliedExecKeyRef = useRef('')
+  const fetchingExecKeyRef = useRef<string | null>(null)
   const pointerSortRef = useRef<PointerSortSession | null>(null)
   const sequenceItemRefs = useRef(new Map<string, HTMLDivElement>())
   const sequenceListRef = useRef<HTMLDivElement>(null)
@@ -744,12 +759,12 @@ export default function AutomationTasks() {
 
   useEffect(() => { taskFlowRef.current = taskFlow }, [taskFlow])
 
-  const applyExecutionSummary = (summary: AutomationExecutionSummary) => {
-    const fp = JSON.stringify(summary)
+  const applyExecutionSummary = (summary: AutomationExecutionSummary, isLive = false) => {
+    const fp = `${isLive ? 'live' : 'last'}:${JSON.stringify(summary)}`
     if (lastExecFpRef.current === fp) return
     lastExecFpRef.current = fp
     setLastExecutionSummary(summary)
-    setExecutionDetailsOpen(true)
+    setLastExecutionIsLive(isLive)
   }
 
   useEffect(() => {
@@ -782,9 +797,36 @@ export default function AutomationTasks() {
         const res = await maaApi.getScheduleExecutionStatus()
         if (!subscribed || !res.success || !res.data) return
         const st = res.data
+        const syncExecutionSummary = () => {
+          const useLive = Boolean(st.isRunning && st.hasLiveResult)
+          const hasResult = useLive ? true : Boolean(st.hasLastResult)
+          const rev = useLive ? (st.liveResultRevision ?? 0) : (st.lastResultRevision ?? 0)
+          const key = `${useLive ? 'live' : 'last'}:${rev}`
+          if (key === appliedExecKeyRef.current) return
+          if (!hasResult) {
+            appliedExecKeyRef.current = key
+            return
+          }
+          if (fetchingExecKeyRef.current === key) return
+          fetchingExecKeyRef.current = key
+          void maaApi.getScheduleExecutionStatus(undefined, true).then(full => {
+            if (!subscribed || !full.success || !full.data) return
+            const data = full.data
+            if (data.isRunning && data.liveResult) {
+              appliedExecKeyRef.current = `live:${data.liveResultRevision ?? rev}`
+              applyExecutionSummary(data.liveResult as AutomationExecutionSummary, true)
+            } else if (data.lastResult) {
+              appliedExecKeyRef.current = `last:${data.lastResultRevision ?? rev}`
+              applyExecutionSummary(data.lastResult as AutomationExecutionSummary, false)
+            }
+          }).catch(() => undefined).finally(() => {
+            if (fetchingExecKeyRef.current === key) fetchingExecKeyRef.current = null
+          })
+        }
         if (st.isRunning) {
           scheduleWasRunningRef.current = true
           setIsRunning(true); setIsActiveStatus(true)
+          setRunningTaskName(typeof st.currentTask === 'string' && st.currentTask.trim() ? st.currentTask.trim() : null)
           setRunStartedAt(typeof st.startTime === 'number' && Number.isFinite(st.startTime) && st.startTime > 0 ? st.startTime : null)
           const step = typeof st.currentStep === 'number' ? st.currentStep + 1 : 0
           const total = typeof st.totalSteps === 'number' && st.totalSteps > 0 ? st.totalSteps : 0
@@ -800,26 +842,12 @@ export default function AutomationTasks() {
             const idx = target ? taskFlow.findIndex(t => t.id === target.id) : -1
             setCurrentStep(idx !== -1 ? idx : st.currentStep)
           }
+          syncExecutionSummary()
         } else {
           const justFinished = scheduleWasRunningRef.current
           scheduleWasRunningRef.current = false; stopConfirmFailedRef.current = false
-          setIsRunning(false); setRunStartedAt(null); setRunProgress(null)
-          const rev = st.lastResultRevision ?? 0
-          if (rev !== appliedExecRevRef.current) {
-            if (!st.hasLastResult) {
-              appliedExecRevRef.current = rev
-            } else if (fetchingExecRevRef.current !== rev) {
-              fetchingExecRevRef.current = rev
-              void maaApi.getScheduleExecutionStatus(undefined, true).then(full => {
-                if (full.success && full.data?.lastResult) {
-                  appliedExecRevRef.current = full.data.lastResultRevision ?? rev
-                  applyExecutionSummary(full.data.lastResult as AutomationExecutionSummary)
-                }
-              }).catch(() => undefined).finally(() => {
-                if (fetchingExecRevRef.current === rev) fetchingExecRevRef.current = null
-              })
-            }
-          }
+          setIsRunning(false); setRunningTaskName(null); setRunStartedAt(null); setRunProgress(null)
+          syncExecutionSummary()
           if (justFinished) {
             setCurrentStep(-1)
             const msg = st.message || '任务流程执行完成'
@@ -1330,6 +1358,64 @@ export default function AutomationTasks() {
   const hasExecDetails = Boolean(lastExecutionSummary && (
     lastExecutionSummary.summaries.some(s => s.stage || s.drops) || lastExecutionSummary.reports.length || lastExecutionSummary.actions?.length || unmergedErrors.length || lastExecutionSummary.warnings.length
   ))
+  const isLiveExecutionSummary = Boolean(lastExecutionIsLive && isRunning)
+  const recentSummaryView = lastExecutionSummary ? (() => {
+    const hasFailure = executionSummaryHasFailure(lastExecutionSummary)
+    const isStopped = Boolean(lastExecutionSummary.taskResults?.some(r => r.state === 'stopped' || r.status === 'stopped'))
+    const isInterrupted = !isLiveExecutionSummary && !isStopped && lastRun?.operationId === 'schedule' && lastRun.state === 'interrupted'
+    const runState: AgentRunState = isLiveExecutionSummary
+      ? (isStopping || currentRun?.state === 'stopping' ? 'stopping' : 'running')
+      : isStopped
+        ? 'stopped'
+        : isInterrupted
+          ? 'interrupted'
+          : hasFailure
+            ? 'failed'
+            : 'succeeded'
+    const isAllSkipped = runState === 'succeeded' && lastExecutionSummary.skippedCount > 0 && lastExecutionSummary.successCount === 0
+    const recentTone = runState === 'running'
+      ? 'is-running'
+      : runState === 'stopping' || runState === 'stopped' || runState === 'interrupted'
+        ? 'is-warning'
+        : runState === 'failed'
+          ? 'is-danger'
+          : isAllSkipped
+            ? 'is-neutral'
+            : 'is-success'
+    const durationSec = Math.max(1, Math.round(lastExecutionSummary.durationMs / 1000))
+    const durationLabel = durationSec >= 60
+      ? keepNumberWithUnit(`${Math.floor(durationSec / 60)} 分 ${durationSec % 60} 秒`)
+      : keepNumberWithUnit(`${durationSec} 秒`)
+    const totalSteps = lastExecutionSummary.successCount + lastExecutionSummary.failedCount + lastExecutionSummary.skippedCount
+    const activeStepName = (currentStep >= 0 ? taskFlow[currentStep]?.name : null) || runningTaskName || (currentRun ? runTaskName(currentRun) : null)
+    const summaryHeadline = keepNumberWithUnit(
+      runState === 'stopping'
+        ? '正在终止任务流程'
+        : runState === 'running'
+          ? (activeStepName ? `正在执行 · ${activeStepName}` : '任务流程执行中')
+          : runState === 'interrupted'
+            ? '任务流程已中断'
+            : formatExecutionActionSummary(lastExecutionSummary.actions, runState)
+              || (runState === 'stopped'
+                ? (lastExecutionSummary.successCount > 0 ? `流程已终止 · 已完成 ${lastExecutionSummary.successCount} 项` : '任务流程已终止')
+                : runState === 'failed'
+                  ? `${lastExecutionSummary.failedCount || 1} 项任务执行失败`
+                  : lastExecutionSummary.skippedCount > 0
+                    ? `${lastExecutionSummary.skippedCount} 项任务已跳过`
+                    : '任务流程执行完成'),
+    )
+    const stageSummaries = lastExecutionSummary.summaries.filter(s => s.stage || s.drops)
+    return { runState, hasFailure, isAllSkipped, recentTone, durationLabel, totalSteps, summaryHeadline, stageSummaries }
+  })() : null
+  const renderRecentStateIcon = (state: AgentRunState, isAllSkipped: boolean, size: number) => {
+    if (state === 'running' || state === 'stopping' || state === 'accepted' || state === 'waiting') {
+      return <LoaderCircle size={size} strokeWidth={2.2} className="motion-safe:animate-spin" />
+    }
+    if (state === 'stopped') return <Square size={Math.max(10, size - 3)} fill="currentColor" strokeWidth={2} />
+    if (state === 'failed' || state === 'interrupted') return <AlertTriangle size={size} strokeWidth={2.1} />
+    if (isAllSkipped) return <CircleMinus size={size} strokeWidth={2.1} />
+    return <CheckCircle2 size={size} strokeWidth={2.1} />
+  }
 
   return (
     <>
@@ -1486,150 +1572,79 @@ export default function AutomationTasks() {
               </SmoothPanel>
 
               <SmoothPanel className="automation-recent-panel" surfaceClassName="automation-recent-surface" role="region" aria-label="最近执行结果">
-                {(() => {
-                  const hasFailure = Boolean(lastExecutionSummary && executionSummaryHasFailure(lastExecutionSummary))
-                  const isAllSkipped = Boolean(lastExecutionSummary && !hasFailure && lastExecutionSummary.skippedCount > 0 && lastExecutionSummary.successCount === 0)
-                  const recentTone = hasFailure ? 'is-danger' : isAllSkipped ? 'is-neutral' : 'is-success'
-                  const durationSec = lastExecutionSummary ? Math.max(1, Math.round(lastExecutionSummary.durationMs / 1000)) : 0
-                  const durationLabel = durationSec >= 60 ? keepNumberWithUnit(`${Math.floor(durationSec / 60)} 分 ${durationSec % 60} 秒`) : keepNumberWithUnit(`${durationSec} 秒`)
-                  const totalSteps = lastExecutionSummary ? lastExecutionSummary.successCount + lastExecutionSummary.failedCount + lastExecutionSummary.skippedCount : 0
-                  const summaryHeadline = lastExecutionSummary
-                    ? keepNumberWithUnit(formatExecutionActionSummary(lastExecutionSummary.actions) || (lastExecutionSummary.failedCount > 0 ? `${lastExecutionSummary.failedCount} 项任务执行失败` : lastExecutionSummary.skippedCount > 0 ? `${lastExecutionSummary.skippedCount} 项任务已跳过` : '任务流程执行完成'))
-                    : ''
-                  const stageSummaries = lastExecutionSummary?.summaries.filter(s => s.stage || s.drops) ?? []
-
-                  return (
+                {lastExecutionSummary && recentSummaryView ? (() => {
+                  const { runState, isAllSkipped, recentTone, durationLabel, totalSteps, summaryHeadline } = recentSummaryView
+                  const compactContent = (
                     <>
-                      <div className="automation-recent-heading">
-                        <div className="min-w-0">
-                          <h3><Activity size={16} strokeWidth={1.8} aria-hidden="true" /><span><CjkText>最近执行</CjkText></span></h3>
-                          {lastExecutionSummary && (
-                            <p className="tabular-nums">
-                              {`${totalSteps > 0 ? keepNumberWithUnit(`共 ${totalSteps} 项 · `) : ''}耗时 ${durationLabel}`}
-                            </p>
-                          )}
+                      <div className="automation-recent-compact-top">
+                        <span className={`automation-recent-hero-icon is-compact ${recentTone}`} aria-hidden="true">
+                          {renderRecentStateIcon(runState, isAllSkipped, 14)}
+                        </span>
+                        <div className="automation-recent-compact-copy">
+                          <div className="automation-recent-compact-eyebrow tabular-nums">
+                            <span><CjkText>{isLiveExecutionSummary ? '本次执行' : '最近执行'}</CjkText></span>
+                            <span aria-hidden="true">·</span>
+                            <span>{`${isLiveExecutionSummary ? '已用时' : '耗时'} ${durationLabel}`}</span>
+                          </div>
+                          <p className="automation-recent-compact-title" title={summaryHeadline}>{summaryHeadline}</p>
                         </div>
-                        {lastExecutionSummary && hasExecDetails && (
-                          <button
-                            type="button"
-                            onClick={() => setExecutionDetailsOpen(o => !o)}
-                            aria-expanded={executionDetailsOpen}
-                            aria-label={executionDetailsOpen ? '收起执行详情' : '展开执行详情'}
-                            title={executionDetailsOpen ? '收起详情' : '展开详情'}
-                            className="automation-recent-toggle"
-                          >
-                            <span>{executionDetailsOpen ? '收起' : '详情'}</span>
-                            <ChevronDown size={13} strokeWidth={2.2} className={`automation-recent-toggle-chevron${executionDetailsOpen ? ' is-open' : ''}`} aria-hidden="true" />
-                          </button>
+                        {hasExecDetails && (
+                          <span className="automation-recent-toggle" aria-hidden="true">
+                            <span>详情</span>
+                            <ChevronRight size={13} strokeWidth={2.2} />
+                          </span>
                         )}
                       </div>
-
-                      {lastExecutionSummary ? (
-                        <div className="automation-recent-body app-single-screen-scroll">
-                          <div className={`automation-recent-hero ${recentTone}`}>
-                            <span className={`automation-recent-hero-icon ${recentTone}`} aria-hidden="true">
-                              {hasFailure
-                                ? <AlertTriangle size={15} strokeWidth={2.1} />
-                                : isAllSkipped
-                                  ? <CircleMinus size={15} strokeWidth={2.1} />
-                                  : <CheckCircle2 size={15} strokeWidth={2.1} />}
-                            </span>
-                            <div className="automation-recent-hero-copy">
-                              <p className="automation-recent-hero-title">{summaryHeadline}</p>
-                              <div className="automation-recent-metrics tabular-nums">
-                                <span className="automation-recent-metric is-success">
-                                  <span className="automation-recent-metric-dot" aria-hidden="true" />
-                                  成功 {lastExecutionSummary.successCount}
-                                </span>
-                                {lastExecutionSummary.failedCount > 0 && (
-                                  <span className="automation-recent-metric is-danger">
-                                    <span className="automation-recent-metric-dot" aria-hidden="true" />
-                                    失败 {lastExecutionSummary.failedCount}
-                                  </span>
-                                )}
-                                {lastExecutionSummary.skippedCount > 0 && (
-                                  <span className="automation-recent-metric is-neutral">
-                                    <span className="automation-recent-metric-dot" aria-hidden="true" />
-                                    跳过 {lastExecutionSummary.skippedCount}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <SpringPresence show={Boolean(executionDetailsOpen && hasExecDetails)} preset="collapse" spring="collapse" presenceKey="exec-details">
-                            <div className="automation-recent-details">
-                              {stageSummaries.length > 0 && (
-                                <div className="automation-recent-group">
-                                  {stageSummaries.map((s, i) => (
-                                    <div key={`${s.task}-${s.stage || i}`} className="automation-recent-stage-row">
-                                      <div className="automation-recent-stage-top">
-                                        <span className="automation-recent-stage-name">{s.stage || s.task}</span>
-                                        <div className="automation-recent-stage-meta tabular-nums">
-                                          {s.times && <span>{keepNumberWithUnit(`${s.times} 次`)}</span>}
-                                          {s.duration && <span>{s.duration}</span>}
-                                        </div>
-                                      </div>
-                                      {s.drops && <p className="automation-recent-stage-drops">{s.drops}</p>}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-
-                              {lastExecutionSummary.actions?.length > 0 && (
-                                <div className="automation-recent-group">
-                                  {lastExecutionSummary.actions.map((a, i) => (
-                                    <div key={`${a.action}-${a.task}-${i}`} className="automation-recent-action-row">
-                                      <span className={`automation-recent-row-icon is-${a.status}`} aria-hidden="true">
-                                        {a.status === 'success'
-                                          ? <CheckCircle2 size={13} strokeWidth={2.2} />
-                                          : a.status === 'skipped'
-                                            ? <CircleMinus size={13} strokeWidth={2.2} />
-                                            : <AlertTriangle size={13} strokeWidth={2.2} />}
-                                      </span>
-                                      <span className="automation-recent-row-text">{a.message}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-
-                              {lastExecutionSummary.reports.length > 0 && (
-                                <div className="automation-recent-group">
-                                  {lastExecutionSummary.reports.map((r, i) => (
-                                    <div key={`${r.provider}-${r.stage || i}-${i}`} className="automation-recent-action-row">
-                                      <span className={`automation-recent-row-icon ${r.status === 'success' ? 'is-success' : 'is-warning'}`} aria-hidden="true">
-                                        {r.status === 'success' ? <CheckCircle2 size={13} strokeWidth={2.2} /> : <AlertTriangle size={13} strokeWidth={2.2} />}
-                                      </span>
-                                      <span className="automation-recent-row-text">{r.message}{r.stage ? ` · ${r.stage}` : ''}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-
-                              {unmergedErrors.map((e, i) => (
-                                <p key={`${typeof e === 'string' ? e : e.task}-${i}`} className="automation-recent-callout is-danger">
-                                  <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                                  <span>{typeof e === 'string' ? e : `${e.task}：${e.error}`}</span>
-                                </p>
-                              ))}
-
-                              {lastExecutionSummary.warnings.map((w, i) => (
-                                <p key={`${w}-${i}`} className="automation-recent-callout is-warning">
-                                  <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                                  <span>{w}</span>
-                                </p>
-                              ))}
-                            </div>
-                          </SpringPresence>
-                        </div>
-                      ) : (
-                        <div className="automation-recent-empty">
-                          <strong className="automation-recent-empty-title">暂无执行记录</strong>
-                        </div>
-                      )}
+                      <div className="automation-recent-compact-metrics tabular-nums">
+                        {totalSteps > 0 && (
+                          <span className="automation-recent-compact-total">
+                            {keepNumberWithUnit(
+                              isLiveExecutionSummary
+                                ? (runProgress ? `已完 ${totalSteps}/${runProgress.total} 项` : `已完 ${totalSteps} 项`)
+                                : `共 ${totalSteps} 项`,
+                            )}
+                          </span>
+                        )}
+                        <span className="automation-recent-metric is-success">
+                          <span className="automation-recent-metric-dot" aria-hidden="true" />
+                          成功 {lastExecutionSummary.successCount}
+                        </span>
+                        {lastExecutionSummary.failedCount > 0 && (
+                          <span className="automation-recent-metric is-danger">
+                            <span className="automation-recent-metric-dot" aria-hidden="true" />
+                            失败 {lastExecutionSummary.failedCount}
+                          </span>
+                        )}
+                        {lastExecutionSummary.skippedCount > 0 && (
+                          <span className="automation-recent-metric is-neutral">
+                            <span className="automation-recent-metric-dot" aria-hidden="true" />
+                            跳过 {lastExecutionSummary.skippedCount}
+                          </span>
+                        )}
+                      </div>
                     </>
                   )
-                })()}
+
+                  return hasExecDetails ? (
+                    <button
+                      type="button"
+                      onClick={() => setExecutionDetailsOpen(true)}
+                      aria-label={isLiveExecutionSummary ? '查看本次执行详情' : '查看最近执行详情'}
+                      className={`automation-recent-compact is-interactive ${recentTone}`}
+                    >
+                      {compactContent}
+                    </button>
+                  ) : (
+                    <div className={`automation-recent-compact ${recentTone}`}>
+                      {compactContent}
+                    </div>
+                  )
+                })() : (
+                  <div className="automation-recent-empty">
+                    <Activity size={15} strokeWidth={1.8} className="automation-recent-empty-icon" aria-hidden="true" />
+                    <strong className="automation-recent-empty-title">暂无执行记录</strong>
+                  </div>
+                )}
               </SmoothPanel>
             </SpringReflow>
 
@@ -2047,6 +2062,128 @@ export default function AutomationTasks() {
             <p role="alert" className="automation-schedule-picker-warning">该执行时间已经存在，请选择其他时间</p>
           )}
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(executionDetailsOpen && lastExecutionSummary && recentSummaryView)}
+        onClose={() => setExecutionDetailsOpen(false)}
+        title={isLiveExecutionSummary ? '本次执行详情' : '最近执行详情'}
+        size="md"
+        footer={(
+          <Button type="button" variant="primary" size="sm" onClick={() => setExecutionDetailsOpen(false)}>
+            关闭
+          </Button>
+        )}
+      >
+        {lastExecutionSummary && recentSummaryView && (
+          <div className="automation-recent-modal">
+            <div className={`automation-recent-hero ${recentSummaryView.recentTone}`}>
+              <span className={`automation-recent-hero-icon ${recentSummaryView.recentTone}`} aria-hidden="true">
+                {renderRecentStateIcon(recentSummaryView.runState, recentSummaryView.isAllSkipped, 15)}
+              </span>
+              <div className="automation-recent-hero-copy">
+                <p className="automation-recent-hero-title">{recentSummaryView.summaryHeadline}</p>
+                <p className="automation-recent-hero-meta tabular-nums">
+                  {`${recentSummaryView.totalSteps > 0 ? keepNumberWithUnit(isLiveExecutionSummary ? `已完 ${recentSummaryView.totalSteps} 项 · ` : `共 ${recentSummaryView.totalSteps} 项 · `) : ''}${isLiveExecutionSummary ? '已用时' : '耗时'} ${recentSummaryView.durationLabel}`}
+                </p>
+                <div className="automation-recent-metrics tabular-nums">
+                  <span className="automation-recent-metric is-success">
+                    <span className="automation-recent-metric-dot" aria-hidden="true" />
+                    成功 {lastExecutionSummary.successCount}
+                  </span>
+                  {lastExecutionSummary.failedCount > 0 && (
+                    <span className="automation-recent-metric is-danger">
+                      <span className="automation-recent-metric-dot" aria-hidden="true" />
+                      失败 {lastExecutionSummary.failedCount}
+                    </span>
+                  )}
+                  {lastExecutionSummary.skippedCount > 0 && (
+                    <span className="automation-recent-metric is-neutral">
+                      <span className="automation-recent-metric-dot" aria-hidden="true" />
+                      跳过 {lastExecutionSummary.skippedCount}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="automation-recent-modal-scroll">
+              {recentSummaryView.stageSummaries.length > 0 && (
+                <section className="automation-recent-section">
+                  <h4 className="automation-recent-section-title">关卡与掉落</h4>
+                  <div className="automation-recent-group">
+                    {recentSummaryView.stageSummaries.map((s, i) => (
+                      <div key={`${s.task}-${s.stage || i}`} className="automation-recent-stage-row">
+                        <div className="automation-recent-stage-top">
+                          <span className="automation-recent-stage-name">{s.stage || s.task}</span>
+                          <div className="automation-recent-stage-meta tabular-nums">
+                            {s.times && <span>{keepNumberWithUnit(`${s.times} 次`)}</span>}
+                            {s.duration && <span>{s.duration}</span>}
+                          </div>
+                        </div>
+                        {s.drops && <p className="automation-recent-stage-drops">{s.drops}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {lastExecutionSummary.actions?.length > 0 && (
+                <section className="automation-recent-section">
+                  <h4 className="automation-recent-section-title">执行明细</h4>
+                  <div className="automation-recent-group">
+                    {lastExecutionSummary.actions.map((a, i) => (
+                      <div key={`${a.action}-${a.task}-${i}`} className="automation-recent-action-row">
+                        <span className={`automation-recent-row-icon is-${a.status}`} aria-hidden="true">
+                          {a.status === 'success'
+                            ? <CheckCircle2 size={13} strokeWidth={2.2} />
+                            : a.status === 'skipped'
+                              ? <CircleMinus size={13} strokeWidth={2.2} />
+                              : <AlertTriangle size={13} strokeWidth={2.2} />}
+                        </span>
+                        <span className="automation-recent-row-text">{a.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {lastExecutionSummary.reports.length > 0 && (
+                <section className="automation-recent-section">
+                  <h4 className="automation-recent-section-title">数据上报</h4>
+                  <div className="automation-recent-group">
+                    {lastExecutionSummary.reports.map((r, i) => (
+                      <div key={`${r.provider}-${r.stage || i}-${i}`} className="automation-recent-action-row">
+                        <span className={`automation-recent-row-icon ${r.status === 'success' ? 'is-success' : 'is-warning'}`} aria-hidden="true">
+                          {r.status === 'success' ? <CheckCircle2 size={13} strokeWidth={2.2} /> : <AlertTriangle size={13} strokeWidth={2.2} />}
+                        </span>
+                        <span className="automation-recent-row-text">{r.message}{r.stage ? ` · ${r.stage}` : ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(unmergedErrors.length > 0 || lastExecutionSummary.warnings.length > 0) && (
+                <section className="automation-recent-section">
+                  <h4 className="automation-recent-section-title">异常与提示</h4>
+                  {unmergedErrors.map((e, i) => (
+                    <p key={`${typeof e === 'string' ? e : e.task}-${i}`} className="automation-recent-callout is-danger">
+                      <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                      <span>{typeof e === 'string' ? e : `${e.task}：${e.error}`}</span>
+                    </p>
+                  ))}
+                  {lastExecutionSummary.warnings.map((w, i) => (
+                    <p key={`${w}-${i}`} className="automation-recent-callout is-warning">
+                      <AlertTriangle size={13} className="mt-0.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                      <span>{w}</span>
+                    </p>
+                  ))}
+                </section>
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
     </>
   )

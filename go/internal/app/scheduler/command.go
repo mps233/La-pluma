@@ -387,6 +387,9 @@ func buildDynamicFightTaskConfig(task map[string]any, defaults ConnectionDefault
 		if st.Times != "" {
 			if n, ok := configuredNumber(st.Times); ok {
 				sp["times"] = n
+				if seriesVal, ok := sp["series"].(float64); ok && seriesVal > 0 && n >= 1 && seriesVal > n {
+					sp["series"] = n
+				}
 			}
 		}
 		tasks = append(tasks, map[string]any{"name": fmt.Sprintf("%s (%s)", fightName, st.Stage), "type": "Fight", "params": sp})
