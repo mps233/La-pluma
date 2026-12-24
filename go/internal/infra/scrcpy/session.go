@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -108,7 +109,13 @@ func ReadPacketHeader(r io.Reader) (PacketHeader, error) {
 	return PacketHeader{PTSAndFlags: binary.BigEndian.Uint64(b[0:8]), Size: binary.BigEndian.Uint32(b[8:12])}, nil
 }
 
+const maxDirectPacketAlloc = 256 << 10
+
 func ReadVideoPacket(r io.Reader) (PacketHeader, []byte, *PacketHeader, error) {
+	return readVideoPacketInto(r, nil)
+}
+
+func readVideoPacketInto(r io.Reader, reuse []byte) (PacketHeader, []byte, *PacketHeader, error) {
 	h, err := ReadPacketHeader(r)
 	if err != nil {
 		return PacketHeader{}, nil, nil, err
@@ -119,11 +126,58 @@ func ReadVideoPacket(r io.Reader) (PacketHeader, []byte, *PacketHeader, error) {
 	if h.Size > 64<<20 {
 		return PacketHeader{}, nil, nil, fmt.Errorf("scrcpy packet too large: %d", h.Size)
 	}
-	data := make([]byte, h.Size)
-	if _, err := io.ReadFull(r, data); err != nil {
+	data, err := readPacketPayload(r, h.Size, reuse)
+	if err != nil {
 		return PacketHeader{}, nil, nil, fmt.Errorf("read packet data: %w", err)
 	}
 	return h, data, nil, nil
+}
+
+// readPacketPayload reads exactly size bytes from r, reusing dst when it has
+// sufficient capacity. For large declared sizes (> maxDirectPacketAlloc) that
+// exceed dst's capacity, it grows progressively as bytes arrive so a truncated
+// or corrupted header cannot trigger an upfront 64 MiB allocation.
+func readPacketPayload(r io.Reader, size uint32, dst []byte) ([]byte, error) {
+	n := int(size)
+	if n == 0 {
+		if dst != nil {
+			return dst[:0], nil
+		}
+		return []byte{}, nil
+	}
+	if size <= maxDirectPacketAlloc || cap(dst) >= n {
+		buf := dst
+		if cap(buf) < n {
+			buf = make([]byte, n)
+		} else {
+			buf = buf[:n]
+		}
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		return buf, nil
+	}
+	buf := make([]byte, 0, 32<<10)
+	var chunk [32 << 10]byte
+	remaining := n
+	for remaining > 0 {
+		want := min(remaining, len(chunk))
+		readN, err := r.Read(chunk[:want])
+		if readN > 0 {
+			buf = append(buf, chunk[:readN]...)
+			remaining -= readN
+		}
+		if err != nil {
+			if err == io.EOF && remaining == 0 {
+				break
+			}
+			if err == io.EOF {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+	}
+	return buf, nil
 }
 
 func WriteKeycode(w io.Writer, action, keycode, repeat, metaState int) error {
@@ -203,6 +257,12 @@ func WriteText(w io.Writer, text string) error {
 }
 
 func clampF32(v, lo, hi float32) float32 {
+	if math.IsNaN(float64(v)) {
+		if lo <= 0 && 0 <= hi {
+			return 0
+		}
+		return lo
+	}
 	if v < lo {
 		return lo
 	}
@@ -234,6 +294,7 @@ type Session struct {
 	videoConn      net.Conn
 	ctrlConn       net.Conn
 	video          *bufio.Reader
+	videoBuf       []byte
 	clipboardMu    sync.Mutex
 	clipboard      string
 	clipboardKnown bool
@@ -557,6 +618,9 @@ func (s *Session) FrameSize() (int, int) {
 	return s.Width, s.Height
 }
 
+// ReadVideoPacket reads the next non-session video packet from the stream.
+// The returned payload slice reuses Session's internal receive buffer and is
+// valid until the next ReadVideoPacket call.
 func (s *Session) ReadVideoPacket() (PacketHeader, []byte, error) {
 	s.mu.Lock()
 	r := s.video
@@ -565,7 +629,7 @@ func (s *Session) ReadVideoPacket() (PacketHeader, []byte, error) {
 		return PacketHeader{}, nil, fmt.Errorf("video stream is not ready")
 	}
 	for {
-		hdr, data, sess, err := ReadVideoPacket(r)
+		hdr, data, sess, err := readVideoPacketInto(r, s.videoBuf)
 		if err != nil {
 			return PacketHeader{}, nil, err
 		}
@@ -573,6 +637,7 @@ func (s *Session) ReadVideoPacket() (PacketHeader, []byte, error) {
 			s.setFrameSize(uint32(sess.PTSAndFlags), sess.Size)
 			continue
 		}
+		s.videoBuf = data
 		return hdr, data, nil
 	}
 }

@@ -356,33 +356,58 @@ func normalizePointerID(id int64) uint64 {
 	return uint64(id)
 }
 
+func sanitizeCoord(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
+func clampToIntRange(v float64, lo, hi int) int {
+	if math.IsNaN(v) || math.IsInf(v, -1) || v <= float64(lo) {
+		return lo
+	}
+	if math.IsInf(v, 1) || v >= float64(hi) {
+		return hi
+	}
+	r := math.Round(v)
+	if r <= float64(lo) {
+		return lo
+	}
+	if r >= float64(hi) {
+		return hi
+	}
+	return int(r)
+}
+
 func normalizeInputCoords(rx, ry, rw, rh float64, session *scrcpy.Session) (int32, int32, uint16, uint16) {
 	sw, sh := 0, 0
 	if session != nil {
 		sw, sh = session.FrameSize()
 	}
-	x, y := rx, ry
-	w, h := rw, rh
+	x, y := sanitizeCoord(rx), sanitizeCoord(ry)
+	w, h := sanitizeCoord(rw), sanitizeCoord(rh)
 	if sw > 0 && sh > 0 {
-		if w > 0 && h > 0 && (int(math.Round(w)) != sw || int(math.Round(h)) != sh) {
+		if w > 0 && h > 0 && (clampToIntRange(w, 0, math.MaxInt32) != sw || clampToIntRange(h, 0, math.MaxInt32) != sh) {
 			x = x * float64(sw) / w
 			y = y * float64(sh) / h
 		}
 		w, h = float64(sw), float64(sh)
 	}
-	maxW, maxH := int(math.Round(w)), int(math.Round(h))
-	ix, iy := int(math.Round(x)), int(math.Round(y))
+	maxW := clampToIntRange(w, 0, math.MaxUint16)
+	maxH := clampToIntRange(h, 0, math.MaxUint16)
+	var ix, iy int
 	if maxW > 0 {
-		ix = max(0, min(maxW-1, ix))
-	} else if ix < 0 {
-		ix = 0
+		ix = clampToIntRange(x, 0, maxW-1)
+	} else {
+		ix = clampToIntRange(x, 0, math.MaxInt32)
 	}
 	if maxH > 0 {
-		iy = max(0, min(maxH-1, iy))
-	} else if iy < 0 {
-		iy = 0
+		iy = clampToIntRange(y, 0, maxH-1)
+	} else {
+		iy = clampToIntRange(y, 0, math.MaxInt32)
 	}
-	return int32(ix), int32(iy), uint16(max(0, maxW)), uint16(max(0, maxH))
+	return int32(ix), int32(iy), uint16(maxW), uint16(maxH)
 }
 
 func monotonicRTP90k(elapsed time.Duration, lastTS uint32, hasLast bool) uint32 {
@@ -398,6 +423,7 @@ func monotonicRTP90k(elapsed time.Duration, lastTS uint32, hasLast bool) uint32 
 
 func (p *Publisher) FeedVideo() {
 	var configData []byte
+	var keyframeBuf []byte
 	var startTime time.Time
 	var lastTS uint32
 	var hasLastTS bool
@@ -424,7 +450,7 @@ func (p *Publisher) FeedVideo() {
 		now := time.Now()
 		lastPacket.Store(now.UnixNano())
 		if hdr.IsConfig() {
-			configData = append([]byte(nil), data...)
+			configData = append(configData[:0], data...)
 			p.cacheMu.Lock()
 			p.profileLevel = spsProfileLevelID(data)
 			p.cacheMu.Unlock()
@@ -432,7 +458,14 @@ func (p *Publisher) FeedVideo() {
 		}
 		sample := data
 		if hdr.IsKeyFrame() && len(configData) > 0 {
-			sample = append(append(make([]byte, 0, len(configData)+len(data)), configData...), data...)
+			need := len(configData) + len(data)
+			if cap(keyframeBuf) < need {
+				keyframeBuf = make([]byte, need)
+			}
+			keyframeBuf = keyframeBuf[:need]
+			copy(keyframeBuf, configData)
+			copy(keyframeBuf[len(configData):], data)
+			sample = keyframeBuf
 		}
 		if startTime.IsZero() {
 			startTime = now

@@ -55,7 +55,7 @@ function summarizeSummaryDetail(message: string): LogMessageRewrite | null {
     const tags = tail.replace(/, (Refreshed|Recruited)$/, '').replace(/, /g, '、')
     return { message: `第 ${recruit[1]} 条：${recruit[2]} ${tags}${state === 'Refreshed' ? '（已刷新）' : state === 'Recruited' ? '（已招募）' : ''}` }
   }
-  const dropList = message.match(/^(\d+)\. (.+ × \d+(?:, .+ × \d+)*)$/)
+  const dropList = message.match(/^(\d+)\. ([^,×]+ × \d+(?:, [^,×]+ × \d+)*)$/)
   if (dropList) return { message: `第 ${dropList[1]} 次：${dropList[2]!.replace(/, /g, '、')}` }
   const recruited = message.match(/^Recruited (\d+) times$/)
   if (recruited) return { message: `已招募 ${recruited[1]} 次` }

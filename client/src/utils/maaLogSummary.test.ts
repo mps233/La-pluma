@@ -31,4 +31,15 @@ describe('maaLogSummary', () => {
     })
     expect(summarizeMaaCliSummaryBlock('not a report')).toBeNull()
   })
+
+  it('parses per-battle drop lists in linear time without backtracking on malformed lines', () => {
+    expect(summarizeMaaCliMessage('1. 固源岩 × 2, 固源岩组 × 1')).toEqual({
+      message: '第 1 次：固源岩 × 2、固源岩组 × 1',
+    })
+
+    const pathological = `1. ${Array(50).fill('固源岩 × 1').join(', ')}!`
+    const start = performance.now()
+    expect(summarizeMaaCliMessage(pathological)).toBeNull()
+    expect(performance.now() - start).toBeLessThan(20)
+  })
 })

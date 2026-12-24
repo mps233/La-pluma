@@ -63,14 +63,43 @@ func parse(raw string) (parsedVersion, bool) {
 	return parsedVersion{core: nums, prerelease: pre}, true
 }
 
+// IsValid reports whether raw can be parsed as a semver-like version string.
+func IsValid(raw string) bool {
+	_, ok := parse(raw)
+	return ok
+}
+
 // Compare compares two semver-like version strings.
-// Returns 1 if a > b, -1 if a < b, 0 if equal or unparseable.
+// Returns 1 if a > b, -1 if a < b, 0 if equal or either side is unparseable.
+// For sorting arbitrary version strings (including non-semver tags), use CompareOrder.
 func Compare(a, b string) int {
 	pa, okA := parse(a)
 	pb, okB := parse(b)
 	if !okA || !okB {
 		return 0
 	}
+	return compareParsed(pa, pb)
+}
+
+// CompareOrder provides a strict weak ordering across all strings (suitable for
+// slices.SortFunc). Valid semver strings always sort greater than invalid ones,
+// and two invalid strings compare lexicographically by their normalized form.
+func CompareOrder(a, b string) int {
+	pa, okA := parse(a)
+	pb, okB := parse(b)
+	switch {
+	case okA && okB:
+		return compareParsed(pa, pb)
+	case okA:
+		return 1
+	case okB:
+		return -1
+	default:
+		return strings.Compare(Normalize(a), Normalize(b))
+	}
+}
+
+func compareParsed(pa, pb parsedVersion) int {
 	n := max(len(pa.core), len(pb.core))
 	for i := range n {
 		var va, vb int
