@@ -1,7 +1,6 @@
 package results
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"regexp"
@@ -54,35 +53,70 @@ type MallCallbackSummary struct {
 	VisitedCount, PurchasedCount                     int
 }
 
+func parseCallbackLine(line string) (CallbackPayload, bool) {
+	mi := strings.Index(line, CallbackMarker)
+	if mi < 0 {
+		return CallbackPayload{}, false
+	}
+	cb := line[mi+len(CallbackMarker):]
+	ji := strings.IndexByte(cb, '{')
+	if ji < 0 {
+		return CallbackPayload{}, false
+	}
+	dec := json.NewDecoder(strings.NewReader(cb[ji:]))
+	dec.UseNumber()
+	var parsed, extra any
+	if dec.Decode(&parsed) != nil || dec.Decode(&extra) != io.EOF {
+		return CallbackPayload{}, false
+	}
+	rec := jsval.Record(parsed)
+	if rec == nil {
+		return CallbackPayload{}, false
+	}
+	p := CallbackPayload{Callback: strings.TrimSpace(cb[:ji])}
+	p.What, _ = rec["what"].(string)
+	p.Taskchain, _ = rec["taskchain"].(string)
+	p.Class, _ = rec["class"].(string)
+	p.Details, _ = rec["details"].(map[string]any)
+	return p, true
+}
+
+func forEachLogLine(raw string, fn func(line string) bool) {
+	for rem := raw; len(rem) > 0; {
+		var line string
+		if nl := strings.IndexByte(rem, '\n'); nl >= 0 {
+			line, rem = rem[:nl], rem[nl+1:]
+		} else {
+			line, rem = rem, ""
+		}
+		if !fn(line) {
+			return
+		}
+	}
+}
+
+func forEachLogLineReverse(raw string, fn func(line string) bool) {
+	for rem := raw; len(rem) > 0; {
+		var line string
+		if nl := strings.LastIndexByte(rem, '\n'); nl >= 0 {
+			line, rem = rem[nl+1:], rem[:nl]
+		} else {
+			line, rem = rem, ""
+		}
+		if !fn(line) {
+			return
+		}
+	}
+}
+
 func ParseMaaCallbackPayloads(logOutput any) []CallbackPayload {
 	events := make([]CallbackPayload, 0)
-	for _, line := range strings.Split(jsval.StringOrNullish(logOutput), "\n") {
-		mi := strings.Index(line, CallbackMarker)
-		if mi < 0 {
-			continue
+	forEachLogLine(jsval.StringOrNullish(logOutput), func(line string) bool {
+		if p, ok := parseCallbackLine(line); ok {
+			events = append(events, p)
 		}
-		cb := line[mi+len(CallbackMarker):]
-		ji := strings.Index(cb, "{")
-		if ji < 0 {
-			continue
-		}
-		dec := json.NewDecoder(bytes.NewReader([]byte(cb[ji:])))
-		dec.UseNumber()
-		var parsed, extra any
-		if dec.Decode(&parsed) != nil || dec.Decode(&extra) != io.EOF {
-			continue
-		}
-		rec := jsval.Record(parsed)
-		if rec == nil {
-			continue
-		}
-		p := CallbackPayload{Callback: strings.TrimSpace(cb[:ji])}
-		p.What, _ = rec["what"].(string)
-		p.Taskchain, _ = rec["taskchain"].(string)
-		p.Class, _ = rec["class"].(string)
-		p.Details, _ = rec["details"].(map[string]any)
-		events = append(events, p)
-	}
+		return true
+	})
 	return events
 }
 
@@ -100,17 +134,23 @@ func lookupNumber(rec map[string]any, key string) (float64, bool) {
 func LatestSanityState(logOutput any) (SanityReading, bool) {
 	var latest SanityReading
 	found := false
-	for _, p := range ParseMaaCallbackPayloads(logOutput) {
-		if p.What != "SanityBeforeStage" {
-			continue
+	forEachLogLineReverse(jsval.StringOrNullish(logOutput), func(line string) bool {
+		if !strings.Contains(line, "SanityBeforeStage") {
+			return true
+		}
+		p, ok := parseCallbackLine(line)
+		if !ok || p.What != "SanityBeforeStage" {
+			return true
 		}
 		d := jsval.Record(p.Details)
 		cur, ok1 := lookupNumber(d, "current_sanity")
-		max, ok2 := lookupNumber(d, "max_sanity")
-		if ok1 && ok2 && max > 0 {
-			latest, found = SanityReading{Current: cur, Max: max, ReportAt: jsval.StringOrNullish(d["report_time"])}, true
+		maxVal, ok2 := lookupNumber(d, "max_sanity")
+		if ok1 && ok2 && maxVal > 0 {
+			latest, found = SanityReading{Current: cur, Max: maxVal, ReportAt: jsval.StringOrNullish(d["report_time"])}, true
+			return false
 		}
-	}
+		return true
+	})
 	return latest, found
 }
 
@@ -144,7 +184,17 @@ func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 		idx[key] = len(items)
 		items = append(items, FightDropItem{ItemID: itemID, Name: name, Count: count})
 	}
-	for _, p := range ParseMaaCallbackPayloads(logOutput) {
+	forEachLogLine(jsval.StringOrNullish(logOutput), func(line string) bool {
+		if !strings.Contains(line, CallbackMarker) {
+			return true
+		}
+		if !strings.Contains(line, "StageDrops") && !strings.Contains(line, "FightTimes") && !strings.Contains(line, "SanityBeforeStage") {
+			return true
+		}
+		p, ok := parseCallbackLine(line)
+		if !ok {
+			return true
+		}
 		d := jsval.Record(p.Details)
 		switch p.What {
 		case "StageDrops":
@@ -161,7 +211,7 @@ func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 		case "FightTimes":
 			cost, okCost := lookupNumber(d, "sanity_cost")
 			if !okCost || cost <= 0 {
-				continue
+				return true
 			}
 			fin, okFin := lookupNumber(d, "times_finished")
 			if !okFin {
@@ -181,7 +231,8 @@ func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 				after, haveAfter = cur, true
 			}
 		}
-	}
+		return true
+	})
 	if sanityCost > 0 {
 		summary.SanityUsed = sanityCost
 	} else if haveBefore && haveAfter && before > after {
@@ -204,9 +255,13 @@ func chainEvents(logOutput any, chain string) ([]CallbackPayload, map[string]int
 	var events []CallbackPayload
 	counts := map[string]int{}
 	var names []string
-	for _, p := range ParseMaaCallbackPayloads(logOutput) {
-		if p.Taskchain != chain {
-			continue
+	forEachLogLine(jsval.StringOrNullish(logOutput), func(line string) bool {
+		if !strings.Contains(line, CallbackMarker) || !strings.Contains(line, chain) {
+			return true
+		}
+		p, ok := parseCallbackLine(line)
+		if !ok || p.Taskchain != chain {
+			return true
 		}
 		events = append(events, p)
 		if p.Callback == "SubTaskStart" {
@@ -215,7 +270,8 @@ func chainEvents(logOutput any, chain string) ([]CallbackPayload, map[string]int
 				names = append(names, name)
 			}
 		}
-	}
+		return true
+	})
 	return events, counts, names
 }
 

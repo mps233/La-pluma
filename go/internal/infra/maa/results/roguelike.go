@@ -147,13 +147,19 @@ func upsertMilestone(milestones []string, id, status string) []string {
 }
 
 func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
-	events := ParseMaaCallbackPayloads(logOutput)
 	var progress RoguelikeProgress
 	observed := false
 
-	for _, p := range events {
-		if !isRoguelikeCallback(p) {
-			continue
+	forEachLogLine(jsval.StringOrNullish(logOutput), func(line string) bool {
+		if !strings.Contains(line, CallbackMarker) {
+			return true
+		}
+		if !strings.Contains(line, "Roguelike") && !strings.Contains(line, "Reclamation") && !strings.Contains(line, "BlackFlow") {
+			return true
+		}
+		p, ok := parseCallbackLine(line)
+		if !ok || !isRoguelikeCallback(p) {
+			return true
 		}
 		d := jsval.Record(p.Details)
 
@@ -164,7 +170,7 @@ func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 				Theme:     lookupString(d, "theme"),
 			}
 			observed = true
-			continue
+			return true
 		}
 
 		if !observed {
@@ -180,171 +186,175 @@ func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 		if theme := lookupString(d, "theme"); theme != "" {
 			progress.Theme = theme
 		}
-
-		switch p.What {
-		case "TaskChainCompleted":
-			if isRoguelikeChain(p.Taskchain) {
-				progress.Status = "completed"
-			}
-		case "TaskChainError":
-			if isRoguelikeChain(p.Taskchain) {
-				progress.Status = "failed"
-			}
-		case "TaskChainStopped":
-			if isRoguelikeChain(p.Taskchain) {
-				progress.Status = "stopped"
-			}
-		case "SubTaskStart":
-			if task := stripRoguelikeTaskPrefix(lookupString(d, "task", "subtask")); task != "" {
-				progress.CurrentTask = task
-			}
-		case "RoguelikeEvent", "RoguelikeEventSelected":
-			name := lookupString(d, "name", "event_name")
-			opt := lookupString(d, "option_text", "choose_option", "option")
-			if name != "" {
-				progress.LastEvent = name
-			}
-			if opt != "" {
-				progress.LastOption = opt
-			}
-			summary := name
-			if summary != "" && opt != "" {
-				summary = summary + " · " + opt
-			} else if summary == "" {
-				summary = opt
-			}
-			progress.RecentEvents = appendRecentEvent(progress.RecentEvents, summary)
-		case "RoguelikeInvestment":
-			if count, ok := lookupInt(d, "count", "deposit", "investments_count"); ok {
-				progress.InvestmentCount = count
-			}
-			if total, ok := lookupInt(d, "total", "balance"); ok {
-				progress.InvestmentTotal = total
-			}
-			if full, ok := lookupBool(d, "reached_limit", "full"); ok {
-				progress.InvestmentFull = full
-			}
-		case "RoguelikeSettlement":
-			s := &RoguelikeSettlement{}
-			if gp, ok := lookupBool(d, "game_pass"); ok {
-				s.GamePass = &gp
-			}
-			if v, ok := lookupInt(d, "floor"); ok {
-				s.Floor = v
-				if v > 0 {
-					progress.Floor = v
-				}
-			}
-			if v, ok := lookupInt(d, "step"); ok {
-				s.Step = v
-				if v > 0 {
-					progress.Step = v
-				}
-			}
-			if v, ok := lookupInt(d, "combat"); ok {
-				s.Combat = v
-			}
-			if v, ok := lookupInt(d, "recruit"); ok {
-				s.Recruit = v
-			}
-			if v, ok := lookupInt(d, "collection"); ok {
-				s.Collection = v
-			}
-			if v, ok := lookupInt(d, "boss"); ok {
-				s.Boss = v
-			}
-			if v, ok := lookupInt(d, "emergency"); ok {
-				s.Emergency = v
-			}
-			if v, ok := lookupInt(d, "difficulty"); ok {
-				s.Difficulty = &v
-			}
-			if v, ok := lookupInt(d, "score"); ok {
-				s.Score = v
-			}
-			if v, ok := lookupInt(d, "exp"); ok {
-				s.Exp = v
-			}
-			if v, ok := lookupInt(d, "skill"); ok {
-				s.Skill = v
-			}
-			progress.Settlement = s
-			progress.RunsCompleted++
-		case "BlackFlowMapSummary":
-			if progress.Theme == "" {
-				progress.Theme = "BlackFlow"
-			}
-			if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
-				progress.Floor = floor
-			}
-			if node := lookupString(d, "current_node", "updated_node"); node != "" {
-				progress.CurrentNode = node
-			}
-		case "BlackFlowRoutingDecision":
-			if progress.Theme == "" {
-				progress.Theme = "BlackFlow"
-			}
-			if profile := lookupString(d, "profile"); profile != "" {
-				progress.Strategy = profile
-			}
-			if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
-				progress.Floor = floor
-			}
-			if node := lookupString(d, "node_name", "target", "landing"); node != "" {
-				progress.CurrentNode = node
-			}
-			if nt := lookupString(d, "node_type"); nt != "" {
-				progress.NodeType = nt
-			}
-			if ap, ok := lookupInt(d, "action_points_after", "action_points_before"); ok {
-				progress.ActionPoints = &ap
-			}
-		case "BlackFlowNodeResolution":
-			if progress.Theme == "" {
-				progress.Theme = "BlackFlow"
-			}
-			if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
-				progress.Floor = floor
-			}
-			if node := lookupString(d, "node", "node_name"); node != "" {
-				progress.CurrentNode = node
-			}
-			if nt := lookupString(d, "node_type"); nt != "" {
-				progress.NodeType = nt
-			}
-			if ev := lookupString(d, "event_name"); ev != "" {
-				progress.LastEvent = ev
-				progress.RecentEvents = appendRecentEvent(progress.RecentEvents, ev)
-			}
-			if lookupString(d, "progress") == "completed" {
-				progress.CompletedNodes++
-			}
-		case "BlackFlowMilestone":
-			if progress.Theme == "" {
-				progress.Theme = "BlackFlow"
-			}
-			if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
-				progress.Floor = floor
-			}
-			progress.Milestones = upsertMilestone(progress.Milestones, lookupString(d, "milestone_id"), lookupString(d, "status", "progress"))
-		case "BlackFlowStrategyResult":
-			if progress.Theme == "" {
-				progress.Theme = "BlackFlow"
-			}
-			if profile := lookupString(d, "profile"); profile != "" {
-				progress.Strategy = profile
-			}
-			if outcome := lookupString(d, "outcome"); outcome != "" {
-				progress.StrategyOutcome = outcome
-			}
-			if reason := lookupString(d, "termination_reason"); reason != "" {
-				progress.TerminationReason = reason
-			}
-		}
-	}
+		applyRoguelikeEvent(&progress, p, d)
+		return true
+	})
 
 	if !observed {
 		return RoguelikeProgress{}, false
 	}
 	return progress, true
+}
+
+func applyRoguelikeEvent(progress *RoguelikeProgress, p CallbackPayload, d map[string]any) {
+	switch p.What {
+	case "TaskChainCompleted":
+		if isRoguelikeChain(p.Taskchain) {
+			progress.Status = "completed"
+		}
+	case "TaskChainError":
+		if isRoguelikeChain(p.Taskchain) {
+			progress.Status = "failed"
+		}
+	case "TaskChainStopped":
+		if isRoguelikeChain(p.Taskchain) {
+			progress.Status = "stopped"
+		}
+	case "SubTaskStart":
+		if task := stripRoguelikeTaskPrefix(lookupString(d, "task", "subtask")); task != "" {
+			progress.CurrentTask = task
+		}
+	case "RoguelikeEvent", "RoguelikeEventSelected":
+		name := lookupString(d, "name", "event_name")
+		opt := lookupString(d, "option_text", "choose_option", "option")
+		if name != "" {
+			progress.LastEvent = name
+		}
+		if opt != "" {
+			progress.LastOption = opt
+		}
+		summary := name
+		if summary != "" && opt != "" {
+			summary = summary + " · " + opt
+		} else if summary == "" {
+			summary = opt
+		}
+		progress.RecentEvents = appendRecentEvent(progress.RecentEvents, summary)
+	case "RoguelikeInvestment":
+		if count, ok := lookupInt(d, "count", "deposit", "investments_count"); ok {
+			progress.InvestmentCount = count
+		}
+		if total, ok := lookupInt(d, "total", "balance"); ok {
+			progress.InvestmentTotal = total
+		}
+		if full, ok := lookupBool(d, "reached_limit", "full"); ok {
+			progress.InvestmentFull = full
+		}
+	case "RoguelikeSettlement":
+		s := &RoguelikeSettlement{}
+		if gp, ok := lookupBool(d, "game_pass"); ok {
+			s.GamePass = &gp
+		}
+		if v, ok := lookupInt(d, "floor"); ok {
+			s.Floor = v
+			if v > 0 {
+				progress.Floor = v
+			}
+		}
+		if v, ok := lookupInt(d, "step"); ok {
+			s.Step = v
+			if v > 0 {
+				progress.Step = v
+			}
+		}
+		if v, ok := lookupInt(d, "combat"); ok {
+			s.Combat = v
+		}
+		if v, ok := lookupInt(d, "recruit"); ok {
+			s.Recruit = v
+		}
+		if v, ok := lookupInt(d, "collection"); ok {
+			s.Collection = v
+		}
+		if v, ok := lookupInt(d, "boss"); ok {
+			s.Boss = v
+		}
+		if v, ok := lookupInt(d, "emergency"); ok {
+			s.Emergency = v
+		}
+		if v, ok := lookupInt(d, "difficulty"); ok {
+			s.Difficulty = &v
+		}
+		if v, ok := lookupInt(d, "score"); ok {
+			s.Score = v
+		}
+		if v, ok := lookupInt(d, "exp"); ok {
+			s.Exp = v
+		}
+		if v, ok := lookupInt(d, "skill"); ok {
+			s.Skill = v
+		}
+		progress.Settlement = s
+		progress.RunsCompleted++
+	case "BlackFlowMapSummary":
+		if progress.Theme == "" {
+			progress.Theme = "BlackFlow"
+		}
+		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
+			progress.Floor = floor
+		}
+		if node := lookupString(d, "current_node", "updated_node"); node != "" {
+			progress.CurrentNode = node
+		}
+	case "BlackFlowRoutingDecision":
+		if progress.Theme == "" {
+			progress.Theme = "BlackFlow"
+		}
+		if profile := lookupString(d, "profile"); profile != "" {
+			progress.Strategy = profile
+		}
+		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
+			progress.Floor = floor
+		}
+		if node := lookupString(d, "node_name", "target", "landing"); node != "" {
+			progress.CurrentNode = node
+		}
+		if nt := lookupString(d, "node_type"); nt != "" {
+			progress.NodeType = nt
+		}
+		if ap, ok := lookupInt(d, "action_points_after", "action_points_before"); ok {
+			progress.ActionPoints = &ap
+		}
+	case "BlackFlowNodeResolution":
+		if progress.Theme == "" {
+			progress.Theme = "BlackFlow"
+		}
+		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
+			progress.Floor = floor
+		}
+		if node := lookupString(d, "node", "node_name"); node != "" {
+			progress.CurrentNode = node
+		}
+		if nt := lookupString(d, "node_type"); nt != "" {
+			progress.NodeType = nt
+		}
+		if ev := lookupString(d, "event_name"); ev != "" {
+			progress.LastEvent = ev
+			progress.RecentEvents = appendRecentEvent(progress.RecentEvents, ev)
+		}
+		if lookupString(d, "progress") == "completed" {
+			progress.CompletedNodes++
+		}
+	case "BlackFlowMilestone":
+		if progress.Theme == "" {
+			progress.Theme = "BlackFlow"
+		}
+		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
+			progress.Floor = floor
+		}
+		progress.Milestones = upsertMilestone(progress.Milestones, lookupString(d, "milestone_id"), lookupString(d, "status", "progress"))
+	case "BlackFlowStrategyResult":
+		if progress.Theme == "" {
+			progress.Theme = "BlackFlow"
+		}
+		if profile := lookupString(d, "profile"); profile != "" {
+			progress.Strategy = profile
+		}
+		if outcome := lookupString(d, "outcome"); outcome != "" {
+			progress.StrategyOutcome = outcome
+		}
+		if reason := lookupString(d, "termination_reason"); reason != "" {
+			progress.TerminationReason = reason
+		}
+	}
 }

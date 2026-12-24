@@ -1,7 +1,6 @@
 package drops
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -147,10 +146,14 @@ func loadLocation(tz string) (*time.Location, error) {
 	if tz = strings.TrimSpace(tz); tz == "" {
 		tz = defaultTimeZone
 	}
+	if cached, ok := locationCache.Load(tz); ok {
+		return cached.(*time.Location), nil
+	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
 		return nil, fmt.Errorf("invalid time zone %q: %w", tz, err)
 	}
+	locationCache.Store(tz, loc)
 	return loc, nil
 }
 
@@ -366,53 +369,50 @@ func (s *Service) GetDropStatistics(days int) (DropStatistics, error) {
 	return stats, nil
 }
 
+var (
+	materialsCache jsonstore.FileCache[map[string]MaterialInfo]
+	locationCache  sync.Map
+)
+
 func LoadMaterials(resourceDir string) (map[string]MaterialInfo, error) {
-	idxVal, err := jsonstore.Read(filepath.Join(resourceDir, "item_index.json"), map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	tblVal, _ := jsonstore.Read(filepath.Join(resourceDir, "gamedata", "excel", "item_table.json"), map[string]any{})
-	tableItems := jsval.Record(jsval.Record(tblVal)["items"])
-	res := map[string]MaterialInfo{}
-	for id, raw := range jsval.Record(idxVal) {
-		item, ti := jsval.Record(raw), jsval.Record(tableItems[id])
-		name, _ := item["name"].(string)
-		if name == "" {
-			name, _ = ti["name"].(string)
+	indexPath := filepath.Join(resourceDir, "item_index.json")
+	tablePath := filepath.Join(resourceDir, "gamedata", "excel", "item_table.json")
+	return materialsCache.Get(resourceDir, []string{indexPath, tablePath}, func() (map[string]MaterialInfo, error) {
+		idxVal, err := jsonstore.Read(indexPath, map[string]any{})
+		if err != nil {
+			return nil, err
 		}
-		if name == "" {
-			name = "物品_" + id
+		tblVal, _ := jsonstore.Read(tablePath, map[string]any{})
+		tableItems := jsval.Record(jsval.Record(tblVal)["items"])
+		res := map[string]MaterialInfo{}
+		for id, raw := range jsval.Record(idxVal) {
+			item, ti := jsval.Record(raw), jsval.Record(tableItems[id])
+			name, _ := item["name"].(string)
+			if name == "" {
+				name, _ = ti["name"].(string)
+			}
+			if name == "" {
+				name = "物品_" + id
+			}
+			iconID := ti["iconId"]
+			if iconID == nil {
+				iconID = id
+			}
+			rarity := item["rarity"]
+			if rarity == nil {
+				rarity = ti["rarity"]
+			}
+			if rarity == nil {
+				rarity = float64(0)
+			}
+			res[name] = MaterialInfo{Name: name, IconID: iconID, Rarity: rarity}
 		}
-		iconID := ti["iconId"]
-		if iconID == nil {
-			iconID = id
-		}
-		rarity := item["rarity"]
-		if rarity == nil {
-			rarity = ti["rarity"]
-		}
-		if rarity == nil {
-			rarity = float64(0)
-		}
-		res[name] = MaterialInfo{Name: name, IconID: iconID, Rarity: rarity}
-	}
-	return res, nil
+		return res, nil
+	})
 }
 
 func readRecordFile(path string) (*DropRecordFile, error) {
-	raw, err := jsonstore.Read(path, nil)
-	if err != nil || raw == nil {
-		return nil, err
-	}
-	data, err := json.Marshal(raw)
-	if err != nil {
-		return nil, err
-	}
-	var rec DropRecordFile
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+	return jsonstore.ReadTyped[*DropRecordFile](path, nil)
 }
 
 func normalizeRecord(rec *DropRecordFile) {

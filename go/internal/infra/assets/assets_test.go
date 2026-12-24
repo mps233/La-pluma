@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mps233/la-pluma/go/internal/config"
 )
 
 func TestNormalizeKeys(t *testing.T) {
@@ -124,5 +126,42 @@ func TestSafeJoinRejectsTraversal(t *testing.T) {
 	}
 	if _, ok := safeJoin(itemsDir, "30012.png"); !ok {
 		t.Fatal("safeJoin rejected a valid in-namespace path")
+	}
+}
+
+type countingWebPEncoder struct {
+	calls int
+	out   []byte
+}
+
+func (e *countingWebPEncoder) Encode(string) ([]byte, error) {
+	e.calls++
+	return e.out, nil
+}
+
+func TestWebPDiskCachePersistsAcrossRestarts(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "icon.png")
+	if err := os.WriteFile(src, make([]byte, 200), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := filepath.Join(dir, "webp-cache")
+	enc := &countingWebPEncoder{out: []byte("RIFF\x00\x00\x00\x00WEBPfake")}
+
+	s1 := NewService(config.Paths{}, Config{WebPEncoder: enc, WebPCacheDir: cacheDir})
+	d1, err := s1.WebPVariant(src, info, true)
+	if err != nil || string(d1) != string(enc.out) || enc.calls != 1 {
+		t.Fatalf("first encode: len=%d err=%v calls=%d", len(d1), err, enc.calls)
+	}
+
+	// Simulate fresh process restart with empty in-memory LRU but same disk cache.
+	s2 := NewService(config.Paths{}, Config{WebPEncoder: enc, WebPCacheDir: cacheDir})
+	d2, err := s2.WebPVariant(src, info, true)
+	if err != nil || string(d2) != string(enc.out) || enc.calls != 1 {
+		t.Fatalf("disk cache hit expected calls=1, got len=%d err=%v calls=%d", len(d2), err, enc.calls)
 	}
 }

@@ -48,6 +48,7 @@ type Config struct {
 	WebPMaxEntries    int
 	WebPMaxBytes      int64
 	WebPConcurrency   int
+	WebPCacheDir      string
 	ActivityCacheDir  string
 	StagesPath        string
 	HTTPClient        *http.Client
@@ -56,12 +57,14 @@ type Config struct {
 }
 
 type Service struct {
-	logger           *slog.Logger
-	resourceDir      string
-	resourceDirFunc  func() (string, error)
-	loadItemAssetMap ItemAssetMapLoader
-	cache            *webPCache
-	activityBanners  *activityBannerStore
+	logger             *slog.Logger
+	resourceDir        string
+	resourceDirFunc    func() (string, error)
+	loadItemAssetMap   ItemAssetMapLoader
+	useDefaultAssetMap bool
+	itemAssetCache     jsonstore.FileCache[map[string]string]
+	cache              *webPCache
+	activityBanners    *activityBannerStore
 }
 
 func NewService(paths config.Paths, cfg Config) *Service {
@@ -74,12 +77,24 @@ func NewService(paths config.Paths, cfg Config) *Service {
 		resourceDir = filepath.Join(paths.MaaDataDir, "resource")
 	}
 	loader := cfg.LoadItemAssetMap
-	if loader == nil {
+	useDefault := loader == nil
+	if useDefault {
 		loader = LoadItemAssetMap
+	}
+	webpCacheDir := strings.TrimSpace(cfg.WebPCacheDir)
+	if webpCacheDir == "" {
+		base := strings.TrimSpace(paths.CacheDir)
+		if base == "" {
+			base = strings.TrimSpace(paths.MaaCacheDir)
+		}
+		if base != "" {
+			webpCacheDir = filepath.Join(base, "webp")
+		}
 	}
 	return &Service{
 		logger: logger, resourceDir: resourceDir, resourceDirFunc: cfg.ResourceDirFunc,
-		loadItemAssetMap: loader, cache: newWebPCache(cfg.WebPEncoder, cfg.WebPMaxEntries, cfg.WebPMaxBytes, cfg.WebPConcurrency),
+		loadItemAssetMap: loader, useDefaultAssetMap: useDefault,
+		cache:           newWebPCache(cfg.WebPEncoder, cfg.WebPMaxEntries, cfg.WebPMaxBytes, cfg.WebPConcurrency, webpCacheDir),
 		activityBanners: newActivityBannerStore(paths, cfg, logger),
 	}
 }
@@ -96,7 +111,18 @@ func (s *Service) ItemFile(key string) (string, bool, error) {
 	if file, ok := safeJoin(itemsDir, key+".png"); ok && isFile(file) {
 		return file, true, nil
 	}
-	assetMap, err := s.loadItemAssetMap(root)
+	var assetMap map[string]string
+	if s.useDefaultAssetMap {
+		watch := []string{
+			filepath.Join(root, "item_index.json"),
+			filepath.Join(root, "gamedata", "excel", "item_table.json"),
+		}
+		assetMap, err = s.itemAssetCache.Get(root, watch, func() (map[string]string, error) {
+			return s.loadItemAssetMap(root)
+		})
+	} else {
+		assetMap, err = s.loadItemAssetMap(root)
+	}
 	if err != nil {
 		s.logger.Warn("解析 MaaResource 物品图标失败", "key", key, "error", err)
 		return "", false, nil
@@ -257,6 +283,7 @@ type webPCacheEntry struct {
 
 type webPCache struct {
 	encoder    WebPEncoder
+	diskDir    string
 	maxEntries int
 	maxBytes   int64
 	mu         sync.Mutex
@@ -267,7 +294,7 @@ type webPCache struct {
 	sem        chan struct{}
 }
 
-func newWebPCache(encoder WebPEncoder, maxEntries int, maxBytes int64, concurrency int) *webPCache {
+func newWebPCache(encoder WebPEncoder, maxEntries int, maxBytes int64, concurrency int, diskDir string) *webPCache {
 	if encoder == nil {
 		return nil
 	}
@@ -283,10 +310,37 @@ func newWebPCache(encoder WebPEncoder, maxEntries int, maxBytes int64, concurren
 		concurrency = maxWebPConcurrency
 	}
 	return &webPCache{
-		encoder: encoder, maxEntries: maxEntries, maxBytes: maxBytes,
+		encoder: encoder, diskDir: strings.TrimSpace(diskDir), maxEntries: maxEntries, maxBytes: maxBytes,
 		entries: map[string]*list.Element{}, order: list.New(), pending: map[string]chan struct{}{},
 		sem: make(chan struct{}, concurrency),
 	}
+}
+
+func (c *webPCache) diskPath(key string) string {
+	if c.diskDir == "" {
+		return ""
+	}
+	return filepath.Join(c.diskDir, key+".webp")
+}
+
+func (c *webPCache) readDisk(key string) []byte {
+	path := c.diskPath(key)
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 || int64(len(data)) > c.maxBytes {
+		return nil
+	}
+	return data
+}
+
+func (c *webPCache) writeDisk(key string, data []byte) {
+	path := c.diskPath(key)
+	if path == "" || len(data) == 0 {
+		return
+	}
+	_ = jsonstore.WriteRaw(path, data)
 }
 
 func (c *webPCache) variant(sourcePath string, info os.FileInfo) ([]byte, error) {
@@ -310,9 +364,18 @@ func (c *webPCache) variant(sourcePath string, info os.FileInfo) ([]byte, error)
 	c.pending[key] = done
 	c.mu.Unlock()
 
-	c.sem <- struct{}{}
-	data, err := c.encoder.Encode(sourcePath)
-	<-c.sem
+	var data []byte
+	var err error
+	if cached := c.readDisk(key); cached != nil {
+		data = cached
+	} else {
+		c.sem <- struct{}{}
+		data, err = c.encoder.Encode(sourcePath)
+		<-c.sem
+		if err == nil && len(data) > 0 && int64(len(data)) <= c.maxBytes {
+			c.writeDisk(key, data)
+		}
+	}
 
 	c.mu.Lock()
 	delete(c.pending, key)

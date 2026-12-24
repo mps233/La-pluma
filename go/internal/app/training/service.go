@@ -96,6 +96,11 @@ type Service struct {
 	mu            sync.Mutex
 	nameMu        sync.RWMutex
 	materialNames map[string]string
+	opMatCache    jsonstore.FileCache[map[string]*operatorMaterialData]
+	allOpsCache   jsonstore.FileCache[[]baseOperator]
+	matDBCache    jsonstore.FileCache[*materialDatabase]
+	operBoxCache  jsonstore.FileCache[operBoxData]
+	depotCache    jsonstore.FileCache[depotData]
 }
 
 func NewWithOptions(options Options) *Service {
@@ -154,7 +159,7 @@ func (s *Service) saveTrainingQueue(queue *queueFile) error {
 	return nil
 }
 
-func (s *Service) GetOperatorList(filters OperatorFilters) ([]TrainingOperator, error) {
+func (s *Service) collectOperators(filters OperatorFilters) ([]TrainingOperator, error) {
 	materialsData, operBox := s.loadOperatorMaterials(), s.loadOperBox()
 	owned := operBox.ownedOperators()
 	ownedMap := make(map[string]operBoxOperator, len(owned))
@@ -178,24 +183,27 @@ func (s *Service) GetOperatorList(filters OperatorFilters) ([]TrainingOperator, 
 			})
 		}
 	}
-	known := make(map[string]bool, len(baseOperators))
-	for _, op := range baseOperators {
-		known[op.ID] = true
-	}
-	for _, cat := range operBox.AllOpers {
-		if cat.ID == "" || known[cat.ID] {
-			continue
+	var extraOperators []baseOperator
+	if len(operBox.AllOpers) > 0 {
+		known := make(map[string]bool, len(baseOperators))
+		for _, op := range baseOperators {
+			known[op.ID] = true
 		}
-		prof := "未知"
-		if d := materialsData[cat.ID]; d != nil && derefStr(d.Profession) != "" {
-			prof = *d.Profession
+		for _, cat := range operBox.AllOpers {
+			if cat.ID == "" || known[cat.ID] {
+				continue
+			}
+			prof := "未知"
+			if d := materialsData[cat.ID]; d != nil && derefStr(d.Profession) != "" {
+				prof = *d.Profession
+			}
+			extraOperators = append(extraOperators, baseOperator{ID: cat.ID, Name: firstNonEmpty(cat.Name, cat.ID), Rarity: derefFloat(cat.Rarity), Profession: prof})
+			known[cat.ID] = true
 		}
-		baseOperators = append(baseOperators, baseOperator{ID: cat.ID, Name: firstNonEmpty(cat.Name, cat.ID), Rarity: derefFloat(cat.Rarity), Profession: prof})
-		known[cat.ID] = true
 	}
 
-	filtered := make([]TrainingOperator, 0, len(baseOperators))
-	for _, base := range baseOperators {
+	filtered := make([]TrainingOperator, 0, len(baseOperators)+len(extraOperators))
+	appendBase := func(base baseOperator) {
 		ownedOp, isOwnedRow := ownedMap[base.ID]
 		data := materialsData[base.ID]
 		ownedFlag := isOwnedRow || catalogOwnIDs[base.ID]
@@ -254,9 +262,23 @@ func (s *Service) GetOperatorList(filters OperatorFilters) ([]TrainingOperator, 
 			(filters.NeedsElite2 && op.Owned && op.CurrentElite >= 2) ||
 			(filters.Status == "trainable" && !op.CanTrain) ||
 			(filters.Status == "owned" && !op.Owned) {
-			continue
+			return
 		}
 		filtered = append(filtered, op)
+	}
+	for _, base := range baseOperators {
+		appendBase(base)
+	}
+	for _, base := range extraOperators {
+		appendBase(base)
+	}
+	return filtered, nil
+}
+
+func (s *Service) GetOperatorList(filters OperatorFilters) ([]TrainingOperator, error) {
+	filtered, err := s.collectOperators(filters)
+	if err != nil {
+		return nil, err
 	}
 	collator := collate.New(language.Chinese)
 	sort.SliceStable(filtered, func(i, j int) bool {
@@ -279,7 +301,7 @@ func (s *Service) GetOperatorList(filters OperatorFilters) ([]TrainingOperator, 
 }
 
 func (s *Service) GetOperatorCounts(rarity *int) (OperatorCounts, error) {
-	operators, err := s.GetOperatorList(OperatorFilters{Status: "all", Rarity: rarity})
+	operators, err := s.collectOperators(OperatorFilters{Status: "all", Rarity: rarity})
 	if err != nil {
 		return OperatorCounts{}, err
 	}
@@ -1125,26 +1147,33 @@ type materialDatabase struct {
 }
 
 func (s *Service) loadOperatorMaterials() map[string]*operatorMaterialData {
-	val, err := jsonstore.Read(filepath.Join(s.paths.DataDir, "operator-materials.json"), map[string]any{})
+	path := filepath.Join(s.paths.DataDir, "operator-materials.json")
+	data, err := s.opMatCache.Get(path, []string{path}, func() (map[string]*operatorMaterialData, error) {
+		val, err := jsonstore.Read(path, map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		opsRaw := jsval.Record(jsval.Record(val)["operators"])
+		out := make(map[string]*operatorMaterialData, len(opsRaw))
+		for id, raw := range opsRaw {
+			e := jsval.Record(raw)
+			if e == nil {
+				continue
+			}
+			d := &operatorMaterialData{ID: id, Name: jsval.Text(e["name"]), Elite1: parseElite(e["elite1"]), Elite2: parseElite(e["elite2"])}
+			d.Rarity, _ = jsval.FiniteNumber(e["rarity"])
+			if p, ok := e["profession"].(string); ok {
+				d.Profession = &p
+			}
+			out[id] = d
+		}
+		return out, nil
+	})
 	if err != nil {
 		s.logger.Error("加载干员材料数据失败", "error", err)
 		return map[string]*operatorMaterialData{}
 	}
-	opsRaw := jsval.Record(jsval.Record(val)["operators"])
-	out := make(map[string]*operatorMaterialData, len(opsRaw))
-	for id, raw := range opsRaw {
-		e := jsval.Record(raw)
-		if e == nil {
-			continue
-		}
-		d := &operatorMaterialData{ID: id, Name: jsval.Text(e["name"]), Elite1: parseElite(e["elite1"]), Elite2: parseElite(e["elite2"])}
-		d.Rarity, _ = jsval.FiniteNumber(e["rarity"])
-		if p, ok := e["profession"].(string); ok {
-			d.Profession = &p
-		}
-		out[id] = d
-	}
-	return out
+	return data
 }
 
 func parseElite(val any) *EliteMaterials {
@@ -1177,28 +1206,34 @@ func parseMatReqs(val any) *[]MaterialRequirement {
 
 func (s *Service) loadOperBox() operBoxData {
 	empty := operBoxData{Operators: []operBoxOperator{}, AllOpers: []operBoxCatalogOperator{}}
-	val, err := jsonstore.Read(s.paths.OperBoxPath(), map[string]any{"operators": []any{}})
-	if err != nil {
-		s.logger.Error("加载 OperBox 数据失败", "error", err)
-		return empty
-	}
-	doc, err := snapshot.DecodeOperBox(val)
-	if err != nil {
-		s.logger.Error("加载 OperBox 数据失败", "error", err)
-		return empty
-	}
-	res := operBoxData{AllOpers: []operBoxCatalogOperator{}}
-	if doc.Data != nil {
-		res.HasData, res.Data = true, parseOperBoxOps(doc.Data)
-	}
-	if doc.Operators != nil {
-		res.HasOperators, res.Operators = true, parseOperBoxOps(doc.Operators)
-	}
-	for _, e := range doc.AllOpers {
-		if e.ID != "" {
-			r := e.Rarity
-			res.AllOpers = append(res.AllOpers, operBoxCatalogOperator{ID: e.ID, Name: e.Name, Rarity: &r, Own: e.Own})
+	path := s.paths.OperBoxPath()
+	res, err := s.operBoxCache.Get(path, []string{path}, func() (operBoxData, error) {
+		val, err := jsonstore.Read(path, map[string]any{"operators": []any{}})
+		if err != nil {
+			return operBoxData{}, err
 		}
+		doc, err := snapshot.DecodeOperBox(val)
+		if err != nil {
+			return operBoxData{}, err
+		}
+		out := operBoxData{AllOpers: []operBoxCatalogOperator{}}
+		if doc.Data != nil {
+			out.HasData, out.Data = true, parseOperBoxOps(doc.Data)
+		}
+		if doc.Operators != nil {
+			out.HasOperators, out.Operators = true, parseOperBoxOps(doc.Operators)
+		}
+		for _, e := range doc.AllOpers {
+			if e.ID != "" {
+				r := e.Rarity
+				out.AllOpers = append(out.AllOpers, operBoxCatalogOperator{ID: e.ID, Name: e.Name, Rarity: &r, Own: e.Own})
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		s.logger.Error("加载 OperBox 数据失败", "error", err)
+		return empty
 	}
 	return res
 }
@@ -1224,106 +1259,124 @@ func parseOperBoxOps(arr []any) []operBoxOperator {
 }
 
 func (s *Service) loadDepot() depotData {
-	res := depotData{Items: map[string]float64{}}
-	val, err := jsonstore.Read(s.paths.DepotPath(), map[string]any{"items": []any{}, "timestamp": nil})
-	if err != nil {
-		s.logger.Error("加载仓库数据失败", "error", err)
-		return res
-	}
-	doc, err := snapshot.DecodeDepot(val)
-	if err != nil {
-		s.logger.Error("加载仓库数据失败", "error", err)
-		return res
-	}
-	for _, item := range doc.Items {
-		if item.ID != "" {
-			res.Items[item.ID] = jsval.FiniteNumberOrZero(item.Count)
+	empty := depotData{Items: map[string]float64{}}
+	path := s.paths.DepotPath()
+	res, err := s.depotCache.Get(path, []string{path}, func() (depotData, error) {
+		val, err := jsonstore.Read(path, map[string]any{"items": []any{}, "timestamp": nil})
+		if err != nil {
+			return depotData{}, err
 		}
-	}
-	if doc.Timestamp != "" {
-		res.Timestamp = &doc.Timestamp
+		doc, err := snapshot.DecodeDepot(val)
+		if err != nil {
+			return depotData{}, err
+		}
+		out := depotData{Items: make(map[string]float64, len(doc.Items))}
+		for _, item := range doc.Items {
+			if item.ID != "" {
+				out.Items[item.ID] = jsval.FiniteNumberOrZero(item.Count)
+			}
+		}
+		if doc.Timestamp != "" {
+			out.Timestamp = &doc.Timestamp
+		}
+		return out, nil
+	})
+	if err != nil {
+		s.logger.Error("加载仓库数据失败", "error", err)
+		return empty
 	}
 	return res
 }
 
 func (s *Service) loadAllOperators() ([]baseOperator, error) {
-	val, err := jsonstore.Read(filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json"), map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	chars := jsval.Record(jsval.Record(val)["chars"])
-	if chars == nil {
-		return nil, errBattleDataMissing
-	}
-	ops := make([]baseOperator, 0, len(chars))
-	for id, raw := range chars {
-		if !strings.HasPrefix(id, "char_") || battleDataCharPattern.MatchString(id) {
-			continue
+	path := filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json")
+	return s.allOpsCache.Get(path, []string{path}, func() ([]baseOperator, error) {
+		val, err := jsonstore.Read(path, map[string]any{})
+		if err != nil {
+			return nil, err
 		}
-		e := jsval.Record(raw)
-		op := baseOperator{ID: id, Name: firstNonEmpty(jsval.Text(e["name"]), id), Rarity: numberOr(e["rarity"], 0), Profession: "未知"}
-		if p, ok := e["profession"].(string); ok {
-			op.Profession = p
+		chars := jsval.Record(jsval.Record(val)["chars"])
+		if chars == nil {
+			return nil, errBattleDataMissing
 		}
-		if pos, ok := e["position"].(string); ok {
-			op.Position = &pos
+		ops := make([]baseOperator, 0, len(chars))
+		for id, raw := range chars {
+			if !strings.HasPrefix(id, "char_") || battleDataCharPattern.MatchString(id) {
+				continue
+			}
+			e := jsval.Record(raw)
+			op := baseOperator{ID: id, Name: firstNonEmpty(jsval.Text(e["name"]), id), Rarity: numberOr(e["rarity"], 0), Profession: "未知"}
+			if p, ok := e["profession"].(string); ok {
+				op.Profession = p
+			}
+			if pos, ok := e["position"].(string); ok {
+				op.Position = &pos
+			}
+			ops = append(ops, op)
 		}
-		ops = append(ops, op)
-	}
-	collator := collate.New(language.Chinese)
-	sort.SliceStable(ops, func(i, j int) bool {
-		if ops[i].Rarity != ops[j].Rarity {
-			return ops[i].Rarity > ops[j].Rarity
-		}
-		return collator.CompareString(ops[i].Name, ops[j].Name) < 0
+		collator := collate.New(language.Chinese)
+		sort.SliceStable(ops, func(i, j int) bool {
+			if ops[i].Rarity != ops[j].Rarity {
+				return ops[i].Rarity > ops[j].Rarity
+			}
+			return collator.CompareString(ops[i].Name, ops[j].Name) < 0
+		})
+		return ops, nil
 	})
-	return ops, nil
 }
 
 func (s *Service) loadMaterialsDatabase() *materialDatabase {
 	dir := filepath.Join(s.paths.MaaDataDir, "resource")
-	idxVal, err1 := jsonstore.Read(filepath.Join(dir, "item_index.json"), map[string]any{})
-	tblVal, err2 := jsonstore.Read(filepath.Join(dir, "gamedata", "excel", "item_table.json"), map[string]any{})
-	if err1 != nil || err2 != nil {
-		s.logger.Error("加载 MaaResource 材料数据库失败", "error", firstErr(err1, err2))
-		return &materialDatabase{Materials: map[string]*materialInfo{}, Recipes: map[string]*materialRecipe{}}
-	}
-	itemIndex := jsval.Record(idxVal)
-	tableItems := jsval.Record(jsval.Record(tblVal)["items"])
-	db := &materialDatabase{Materials: make(map[string]*materialInfo, len(itemIndex)), Recipes: map[string]*materialRecipe{}}
-	names := make(map[string]string, len(itemIndex))
-	for id, raw := range itemIndex {
-		item, tItem := jsval.Record(raw), jsval.Record(tableItems[id])
-		info := &materialInfo{ID: id, Name: firstNonEmpty(jsval.Text(item["name"]), jsval.Text(tItem["name"]), "物品_"+id), IconID: firstNonEmpty(jsval.Text(tItem["iconId"]), id)}
-		if bs, ok := item["bestStage"].(string); ok {
-			info.BestStage = &bs
+	idxPath := filepath.Join(dir, "item_index.json")
+	tblPath := filepath.Join(dir, "gamedata", "excel", "item_table.json")
+	db, err := s.matDBCache.Get(dir, []string{idxPath, tblPath}, func() (*materialDatabase, error) {
+		idxVal, err1 := jsonstore.Read(idxPath, map[string]any{})
+		tblVal, err2 := jsonstore.Read(tblPath, map[string]any{})
+		if err1 != nil || err2 != nil {
+			return nil, firstErr(err1, err2)
 		}
-		if arr := jsval.Array(item["bestStages"]); arr != nil {
-			info.BestStages = make([]materialStageCandidate, 0, len(arr))
-			for _, cr := range arr {
-				if c := jsval.Record(cr); c != nil {
-					var st *string
-					if s, ok := c["stage"].(string); ok {
-						st = &s
+		itemIndex := jsval.Record(idxVal)
+		tableItems := jsval.Record(jsval.Record(tblVal)["items"])
+		db := &materialDatabase{Materials: make(map[string]*materialInfo, len(itemIndex)), Recipes: map[string]*materialRecipe{}}
+		names := make(map[string]string, len(itemIndex))
+		for id, raw := range itemIndex {
+			item, tItem := jsval.Record(raw), jsval.Record(tableItems[id])
+			info := &materialInfo{ID: id, Name: firstNonEmpty(jsval.Text(item["name"]), jsval.Text(tItem["name"]), "物品_"+id), IconID: firstNonEmpty(jsval.Text(tItem["iconId"]), id)}
+			if bs, ok := item["bestStage"].(string); ok {
+				info.BestStage = &bs
+			}
+			if arr := jsval.Array(item["bestStages"]); arr != nil {
+				info.BestStages = make([]materialStageCandidate, 0, len(arr))
+				for _, cr := range arr {
+					if c := jsval.Record(cr); c != nil {
+						var st *string
+						if s, ok := c["stage"].(string); ok {
+							st = &s
+						}
+						info.BestStages = append(info.BestStages, materialStageCandidate{Stage: st})
 					}
-					info.BestStages = append(info.BestStages, materialStageCandidate{Stage: st})
 				}
 			}
-		}
-		db.Materials[id], names[id] = info, info.Name
-		if formula := jsval.Record(item["formula"]); len(formula) > 0 {
-			recipe := &materialRecipe{Materials: make(map[string]float64, len(formula)), Order: make([]string, 0, len(formula))}
-			for subID, cnt := range formula {
-				recipe.Materials[subID], _ = jsval.FiniteNumber(cnt)
-				recipe.Order = append(recipe.Order, subID)
+			db.Materials[id], names[id] = info, info.Name
+			if formula := jsval.Record(item["formula"]); len(formula) > 0 {
+				recipe := &materialRecipe{Materials: make(map[string]float64, len(formula)), Order: make([]string, 0, len(formula))}
+				for subID, cnt := range formula {
+					recipe.Materials[subID], _ = jsval.FiniteNumber(cnt)
+					recipe.Order = append(recipe.Order, subID)
+				}
+				sort.Strings(recipe.Order)
+				db.Recipes[id] = recipe
 			}
-			sort.Strings(recipe.Order)
-			db.Recipes[id] = recipe
 		}
+		s.nameMu.Lock()
+		s.materialNames = names
+		s.nameMu.Unlock()
+		return db, nil
+	})
+	if err != nil {
+		s.logger.Error("加载 MaaResource 材料数据库失败", "error", err)
+		return &materialDatabase{Materials: map[string]*materialInfo{}, Recipes: map[string]*materialRecipe{}}
 	}
-	s.nameMu.Lock()
-	s.materialNames = names
-	s.nameMu.Unlock()
 	return db
 }
 

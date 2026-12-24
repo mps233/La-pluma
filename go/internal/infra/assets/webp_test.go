@@ -76,7 +76,7 @@ func TestWebPCacheEviction(t *testing.T) {
 	}
 
 	encoder := &fakeEncoder{data: []byte("1234")}
-	cache := newWebPCache(encoder, 1, 1024, 1)
+	cache := newWebPCache(encoder, 1, 1024, 1, "")
 	if data, err := cache.variant(fileA, infoA); err != nil || string(data) != "1234" {
 		t.Fatalf("first variant = %q, %v", data, err)
 	}
@@ -96,7 +96,7 @@ func TestWebPCacheEviction(t *testing.T) {
 	}
 
 	// A variant larger than the byte budget is returned but never cached.
-	tight := newWebPCache(&fakeEncoder{data: []byte("12345")}, 10, 2, 1)
+	tight := newWebPCache(&fakeEncoder{data: []byte("12345")}, 10, 2, 1, "")
 	if _, err := tight.variant(fileA, infoA); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestWebPCacheEviction(t *testing.T) {
 func TestWebPCacheSingleFlightAndConcurrency(t *testing.T) {
 	root := t.TempDir()
 	encoder := &fakeEncoder{data: []byte("webp"), delay: 10 * time.Millisecond}
-	cache := newWebPCache(encoder, 64, 1<<20, 2)
+	cache := newWebPCache(encoder, 64, 1<<20, 2, "")
 
 	file := writeFixtureFile(t, root, "same.png")
 	info, err := os.Stat(file)
