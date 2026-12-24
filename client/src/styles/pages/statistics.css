@@ -1,3 +1,26 @@
+@layer components {
+  .data-statistics-task-card > .app-card-smooth-surface { transition: background var(--app-duration-base) var(--app-ease-standard), border-color var(--app-duration-base) var(--app-ease-standard); }
+  .data-statistics-task-card.is-active > .app-card-smooth-surface { border-color: color-mix(in srgb, var(--app-info) 28%, var(--app-border)); background: color-mix(in srgb, var(--app-info) 6%, var(--app-surface)); }
+  .data-statistics-task-content, .drop-records-panel-content { padding: var(--app-space-panel); }
+  .data-readout-value.is-primary { margin-top: var(--app-space-2); font-size: 1.875rem; line-height: 1; }
+  .data-readout-value.is-primary .data-readout-unit { font-size: var(--app-font-section-title); font-weight: 600; }
+  .data-readout-stat.is-muted .data-readout-value { color: var(--app-text-soft); }
+  .data-statistics-filter-trigger { background: transparent; color: var(--app-text-muted); transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard); }
+  @media (hover: hover) {
+    .data-statistics-filter-trigger:hover { background: var(--app-surface-muted); color: var(--app-text); }
+  }
+  .data-statistics-filter-trigger.is-open { background: var(--app-surface-muted); color: var(--app-text); }
+  .data-statistics-filter-trigger.is-active { background: var(--app-accent-soft); color: var(--app-accent-strong); }
+  .data-statistics-filter-trigger:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--app-focus-ring); }
+  .drop-records-period-button.is-selected { background: var(--app-surface-solid); color: var(--app-text); box-shadow: var(--app-shadow-sm); }
+  .dark .drop-records-period-button.is-selected { background: color-mix(in srgb, var(--app-surface-muted) 58%, var(--app-text) 10%); }
+  @media (max-width: 639px) {
+    .data-statistics-task-header { flex-direction: column; }
+    .data-statistics-task-actions { display: flex; width: 100%; flex-wrap: wrap; }
+    .data-statistics-task-actions .app-glass-button { flex: 1 1 auto; }
+  }
+}
+
 .data-statistics-status { width: 100%; overflow: hidden; }
 .data-readout { min-width: 0; padding-block: var(--app-space-2); }
 .data-readout-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: var(--app-space-card); }

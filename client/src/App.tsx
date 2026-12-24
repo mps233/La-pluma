@@ -1,11 +1,9 @@
-import React, { Activity, lazy, useDeferredValue, useEffect, useRef, useState } from 'react'
+import React, { Activity, Suspense, lazy, useDeferredValue, useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion'
 import { PageSkeletonSuspense } from '@/components/skeleton'
 import { SPRING_SHELL } from './components/shellMotion'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
-import LoginPage from './components/LoginPage'
-import SetupWizard from './components/SetupWizard'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
 import { isDesktopRuntime } from './desktop/bridge'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
@@ -19,6 +17,8 @@ import { AUTH_REQUIRED_EVENT } from './utils/accessToken'
 import { brandMarkUrl } from './utils/brandAssets'
 import { pageLoaders } from './utils/pagePreload'
 
+const LoginPage = lazy(() => import('./components/LoginPage'))
+const SetupWizard = lazy(() => import('./components/SetupWizard'))
 const AutomationTasks = lazy(pageLoaders.automation)
 const CombatTasks = lazy(pageLoaders.combat)
 const RoguelikeTasks = lazy(pageLoaders.roguelike)
@@ -209,21 +209,29 @@ function App() {
     }
   }, [authenticated, checked, inLoginView, inSetupWizard])
 
+  const bootShell = (
+    <div className="la-pluma-login-shell" role="status" aria-label="正在检查登录状态">
+      <div className="desktop-titlebar" aria-hidden="true" />
+      <div className="la-pluma-login-boot">
+        <img src={brandMarkUrl(isDark ? 'dark' : 'light')} alt="" width={44} height={44} className="la-pluma-brand-mark" />
+      </div>
+    </div>
+  )
+
   return (
     <MotionConfig reducedMotion="user" transition={SPRING_SHELL}>
       <RoundedDrawerProvider underToolbar={!desktopShell}>
         <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
           {!checked ? (
-            <div className="la-pluma-login-shell" role="status" aria-label="正在检查登录状态">
-              <div className="desktop-titlebar" aria-hidden="true" />
-              <div className="la-pluma-login-boot">
-                <img src={brandMarkUrl(isDark ? 'dark' : 'light')} alt="" width={44} height={44} className="la-pluma-brand-mark" />
-              </div>
-            </div>
+            bootShell
           ) : inSetupWizard ? (
-            <SetupWizard />
+            <Suspense fallback={bootShell}>
+              <SetupWizard />
+            </Suspense>
           ) : inLoginView ? (
-            <LoginPage />
+            <Suspense fallback={bootShell}>
+              <LoginPage />
+            </Suspense>
           ) : (
             <AuthenticatedWorkspace />
           )}

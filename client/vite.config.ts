@@ -292,12 +292,11 @@ export const createViteConfig = (basePath: string): UserConfig => ({
   ],
   build: {
     rollupOptions: {
-      // The glass registry is a barrel of pure components. Mark its modules
-      // side-effect-free so unused exports (menus, popups, selects) are
-      // dropped from the entry instead of riding along with a GlassButton.
+      // The glass and icon registries are barrels of pure components/glyphs.
+      // Mark them side-effect-free so unused exports are dropped from the entry.
       treeshake: {
         moduleSideEffects(id: string) {
-          return !/\/src\/components\/(?:liquid-glass|glass|common)\//.test(id)
+          return !/\/src\/(?:components\/(?:liquid-glass|glass|common)|icons)\//.test(id)
         },
       },
       output: {

@@ -1,3 +1,14 @@
+@layer components {
+  .combat-task-card { padding: 0; }
+  .combat-task-heading { min-height: 4.5rem; align-items: center; padding: var(--app-space-panel); border-bottom: 1px solid var(--app-border); background: transparent; }
+  .combat-task-run-button { min-width: 7.5rem; flex: none; }
+  .combat-job-list-section { min-height: 18rem; }
+  @media (max-width: 767px) {
+    .combat-task-heading { align-items: stretch; padding: var(--app-space-panel); }
+    .combat-task-run-button { width: 100%; }
+  }
+}
+
 .combat-task-icon { display: flex; width: 2.25rem; height: 2.25rem; flex: none; align-items: center; justify-content: center; border-radius: 0.75rem; background: var(--app-surface-muted); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); }
 .combat-task-icon svg { width: 1.125rem; height: 1.125rem; }
 .combat-command-bar { min-height: 4rem; border-bottom: 0; padding: 0.625rem var(--app-space-panel); }
