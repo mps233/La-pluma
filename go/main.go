@@ -1,14 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -21,10 +17,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/mps233/la-pluma/go/internal/app"
@@ -68,7 +64,6 @@ func main() {
 			show()
 		}
 	})
-	mygo.App.OnDidBecomeActive(show)
 	mygo.App.WhenReady(startDesktop)
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "la pluma:", err)
@@ -148,14 +143,20 @@ func (w *rotatingFileWriter) Close() error {
 }
 
 type desktopRuntime struct {
-	app       *app.App
-	server    *http.Server
-	listener  net.Listener
-	baseURL   string
-	closeOnce sync.Once
-	window    *mygo.Window
-	tray      *mygo.Tray
-	panel     *mygo.Window
+	app            *app.App
+	server         *http.Server
+	listener       net.Listener
+	baseURL        string
+	closeOnce      sync.Once
+	window         *mygo.Window
+	tray           *mygo.Tray
+	panel          *mygo.Window
+	brandIcon      *ui.Bitmap
+	doctorAvatarID string
+	doctorAvatar   *ui.Bitmap
+	panelState     trayPanelUIState
+	panelSyncing   atomic.Bool
+	stopTrayLoop   chan struct{}
 }
 
 func startDesktop() {
@@ -248,22 +249,62 @@ func startDesktop() {
 }
 
 func (r *desktopRuntime) setupTray(logger *slog.Logger) {
-	tray, err := mygo.NewTray(mygo.TrayOptions{Icon: trayIcon(), IconIsTemplate: runtime.GOOS == "darwin", ToolTip: "La Pluma"})
+	tray, err := mygo.NewTray(mygo.TrayOptions{
+		Icon:           buildTrayIconPNG(),
+		IconIsTemplate: runtime.GOOS == "darwin",
+		ToolTip:        formatTrayTooltip(collectTraySnapshot(r.app, time.Now(), 7)),
+	})
 	if err != nil {
 		logger.Warn("tray", "error", err)
 		return
 	}
 	r.tray = tray
-	tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+
+	contextMenu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "状态面板", Click: func(*mygo.MenuItem, *mygo.Window) { r.togglePanel() }},
-		{Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { r.showWindow() }},
+		{Label: "打开主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { r.showWindow() }},
+		mygo.Separator(),
+		{Label: "打开日志目录", Click: func(*mygo.MenuItem, *mygo.Window) { _ = openAppPath(mygo.PathLogs) }},
+		{Label: "打开数据目录", Click: func(*mygo.MenuItem, *mygo.Window) { _ = openAppPath(mygo.PathUserData) }},
 		mygo.Separator(),
 		{Label: "退出 La Pluma", Click: func(*mygo.MenuItem, *mygo.Window) { r.close(logger); mygo.App.Quit() }},
-	}))
-	if runtime.GOOS != "linux" {
+	})
+
+	if runtime.GOOS == "linux" {
+		tray.SetMenu(contextMenu)
+	} else {
+		// Keep menu unset so left-click opens the rich status popover directly,
+		// while right-click / Control-click shows the quick context menu.
 		tray.OnClick(func() { r.togglePanel() })
+		tray.OnRightClick(func() {
+			r.closePanel()
+			contextMenu.Popup(nil)
+		})
 	}
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { tray.Destroy() })
+
+	r.stopTrayLoop = make(chan struct{})
+	go func(stop <-chan struct{}) {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case now := <-ticker.C:
+				if r.tray != nil {
+					r.tray.SetToolTip(formatTrayTooltip(collectTraySnapshot(r.app, now, 7)))
+				}
+			}
+		}
+	}(r.stopTrayLoop)
+
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if r.stopTrayLoop != nil {
+			close(r.stopTrayLoop)
+			r.stopTrayLoop = nil
+		}
+		tray.Destroy()
+	})
 }
 
 func (r *desktopRuntime) close(logger *slog.Logger) {
@@ -299,26 +340,6 @@ func resolveClientDist(candidate string) string {
 		return abs
 	}
 	return candidate
-}
-
-func trayIcon() []byte {
-	img := image.NewNRGBA(image.Rect(0, 0, 32, 32))
-	ink := color.NRGBA{R: 232, G: 237, B: 244, A: 255}
-	if runtime.GOOS != "darwin" {
-		ink = color.NRGBA{R: 79, G: 124, B: 255, A: 255}
-	}
-	for y := 0; y < 32; y++ {
-		for x := 0; x < 32; x++ {
-			dx, dy := float64(x)-15.5, float64(y)-15.5
-			d := dx*dx + dy*dy
-			if (d < 169 && d > 100) || (d < 81 && d > 36) || (d < 16 && d > 4) {
-				img.Set(x, y, ink)
-			}
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
 }
 
 type DesktopBridge struct{}
@@ -487,7 +508,7 @@ func (r *desktopRuntime) showWindow() {
 		TitleBarStyle: style, TrafficLightPosition: tlPos,
 		Page: mygo.PageOptions{
 			TrustedOrigins: []string{r.baseURL[:len(r.baseURL)-1]}, BackgroundThrottling: mygo.ThrottlingOff,
-			Autoplay: mygo.AutoplayAllow, PreloadScript: preloadScript(),
+			Autoplay: mygo.AutoplayAllow, HighRefreshRate: true, PreloadScript: preloadScript(),
 		},
 	})
 	if runtime.GOOS == "darwin" {
@@ -576,58 +597,4 @@ func resolveDesktopMAA() {
 			return
 		}
 	}
-}
-
-func (r *desktopRuntime) togglePanel() {
-	if r.panel != nil {
-		r.panel.Close()
-		return
-	}
-	r.panel = mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray: r.tray, Placement: mygo.PlacementBottom, Gap: 4, Width: 320, Height: 230,
-		Focusable: true, Shadow: true, Popover: true, Content: ui.View(r.panelView),
-	})
-	r.panel.OnClosed(func() { r.panel = nil })
-}
-
-func (r *desktopRuntime) panelView(c *ui.Context) {
-	theme := c.Theme()
-	col := ui.Column(c).Fill().Padding(16).Gap(10)
-	col.Radius(10).Material(glass.Glass{Tint: ui.RGBA(theme.Surface.R, theme.Surface.G, theme.Surface.B, 0.72)})
-	col.Children(func() {
-		ui.Text(c, "La Pluma").FontSize(17).Bold()
-		status := "空闲"
-		if task := r.app.TaskStatus(); task.IsRunning {
-			status = "运行中"
-			if task.TaskName != "" {
-				status += "：" + task.TaskName
-			}
-		}
-		ui.Textf(c, "状态：%s", status).FontSize(12).TextColor(theme.TextMuted)
-		if run, ok := r.app.CurrentRun(); ok {
-			ui.Textf(c, "当前 Run：%s", run.OperationID).FontSize(12).TextColor(theme.TextMuted)
-		}
-		if info := r.app.Execution.Status(); info.State != "" {
-			ui.Textf(c, "MAA 租约：%s", info.State).FontSize(12).TextColor(theme.TextMuted)
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Button(c.Key("show"), "打开主窗口").OnClick(func() {
-				r.showWindow()
-				if r.panel != nil {
-					r.panel.Close()
-				}
-			})
-			ui.Button(c.Key("stop"), "停止任务").OnClick(func() {
-				go func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-					defer cancel()
-					r.stopAllTasks(ctx)
-				}()
-			})
-		})
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Button(c.Key("logs"), "打开日志").OnClick(func() { _ = openAppPath(mygo.PathLogs) })
-			ui.Button(c.Key("quit"), "退出").OnClick(func() { r.close(slog.Default()); mygo.App.Quit() })
-		})
-	})
 }

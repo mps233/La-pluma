@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-MYGO_VERSION=${MYGO_VERSION:-v0.11.1}
+MYGO_VERSION=${MYGO_VERSION:-v1.0.0-beta.16}
 
 detect_sign_identity() {
   if [ -n "${LA_PLUMA_SIGN_IDENTITY:-}" ]; then

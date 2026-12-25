@@ -201,6 +201,19 @@ func (s *Service) Progress() InstallProgress {
 	return u.Progress()
 }
 
+// CachedStatus returns the last checked update status from memory without performing any network request.
+func (s *Service) CachedStatus() (Status, bool) {
+	if s == nil {
+		return Status{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached == nil {
+		return Status{}, false
+	}
+	return *s.cached, true
+}
+
 // StartRemoteInstall kicks off an asynchronous in-place update on the host runtime.
 func (s *Service) StartRemoteInstall(ctx context.Context) (Status, InstallProgress, error) {
 	s.mu.Lock()
