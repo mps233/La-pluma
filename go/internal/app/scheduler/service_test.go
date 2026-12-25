@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -433,5 +434,61 @@ func TestStartupPreflightFailsBeforeMAA(t *testing.T) {
 	executor.mu.Unlock()
 	if calls != 0 {
 		t.Fatalf("MAA calls after failed preflight = %d", calls)
+	}
+}
+
+func TestDailyJobDoesNotDoubleFireOnEarlyWake(t *testing.T) {
+	loc := gameLocation("Official")
+	target := time.Date(2026, 12, 25, 20, 0, 0, 0, loc)
+	// Simulate the exact NTP slew / monotonic drift scenario:
+	// 1-2: initial target + wait (~15ms before 20:00:00)
+	// 3:   timer wakes up 10ms early (19:59:59.990 < 20:00:00) -> must NOT fire yet
+	// 4:   retry wait (~10ms)
+	// 5:   timer wakes up at 20:00:00.002 -> must fire ONCE and advance target to next day
+	// 6+:  subsequent loop sees tomorrow's target (~24h away) -> must NOT double-fire
+	ticks := []time.Time{
+		target.Add(-15 * time.Millisecond),
+		target.Add(-15 * time.Millisecond),
+		target.Add(-10 * time.Millisecond),
+		target.Add(-10 * time.Millisecond),
+		target.Add(2 * time.Millisecond),
+		target.Add(3 * time.Millisecond),
+	}
+	var tickIdx atomic.Int32
+	service := New(nil, config.Paths{DataDir: t.TempDir()}, Options{
+		Now: func() time.Time {
+			idx := int(tickIdx.Add(1) - 1)
+			if idx >= len(ticks) {
+				return ticks[len(ticks)-1]
+			}
+			return ticks[idx]
+		},
+	})
+	defer service.Close()
+
+	fired := make(chan int32, 4)
+	var runs atomic.Int32
+	job := service.newDailyJob("20:00", loc, 20, 0, func() {
+		runs.Add(1)
+		fired <- tickIdx.Load()
+	})
+	defer job.stop()
+
+	select {
+	case seenAtTick := <-fired:
+		if seenAtTick < 5 {
+			t.Fatalf("job fired early at tick %d before reaching target time", seenAtTick)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("daily job did not fire after reaching target time")
+	}
+
+	select {
+	case <-fired:
+		t.Fatalf("daily job double-fired (runs=%d)", runs.Load())
+	case <-time.After(80 * time.Millisecond):
+	}
+	if got := runs.Load(); got != 1 {
+		t.Fatalf("daily job run count = %d, want 1", got)
 	}
 }

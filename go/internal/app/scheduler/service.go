@@ -163,19 +163,38 @@ func (s *Service) newDailyJob(clock string, loc *time.Location, hour, minute int
 		return job
 	}
 	go func() {
+		target := nextDailyOccurrence(s.now(), loc, hour, minute)
 		for {
-			wait := max(nextDailyOccurrence(s.now(), loc, hour, minute).Sub(s.now()), 0)
-			timer := time.NewTimer(wait)
+			now := s.now()
+			if wait := target.Sub(now); wait > 0 {
+				timer := time.NewTimer(wait)
+				select {
+				case <-timer.C:
+				case <-job.cancel:
+					timer.Stop()
+					return
+				case <-s.baseCtx.Done():
+					timer.Stop()
+					return
+				}
+				now = s.now()
+				if now.Before(target) {
+					continue
+				}
+			}
 			select {
-			case <-timer.C:
-				go run()
 			case <-job.cancel:
-				timer.Stop()
 				return
 			case <-s.baseCtx.Done():
-				timer.Stop()
 				return
+			default:
 			}
+			go run()
+			after := target
+			if now.After(after) {
+				after = now
+			}
+			target = nextDailyOccurrence(after, loc, hour, minute)
 		}
 	}()
 	return job
