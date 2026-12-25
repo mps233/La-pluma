@@ -21,7 +21,7 @@ const isApiClient = (path: string) => (
   || path === './api/client.ts'
   || path.endsWith('/services/api/client.ts')
 )
-const ignoredDirectories = ['islandcn', 'dot-matrix']
+const ignoredDirectories = ['islandcn', 'dot-matrix', 'reactbits']
 
 describe('API boundary', () => {
   it('keeps raw fetch calls inside services/api.ts', () => {

@@ -178,7 +178,7 @@ export default function AsciiFieldBackdrop({ color, colors, background, classNam
 
   return (
     <div aria-hidden="true" className={className ? `ascii-field ${className}` : 'ascii-field'} style={style}>
-      <canvas ref={canvasRef} className="ascii-field-canvas" />
+      <canvas ref={canvasRef} className="ascii-field-canvas" data-glass-static="true" />
     </div>
   )
 }

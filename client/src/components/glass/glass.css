@@ -7,6 +7,12 @@
   /* ------------------------------------------------------------------------
      Core 4-Plane Surface (.lg-surface)
      ------------------------------------------------------------------------ */
+  /* Default containing block at zero specificity so overlay/sidebar surfaces
+     in split CSS chunks (sticky/fixed/absolute) are never clobbered by chunk order. */
+  :where(.lg-surface) {
+    position: relative;
+  }
+
   .lg-surface {
     --lg-px: 50%;
     --lg-py: 50%;
@@ -17,7 +23,6 @@
     --lg-bridge-y: 50%;
     --lg-plane-scale: 1;
     --lg-press-scale: 1;
-    position: relative;
     isolation: isolate;
     background: var(--lg-tint, var(--app-glass-regular-bg));
     -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-backdrop-filter));
@@ -403,21 +408,46 @@
     --lg-morph-opacity: 1;
     --lg-morph-blur: 0px;
     --lg-morph-content-scale: 1;
-    overflow: hidden;
+    overflow: visible;
     border-radius: var(--lg-morph-radius, var(--app-glass-radius-menu));
     corner-shape: var(--lg-morph-corner-shape, superellipse(1.37));
     transform: translate3d(var(--lg-morph-tx, 0px), var(--lg-morph-ty, 0px), 0) scale(var(--lg-morph-sx, 1), var(--lg-morph-sy, 1));
     opacity: var(--lg-morph-opacity, 1);
   }
 
-  .lg-popup[data-phase='opening'],
-  .lg-popup[data-phase='closing'] {
-    will-change: transform, opacity;
+  /* iOS WebKit CABackdropLayer bug: combining a large outer box-shadow (e.g.
+     0 20px 46px -10px) + overflow:hidden + backdrop-filter on the same element
+     shifts the backdrop mask inward by the shadow paint-rect outset (~55x37px).
+     Keep the outer shadow on .lg-popup and move fill + backdrop-filter onto the
+     shadowless, transformless .lg-backdrop child plane. */
+  .lg-surface.lg-popup[data-glass-elevation] {
+    isolation: auto;
+    overflow: visible;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .lg-surface.lg-popup > .lg-planes {
+    z-index: 0;
+    transform: none;
+  }
+
+  .lg-surface.lg-popup > .lg-planes > .lg-backdrop {
+    background: var(--lg-tint, var(--app-glass-floating-bg));
+    -webkit-backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+    backdrop-filter: var(--lg-backdrop-filter, var(--app-glass-floating-filter));
+  }
+
+  .lg-surface.lg-popup > .lg-popup-inner {
+    position: relative;
+    z-index: 1;
+    border-radius: inherit;
+    corner-shape: inherit;
   }
 
   .lg-popup[data-phase='open'] {
     transform: none;
-    will-change: auto;
   }
 
   .lg-popup[data-phase='opening'] {
@@ -432,15 +462,9 @@
     transform-origin: center;
   }
 
-  .lg-popup[data-phase='opening'] > .lg-popup-inner,
-  .lg-popup[data-phase='closing'] > .lg-popup-inner {
-    will-change: filter, opacity, transform;
-  }
-
   .lg-popup[data-phase='open'] > .lg-popup-inner {
     filter: none;
     transform: none;
-    will-change: auto;
   }
 
   /* Card convenience base */

@@ -229,6 +229,83 @@
     opacity: 0.45;
   }
 
+  /* React Bits Display-style bare segmented control (.lg-tabs-rb-shell) */
+  .lg-tabs-rb-shell {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--app-radius-pill);
+    background: var(--app-glass-segmented-track-bg);
+    box-shadow:
+      inset 0 1px 2px color-mix(in srgb, var(--la-black) 10%, transparent),
+      inset 0 0 0 1px var(--app-border-subtle);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lg-tabs-rb-surface {
+    display: block;
+    width: 100%;
+    border-radius: var(--app-radius-pill);
+    touch-action: none;
+  }
+
+  .lg-tabs-rb-track {
+    position: relative;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    width: 100%;
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+    touch-action: none;
+  }
+
+  .lg-tabs-rb-track > [role='radio'] {
+    position: relative;
+    z-index: 1;
+    border: 0;
+    background: transparent;
+    border-radius: var(--app-radius-pill);
+    cursor: pointer;
+    outline: none;
+    touch-action: none;
+    user-select: none;
+    transition: color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-tabs-rb-track > [role='radio']:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .lg-tabs-rb-track > [role='radio']:not([aria-checked='true']):not(:disabled):hover {
+      color: var(--app-text);
+    }
+  }
+
+  .lg-tabs-rb-mirror {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .lg-tabs-rb-mirror-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--app-radius-pill);
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--app-text);
+  }
+
   /* ------------------------------------------------------------------------
      Phase-Change Liquid Glass Switch (.lg-switch-track)
      ------------------------------------------------------------------------ */

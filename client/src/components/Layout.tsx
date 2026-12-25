@@ -2,8 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motion'
 import {
-  GlassMenu,
-  GlassNav,
   GlassSearch,
   Sidebar,
   SidebarContent,
@@ -18,7 +16,8 @@ import {
   SidebarProvider,
   useSidebar,
 } from '@/components/glass'
-import { BarChart3, Bot, Dices, Ellipsis, FileText, GraduationCap, LayoutGrid, PanelLeftClose, PanelLeftOpen, Search, Settings2, Swords, Wrench } from '@/icons'
+import { ReactBitsDock } from '@/components/glass/ReactBitsDock'
+import { BarChart3, Bot, Dices, FileText, GraduationCap, LayoutGrid, PanelLeftClose, PanelLeftOpen, Search, Settings2, Swords, Wrench } from '@/icons'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import ThemeToggle from './ThemeToggle'
 import UserAccountMenu from './UserAccountMenu'
@@ -139,7 +138,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const storedActiveTab = useUIStore(s => s.activeTab)
   const setActiveTab = useUIStore(s => s.setActiveTab)
   const theme = useUIStore(s => s.theme)
-  const brandMark = brandMarkUrl(useResolvedTheme())
+  const resolvedTheme = useResolvedTheme()
+  const brandMark = brandMarkUrl(resolvedTheme)
   const prefersReducedMotion = Boolean(useReducedMotion())
   const activeTab: AppTab = isAppTab(storedActiveTab) ? storedActiveTab : 'dashboard'
   const [sidebarIdentity, setSidebarIdentity] = useState(DEFAULT_OPERATOR_QUOTE)
@@ -148,6 +148,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
   const pageRef = useRef<HTMLDivElement>(null)
+  const scrollHostRef = useRef<HTMLElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const sidebarPanelRef = useRef<HTMLElement>(null)
   const collapseSpringRef = useRef<Spring | null>(null)
   const scrollPositions = useRef(new Map<AppTab, number>())
@@ -707,8 +709,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
             </SidebarFooter>
           </Sidebar>
 
-          <main className="la-pluma-scroll-host">
-            <div className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
+          <main ref={scrollHostRef} className="la-pluma-scroll-host">
+            <div ref={contentRef} className="la-pluma-content app-shell" data-active-tab={activeTab}>{pageContent}</div>
           </main>
         </SidebarProvider>
 
@@ -747,25 +749,26 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                 try { if (e.target.matches(':focus-visible')) openTabBar() } catch { openTabBar() }
               }}
             >
-              <div className="la-pluma-tabbar-inner" data-theme={theme === 'system' ? undefined : theme}>
-                <div className="la-pluma-tabbar-nav">
-                  <GlassNav
-                    items={mobileNavItems}
-                    activeIndex={activePrimaryMobileIndex}
-                    onChange={index => {
-                      const tab = mobileTabs[index]
-                      if (!tab) return
-                      if (tab.id === activeTab) { scrollPageToTop(); openTabBar() } else navigateToTab(tab.id)
-                    }}
-                    aria-label="主要功能" material="tinted" className="la-pluma-tabbar-glass"
-                  />
-                </div>
-                <GlassMenu
-                  items={overflowTabs.map(t => ({ label: t.name, icon: <TabIcon tab={t} size="!h-[1.45rem] !w-[1.45rem]" />, checked: t.id === activeTab, onSelect: () => navigateToTab(t.id) }))}
-                  icon={<Ellipsis strokeWidth={2.1} aria-hidden="true" />} aria-label="更多工作区" align="end" side="top" interactive="chrome" plainTrigger
-                  className={`la-pluma-tabbar-more-anchor${overflowTabs.some(t => t.id === activeTab) ? ' is-active' : ''}`}
-                />
-              </div>
+              <ReactBitsDock
+                items={mobileNavItems}
+                activeIndex={activePrimaryMobileIndex}
+                onSelect={index => {
+                  const tab = mobileTabs[index]
+                  if (!tab) return
+                  if (tab.id === activeTab) { scrollPageToTop(); openTabBar() } else navigateToTab(tab.id)
+                }}
+                onPreload={index => {
+                  const tab = mobileTabs[index]
+                  if (tab) preloadPage(tab.id)
+                }}
+                overflowItems={overflowTabs.map(t => ({ label: t.name, icon: <TabIcon tab={t} size="!h-[1.45rem] !w-[1.45rem]" />, checked: t.id === activeTab, onSelect: () => navigateToTab(t.id) }))}
+                overflowActive={overflowTabs.some(t => t.id === activeTab)}
+                folded={isTabBarFolded}
+                resolvedTheme={resolvedTheme}
+                dataTheme={theme === 'system' ? undefined : theme}
+                backdropRef={contentRef}
+                aria-label="主要功能"
+              />
             </motion.footer>
           )}
         </AnimatePresence>

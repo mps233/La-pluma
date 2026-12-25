@@ -144,20 +144,28 @@ function step(s: Internal, dt: number) {
   }
 }
 
+let inLoop = false
+
 function loop(time: number) {
-  frame = 0
-  const dt = Math.min(0.064, Math.max(0, (time - last) / 1000))
-  last = time
-  for (const s of [...activeSprings]) {
-    step(s, dt)
-    if (Math.abs(s.value - s.target) < 1e-4 && Math.abs(s.velocity) < 1e-3) {
-      s.value = s.target
-      s.velocity = 0
-      activeSprings.delete(s)
+  if (inLoop) return
+  inLoop = true
+  try {
+    frame = 0
+    const dt = time > last ? Math.min(0.064, (time - last) / 1000) : 1 / 60
+    last = time
+    for (const s of [...activeSprings]) {
+      step(s, dt)
+      if (Math.abs(s.value - s.target) < 1e-4 && Math.abs(s.velocity) < 1e-3) {
+        s.value = s.target
+        s.velocity = 0
+        activeSprings.delete(s)
+      }
+      s.onUpdate(s.value, s.velocity)
     }
-    s.onUpdate(s.value, s.velocity)
+    if (activeSprings.size && !frame) frame = requestAnimationFrame(loop)
+  } finally {
+    inLoop = false
   }
-  if (activeSprings.size && !frame) frame = requestAnimationFrame(loop)
 }
 
 const wake = () => {
