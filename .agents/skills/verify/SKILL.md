@@ -12,24 +12,24 @@ Never claim a change is complete without proving it end-to-end. Always respect `
 
 ## 1. Automated Static, Unit & Build Checks
 
-Run `scripts/verify.sh` from the repository root:
+Run the verification commands for changed subsystems from the repository root:
 
 ```bash
-# Auto-detects changed go/, client/, ios/ files
-./scripts/verify.sh
+# Go backend
+(cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
 
-# Full cross-stack verification + production build
-./scripts/verify.sh --all
+# Client (lint, typecheck, unit & boundary tests, production build)
+npm run lint --prefix client
+(cd client && ./node_modules/.bin/tsc --noEmit)
+NODE_OPTIONS=--no-experimental-webstorage npm run test --prefix client
+npm run build --prefix client
 
-# Targeted checks
-./scripts/verify.sh --go
-./scripts/verify.sh --client --build
-./scripts/verify.sh --ios
-./scripts/verify.sh --fuzz
+# iOS package (when changing ios/)
+swift test --package-path ios/Packages/LaPlumaCore
 ```
 
 Notes:
-- On Node 26, `NODE_OPTIONS=--no-experimental-webstorage` is required for `vitest` (already handled by `scripts/verify.sh`).
+- On Node 26, `NODE_OPTIONS=--no-experimental-webstorage` is required for `vitest`.
 - All 6 frontend design/architecture boundary suites (`apiBoundary`, `themeColorBoundary`, `tokenLayerBoundary`, `designGuardBoundary`, `controlGeometryBoundary`, `shellMotionBoundary`) run automatically under `client` tests.
 
 ## 2. Live UI & Visual Verification (When Changing Frontend / Layout / Animations)

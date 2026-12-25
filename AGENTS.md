@@ -10,14 +10,6 @@ Go 1.27+ backend & MyGo desktop shell in `go/`; React/TypeScript/Vite frontend i
 ## Verification
 
 ```bash
-./scripts/verify.sh                 # auto-detects changed go/, client/, ios/
-./scripts/verify.sh --all           # full cross-stack check + client build
-./scripts/review-check.sh           # pre-PR policy, secret, and boundary gate
-```
-
-Manual equivalents:
-
-```bash
 (cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
 npm run lint --prefix client
 # required on Node 26: built-in Web Storage breaks jsdom localStorage (CI uses Node 22)

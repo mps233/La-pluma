@@ -10,12 +10,21 @@ description: >-
 
 Use this skill to perform a rigorous, repeatable automated review of the current working tree diff, staged changes, or a branch/PR diff before shipping.
 
-## 1. Run the Automated Gate First
+## 1. Run Static & Boundary Checks First
+
+Verify that no secrets, `data/`, `.env*`, or unrequested `.github/` edits appear in `git status` / `git diff`, and run the relevant checks from `AGENTS.md`:
 
 ```bash
-./scripts/review-check.sh
-# Or compare against a specific base commit/branch:
-./scripts/review-check.sh origin/main
+(cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
+npm run lint --prefix client
+(cd client && ./node_modules/.bin/tsc --noEmit)
+NODE_OPTIONS=--no-experimental-webstorage npm run test --prefix client -- \
+  src/services/apiBoundary.test.ts \
+  src/styles/themeColorBoundary.test.ts \
+  src/styles/tokenLayerBoundary.test.ts \
+  src/styles/designGuardBoundary.test.ts \
+  src/styles/controlGeometryBoundary.test.ts \
+  src/styles/shellMotionBoundary.test.ts
 ```
 
 Never modify `.github/` or commit/push unless explicitly requested.

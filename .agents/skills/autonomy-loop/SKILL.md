@@ -21,10 +21,10 @@ Use this workflow when tackling **hard, end-to-end goals** rather than single-li
 2. **Read Principles Before Designing**
    - Check `docs/PRODUCT.md`, `docs/DESIGN.md`, and `docs/SECURITY.md` so architectural choices match repository standards without asking trivial questions.
 3. **Execute End-to-End with Tight Feedback Loops**
-   - Measure baseline → implement cleanly (reusing existing shared modules rather than duplicating) → run `./scripts/verify.sh` → re-measure against target → repeat until every metric passes.
+   - Measure baseline → implement cleanly (reusing existing shared modules rather than duplicating) → run the `verify` skill checks → re-measure against target → repeat until every metric passes.
    - For broad codebase audits or multi-lens reviews, fan out read-only `research` subagents in parallel instead of doing slow serial sweeps.
 4. **Self-Review Before Handing Back**
-   - Run `./scripts/review-check.sh` and apply the `review` skill rubric on your own diff before declaring completion.
+   - Apply the `review` skill rubric and static/boundary checks on your own diff before declaring completion.
    - If UI changed, visually verify desktop + mobile dark/light via `ego-browser`.
 5. **Only Escalate When Genuinely Needed**
    - Pause and ask the user ONLY for:
@@ -33,7 +33,7 @@ Use this workflow when tackling **hard, end-to-end goals** rather than single-li
 
 ## Ready-to-Use High-Leverage Goal Prompts for La Pluma
 
-- **Full-Repo Quality & Fuzz Hardening**: *"Run `./scripts/weekly-chores.sh`, triage every fuzz crash, flaky test, dead code path, or boundary violation across Go/Client/Swift, fix them with regression tests, and verify `./scripts/verify.sh --all` passes."*
+- **Full-Repo Quality & Fuzz Hardening**: *"Run Go fuzzing, benchmarks, and cross-stack tests, triage every fuzz crash, flaky test, dead code path, or boundary violation across Go/Client/Swift, fix them with regression tests, and verify all checks pass."*
 - **Measurable Performance Sprint**: *"Profile the slowest Go benchmarks and client hot paths (bundle/render/scroll), optimize allocations and frame latency with before/after numbers, and verify zero visual or test regressions."*
-- **Cross-Platform Feature Delivery**: *"Design and implement `<feature>` end-to-end across Go backend, Web/PWA client, and `LaPlumaCore` Swift package, reuse existing state/UI primitives, run `./scripts/verify.sh --all` and `./scripts/review-check.sh`, and only ask me on major UX/architecture trade-offs."*
+- **Cross-Platform Feature Delivery**: *"Design and implement `<feature>` end-to-end across Go backend, Web/PWA client, and `LaPlumaCore` Swift package, reuse existing state/UI primitives, run full cross-stack verification and self-review, and only ask me on major UX/architecture trade-offs."*
 - **Multi-User Isolation & Device Pool**: *"Design and implement per-run device preview authorization (`scrcpy`/WebRTC scoped to run owner or admin) with unit/integration tests covering unauthorized access rejection and clean handoff."*
