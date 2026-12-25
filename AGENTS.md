@@ -2,7 +2,20 @@
 
 Go 1.27+ backend & MyGo desktop shell in `go/`; React/TypeScript/Vite frontend in `client/`; SwiftUI iOS client and `LaPlumaCore` Swift package in `ios/`.
 
+## Principles & Workflows
+
+- Product, design, and security principles: `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md`.
+- Project skills (`.agents/skills/`): `verify` (end-to-end verification), `review` (automated diff review), `autonomy-loop` (outcome-driven end-to-end execution).
+
 ## Verification
+
+```bash
+./scripts/verify.sh                 # auto-detects changed go/, client/, ios/
+./scripts/verify.sh --all           # full cross-stack check + client build
+./scripts/review-check.sh           # pre-PR policy, secret, and boundary gate
+```
+
+Manual equivalents:
 
 ```bash
 (cd go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
