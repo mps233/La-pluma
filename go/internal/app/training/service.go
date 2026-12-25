@@ -322,7 +322,7 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 	if err != nil {
 		return TrainingQueueResult{}, err
 	}
-	depot, materialsData, operBox := s.loadDepot(), s.loadOperatorMaterials(), s.loadOperBox()
+	depot, materialsData, operBox, database := s.loadDepot(), s.loadOperatorMaterials(), s.loadOperBox(), s.loadMaterialsDatabase()
 	ownedMap := map[string]operBoxOperator{}
 	for _, op := range operBox.ownedOperators() {
 		ownedMap[op.ID] = op
@@ -345,13 +345,20 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 			item.CurrentElite, changed = curElite, true
 		}
 		calc := s.calculateOperatorMaterials(data, curElite, numberOr(item.TargetElite, 2), depot.Items)
+		if !calc.IsComplete && calc.LMD.StillNeeded == 0 && s.canCraftMissingMaterials(calc.Materials, depot.Items, database) {
+			calc.IsComplete = true
+		}
+		progress := calculateProgress(calc)
+		if calc.IsComplete {
+			progress = 100
+		}
 		enriched = append(enriched, EnrichedQueueItem{
 			QueueItem:  *item,
 			Operator:   QueueOperator{ID: data.ID, Name: data.Name, Rarity: data.Rarity, Profession: data.Profession},
 			Materials:  calc.Materials,
 			LMD:        calc.LMD,
 			IsComplete: calc.IsComplete,
-			Progress:   calculateProgress(calc),
+			Progress:   progress,
 		})
 	}
 	if changed {
@@ -587,8 +594,19 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 	}
 
 	farmable, farmableOrder := map[string]float64{}, []string{}
+	unknownMissing := false
 	for _, id := range needOrder {
+		if database.Materials[id] == nil {
+			unknownMissing = true
+		}
 		s.expandMaterialTree(id, materialNeeds[id], remainingDepot, database, farmable, &farmableOrder)
+	}
+	if len(farmableOrder) == 0 && !unknownMissing {
+		empty := []CalculatedMaterial{}
+		return TrainingPlan{
+			Operators: []PlanOperator{}, Materials: &empty, MaterialHierarchy: []MaterialHierarchyNode{},
+			Stages: []TrainingStage{}, Warnings: []string{"所有干员的材料已集齐！"},
+		}, nil
 	}
 	_, weekday := gameDay(s.now(), clientType)
 	hierarchy := make([]MaterialHierarchyNode, 0, len(farmableOrder))
@@ -613,7 +631,11 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 				rawStage = derefStr(mat.BestStages[0].Stage)
 			}
 			if rawStage == "" {
-				warnings = append(warnings, fmt.Sprintf("材料 %s 没有最优关卡信息", mat.Name))
+				if id == "32001" || mat.Name == "芯片助剂" {
+					warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个芯片助剂，请在采购中心使用采购凭证兑换", math.Ceil(needed)))
+				} else {
+					warnings = append(warnings, fmt.Sprintf("材料 %s 没有最优关卡信息", mat.Name))
+				}
 				continue
 			}
 			stage = convertStageCode(rawStage)
@@ -822,56 +844,145 @@ func (s *Service) UpdateSmartTrainingStages() error {
 	if err != nil {
 		return err
 	}
-	if !configHasSmartStages(cfg) {
+	if !configHasSmartTrainingActive(cfg) {
 		return nil
 	}
 	planMode, prevDepotTS, progressRecorded := fightSmartMetadata(cfg)
-	curDepotTS := derefStr(s.loadDepot().Timestamp)
+	depot := s.loadDepot()
+	curDepotTS := derefStr(depot.Timestamp)
 	if progressRecorded && prevDepotTS != "" && curDepotTS == prevDepotTS {
 		// Battle counts were already decremented in real time and depot.json
 		// has not been refreshed yet; preserve the decremented counts instead
 		// of overwriting them with stale depot data.
 		return nil
 	}
+	materialsData, operBox, database := s.loadOperatorMaterials(), s.loadOperBox(), s.loadMaterialsDatabase()
+	ownedMap := make(map[string]operBoxOperator, len(operBox.ownedOperators()))
+	for _, op := range operBox.ownedOperators() {
+		ownedMap[op.ID] = op
+	}
+
 	s.mu.Lock()
 	queue, err := s.loadTrainingQueue()
-	s.mu.Unlock()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	if len(queue.Queue) == 0 {
+		s.mu.Unlock()
 		return s.clearSmartTrainingStages()
-	}
-	plan, err := s.GenerateTrainingPlan(planMode, "")
-	if err != nil {
-		return err
-	}
-	if len(getApplicableStages(plan)) > 0 {
-		_, err := s.ApplyPlanToTasks(plan, map[string]any{})
-		return err
 	}
 	autoSwitch, ok := queue.Settings["autoSwitch"].(bool)
 	if !ok {
 		autoSwitch = true
 	}
-	if planMode == "current" && autoSwitch && len(queue.Queue) > 1 {
-		s.mu.Lock()
-		queue, err = s.loadTrainingQueue()
-		if err == nil && len(queue.Queue) > 1 {
-			queue.Queue = append([]QueueItem{}, queue.Queue[1:]...)
-			for i := range queue.Queue {
-				queue.Queue[i].Priority = i + 1
+
+	// 1. Always sync currentElite from operbox and remove operators that have
+	// already reached targetElite in-game (their materials are already spent).
+	queueChanged := false
+	nextQueue := make([]QueueItem, 0, len(queue.Queue))
+	for _, item := range queue.Queue {
+		curElite := numberOr(item.CurrentElite, 0)
+		if ownedOp, ok := ownedMap[item.OperatorID]; ok {
+			curElite = max(derefFloat(ownedOp.Elite), 0)
+		}
+		if v, num := jsval.Numeric(item.CurrentElite); !num || v != curElite {
+			item.CurrentElite = curElite
+			queueChanged = true
+		}
+		tgtElite := numberOr(item.TargetElite, 2)
+		if curElite >= tgtElite {
+			queueChanged = true
+			s.logger.Info("干员已达到目标精英阶段，已自动移出养成队列", "operatorId", item.OperatorID, "currentElite", curElite, "targetElite", tgtElite)
+			continue
+		}
+		nextQueue = append(nextQueue, item)
+	}
+
+	// 2. When autoSwitch is enabled, prune operators whose materials are truly
+	// 100% satisfied (including recipe synthesis, never treating closed-today
+	// chip stages or missing chip catalysts as complete).
+	if autoSwitch && len(nextQueue) > 0 {
+		switch planMode {
+		case "current":
+			// Pop leading completed operators against a shared remainingDepot
+			// snapshot so unspent materials for a popped operator are NOT
+			// double-counted for the next operator in the same pass.
+			remainingDepot := maps.Clone(depot.Items)
+			if remainingDepot == nil {
+				remainingDepot = map[string]float64{}
 			}
-			err = s.saveTrainingQueue(queue)
+			for len(nextQueue) > 0 {
+				head := nextQueue[0]
+				data := materialsData[head.OperatorID]
+				if data == nil {
+					break
+				}
+				satisfied, consumedDepot := s.checkOperatorMaterialsSatisfied(data, numberOr(head.CurrentElite, 0), numberOr(head.TargetElite, 2), remainingDepot, database)
+				if !satisfied {
+					break
+				}
+				remainingDepot = consumedDepot
+				nextQueue = nextQueue[1:]
+				queueChanged = true
+				s.logger.Info("干员养成材料已集齐，已自动完成并切换下一位", "operatorId", head.OperatorID, "operatorName", data.Name)
+			}
+		case "all":
+			// In "all" mode, only prune if EVERY remaining operator can be
+			// satisfied simultaneously from shared depot inventory.
+			remainingDepot := maps.Clone(depot.Items)
+			if remainingDepot == nil {
+				remainingDepot = map[string]float64{}
+			}
+			allSatisfied := true
+			for _, item := range nextQueue {
+				data := materialsData[item.OperatorID]
+				if data == nil {
+					allSatisfied = false
+					break
+				}
+				satisfied, consumedDepot := s.checkOperatorMaterialsSatisfied(data, numberOr(item.CurrentElite, 0), numberOr(item.TargetElite, 2), remainingDepot, database)
+				if !satisfied {
+					allSatisfied = false
+					break
+				}
+				remainingDepot = consumedDepot
+			}
+			if allSatisfied {
+				nextQueue = []QueueItem{}
+				queueChanged = true
+				s.logger.Info("队列中所有干员材料均已集齐，已清空养成队列")
+			}
 		}
-		s.mu.Unlock()
-		if err != nil {
-			return err
+	}
+
+	if queueChanged {
+		for i := range nextQueue {
+			nextQueue[i].Priority = i + 1
 		}
-		if nextPlan, err := s.GenerateTrainingPlan("current", ""); err == nil && len(getApplicableStages(nextPlan)) > 0 {
-			_, applyErr := s.ApplyPlanToTasks(nextPlan, map[string]any{})
-			return applyErr
+		queue.Queue = nextQueue
+		if saveErr := s.saveTrainingQueue(queue); saveErr != nil {
+			s.mu.Unlock()
+			return saveErr
 		}
+	}
+	remainingCount := len(queue.Queue)
+	s.mu.Unlock()
+
+	if remainingCount == 0 {
+		return s.clearSmartTrainingStages()
+	}
+
+	plan, err := s.GenerateTrainingPlan(planMode, "")
+	if err != nil {
+		return err
+	}
+	if len(getApplicableStages(plan)) > 0 || len(plan.Stages) > 0 || len(plan.MaterialHierarchy) > 0 {
+		// ApplyPlanToTasks preserves smartPlanMode/smartDepotTimestamp even when
+		// only closed-today stages remain (0 open stages), so tomorrow's sync
+		// automatically restores those stages once they open.
+		_, err := s.ApplyPlanToTasks(plan, map[string]any{})
+		return err
 	}
 	return s.clearSmartTrainingStages()
 }
@@ -940,6 +1051,21 @@ func configHasSmartStages(cfg map[string]any) bool {
 				if st := jsval.Record(stRaw); st != nil && jsval.Truthy(st["smart"]) {
 					return true
 				}
+			}
+		}
+	}
+	return false
+}
+
+func configHasSmartTrainingActive(cfg map[string]any) bool {
+	if configHasSmartStages(cfg) {
+		return true
+	}
+	for _, raw := range jsval.Array(cfg["taskFlow"]) {
+		if task := jsval.Record(raw); task != nil && task["commandId"] == "fight" {
+			params := jsval.Record(task["params"])
+			if params != nil && strings.TrimSpace(jsval.Text(params["smartPlanMode"])) != "" {
+				return true
 			}
 		}
 	}
@@ -1050,11 +1176,95 @@ func calculateProgress(calc materialCalculation) int {
 	return int(math.Round(min(max((total-still)/total*100, 0), 100)))
 }
 
+func (s *Service) canCraftMissingMaterials(materials []CalculatedMaterial, depot map[string]float64, database *materialDatabase) bool {
+	hasMissing := false
+	for _, m := range materials {
+		if m.StillNeeded > 0 {
+			hasMissing = true
+			break
+		}
+	}
+	if !hasMissing {
+		return true
+	}
+	if database == nil || len(database.Materials) == 0 {
+		return false
+	}
+	simDepot := maps.Clone(depot)
+	if simDepot == nil {
+		simDepot = map[string]float64{}
+	}
+	for _, m := range materials {
+		if m.Needed > 0 && simDepot[m.ID] > 0 {
+			simDepot[m.ID] = max(simDepot[m.ID]-m.Needed, 0)
+		}
+	}
+	farmable, order := map[string]float64{}, []string{}
+	for _, m := range materials {
+		if m.StillNeeded <= 0 {
+			continue
+		}
+		if !s.expandMaterialTreeVisited(m.ID, m.StillNeeded, simDepot, database, farmable, &order, map[string]bool{}) {
+			return false
+		}
+	}
+	return len(order) == 0
+}
+
+// checkOperatorMaterialsSatisfied reports whether an operator's elite materials
+// are 100% satisfied (directly or via recipe synthesis) against depot, returning
+// the post-consumption depot copy when satisfied.
+func (s *Service) checkOperatorMaterialsSatisfied(data *operatorMaterialData, curElite, tgtElite float64, depot map[string]float64, database *materialDatabase) (bool, map[string]float64) {
+	if curElite >= tgtElite {
+		return true, depot
+	}
+	calc := s.calculateOperatorMaterials(data, curElite, tgtElite, depot)
+	simDepot := maps.Clone(depot)
+	if simDepot == nil {
+		simDepot = map[string]float64{}
+	}
+	hasMissing := false
+	for _, m := range calc.Materials {
+		if m.Needed > 0 && simDepot[m.ID] > 0 {
+			simDepot[m.ID] = max(simDepot[m.ID]-m.Needed, 0)
+		}
+		if m.StillNeeded > 0 {
+			hasMissing = true
+		}
+	}
+	if !hasMissing {
+		return true, simDepot
+	}
+	if database == nil || len(database.Materials) == 0 {
+		return false, depot
+	}
+	farmable, order := map[string]float64{}, []string{}
+	for _, m := range calc.Materials {
+		if m.StillNeeded <= 0 {
+			continue
+		}
+		if !s.expandMaterialTreeVisited(m.ID, m.StillNeeded, simDepot, database, farmable, &order, map[string]bool{}) {
+			return false, depot
+		}
+	}
+	if len(order) > 0 {
+		return false, depot
+	}
+	return true, simDepot
+}
+
 func (s *Service) expandMaterialTree(materialID string, needed float64, depot map[string]float64, database *materialDatabase, farmable map[string]float64, order *[]string) {
+	s.expandMaterialTreeVisited(materialID, needed, depot, database, farmable, order, map[string]bool{})
+}
+
+func (s *Service) expandMaterialTreeVisited(materialID string, needed float64, depot map[string]float64, database *materialDatabase, farmable map[string]float64, order *[]string, visiting map[string]bool) bool {
+	if math.IsNaN(needed) || math.IsInf(needed, 0) || needed <= 0 {
+		return true
+	}
 	mat := database.Materials[materialID]
 	if mat == nil {
 		s.logger.Debug("材料不存在", "materialId", materialID)
-		return
+		return false
 	}
 	have := depot[materialID]
 	still := max(needed-have, 0)
@@ -1062,20 +1272,34 @@ func (s *Service) expandMaterialTree(materialID string, needed float64, depot ma
 		depot[materialID] = max(have-needed, 0)
 	}
 	if still == 0 {
-		return
+		return true
 	}
-	if !strings.Contains(mat.Name, "芯片组") {
+	if !strings.Contains(mat.Name, "芯片组") && !visiting[materialID] {
 		if recipe := database.Recipes[materialID]; recipe != nil && len(recipe.Materials) > 0 {
+			visiting[materialID] = true
+			allKnown := true
+			expandedAny := false
 			for _, subID := range recipe.Order {
-				s.expandMaterialTree(subID, recipe.Materials[subID]*still, depot, database, farmable, order)
+				mult := recipe.Materials[subID]
+				if math.IsNaN(mult) || math.IsInf(mult, 0) || mult <= 0 {
+					continue
+				}
+				expandedAny = true
+				if !s.expandMaterialTreeVisited(subID, mult*still, depot, database, farmable, order, visiting) {
+					allKnown = false
+				}
 			}
-			return
+			delete(visiting, materialID)
+			if expandedAny {
+				return allKnown
+			}
 		}
 	}
 	if _, exists := farmable[materialID]; !exists {
 		*order = append(*order, materialID)
 	}
 	farmable[materialID] += still
+	return true
 }
 
 // --- Data Loaders ---

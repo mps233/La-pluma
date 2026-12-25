@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	defaultStepTimeout  = 300 * time.Second
-	defaultLogMaxBytes  = 2 * 1024 * 1024
-	callbackMarker      = "Assistant::append_callback | "
-	defaultTickInterval = 60 * time.Second
-	transientRetryDelay = 60 * time.Second
+	defaultStepTimeout    = 300 * time.Second
+	defaultLogMaxBytes    = 2 * 1024 * 1024
+	callbackMarker        = "Assistant::append_callback | "
+	defaultTickInterval   = 60 * time.Second
+	transientRetryDelay   = 60 * time.Second
+	maxTrainingProbeDefer = 25 * time.Hour
 )
 
 var versionPattern = regexp.MustCompile(`^\d+(?:\.\d+)+`)
@@ -87,8 +88,19 @@ func NewService(o ServiceOptions) *Service {
 	data := NewDataService(DataOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, Material: o.Material, SkillMastery: o.SkillMastery})
 	queue := NewQueueService(QueueOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now})
 	runs := NewRunService(RunOptions{Executor: o.Executor, Versions: o.Versions, Logs: o.Logs, GameState: o.GameState, Logger: o.Logger, StepTimeout: o.StepTimeout})
-	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training})
+	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training, SkillMastery: o.SkillMastery})
 	return &Service{Data: data, Queue: queue, Run: runs, Scheduler: sched}
+}
+
+// SyncFromSkland reconciles mastery queue state against fresh Skland skill
+// levels and training-room availability, then triggers a tick if work is ready.
+func (s *Service) SyncFromSkland(ctx context.Context) {
+	if s == nil || s.Scheduler == nil {
+		return
+	}
+	if changed := s.Scheduler.syncExternalState(ctx); changed {
+		s.triggerTickIfRunning()
+	}
 }
 
 func (s *Service) Preflight(ctx context.Context, clientType string) (PreflightResponse, error) {
@@ -476,6 +488,7 @@ type SchedulerOptions struct {
 	ExternalExecution ExternalExecutionProbe
 	Notifier          Notifier
 	Training          TrainingProbe
+	SkillMastery      SkillMasteryProvider
 }
 
 type SchedulerService struct {
@@ -487,6 +500,7 @@ type SchedulerService struct {
 	probe        ExternalExecutionProbe
 	notifier     Notifier
 	training     TrainingProbe
+	skillMastery SkillMasteryProvider
 	mu           sync.Mutex
 	cancel       context.CancelFunc
 	running      bool
@@ -498,7 +512,7 @@ type SchedulerService struct {
 func NewSchedulerService(q *QueueService, r *RunService, o SchedulerOptions) *SchedulerService {
 	s := &SchedulerService{
 		queue: q, runs: r, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() },
-		tickInterval: defaultTickInterval, probe: o.ExternalExecution, notifier: o.Notifier, training: o.Training,
+		tickInterval: defaultTickInterval, probe: o.ExternalExecution, notifier: o.Notifier, training: o.Training, skillMastery: o.SkillMastery,
 	}
 	if o.Logger != nil {
 		s.logger = o.Logger
@@ -579,7 +593,66 @@ func (s *SchedulerService) Tick(ctx context.Context) {
 	}
 }
 
+func (s *SchedulerService) syncExternalState(ctx context.Context) bool {
+	changed := false
+	if s.skillMastery != nil {
+		if levels := s.skillMastery.SkillMasteryLevels(); len(levels) > 0 {
+			completed, updatedCount, err := s.queue.SyncFromSkillMastery(levels)
+			if err == nil && updatedCount > 0 {
+				changed = true
+				settings, _ := s.queue.Settings()
+				for _, item := range completed {
+					if settings.NotifyOnComplete {
+						s.notify(ctx, "专精目标完成", item.OperatorName+" · "+item.SkillName+" 已确认达到 M"+strconv.Itoa(item.TargetLevel), "success")
+					}
+				}
+				if status, stErr := s.queue.Status(); stErr == nil && status.Campaign.Status == CampaignRunning {
+					if adv, advErr := s.queue.AdvanceCampaign(); advErr == nil && adv.Campaign.Status == CampaignCompleted {
+						s.notify(ctx, "专精队列完成", "所有专精目标已处理完成", "success")
+					}
+				}
+			}
+		}
+	}
+	if s.training != nil {
+		if status, err := s.queue.Status(); err == nil {
+			hasBusyBlocked := false
+			for _, it := range status.Items {
+				if it.Enabled && it.Phase == PhaseBlocked && it.Blocked != nil && it.Blocked.Code == "AGENT_MASTERY_TRAINING_ROOM_BUSY" {
+					hasBusyBlocked = true
+					break
+				}
+			}
+			if hasBusyBlocked {
+				if st, ok := s.training.TrainingState(ctx); ok && (st.TraineeID == "" || st.RemainSecs <= 0 || st.SlotState == 2) {
+					if recovered, recErr := s.queue.RecoverTrainingRoomBusy(); recErr == nil && recovered > 0 {
+						changed = true
+						s.logger.Info("训练室已空闲，已自动恢复因训练室占用受阻的专精目标", "recovered", recovered)
+					}
+				}
+			}
+		}
+	}
+	return changed
+}
+
+func trainingProbeDeferDuration(remainSecs int) time.Duration {
+	if remainSecs <= 0 {
+		return 0
+	}
+	const maxSecs = int(maxTrainingProbeDefer / time.Second)
+	if remainSecs >= maxSecs {
+		return maxTrainingProbeDefer
+	}
+	d := time.Duration(remainSecs)*time.Second + 2*time.Minute
+	if d > maxTrainingProbeDefer {
+		return maxTrainingProbeDefer
+	}
+	return d
+}
+
 func (s *SchedulerService) tick(ctx context.Context) error {
+	s.syncExternalState(ctx)
 	status, err := s.queue.Status()
 	if err != nil || status.Campaign.Status != CampaignRunning || (s.probe != nil && s.probe.ExternalExecutionActive(ctx)) {
 		return err
@@ -607,15 +680,25 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 		_, err = s.queue.AdvanceCampaign()
 		return err
 	}
-	if item.Phase == PhaseTraining && s.training != nil && nextProbeReached(item, s.now()) {
+	if s.training != nil && nextProbeReached(item, s.now()) {
 		if st, ok := s.training.TrainingState(ctx); ok {
-			if st.TraineeID != "" && st.TraineeID != item.OperatorID {
-				_, err = s.queue.MarkTrainingInterrupted(item.ID, "训练室正在训练其他干员："+nonEmptyStr(st.TraineeName, st.TraineeID))
-				return err
-			}
-			if st.TraineeID == item.OperatorID && st.RemainSecs > 0 && st.SlotState != 2 {
-				_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(time.Duration(st.RemainSecs)*time.Second+2*time.Minute))
-				return err
+			switch item.Phase {
+			case PhaseTraining:
+				if st.TraineeID != "" && st.TraineeID != item.OperatorID {
+					_, err = s.queue.MarkTrainingInterrupted(item.ID, "训练室正在训练其他干员："+nonEmptyStr(st.TraineeName, st.TraineeID))
+					return err
+				}
+				if st.TraineeID == item.OperatorID && st.RemainSecs > 0 && st.SlotState != 2 {
+					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
+					return err
+				}
+			case PhaseQueued:
+				// Avoid launching the game and burning TrainingRoomBusy strikes
+				// while another (or this) operator is actively training.
+				if st.TraineeID != "" && st.RemainSecs > 0 && st.SlotState != 2 {
+					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
+					return err
+				}
 			}
 		}
 	}

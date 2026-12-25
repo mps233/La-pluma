@@ -856,11 +856,123 @@ func (s *QueueService) ScheduleProbe(id string, next time.Time) (MasteryQueueIte
 	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
 		iso := formatISO(next)
 		item.NextProbeAt, item.UpdatedAt = &iso, s.nowISO()
-		if item.Phase == PhaseTraining {
+		if item.Phase == PhaseTraining || (item.Phase == PhaseQueued && item.Blocked != nil && item.Blocked.Code == "AGENT_MASTERY_TRAINING_ROOM_BUSY") {
 			item.Blocked = nil
 		}
 		return nil
 	})
+}
+
+// SyncFromSkillMastery monotonically reconciles queued/training/blocked items
+// with live skill mastery levels (e.g. from Skland), completing items that have
+// already reached TargetLevel in-game without launching MAA.
+func (s *QueueService) SyncFromSkillMastery(levels map[string]map[string]int) ([]MasteryQueueItem, int, error) {
+	if len(levels) == 0 {
+		return nil, 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return nil, 0, err
+	}
+	next := cloneQueueData(data)
+	now := s.nowISO()
+	var completed []MasteryQueueItem
+	updatedCount := 0
+	for i := range next.Items {
+		it := &next.Items[i]
+		if executingPhases[it.Phase] || it.Phase == PhaseCompleted || it.Phase == PhaseSkipped {
+			continue
+		}
+		if it.SkillID == nil || *it.SkillID == "" {
+			continue
+		}
+		opSkills := levels[it.OperatorID]
+		if len(opSkills) == 0 {
+			continue
+		}
+		live, ok := opSkills[*it.SkillID]
+		if !ok {
+			continue
+		}
+		live = min(max(live, 0), 3)
+		if live <= it.ConfirmedLevel {
+			continue
+		}
+		it.ConfirmedLevel = live
+		it.LevelVerified = true
+		it.UpdatedAt = now
+		updatedCount++
+		if it.ConfirmedLevel >= it.TargetLevel {
+			it.Phase = PhaseCompleted
+			it.CompletedAt = &now
+			it.NextProbeAt = nil
+			it.Blocked = nil
+			it.LastErrorCode = nil
+			it.StartedLevel = nil
+			it.TrainingStartedAt = nil
+			it.ConsecutiveFailures = 0
+			completed = append(completed, copyItem(*it))
+		} else if it.Phase == PhaseTraining && it.StartedLevel != nil && it.ConfirmedLevel >= *it.StartedLevel {
+			// The current training step finished in-game; advance straight to queuing the next step.
+			it.Phase = PhaseQueued
+			it.StartedLevel = nil
+			it.TrainingStartedAt = nil
+			it.NextProbeAt = nil
+			it.Blocked = nil
+			it.ConsecutiveFailures = 0
+		}
+	}
+	if updatedCount == 0 {
+		return nil, 0, nil
+	}
+	if err := s.saveLocked(next); err != nil {
+		return nil, 0, err
+	}
+	return completed, updatedCount, nil
+}
+
+// RecoverTrainingRoomBusy unblocks items that were blocked strictly due to a
+// busy training room and resumes a blocked campaign when actionable work exists.
+func (s *QueueService) RecoverTrainingRoomBusy() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return 0, err
+	}
+	next := cloneQueueData(data)
+	now := s.nowISO()
+	recovered := 0
+	for i := range next.Items {
+		it := &next.Items[i]
+		if !it.Enabled || it.Phase != PhaseBlocked || it.Blocked == nil || it.Blocked.Code != "AGENT_MASTERY_TRAINING_ROOM_BUSY" {
+			continue
+		}
+		it.Phase = PhaseQueued
+		it.Blocked = nil
+		it.LastErrorCode = nil
+		it.NextProbeAt = nil
+		it.ConsecutiveFailures = 0
+		it.UpdatedAt = now
+		recovered++
+	}
+	if recovered == 0 {
+		return 0, nil
+	}
+	if next.Campaign.Status == CampaignBlocked {
+		if a := firstActionable(next.Items, &next.Campaign); a != nil {
+			next.Campaign.Status = CampaignRunning
+			next.Campaign.ActiveItemID = &a.ID
+			next.Campaign.ActiveStepRunID = nil
+			next.Campaign.PausedReason = nil
+		}
+	}
+	if err := s.saveLocked(next); err != nil {
+		return 0, err
+	}
+	return recovered, nil
 }
 
 func (s *QueueService) MarkTrainingInterrupted(id, reason string) (MasteryQueueItem, error) {

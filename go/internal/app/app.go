@@ -143,22 +143,26 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		OnResourcesUpdated: func() { copilotSvc.Resource().ClearCache(); activitySvc.ClearResourceCache() },
 	})
 	recogSvc := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
+	var masterySvc *mastery.Service
 	sklandSvc := skland.NewService(skland.Options{
 		Paths:         cfg.Paths,
 		Logger:        logger,
 		DefaultUserID: authSvc.FirstAdminUserID,
 		OnSync: func(snap skland.Snapshot) {
 			syncRecognitionFromSkland(recogSvc, snap, logger)
-			if len(snap.Items) > 0 && trainingSvc != nil {
+			if (len(snap.Items) > 0 || len(snap.Characters) > 0) && trainingSvc != nil {
 				if err := trainingSvc.UpdateSmartTrainingStages(); err != nil {
 					logger.Warn("森空岛同步后更新智能养成关卡失败", "error", err)
 				}
 			}
+			if masterySvc != nil {
+				masterySvc.SyncFromSkland(context.Background())
+			}
 		},
 	})
-	sklandSvc.StartAutoSync(context.Background())
 	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, activitySvc, recogSvc, notifSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles)
-	masterySvc := newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc})
+	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc})
+	sklandSvc.StartAutoSync(context.Background())
 
 	maaSvc.SetLineHandler(func(stream, line string) {
 		runID, opID := "", ""
