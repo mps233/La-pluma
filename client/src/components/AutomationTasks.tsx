@@ -25,7 +25,7 @@ import {
 import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
 import { keepNumberWithUnit } from '../utils/typography'
-import { useStatusStore, useRunStore } from '@/state'
+import { useDashboardStore, useStatusStore, useRunStore } from '@/state'
 import type { AgentRunState, RunTaskResult } from '../types/run'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import type { AutomationAvailableTask, TaskFlowItem, TaskParamValue, ConnectionTestStatus, StageConfig } from '@/types/components'
@@ -691,8 +691,14 @@ export default function AutomationTasks() {
   const suppressSelectClickRef = useRef(false)
   const [lastDeletedTask, setLastDeletedTask] = useState<DeletedTaskSnapshot | null>(null)
   const [sortAnnouncement, setSortAnnouncement] = useState('')
-  const [currentActivity, setCurrentActivity] = useState<string | null>(null)
-  const [activityName, setActivityName] = useState<string | null>(null)
+  const [currentActivity, setCurrentActivity] = useState<string | null>(() => {
+    const cached = useDashboardStore.getState().activitySummary
+    return cached.available && cached.code ? cached.code : null
+  })
+  const [activityName, setActivityName] = useState<string | null>(() => {
+    const cached = useDashboardStore.getState().activitySummary
+    return cached.available && cached.code ? (cached.name || null) : null
+  })
   const [connectionStatus, setConnectionStatus] = useState<Record<string, ConnectionTestStatus>>({})
   const [testingConnectionTaskId, setTestingConnectionTaskId] = useState<string | null>(null)
   const [lastExecutionSummary, setLastExecutionSummary] = useState<AutomationExecutionSummary | null>(null)
@@ -1233,12 +1239,21 @@ export default function AutomationTasks() {
     const reportTimeout = (name: string) => setStatusMessage(`${name} 状态等待超时，已停止前端续跑，请检查后端任务状态`, 'warning')
 
     void (async () => {
+      const activityPromise = maaApi.getActivity()
+        .then(act => {
+          if (cancelled || !act.success) return
+          if (act.data?.code) {
+            setCurrentActivity(act.data.code)
+            setActivityName(act.data.name || null)
+          } else {
+            setCurrentActivity(null)
+            setActivityName(null)
+          }
+        })
+        .catch(() => undefined)
       await loadTaskFlow()
+      await activityPromise
       if (cancelled) return
-      try {
-        const act = await maaApi.getActivity()
-        if (!cancelled && act.success && act.data?.code) { setCurrentActivity(act.data.code); setActivityName(act.data.name) }
-      } catch { /* silent */ }
       try {
         const res = await maaApi.getTaskStatus(ctrl.signal)
         if (cancelled) return

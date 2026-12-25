@@ -1,5 +1,6 @@
 import { Card } from '@/components/common/Card'
 import SmoothPanel from '@/components/common/SmoothPanel'
+import { useDashboardStore } from '@/state'
 import { SkelBar, SkelBlock, SkelCircle, SkelPill } from './SkeletonPrimitives'
 import {
   AutomationEditorSkeleton,
@@ -145,6 +146,8 @@ export function DashboardPageSkeleton() {
 }
 
 export function AutomationPageSkeleton() {
+  const cachedActivity = useDashboardStore.getState().activitySummary
+  const hasCachedActivity = Boolean(cachedActivity.available && cachedActivity.code)
   return (
     <div className="app-page ios-workspace-page" data-automation-tasks="" aria-hidden="true">
       <div className="app-stack-section">
@@ -152,21 +155,44 @@ export function AutomationPageSkeleton() {
         <div className="automation-workspace-grid">
           <div className="automation-sequence-column">
             <SmoothPanel className="automation-sequence-panel" surfaceClassName="automation-sequence-surface">
-              <CardHeaderSkeleton titleWidth="5.5rem" />
+              <div className="automation-flow-header">
+                <div className="min-w-0">
+                  <h3>
+                    <SkelCircle size="1.05rem" />
+                    <SkelBar width="4.5rem" height="0.9375rem" />
+                  </h3>
+                  {hasCachedActivity && (
+                    <p className="automation-flow-meta">
+                      <SkelBar width="7.5rem" height="0.75rem" />
+                    </p>
+                  )}
+                </div>
+                <SkelPill width="2.875rem" height="1.625rem" />
+              </div>
               <AutomationSequenceSkeleton />
+              <div className="automation-sequence-footer">
+                <div className="automation-sequence-actions">
+                  <SkelPill width="100%" height="2.75rem" />
+                  <SkelPill width="100%" height="2.75rem" />
+                </div>
+              </div>
             </SmoothPanel>
             <SmoothPanel className="automation-recent-panel" surfaceClassName="automation-recent-surface">
-              <CardHeaderSkeleton titleWidth="6rem" withAction={false} />
-              <div className="skel-card-body">
-                <SkelBar width="74%" height="0.8125rem" />
-                <SkelBar width="52%" height="0.75rem" />
+              <div className="automation-recent-empty">
+                <SkelBar width="6.5rem" height="0.8125rem" />
               </div>
             </SmoothPanel>
           </div>
 
           <div className="automation-editor-column">
             <SmoothPanel className="automation-editor-panel">
-              <CardHeaderSkeleton titleWidth="6.5rem" />
+              <div className="automation-editor-heading">
+                <h3>
+                  <SkelCircle size="1rem" />
+                  <SkelBar width="4.5rem" height="0.9375rem" />
+                </h3>
+                <SkelPill width="1.875rem" height="1.75rem" />
+              </div>
               <AutomationEditorSkeleton />
             </SmoothPanel>
           </div>
@@ -174,7 +200,13 @@ export function AutomationPageSkeleton() {
           <div className="automation-support-column">
             <div className="automation-schedule-column">
               <SmoothPanel className="automation-schedule-panel">
-                <CardHeaderSkeleton titleWidth="5rem" />
+                <div className="automation-schedule-heading">
+                  <h3>
+                    <SkelCircle size="1rem" />
+                    <SkelBar width="4.5rem" height="0.9375rem" />
+                  </h3>
+                  <SkelPill width="2.75rem" height="1.5rem" />
+                </div>
                 <div className="skel-card-body">
                   <SkelBlock width="100%" height="2.75rem" radius="md" />
                   <SkelBar width="64%" height="0.75rem" />
@@ -183,10 +215,15 @@ export function AutomationPageSkeleton() {
             </div>
             <div className="automation-notification-column">
               <SmoothPanel className="automation-notification-card">
-                <CardHeaderSkeleton titleWidth="5rem" />
-                <div className="skel-card-body">
-                  <SkelBar width="78%" height="0.8125rem" />
-                  <SkelBar width="56%" height="0.75rem" />
+                <div className="automation-notification-panel">
+                  <div className="automation-notification-heading">
+                    <SkelBar width="4.5rem" height="0.9375rem" />
+                    <SkelPill width="2.75rem" height="1.5rem" />
+                  </div>
+                  <div className="skel-card-body">
+                    <SkelBar width="78%" height="0.8125rem" />
+                    <SkelBar width="56%" height="0.75rem" />
+                  </div>
                 </div>
               </SmoothPanel>
             </div>

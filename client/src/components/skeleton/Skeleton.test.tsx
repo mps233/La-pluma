@@ -160,6 +160,8 @@ describe('card-aligned skeleton system', () => {
     expect(status.getAttribute('aria-busy')).toBe('true')
     expect(status.classList.contains('skel-page-host')).toBe(true)
     expect(container.querySelector('.automation-workspace-grid')).not.toBeNull()
+    expect(container.querySelector('.automation-flow-header')).not.toBeNull()
+    expect(container.querySelector('.automation-sequence-footer')).not.toBeNull()
   })
 
   it('pauses shimmer during window resize and disables motion under prefers-reduced-motion', () => {
@@ -167,5 +169,6 @@ describe('card-aligned skeleton system', () => {
     expect(css).toContain("html[data-window-resizing='true']")
     expect(css).toContain('animation-play-state: paused')
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(css).toContain(':where(.skel-page-host .automation-sequence-item')
   })
 })

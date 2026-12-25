@@ -15,18 +15,18 @@ import { PreviewSessionProvider } from './contexts/PreviewSessionContext'
 import { RoundedDrawerProvider } from './components/rounded-drawer/provider'
 import { AUTH_REQUIRED_EVENT } from './utils/accessToken'
 import { brandMarkUrl } from './utils/brandAssets'
-import { pageLoaders } from './utils/pagePreload'
+import { getLoadedPage, loadPageModule, type LazyPageId } from './utils/pagePreload'
 
 const LoginPage = lazy(() => import('./components/LoginPage'))
 const SetupWizard = lazy(() => import('./components/SetupWizard'))
-const AutomationTasks = lazy(pageLoaders.automation)
-const CombatTasks = lazy(pageLoaders.combat)
-const RoguelikeTasks = lazy(pageLoaders.roguelike)
-const OperatorTraining = lazy(pageLoaders.training)
-const CustomTools = lazy(pageLoaders.tools)
-const LogViewer = lazy(pageLoaders.logs)
-const DataStatistics = lazy(pageLoaders.statistics)
-const ConfigManager = lazy(pageLoaders.config)
+const AutomationTasks = lazy(() => loadPageModule('automation'))
+const CombatTasks = lazy(() => loadPageModule('combat'))
+const RoguelikeTasks = lazy(() => loadPageModule('roguelike'))
+const OperatorTraining = lazy(() => loadPageModule('training'))
+const CustomTools = lazy(() => loadPageModule('tools'))
+const LogViewer = lazy(() => loadPageModule('logs'))
+const DataStatistics = lazy(() => loadPageModule('statistics'))
+const ConfigManager = lazy(() => loadPageModule('config'))
 
 const appPages = [
   { id: 'dashboard', Component: Dashboard },
@@ -99,6 +99,27 @@ class PageErrorBoundary extends React.Component<PageErrorBoundaryProps, { hasErr
   }
 }
 
+function LazyWorkspaceSlot({
+  pageId,
+  LazyComponent,
+}: {
+  pageId: LazyPageId
+  LazyComponent: React.ComponentType
+}) {
+  // Lock the preloaded component reference on initial mount so already-preloaded
+  // routes render synchronously without hitting React's Suspense fallback throttle,
+  // while cold routes never swap element identity once loaded.
+  const [PreloadedComponent] = useState<React.ComponentType | null>(() => getLoadedPage(pageId))
+  if (PreloadedComponent) {
+    return <PreloadedComponent />
+  }
+  return (
+    <PageSkeletonSuspense pageId={pageId}>
+      <LazyComponent />
+    </PageSkeletonSuspense>
+  )
+}
+
 function VisitedWorkspaces({ activeTab }: { activeTab: string }) {
   const deferredTab = useDeferredValue(activeTab)
   const [visitedOrder] = useState<string[]>(() => [deferredTab])
@@ -115,9 +136,7 @@ function VisitedWorkspaces({ activeTab }: { activeTab: string }) {
         {id === 'dashboard' ? (
           <Component />
         ) : (
-          <PageSkeletonSuspense pageId={id}>
-            <Component />
-          </PageSkeletonSuspense>
+          <LazyWorkspaceSlot pageId={id} LazyComponent={Component} />
         )}
       </PageErrorBoundary>
     ))
