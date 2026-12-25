@@ -23,8 +23,7 @@ under `internal/contract/testdata`.
   data directory is guarded by a cross-process lock (`la-pluma.instance.lock`);
   a second instance fails with `LA_PLUMA_INSTANCE_LOCKED` instead of racing on
   the single-process Agent run store.
-- Desktop: `mygo build` produces an ad-hoc signed `.app` (DMG optional); tray, single-instance,
-  loopback server, native bindings, PWA gating and file logging.
+- Desktop: `./scripts/build-macos-app.sh` (or `mygo build`) produces a signed `.app` (DMG optional); native menu-bar tray status panel (`tray_panel.go`), in-place macOS self-update with remote trigger support from mobile PWA and iOS (`self_update*.go`), single-instance lock, loopback server, native bindings, PWA gating and file logging.
 
 ## Run
 
@@ -49,8 +48,8 @@ Desktop development:
 
 ```bash
 cd go
-go run .                    # MyGo window loads the in-process loopback server
-mygo build -skip-dmg        # or: go run github.com/egoist/mygo/cmd/mygo@v0.10.0 build
+go run .                       # MyGo window loads the in-process loopback server
+./scripts/build-macos-app.sh   # or: go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build -skip-dmg
 ```
 
 The desktop build embeds `web/dist` (built by `scripts/build-web.sh`) and copies
@@ -101,7 +100,7 @@ depot/OperBox recognition, and mastery scheduling.
 
 ## Known gaps
 
-- Developer ID signing/notarization and an app updater are not configured.
+- Developer ID signing and notarization are not configured by default (`scripts/build-macos-app.sh` auto-selects a local keychain signing identity or falls back to ad-hoc signing).
 - Embedded TURN uses UDP 3478 and needs `LA_PLUMA_WEBRTC_TURN_PUBLIC_IP` plus a published port behind Docker/NAT. If 3478 is occupied, set `LA_PLUMA_WEBRTC_TURN_PORT`.
 - Phone PWA install, multi-touch, Windows/Linux runtime and broader destructive flows still need verification.
 - Battle progress follows MaaCore's own counter OCR in `asst.log`; a live battle on a real device is still the remaining verification for that path.

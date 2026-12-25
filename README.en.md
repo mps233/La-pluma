@@ -35,18 +35,18 @@ The project is named after La Pluma, the five-star Guard in Arknights.
 - **Today at a glance** — live Skland sanity wave card with recovery ETA, current event with a remaining-time progress bar, today's open resource and chip stages, the current run and last result, training queue, today's drops, and ADB device health (CPU, memory, `/data` disk, battery temperature).
 - **One-click routine** — run the saved daily flow from the dashboard, or prepare a matching copilot plan for the current event without starting combat.
 - **Optional preview** — keep the preview off, capture single-frame snapshots, or open a live WebRTC view with quality presets, Android navigation controls, emulator clipboard sync and landscape fullscreen. Snapshot mode falls back to ADB screenshots, and the console keeps its last successful data when a refresh fails.
-- **Multi-platform native experience** — desktop sidebar with workspace search, responsive Web / PWA shell, and a native SwiftUI iOS client sharing a Liquid Glass visual language across light, dark and system themes.
+- **Multi-platform native experience** — macOS desktop shell with workspace search, a native menu-bar tray status panel, and one-click in-place auto-updates (which can also be triggered remotely from the mobile PWA or iOS app); responsive Web / PWA shell and native SwiftUI iOS client sharing a Liquid Glass visual language across light, dark and system themes.
 - **Live activity island** — a Dynamic Island-style pill in the navbar ([islandcn](https://islandcn.dev)) reports what is running: the automation run with its ring and current step, active skill mastery campaigns, MAA component updates with elapsed time, and the account's sanity regenerating. It expands on long-press for details, surfaces a failed run or update, and is a desktop/tablet surface only: phones keep the workspace title and do not render the island.
 - **Operator growth** — plan elite-promotion materials and, in the same 养成 workspace, queue operator skills with a current/target mastery level. The server scheduler starts one OperProgress level at a time, pauses on blocked targets, and keeps the queue state across browser sessions. MAA does not farm mastery materials; missing materials block the target. While a campaign runs, the navbar activity island shows the current operator, confirmed-level progress and next check.
 
 ### Daily automation
 
 - **Composable flow** — Start Game, Fight, Infrastructure, Auto Recruit, Credit Store, Awards and Close Game. Reorder by drag or keyboard, enable individual tasks, add another instance from the picker, undo deletions, and let the flow auto-save.
-- **Fight planning** — multiple stages with per-stage run counts, pinned stages, smart stages generated from the training queue, sanity medicine and expiring medicine, originium, series `-1` to `10`, drop targets, drop server and report upload.
+- **Fight planning** — multiple stages with per-stage run counts (preserving `--series` alongside `--times`), pinned stages, smart stages generated from the training queue, sanity medicine and expiring medicine, originium, series `-1` to `10`, drop targets, drop server and report upload.
 - **Runtime awareness** — resource stages are skipped on closed days, later stages stop when sanity runs out, current event codes replace `HD-N`, and Annihilation is treated as a skip when its entry is unavailable. Expiring-medicine days, a drop server or series 7–10 switch to a dynamic MAA task, where these per-stage checks no longer apply.
 - **Per-task options** — base shift modes with facility and drone settings, recruit star/tag/time rules, credit-store priority and blacklist, seven award categories, and an optional depot scan before closing the game.
 - **Scheduling** — up to six daily times per flow, each enabled separately, and restored after a restart. Only one flow runs at a time.
-- **Run feedback** — step progress and elapsed time, stop by `runId`, per-task success/failure/skip counts, and expandable drops, reports, errors and warnings. Ordinary task failures continue the flow; a Start Game failure that exhausts its retries ends it.
+- **Run feedback** — live execution summary in the Automation workspace sharing one canonical run snapshot and step progress with the dashboard, activity island and macOS tray panel; stop by `runId`, per-task success/failure/skip counts, and expandable drops, reports, errors and warnings. Ordinary task failures continue the flow; a Start Game failure that exhausts its retries ends it.
 - **Resume after a restart** — a scheduled flow cut off by a server or desktop restart continues from its first unfinished top-level task under a new linked Run. Completed tasks are kept, the task that was in flight runs again from its start, and flows the user stopped are not resumed.
 
 ### Combat
@@ -221,6 +221,7 @@ Advanced and integration variables:
 | `LA_PLUMA_DROP_STATS_TTL_MS` | Drop-statistics cache TTL | `30000` |
 | `LA_PLUMA_TASK_TIMEOUT_SECONDS` | Default timeout in seconds for ordinary single MAA tasks (`0` disables) | `1800` |
 | `LA_PLUMA_LONG_TASK_TIMEOUT_SECONDS` | Timeout in seconds for long-running tasks such as Roguelike/Reclamation (`0` disables) | `0` |
+| `LA_PLUMA_UPDATE_REPO` | GitHub repository checked for app updates | `mps233/La-pluma` |
 | `TZ` | Business timezone fallback for drop dates | `Asia/Shanghai` |
 | `DOCKER_ENV` | Marks a container when `/.dockerenv` is unavailable | unset |
 | `VITE_API_TARGET` | Vite dev-server proxy target | `http://localhost:3000` |
@@ -268,7 +269,7 @@ curl -X POST http://localhost:3000/api/agent/runs/<runId>/stop
 
 When `LA_PLUMA_TOKEN` is set, send `Authorization: Bearer <token>` or `X-La-Pluma-Token`. `/health` and the read-only `/api/maa-assets` image routes stay public so the UI can load item and avatar images.
 
-The Go asset routes negotiate WebP automatically when the client sends `Accept: image/webp`: item icons use lossless WebP, avatars use lossy WebP at Q90 with alpha preserved. Conversions are cached in memory and any encoding failure falls back to the original PNG. Set `LA_PLUMA_ASSET_WEBP_GO=0` to disable WebP for a deployment.
+The Go asset routes negotiate WebP automatically when the client sends `Accept: image/webp`: item icons use lossless WebP, avatars use lossy WebP at Q90 with alpha preserved. Conversions are cached in memory and on disk (`LA_PLUMA_CACHE_DIR/webp`), and any encoding failure falls back to the original PNG. Set `LA_PLUMA_ASSET_WEBP_GO=0` to disable WebP for a deployment.
 
 ## Project structure
 
@@ -290,7 +291,7 @@ La-pluma/
 │  └─ internal/transport/  HTTP, Agent API and signaling
 ├─ ios/                    Native SwiftUI iOS client
 ├─ screenshots/            README images
-├─ docs/                   MAA integration notes
+├─ docs/                   Product, design and security principles (PRODUCT / DESIGN / SECURITY)
 ├─ go/Dockerfile
 ├─ docker-compose.yml
 └─ package.json            client build/test scripts only
@@ -303,10 +304,10 @@ La-pluma/
 | `README.md` | Chinese overview, setup, deployment and Agent API (default) |
 | `README.en.md` | English version (this file) |
 | `AGENTS.md` | Repository rules and verification commands for coding agents |
-| `DESIGN.md` | Visual and component specification |
-| `client/src/components/common/README.md` | Shared component props and examples |
-| `go/README.md` | Go backend setup, status and known gaps |
-| `docs/maa.md` | MAA CLI/Core integration status, boundaries and known gaps |
+| `docs/PRODUCT.md` | Product principles and cross-platform run-state invariants |
+| `docs/DESIGN.md` | Liquid Glass visual, motion and CSS boundary guidelines |
+| `docs/SECURITY.md` | Security invariants and operational safety guardrails |
+| `go/README.md` | Go backend, MyGo desktop shell build and verification guide |
 
 ## License
 
