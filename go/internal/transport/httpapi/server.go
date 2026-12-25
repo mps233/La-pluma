@@ -28,16 +28,12 @@ type Middleware func(http.Handler) http.Handler
 type serverOptions struct {
 	authHandler, agentHandler, signalingHandler, quotesHandler, assetsHandler http.Handler
 	tokenSource                                                               func() string
-	sessionValidator                                                          func(string) bool
 	authenticator                                                             func(*http.Request) (*http.Request, error)
 }
 
 func WithAuthHandler(h http.Handler) Option  { return func(o *serverOptions) { o.authHandler = h } }
 func WithAgentHandler(h http.Handler) Option { return func(o *serverOptions) { o.agentHandler = h } }
 func WithTokenSource(s func() string) Option { return func(o *serverOptions) { o.tokenSource = s } }
-func WithSessionValidator(v func(string) bool) Option {
-	return func(o *serverOptions) { o.sessionValidator = v }
-}
 func WithAuthenticator(fn func(*http.Request) (*http.Request, error)) Option {
 	return func(o *serverOptions) { o.authenticator = fn }
 }
@@ -97,7 +93,7 @@ func New(cfg config.Config, logger *slog.Logger, options ...Option) *Server {
 			httpx.Failure(w, http.StatusNotFound, httpx.NewError("NOT_FOUND", "资源不存在"))
 		})
 	}
-	return &Server{handler: Chain(mux, Recover(logger), RequestID(), AccessLog(logger), CORS(), Gzip(), AuthMiddleware(tokenSource, opts.sessionValidator, opts.authenticator))}
+	return &Server{handler: Chain(mux, Recover(logger), RequestID(), AccessLog(logger), CORS(), Gzip(), AuthMiddleware(tokenSource, nil, opts.authenticator))}
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
@@ -220,10 +216,6 @@ func requiresAuth(p string) bool {
 		return false
 	}
 	return p == "/api" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/webrtc-signaling/api/")
-}
-
-func AuthSource(source func() string) Middleware {
-	return AuthMiddleware(source, nil, nil)
 }
 
 func AuthMiddleware(source func() string, validateSession func(string) bool, authenticator func(*http.Request) (*http.Request, error)) Middleware {

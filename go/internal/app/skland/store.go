@@ -19,10 +19,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
-const (
-	credentialsVersion = 1
-	vaultVersion       = 2
-)
+const vaultVersion = 2
 
 type encryptedCredentials struct {
 	Version int    `json:"version"`

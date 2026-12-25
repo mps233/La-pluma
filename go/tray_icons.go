@@ -103,11 +103,6 @@ var (
 		<path d="M3.5 7.2A2.2 2.2 0 0 1 5.7 5H9.6L11.6 7.4H18.3A2.2 2.2 0 0 1 20.5 9.6V16.8A2.2 2.2 0 0 1 18.3 19H5.7A2.2 2.2 0 0 1 3.5 16.8Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
 	</svg>`))
 
-	trayIconPower = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-		<path d="M12 3.8V11.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
-		<path d="M7.2 6.8A7.6 7.6 0 1 0 16.8 6.8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
-	</svg>`))
-
 	trayIconOpenExternal = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
 		<path d="M14 4.5H19.5V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 		<path d="M10.5 13.5L19.2 4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>

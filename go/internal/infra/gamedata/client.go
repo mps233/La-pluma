@@ -20,7 +20,6 @@ const (
 	DefaultSourceURL          = "https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata"
 	SourceAttribution         = "Kengxxiao/ArknightsGameData"
 	StageThumbnailBaseURL     = "https://web.hycdn.cn/arknights/game/assets/stage_pic"
-	SkillIconBaseURL          = "https://web.hycdn.cn/arknights/game/assets/char_skill"
 	StagesFileName            = "stages.json"
 	ParadoxOperatorsFileName  = "paradox-operators.json"
 	MaterialsFileName         = "materials.json"

@@ -72,7 +72,6 @@ vi.mock('@/components/islandcn/island-text', () => ({
   MinimalPair: () => null,
   withBubble: (compact: unknown) => compact,
 }))
-vi.mock('@/components/islandcn/spinner', () => ({ Spinner: () => null }))
 vi.mock('@/components/islandcn/ticking-time', () => ({ TickingTime: () => null }))
 
 afterEach(cleanup)
