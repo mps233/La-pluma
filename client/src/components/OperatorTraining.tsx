@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, Package, RefreshCw, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
+import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, LoaderCircle, LockKeyhole, Package, RefreshCw, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
 import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
 import { Modal } from './common/Modal'
@@ -19,7 +19,7 @@ import {
   TrainingQueueItemRow,
   TrainingWorkspaceLayout,
 } from './training/TrainingWorkspaceShell'
-import { TRAINING_RARITY_OPTIONS, formatProfessionName } from './training/trainingUtils'
+import { TRAINING_RARITY_OPTIONS, formatProfessionName, resolveProfessionKey } from './training/trainingUtils'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import type { MaterialHierarchyNodeProps, TrainingOperator, TrainingQueueItem, TrainingSettings, TrainingPlan, MaterialNode, TrainingFilters, TrainingPlanMode } from '@/types/components'
@@ -653,26 +653,47 @@ export default function OperatorTraining() {
                         const isPending = pendingOperatorIds.has(op.id)
                         const isOwned = op.owned !== false
                         const canAdd = Boolean(op.canTrain) && !isInQueue
-                        const levelSummary = isOwned && op.currentElite !== undefined
-                          ? keepNumberWithUnit(`精${op.currentElite}${op.currentLevel ? ` · ${op.currentLevel} 级` : ''}`)
+                        const canToggle = canAdd || isInQueue
+                        const elitePhase = isOwned && typeof op.currentElite === 'number'
+                          ? Math.max(0, Math.min(2, Math.floor(op.currentElite)))
                           : null
-                        const statusLabel = isPending ? '添加中...' : isInQueue ? '已在队列' : !isOwned ? '未拥有' : !op.hasMaterialData ? '暂无数据' : op.disabledReason === 'already_elite2' ? '已精二' : '不可养成'
-                        const badgeText = canAdd ? (levelSummary || '可养成') : statusLabel
-                        const badgeClassName = isPending || canAdd ? 'brand-chip' : isInQueue ? 'status-success' : 'surface-panel text-tertiary'
+                        const profKey = resolveProfessionKey(op.profession)
+                        const profLabel = formatProfessionName(op.profession)
+                        const statusLabel = isPending ? '添加中...' : isInQueue ? '取消排队' : !isOwned ? '未拥有' : !op.hasMaterialData ? '暂无数据' : op.disabledReason === 'already_elite2' ? '已精二' : '不可养成'
+                        const topRight = isPending ? (
+                          <span className="training-op-queue-pill" title="添加中">
+                            <LoaderCircle size={10} className="motion-safe:animate-spin" aria-hidden="true" />
+                          </span>
+                        ) : isInQueue ? (
+                          <span className="training-op-queue-pill" title="点击取消排队">
+                            <Check size={10} strokeWidth={2.8} aria-hidden="true" />
+                          </span>
+                        ) : !canToggle ? (
+                          <span className="training-op-lock" title={statusLabel}>
+                            <LockKeyhole size={11} aria-hidden="true" />
+                          </span>
+                        ) : null
                         return (
                           <TrainingOperatorCard
                             key={op.id}
                             operatorId={op.id}
                             name={op.name || '未知干员'}
-                            subtitle={`${formatProfessionName(op.profession)} · ${op.rarity}★`}
-                            badgeText={badgeText}
-                            badgeClassName={badgeClassName}
-                            meta={!canAdd && levelSummary ? levelSummary : null}
-                            interactive={canAdd}
-                            disabled={!canAdd || (queueMutationPending && !isPending) || isPending}
+                            rarity={op.rarity}
+                            profession={profKey}
+                            professionTitle={profLabel}
+                            elitePhase={elitePhase}
+                            level={isOwned && typeof op.currentLevel === 'number' ? op.currentLevel : null}
+                            showStars
+                            topRight={topRight}
+                            queued={isInQueue}
+                            interactive={canToggle}
+                            disabled={!canToggle || (queueMutationPending && !isPending) || isPending}
                             eager={idx < 12}
                             ariaLabel={`${op.name || '未知干员'}，${canAdd ? '加入养成队列' : statusLabel}`}
-                            onClick={() => handleAddToQueue(op)}
+                            onClick={() => {
+                              if (isInQueue) handleRemoveFromQueue(op.id)
+                              else handleAddToQueue(op)
+                            }}
                           />
                         )
                       })}

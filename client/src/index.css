@@ -948,12 +948,14 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .training-filters-elite > :first-child { grid-column: 1 / -1; }
 }
 @container training-catalog (min-width: 28rem) {
-  .training-filters-mastery { grid-template-columns: minmax(0, 1fr) 8.5rem 8rem; }
-  .training-filters-mastery > :first-child { grid-column: auto; }
+  .training-filters-mastery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .training-filters-mastery > :first-child { grid-column: 1 / -1; }
 }
 @container training-catalog (min-width: 34rem) {
   .training-filters-elite { grid-template-columns: minmax(0, 1fr) 8.5rem 9rem auto; }
   .training-filters-elite > :first-child { grid-column: auto; }
+  .training-filters-mastery { grid-template-columns: minmax(0, 1fr) 8.25rem 6.5rem 7.5rem; }
+  .training-filters-mastery > :first-child { grid-column: auto; }
 }
 @container training-catalog (max-width: 23.99rem) {
   .training-filters [role='combobox'] { padding-inline: 0.625rem; }
@@ -964,6 +966,424 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .training-operator-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .training-mode-row { display: flex; min-width: 0; align-items: center; gap: 0.75rem; }
+
+/* === Arknights Operator Tiles (macOS 27 Liquid Glass + Rarity Avatar Ring) === */
+.training-op-row { --op-rarity-tone: var(--la-rarity-1); }
+.training-op-row[data-rarity='6'] { --op-rarity-tone: var(--la-rarity-6-light); }
+.training-op-row[data-rarity='5'] { --op-rarity-tone: var(--la-rarity-5-light); }
+.training-op-row[data-rarity='4'] { --op-rarity-tone: var(--la-rarity-4-light); }
+.training-op-row[data-rarity='3'] { --op-rarity-tone: var(--la-rarity-3-light); }
+.training-op-row[data-rarity='2'] { --op-rarity-tone: var(--la-rarity-2-light); }
+.dark .training-op-row[data-rarity='6'] { --op-rarity-tone: var(--la-rarity-6); }
+.dark .training-op-row[data-rarity='5'] { --op-rarity-tone: var(--la-rarity-5); }
+.dark .training-op-row[data-rarity='4'] { --op-rarity-tone: var(--la-rarity-4); }
+.dark .training-op-row[data-rarity='3'] { --op-rarity-tone: var(--la-rarity-3); }
+.dark .training-op-row[data-rarity='2'] { --op-rarity-tone: var(--la-rarity-2); }
+
+.training-op-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  transition: opacity var(--app-duration-fast) var(--app-ease-standard);
+}
+@container training-catalog (min-width: 21rem) {
+  .training-op-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container training-catalog (min-width: 34rem) {
+  .training-op-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+@container training-catalog (min-width: 52rem) {
+  .training-op-list {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.training-op-list.is-dimmed { opacity: 0.55; }
+
+/* iOS WebKit CABackdropLayer bug: outer box-shadow + backdrop-filter on the same
+   element shifts the backdrop layer inward by the shadow paint-rect outset.
+   Keep outer shadow/transform on .training-op-row and place fill + backdrop-filter
+   + inset bevels on the shadowless, transformless .training-op-glass child plane. */
+.training-op-row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4375rem;
+  padding: 0.8125rem 0.5rem 0.75rem;
+  overflow: visible;
+  border-radius: calc(var(--app-radius-lg) + 0.25rem);
+  corner-shape: superellipse(1.37);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    0 0 0 0.5px var(--app-glass-moat),
+    var(--app-glass-shadow-ambient);
+  text-align: center;
+  transition:
+    transform var(--app-duration-fast) var(--app-ease-standard),
+    box-shadow var(--app-duration-fast) var(--app-ease-standard),
+    opacity var(--app-duration-fast) var(--app-ease-standard);
+}
+.training-op-glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  corner-shape: inherit;
+  background-color: var(--app-glass-regular-bg);
+  background-image: linear-gradient(180deg, var(--app-glass-meniscus-top) 0%, transparent 30%);
+  -webkit-backdrop-filter: var(--app-glass-backdrop-filter);
+  backdrop-filter: var(--app-glass-backdrop-filter);
+  box-shadow:
+    inset 0 1px 0.75px -0.25px var(--app-glass-bevel-glow),
+    inset 0 -0.75px 0.75px -0.25px var(--app-glass-meniscus-caustic);
+  transition:
+    background-color var(--app-duration-fast) var(--app-ease-standard),
+    box-shadow var(--app-duration-fast) var(--app-ease-standard);
+}
+@container training-catalog (min-width: 34rem) {
+  .training-op-row {
+    gap: 0.5rem;
+    padding: 0.9375rem 0.625rem 0.8125rem;
+  }
+}
+.training-op-row.is-interactive { cursor: pointer; }
+@media (hover: hover) {
+  .training-op-row.is-interactive:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow:
+      0 0 0 0.5px var(--app-glass-border),
+      var(--app-shadow-floating);
+  }
+  .training-op-row.is-interactive:hover:not(:disabled) > .training-op-glass {
+    background-color: color-mix(in srgb, var(--app-surface-solid) 86%, var(--app-glass-regular-bg));
+    box-shadow:
+      inset 0 1px 1px -0.25px var(--app-glass-bevel-glow),
+      inset 0 -0.75px 0.75px -0.25px var(--app-glass-meniscus-caustic);
+  }
+}
+.training-op-row.is-interactive:active:not(:disabled) {
+  transform: scale(0.965);
+}
+.training-op-row.is-interactive:focus-visible {
+  outline: 2px solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+.training-op-row.is-queued {
+  box-shadow: 0 10px 26px -12px color-mix(in srgb, var(--app-accent) 32%, transparent);
+}
+.training-op-row.is-queued > .training-op-glass {
+  background-color: color-mix(in srgb, var(--app-accent) 13%, var(--app-glass-regular-bg));
+  box-shadow:
+    inset 0 1px 0.75px -0.25px var(--app-glass-bevel-glow),
+    inset 0 0 0 1.25px color-mix(in srgb, var(--app-accent) 62%, transparent);
+}
+.training-op-row.is-muted { opacity: 0.52; }
+.training-op-row.is-muted.is-queued { opacity: 1; }
+@media (prefers-reduced-transparency: reduce) {
+  .training-op-glass {
+    background-color: var(--app-surface-solid);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.training-op-corner-right {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.training-op-avatar-wrap {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--app-duration-fast) var(--app-ease-standard);
+}
+.training-op-avatar {
+  position: relative;
+  display: flex;
+  width: 3.375rem;
+  height: 3.375rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--app-radius-lg);
+  corner-shape: superellipse(1.37);
+  background: var(--app-surface-muted);
+  box-shadow:
+    0 6px 14px -6px color-mix(in srgb, var(--la-black) 22%, transparent),
+    0 1px 3px color-mix(in srgb, var(--la-black) 10%, transparent);
+  transition: box-shadow var(--app-duration-fast) var(--app-ease-standard);
+}
+.dark .training-op-avatar {
+  box-shadow:
+    0 8px 18px -6px color-mix(in srgb, var(--la-black) 58%, transparent),
+    0 1px 3px color-mix(in srgb, var(--la-black) 34%, transparent);
+}
+/* Delicate iOS 27 refractive specular rim tinted softly by rarity (inset box-shadow avoids WebKit mask quirks) */
+.training-op-avatar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  corner-shape: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--op-rarity-tone) 76%, transparent),
+    inset 0 1px 0.75px color-mix(in srgb, var(--la-white) 46%, var(--op-rarity-tone));
+}
+@media (hover: hover) {
+  .training-op-row.is-interactive:hover:not(:disabled) .training-op-avatar-wrap {
+    transform: scale(1.03);
+  }
+}
+@container training-catalog (min-width: 34rem) {
+  .training-op-avatar {
+    width: 3.75rem;
+    height: 3.75rem;
+  }
+}
+.training-op-avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.training-op-avatar-badge {
+  position: absolute;
+  right: -0.25rem;
+  bottom: -0.25rem;
+  z-index: 3;
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--app-surface-solid);
+  color: var(--app-text-muted);
+  box-shadow:
+    inset 0 0.5px 0 var(--app-glass-bevel-glow),
+    0 0 0 1px var(--app-glass-border),
+    0 2px 6px color-mix(in srgb, var(--la-black) 22%, transparent);
+}
+.training-op-identity {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+.training-op-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text);
+  font-size: 0.84375rem;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.25;
+}
+.training-op-meta-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3125rem;
+  min-width: 0;
+}
+.training-op-elite-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1875rem 0.5rem;
+  border-radius: var(--app-radius-pill);
+  background: color-mix(in srgb, var(--app-text) 6%, transparent);
+  color: var(--app-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.dark .training-op-elite-pill {
+  background: color-mix(in srgb, var(--la-white) 8%, transparent);
+  color: var(--la-slate-100);
+}
+.training-op-elite-pill.is-e2 {
+  background: color-mix(in srgb, var(--op-rarity-tone) 12%, transparent);
+  color: var(--op-rarity-tone);
+}
+.dark .training-op-elite-pill.is-e2 {
+  background: color-mix(in srgb, var(--op-rarity-tone) 16%, transparent);
+  color: var(--op-rarity-tone);
+}
+.training-op-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 100%;
+  min-height: 0.875rem;
+  align-items: center;
+  justify-content: center;
+}
+.training-op-stars-inline {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.0625rem;
+  color: var(--op-rarity-tone);
+  opacity: 0.8;
+  line-height: 1;
+}
+.training-op-queue-pill {
+  display: inline-flex;
+  height: 1.25rem;
+  min-width: 1.25rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0 0.3125rem;
+  border-radius: var(--app-radius-pill);
+  background: var(--app-accent);
+  color: var(--app-on-accent);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--app-accent) 55%, transparent);
+}
+.training-op-crown {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--app-warning-text);
+}
+.training-op-lock {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--app-text-soft);
+  font-size: 0.6875rem;
+}
+.mastery-op-skills {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+}
+.mastery-op-unavailable {
+  display: inline-flex;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  color: var(--app-text-soft);
+  font-size: 0.6875rem;
+}
+@container training-catalog (min-width: 34rem) {
+  .mastery-op-unavailable {
+    height: 1.875rem;
+  }
+}
+.mastery-skill-tile {
+  position: relative;
+  display: flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--app-radius-sm);
+  corner-shape: superellipse(1.37);
+  background: var(--app-surface-muted);
+  box-shadow: inset 0 0 0 0.5px var(--app-glass-border);
+}
+@container training-catalog (min-width: 34rem) {
+  .mastery-skill-tile {
+    width: 1.875rem;
+    height: 1.875rem;
+  }
+}
+.mastery-skill-tile.is-unmastered {
+  opacity: 0.45;
+  filter: saturate(0.55);
+}
+.mastery-skill-tile.is-mastered {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 52%, var(--app-border));
+}
+.mastery-skill-tile.is-maxed {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--la-amber-400) 64%, var(--app-border));
+}
+.mastery-skill-tile.is-queued {
+  opacity: 1;
+  filter: none;
+  box-shadow: 0 0 0 1.5px var(--app-accent);
+}
+.mastery-skill-tile.is-empty {
+  background: color-mix(in srgb, var(--app-surface-muted) 56%, transparent);
+  box-shadow: inset 0 0 0 1px var(--app-border-subtle);
+  opacity: 0.36;
+}
+.mastery-skill-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mastery-skill-pips {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: inline-flex;
+  width: 1.0625rem;
+  height: 1.0625rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 0 var(--app-radius-xs) 0;
+  background: color-mix(in srgb, var(--la-black) 72%, transparent);
+  color: var(--la-white);
+}
+.mastery-skill-tile.is-maxed .mastery-skill-pips {
+  color: var(--la-amber-400);
+}
+@media (prefers-reduced-motion: reduce) {
+  .training-op-row,
+  .training-op-glass,
+  .training-op-toggle { transition-duration: 0.01ms !important; }
+}
 .app-swipe-surface { touch-action: pan-y pinch-zoom; }
 .swipe-mode-viewport { --swipe-mode-overshoot-bleed: 12px; --swipe-mode-gap: calc(2 * var(--app-page-gutter) + 0.25rem); position: relative; box-sizing: border-box; width: calc(100% + 2 * var(--swipe-mode-overshoot-bleed)); height: var(--swipe-mode-height, auto); margin-inline: calc(-1 * var(--swipe-mode-overshoot-bleed)); padding-inline: var(--swipe-mode-overshoot-bleed); overflow: hidden; touch-action: pan-y; }
 .swipe-mode-viewport[data-height-transition='true'] { transition: height var(--app-duration-slow) var(--app-ease-emphasized); }
@@ -1041,6 +1461,17 @@ html.is-standalone-pwa, html.is-standalone-pwa body { touch-action: pan-x pan-y;
   --la-indigo-450: #5e5ce6;
   --la-indigo-500: #5856d6;
   --la-indigo-600: #3f3dc4;
+  --la-rarity-6: #ff7e29;
+  --la-rarity-6-light: #e06110;
+  --la-rarity-5: #f2be42;
+  --la-rarity-5-light: #c98c10;
+  --la-rarity-4: #a68ce8;
+  --la-rarity-4-light: #7c5fd1;
+  --la-rarity-3: #57b5fa;
+  --la-rarity-3-light: #1e88e5;
+  --la-rarity-2: #8bc34a;
+  --la-rarity-2-light: #5c9424;
+  --la-rarity-1: #9aa8b5;
   --la-traffic-red: #ff5f57;
   --la-traffic-yellow: #febc2e;
   --la-traffic-green: #28c840;

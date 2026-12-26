@@ -1,7 +1,9 @@
 import type { HTMLAttributes, ReactNode, Ref, RefObject } from 'react'
-import { GraduationCap } from '@/icons'
+import { ElitePhaseIcon, GraduationCap, StarFilled } from '@/icons'
+import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
 import { SpringCard, SpringLayoutGroup, SpringReflow } from '@/components/motion'
+import ProfessionIcon from '../ProfessionIcon'
 import { Button, Card, CjkText, TruncatedText } from '../common'
 
 export interface TrainingWorkspaceLayoutProps {
@@ -93,7 +95,7 @@ export function TrainingOperatorGrid({
   children: ReactNode
 }) {
   return (
-    <div className={`training-operator-grid grid grid-cols-3 gap-2.5 transition-opacity sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 ${dimmed ? 'opacity-60' : ''}`}>
+    <div className={`training-op-list${dimmed ? ' is-dimmed' : ''}`}>
       {children}
     </div>
   )
@@ -102,11 +104,15 @@ export function TrainingOperatorGrid({
 export interface TrainingOperatorCardProps {
   operatorId?: string
   name: string
-  subtitle: string
-  badgeText: string
-  badgeClassName: string
-  meta?: string | null
+  rarity?: number
+  profession?: ProfessionGlyphKey | null
+  professionTitle?: string
+  elitePhase?: number | null
+  level?: number | null
+  showStars?: boolean
+  topRight?: ReactNode
   footer?: ReactNode
+  queued?: boolean
   interactive: boolean
   disabled?: boolean
   eager?: boolean
@@ -117,54 +123,91 @@ export interface TrainingOperatorCardProps {
 export function TrainingOperatorCard({
   operatorId,
   name,
-  subtitle,
-  badgeText,
-  badgeClassName,
-  meta,
+  rarity,
+  profession,
+  professionTitle,
+  elitePhase = null,
+  level = null,
+  showStars = false,
+  topRight,
   footer,
+  queued = false,
   interactive,
   disabled = false,
   eager = false,
   ariaLabel,
   onClick,
 }: TrainingOperatorCardProps) {
+  const starCount = typeof rarity === 'number' && Number.isFinite(rarity) ? Math.max(0, Math.min(6, Math.round(rarity))) : 0
+  const hasLevel = typeof level === 'number' && Number.isFinite(level) && level > 0
   return (
     <button
       type="button"
-      className={`group flex min-h-36 flex-col items-center rounded-2xl p-2.5 text-center transition-colors sm:min-h-44 sm:p-3 ${
-        interactive
-          ? 'surface-panel hover:bg-[var(--app-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-focus-ring)]'
-          : 'surface-soft opacity-70'
-      }`}
+      data-rarity={starCount > 0 ? String(starCount) : undefined}
+      data-queued={queued ? 'true' : undefined}
+      aria-pressed={queued}
+      className={`training-op-row ${interactive ? 'is-interactive' : 'is-muted'}${queued ? ' is-queued' : ''}`}
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
     >
-      <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl surface-soft sm:h-16 sm:w-16 sm:rounded-2xl">
-        <GraduationCap size={22} className="text-tertiary" aria-hidden="true" />
-        {operatorId && (
-          <img
-            src={getOperatorAvatarUrl(operatorId)}
-            alt=""
-            width={64}
-            height={64}
-            decoding="async"
-            loading={eager ? 'eager' : 'lazy'}
-            className="absolute inset-0 h-full w-full object-cover"
-            onError={e => { e.currentTarget.style.display = 'none' }}
-          />
+      <span className="training-op-glass" aria-hidden="true" />
+      {topRight && (
+        <span className="training-op-corner-right">
+          {topRight}
+        </span>
+      )}
+      <span className="training-op-avatar-wrap">
+        <span className="training-op-avatar">
+          <GraduationCap size={22} className="text-tertiary" aria-hidden="true" />
+          {operatorId && (
+            <img
+              src={getOperatorAvatarUrl(operatorId)}
+              alt=""
+              width={64}
+              height={64}
+              decoding="async"
+              loading={eager ? 'eager' : 'lazy'}
+              className="training-op-avatar-img"
+              onError={e => { e.currentTarget.style.display = 'none' }}
+            />
+          )}
+        </span>
+        {profession && (
+          <span className="training-op-avatar-badge" title={professionTitle}>
+            <ProfessionIcon profession={profession} size={11} />
+          </span>
         )}
       </span>
-      <span className="mt-2 w-full truncate text-[13px] font-semibold text-primary sm:mt-3 sm:text-sm">{name}</span>
-      <span className="mt-0.5 text-[11px] tabular-nums text-tertiary sm:mt-1 sm:text-xs">{subtitle}</span>
-      <span className={`mt-1.5 max-w-full truncate rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums sm:mt-2 sm:px-2 sm:text-xs ${badgeClassName}`}>
-        {badgeText}
+      <span className="training-op-identity">
+        <span className="training-op-name">{name}</span>
+        {elitePhase !== null && (
+          <span className="training-op-meta-line">
+            <span className={`training-op-elite-pill${elitePhase === 2 ? ' is-e2' : ''}`} title={`精英 ${elitePhase}`}>
+              <ElitePhaseIcon phase={elitePhase} size={13} />
+              {hasLevel ? <span>{level}</span> : null}
+            </span>
+          </span>
+        )}
       </span>
-      {meta && <span className="mt-1 w-full truncate text-[11px] tabular-nums text-tertiary sm:mt-1.5 sm:text-xs">{meta}</span>}
-      {footer}
+      {(footer || (showStars && starCount > 0)) && (
+        <span className="training-op-footer">
+          {footer ?? (
+            <span className="training-op-stars-inline" aria-hidden="true">
+              {Array.from({ length: starCount }, (_, i) => (
+                <StarFilled key={i} size={8} />
+              ))}
+            </span>
+          )}
+        </span>
+      )}
     </button>
   )
 }
+
+export const MasteryOperatorList = TrainingOperatorGrid
+export const MasteryOperatorRow = TrainingOperatorCard
+export type MasteryOperatorRowProps = TrainingOperatorCardProps
 
 export function TrainingCatalogPagination({
   visibleCount,

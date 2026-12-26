@@ -315,10 +315,13 @@ describe('MasteryTrainingWorkspace', () => {
       },
     })
     const view = renderWorkspace()
-    await waitFor(() => expect(view.container.textContent).toContain('已专 1/2'))
+    await waitFor(() => expect(view.container.querySelector('[title="技能 1 · 技能 1：专二"]')).not.toBeNull())
+    const card = await findCandidateButton()
+    expect(card.getAttribute('data-rarity')).toBe('6')
+    expect(card.querySelector('[data-profession-icon="CASTER"]')).not.toBeNull()
+    expect(card.querySelector('[data-elite-icon="2"]')).not.toBeNull()
 
-    const candidateButton = await findCandidateButton()
-    await user.click(candidateButton)
+    await user.click(card)
     await waitFor(() => expect(document.body.textContent).toContain('已专二 (M2)'))
   })
 
@@ -493,7 +496,10 @@ describe('MasteryTrainingWorkspace', () => {
     renderWorkspace()
 
     const card = await findCandidateButton()
-    expect(card.textContent).toContain('已专 1/2')
+    expect(card.getAttribute('data-rarity')).toBe('6')
+    expect(card.querySelector('[data-profession-icon="CASTER"]')).not.toBeNull()
+    expect(card.querySelector('[data-elite-icon="2"]')).not.toBeNull()
+    expect(card.querySelector('[title="技能 2 · 测试技能二：专三"]')).not.toBeNull()
     await user.click(card)
 
     const targetDialog = await screen.findByRole('dialog', { name: '设置专精目标' })

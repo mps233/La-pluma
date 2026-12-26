@@ -626,4 +626,40 @@ describe('OperatorTraining async interactions', () => {
     expect(document.body.textContent).toContain('PR-D-2 今日未开放（周二/三/六/日）')
     expect(document.body.textContent).not.toContain('今日无开放关卡')
   })
+
+  it('allows clicking a queued operator card again to cancel it from the elite queue', async () => {
+    const user = userEvent.setup()
+    let currentQueue: TrainingQueueItem[] = [queueItem('char_1', '能天使')]
+    mocks.getOperatorList.mockResolvedValue({
+      success: true,
+      data: { operators: [operator('char_1', '能天使'), operator('char_2', '艾雅法拉')] },
+    })
+    mocks.getTrainingQueue.mockImplementation(async () => ({
+      success: true,
+      data: { queue: [...currentQueue], settings },
+    }))
+    mocks.removeFromTrainingQueue.mockImplementation(async (operatorId: string) => {
+      currentQueue = currentQueue.filter(item => item.operatorId !== operatorId)
+      return { success: true }
+    })
+
+    await renderComponent()
+
+    const queuedCard = container.querySelector<HTMLButtonElement>('button[aria-label="能天使，取消排队"]')
+    expect(queuedCard).not.toBeNull()
+    expect(queuedCard?.disabled).toBe(false)
+    expect(queuedCard?.getAttribute('aria-pressed')).toBe('true')
+    expect(queuedCard?.getAttribute('data-rarity')).toBe('6')
+    expect(queuedCard?.querySelector('[data-profession-icon="sniper"]')).not.toBeNull()
+    expect(queuedCard?.querySelector('[data-elite-icon="1"]')).not.toBeNull()
+
+    await user.click(queuedCard!)
+
+    await waitFor(() => expect(mocks.removeFromTrainingQueue).toHaveBeenCalledWith('char_1'))
+    await waitFor(() => {
+      const toggledCard = container.querySelector<HTMLButtonElement>('button[aria-label="能天使，加入养成队列"]')
+      expect(toggledCard).not.toBeNull()
+      expect(toggledCard?.getAttribute('aria-pressed')).toBe('false')
+    })
+  })
 })

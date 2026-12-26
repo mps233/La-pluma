@@ -226,6 +226,60 @@ export function DroneIcon({ size = 16, className, strokeWidth: _sw, absoluteStro
 }
 DroneIcon.displayName = 'DroneIcon'
 
+export interface ElitePhaseIconProps extends IconProps {
+  /** Arknights operator elite phase: 0 (E0), 1 (E1), or 2 (E2). */
+  phase: number
+}
+
+/** Arknights Elite promotion emblem (E0 hollow diamond, E1 single chevron crest, E2 PRTS wings). */
+export function ElitePhaseIcon({ phase, size = 14, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: ElitePhaseIconProps) {
+  const clamped = Math.max(0, Math.min(2, Math.floor(phase)))
+  if (clamped === 2) {
+    return (
+      <PrtsIcon
+        glyph={training}
+        size={size}
+        className={className ? `shrink-0 ${className}` : 'shrink-0'}
+        data-elite-icon="2"
+        aria-hidden="true"
+        {...rest}
+      />
+    )
+  }
+  if (clamped === 1) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        className={className ? `shrink-0 ${className}` : 'shrink-0'}
+        fill="none"
+        data-elite-icon="1"
+        aria-hidden="true"
+        {...rest}
+      >
+        <path d="M3.6 13.6L12 5.4L20.4 13.6L18.1 15.9L12 9.9L5.9 15.9Z" fill="currentColor" />
+        <path d="M12 13.2L15.4 16.6L12 20L8.6 16.6Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      className={className ? `shrink-0 ${className}` : 'shrink-0'}
+      fill="none"
+      data-elite-icon="0"
+      aria-hidden="true"
+      {...rest}
+    >
+      <path d="M12 5.4L18.6 12L12 18.6L5.4 12Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+    </svg>
+  )
+}
+ElitePhaseIcon.displayName = 'ElitePhaseIcon'
+
 /** Solid Arknights chess rook glyph for the operator filter bar (tall 22:28 monolith). */
 export function ChessRook({ size = 28, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
   const numericHeight = typeof size === 'number' ? size : Number.parseFloat(size) || 28
