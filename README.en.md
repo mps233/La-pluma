@@ -37,7 +37,7 @@ The project is named after La Pluma, the five-star Guard in Arknights.
 - **Optional preview** — keep the preview off, capture single-frame snapshots, or open a live WebRTC view with quality presets, Android navigation controls, emulator clipboard sync and landscape fullscreen. Snapshot mode falls back to ADB screenshots, and the console keeps its last successful data when a refresh fails.
 - **Multi-platform native experience** — macOS desktop shell with workspace search, a native menu-bar tray status panel, and one-click in-place auto-updates (which can also be triggered remotely from the mobile PWA or iOS app); responsive Web / PWA shell and native SwiftUI iOS client sharing a Liquid Glass visual language across light, dark and system themes.
 - **Live activity island** — a Dynamic Island-style pill in the navbar ([islandcn](https://islandcn.dev)) reports what is running: the automation run with its ring and current step, active skill mastery campaigns, MAA component updates with elapsed time, and the account's sanity regenerating. It expands on long-press for details, surfaces a failed run or update, and is a desktop/tablet surface only: phones keep the workspace title and do not render the island.
-- **Operator growth** — plan elite-promotion materials and, in the same 养成 workspace, queue operator skills with a current/target mastery level. The server scheduler starts one OperProgress level at a time, pauses on blocked targets, and keeps the queue state across browser sessions. MAA does not farm mastery materials; missing materials block the target. While a campaign runs, the navbar activity island shows the current operator, confirmed-level progress and next check.
+- **Operator growth** — plan elite-promotion materials and, in the same 养成 workspace, queue operator skills with a current/target mastery level. The server scheduler starts one OperProgress level at a time, keeps queue state across browser sessions, and can automatically sync missing mastery materials into the daily flow's smart stages (resolving active event stages when available) so targets resume automatically once Skland or depot sync confirms materials are ready. While a campaign runs, the navbar activity island shows the current operator, confirmed-level progress and next check.
 
 ### Daily automation
 
@@ -71,7 +71,7 @@ The project is named after La Pluma, the five-star Guard in Arknights.
 
 - **Operator box** — run MAA OperBox recognition and keep owned/all counts, collection rate, elite, level and potential. Filter by ownership, rarity, class, elite and potential; Amiya's three forms count as one owned operator.
 - **Depot** — run Depot recognition, see totals and category summaries, and browse the full inventory with icons and quantities.
-- **Training plans** — build an elite-promotion and skill-mastery queue, view material gaps and farming plans, and apply open stages to the daily flow as smart stages.
+- **Training plans** — build an elite-promotion and skill-mastery queue, inspect material gaps, synthesis trees and activity-aware farming plans (prioritizing open event stages and pruning closed stages), and apply open stages to the daily flow as smart stages.
 - **Drop records** — 3, 7, 14 or 30 day windows with total and average sanity, battle count, medicine, originium, top materials and per-stage details.
 - **Material data** — refresh the local material, formula and operator-material JSON from the public ArknightsGameData repository when game data changes; training plans read MaaResource item data separately.
 
