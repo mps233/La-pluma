@@ -34,14 +34,14 @@ RUN apt-get update && \
       ca-certificates curl wget unzip android-tools-adb libatomic1 && \
     rm -rf /var/lib/apt/lists/*
 
-ARG MAA_CLI_VERSION=0.7.8
+ARG MAA_CLI_VERSION=0.7.9
 ARG TARGETARCH=amd64
 # buildx builds both platforms on one runner, so the stage that downloads the
 # target binary can run under the other architecture. The checksum still
 # verifies the pinned asset; execute it only when the stage matches its target.
 RUN mkdir -p /opt/maa-cli/bin && \
-    arch="x86_64"; checksum="8ac10686a36bd227cd7b2f2625652cb8bbcf2b9ea001fc88d788030fedb05fbf"; \
-    if [ "$TARGETARCH" = "arm64" ]; then arch="aarch64"; checksum="7aadb2ee402694c5c9f7ff0d391d546f2e71e02e32f0d545ad4a18df3e4510b4"; fi; \
+    arch="x86_64"; checksum="b3853ed6b0266c7dc4e2c487d6794f06daa59aaf483e43ae11acad99552c49f0"; \
+    if [ "$TARGETARCH" = "arm64" ]; then arch="aarch64"; checksum="7323f88937474a6d3d345d4b85364ce02eeef02b7cf48eb99bce598f951443d0"; fi; \
     wget -q --tries=5 --retry-connrefused --timeout=60 -O /tmp/maa-cli.tar.gz \
       "https://github.com/MaaAssistantArknights/maa-cli/releases/download/v${MAA_CLI_VERSION}/maa_cli-v${MAA_CLI_VERSION}-${arch}-unknown-linux-gnu.tar.gz" && \
     echo "${checksum}  /tmp/maa-cli.tar.gz" | sha256sum -c - && \
