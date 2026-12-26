@@ -127,7 +127,7 @@ export type ActiveTask = 'depot' | 'operbox' | null
 export type ActiveTab = 'operbox' | 'depot' | 'drops'
 export type OpenMenu = 'rook' | 'profession' | null
 
-export interface MaterialNode { id: string; name: string; iconId?: string; count: number; have: number; needed: number; stillNeeded: number; children?: MaterialNode[] }
+export interface MaterialNode { id: string; name: string; iconId?: string; count: number; have: number; needed: number; stillNeeded: number; craftable?: boolean; children?: MaterialNode[] }
 export interface TrainingOperator {
   id: string; name: string; rarity: number; profession: string; currentElite: number; currentLevel?: number; targetElite: number
   owned?: boolean; hasMaterialData?: boolean; canTrain?: boolean
@@ -141,14 +141,14 @@ export interface TrainingQueueItem {
   settings?: { useMedicine?: number; useStone?: number; autoSwitch?: boolean; notifyOnComplete?: boolean }
 }
 export interface TrainingSettings { useMedicine: number; useStone: number; autoSwitch: boolean; notifyOnComplete: boolean }
-interface TrainingPlanStage { stage: string; stageName?: string; totalTimes?: number; sanityPerRun?: number; isOpen?: boolean; materials?: Array<{ name: string; needed?: number; count?: number }> }
+interface TrainingPlanStage { stage: string; stageName?: string; totalTimes?: number; sanityPerRun?: number; isOpen?: boolean | { isOpen: boolean; reason?: string | null; stageName?: string }; isActivity?: boolean; activityName?: string; materials?: Array<{ id?: string; name: string; needed?: number; count?: number }> }
 export interface TrainingPlan {
-  mode: 'current' | 'all'
+  mode?: 'current' | 'all'
   operators?: Array<{ id: string; name: string; rarity: number; currentElite: number; targetElite: number }>
   focusOperator?: { id: string; name: string; rarity: number } | null
   materials?: Array<{ id: string; name: string; count: number }>
-  materialHierarchy?: MaterialNode[]; stages?: TrainingPlanStage[]; openStages?: TrainingPlanStage[]; closedStages?: TrainingPlanStage[]
-  totalSanity?: number; estimatedTime?: string; warnings?: string[]
+  materialHierarchy?: MaterialNode[]; synthesisTree?: MaterialNode[]; stages?: TrainingPlanStage[]; openStages?: TrainingPlanStage[]; closedStages?: TrainingPlanStage[]
+  totalSanity?: number; estimatedTime?: string | number; warnings?: string[]
   summary?: { totalStages?: number; totalTimes?: number; totalSanity?: number; backlogCount?: number; openStageCount?: number; closedStageCount?: number }
 }
 
@@ -203,6 +203,7 @@ export interface MasteryQueueSettings {
   autoCloseGame?: boolean
   notifyOnComplete: boolean
   notifyOnBlocked: boolean
+  autoFarmMaterials?: boolean
 }
 export interface MasteryQueueItem {
   id: string; operatorId: string; operatorName: string; nameForMaa?: string; role: string | null
@@ -220,11 +221,25 @@ interface MasteryCampaign {
   status: MasteryCampaignStatus; activeItemId: string | null; activeStepRunId: string | null; settings: MasteryQueueSettings
   clientProfileId: string | null; clientType: string | null; startedAt: string | null; pausedReason: string | null; updatedAt: string
 }
+export interface MasteryAutoFarmStage {
+  stage: string
+  times: number
+  isActivity?: boolean
+  activityName?: string
+}
+export interface MasteryAutoFarmStatus {
+  enabled: boolean
+  syncedStages: MasteryAutoFarmStage[]
+  closedStages: MasteryAutoFarmStage[]
+  warnings: string[]
+  updatedAt?: string | null
+}
 export interface MasteryQueueStatus {
   campaign: MasteryCampaign; items: MasteryQueueItem[]
   counts: { total: number; queued: number; training: number; blocked: number; completed: number }
   activeItem: MasteryQueueItem | null; nextActionableItem: MasteryQueueItem | null
   scheduler?: { running: boolean; tickMs: number; lastTickAt: string | null; lastTickError: string | null; tickInFlight: boolean }
+  autoFarm?: MasteryAutoFarmStatus | null
 }
 
 export interface SklandBinding { uid: string; channelName: string; nickname: string; isOfficial: boolean; isDefault?: boolean }

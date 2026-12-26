@@ -73,6 +73,7 @@ type CalculatedMaterial struct {
 	Needed      float64 `json:"needed"`
 	Have        float64 `json:"have"`
 	StillNeeded float64 `json:"stillNeeded"`
+	Craftable   bool    `json:"craftable,omitempty"`
 }
 
 type LMDRequirement struct {
@@ -91,9 +92,12 @@ type EnrichedQueueItem struct {
 }
 
 type TrainingQueueResult struct {
-	Queue       []EnrichedQueueItem `json:"queue"`
-	Settings    TrainingSettings    `json:"settings"`
-	LastUpdated string              `json:"lastUpdated"`
+	Queue             []EnrichedQueueItem `json:"queue"`
+	Settings          TrainingSettings    `json:"settings"`
+	LastUpdated       string              `json:"lastUpdated"`
+	ActivePlanMode    string              `json:"activePlanMode,omitempty"`
+	SmartStagesSynced bool                `json:"smartStagesSynced,omitempty"`
+	SmartStageCount   int                 `json:"smartStageCount,omitempty"`
 }
 
 type AddToQueueOptions struct {
@@ -112,8 +116,10 @@ type UpdateQueueOrderRequest struct {
 }
 
 type GeneratePlanRequest struct {
-	Mode       string `json:"mode,omitempty"`
-	ClientType string `json:"clientType,omitempty"`
+	Mode       string                `json:"mode,omitempty"`
+	ClientType string                `json:"clientType,omitempty"`
+	Materials  []MaterialRequirement `json:"materials,omitempty"`
+	Label      string                `json:"label,omitempty"`
 }
 
 type PlanOperator struct {
@@ -163,12 +169,14 @@ type TodayOpenStages struct {
 }
 
 type TrainingStage struct {
-	Stage      string              `json:"stage"`
-	Materials  []StageMaterialNeed `json:"materials"`
-	TotalTimes *float64            `json:"totalTimes,omitempty"`
-	Times      *float64            `json:"times,omitempty"`
-	Sanity     float64             `json:"sanity"`
-	IsOpen     any                 `json:"isOpen"`
+	Stage        string              `json:"stage"`
+	Materials    []StageMaterialNeed `json:"materials"`
+	TotalTimes   *float64            `json:"totalTimes,omitempty"`
+	Times        *float64            `json:"times,omitempty"`
+	Sanity       float64             `json:"sanity"`
+	IsOpen       any                 `json:"isOpen"`
+	IsActivity   bool                `json:"isActivity,omitempty"`
+	ActivityName string              `json:"activityName,omitempty"`
 }
 
 type PlanSummary struct {
@@ -183,6 +191,7 @@ type TrainingPlan struct {
 	Operators         []PlanOperator          `json:"operators"`
 	Materials         *[]CalculatedMaterial   `json:"materials,omitempty"`
 	MaterialHierarchy []MaterialHierarchyNode `json:"materialHierarchy"`
+	SynthesisTree     []MaterialHierarchyNode `json:"synthesisTree,omitempty"`
 	Stages            []TrainingStage         `json:"stages"`
 	OpenStages        *[]TrainingStage        `json:"openStages,omitempty"`
 	ClosedStages      *[]TrainingStage        `json:"closedStages,omitempty"`
@@ -199,6 +208,20 @@ type ApplyPlanResult struct {
 	StageCount  int  `json:"stageCount"`
 	TotalStages int  `json:"totalStages"`
 	HasFallback bool `json:"hasFallback"`
+}
+
+type MasteryFarmStage struct {
+	Stage        string `json:"stage"`
+	Times        int    `json:"times"`
+	IsActivity   bool   `json:"isActivity,omitempty"`
+	ActivityName string `json:"activityName,omitempty"`
+}
+
+type MasteryFarmSyncResult struct {
+	OpenStages   []MasteryFarmStage `json:"openStages"`
+	ClosedStages []MasteryFarmStage `json:"closedStages"`
+	Warnings     []string           `json:"warnings"`
+	Ready        bool               `json:"ready"`
 }
 
 type FetchMaterialScriptResult struct {

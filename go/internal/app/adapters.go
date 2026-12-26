@@ -358,13 +358,20 @@ func (n taskCompletionNotifier) Notify(ctx context.Context, scheduleID string, s
 	return nil
 }
 
-type trainingSmartStagesUpdater struct{ service *training.Service }
+type trainingSmartStagesUpdater struct {
+	service     *training.Service
+	afterUpdate func()
+}
 
 func (u trainingSmartStagesUpdater) UpdateSmartTrainingStages() error {
 	if u.service == nil {
 		return apperrors.New("TRAINING_UNAVAILABLE", "养成服务未接入")
 	}
-	return u.service.UpdateSmartTrainingStages()
+	err := u.service.UpdateSmartTrainingStages()
+	if u.afterUpdate != nil {
+		u.afterUpdate()
+	}
+	return err
 }
 
 func (u trainingSmartStagesUpdater) RecordSmartStageProgress(stage string, completedRuns int) error {
@@ -469,7 +476,7 @@ func (w trackedFlowWrapper) WrapDailyFlow(ctx context.Context, scheduleID string
 	return res
 }
 
-func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, execSvc *maaapp.Service, dropSvc *drops.Service, trainingSvc *training.Service, activitySvc *activity.Service, recogSvc *recognition.Service, notifSvc *notifications.Service, cfgSrc scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles) *scheduler.Service {
+func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, execSvc *maaapp.Service, dropSvc *drops.Service, trainingSvc *training.Service, activitySvc *activity.Service, recogSvc *recognition.Service, notifSvc *notifications.Service, cfgSrc scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles, afterSmartUpdate func()) *scheduler.Service {
 	resolveDefaults := func() scheduler.ConnectionDefaults {
 		profile, _ := profiles.Load(configapp.DefaultProfileName)
 		r, _ := configapp.ResolveConnection(profile, nil)
@@ -490,7 +497,7 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 		ResolveStage:       func(stage, ct string) string { return replaceActivityCode(activitySvc, stage, ct) },
 		DepotRecognizer:    depotRecognizerAdapter{service: recogSvc},
 		OperBoxRecognizer:  operBoxRecognizerAdapter{service: recogSvc},
-		SmartStagesUpdater: trainingSmartStagesUpdater{service: trainingSvc},
+		SmartStagesUpdater: trainingSmartStagesUpdater{service: trainingSvc, afterUpdate: afterSmartUpdate},
 		DeviceProbe:        adbDeviceProbe{},
 		FightCallbacks:     schedulerFightCallbacks{path: logPath},
 		TaskCallbacks:      asstLog{path: logPath},
@@ -666,12 +673,45 @@ func syncRecognitionFromSkland(recogSvc *recognition.Service, snap skland.Snapsh
 	}
 }
 
-func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe masteryTrainingProbe) *mastery.Service {
+type masteryMaterialFarmer struct{ service *training.Service }
+
+func (f masteryMaterialFarmer) SyncMasterySmartStages(materials []mastery.MasteryMaterial, labels []string, clientType string) (mastery.MaterialFarmSyncResult, error) {
+	if f.service == nil {
+		return mastery.MaterialFarmSyncResult{OpenStages: []mastery.MaterialFarmStage{}, ClosedStages: []mastery.MaterialFarmStage{}, Warnings: []string{}, Ready: true}, nil
+	}
+	reqs := make([]training.MaterialRequirement, 0, len(materials))
+	for _, m := range materials {
+		reqs = append(reqs, training.MaterialRequirement{ID: m.ID, Name: m.Name, Count: m.Count})
+	}
+	res, err := f.service.SyncMasterySmartStages(reqs, labels, clientType)
+	if err != nil {
+		return mastery.MaterialFarmSyncResult{}, err
+	}
+	out := mastery.MaterialFarmSyncResult{
+		OpenStages:   make([]mastery.MaterialFarmStage, 0, len(res.OpenStages)),
+		ClosedStages: make([]mastery.MaterialFarmStage, 0, len(res.ClosedStages)),
+		Warnings:     res.Warnings,
+		Ready:        res.Ready,
+	}
+	for _, st := range res.OpenStages {
+		out.OpenStages = append(out.OpenStages, mastery.MaterialFarmStage{
+			Stage: st.Stage, Times: st.Times, IsActivity: st.IsActivity, ActivityName: st.ActivityName,
+		})
+	}
+	for _, st := range res.ClosedStages {
+		out.ClosedStages = append(out.ClosedStages, mastery.MaterialFarmStage{
+			Stage: st.Stage, Times: st.Times, IsActivity: st.IsActivity, ActivityName: st.ActivityName,
+		})
+	}
+	return out, nil
+}
+
+func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe masteryTrainingProbe, trainingSvc *training.Service) *mastery.Service {
 	svc := mastery.NewService(mastery.ServiceOptions{
 		Paths: cfg.Paths, Logger: logger, Executor: execAdapter, SkillMastery: probe,
 		Versions: masteryVersionProvider{path: cfg.MAAExecutable()}, Logs: masteryLogReader{path: asstLogPath(cfg.Paths)},
 		ExternalExecution: masteryExternalExecution{execution: execMgr}, Notifier: masteryNotifier{notifications: notifSvc},
-		Training: probe, TickInterval: cfg.Tuning.MasteryTick,
+		Training: probe, Farmer: masteryMaterialFarmer{service: trainingSvc}, TickInterval: cfg.Tuning.MasteryTick,
 	})
 	if err := svc.RecoverOnStartup(); err != nil {
 		logger.Warn("恢复专精队列状态失败", "error", err)

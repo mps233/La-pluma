@@ -15,14 +15,14 @@ import {
 import { TRAINING_RARITY_OPTIONS } from './trainingUtils'
 import { formatDateTimeCompact } from '../../utils/format'
 import { getApiErrorMessage } from '../../utils/errorMessage'
-import { useMasteryStore, useSklandStore } from '@/state'
+import { useMasteryStore, useSklandStore, useStatusStore } from '@/state'
 import { getOperatorAvatarUrl } from '../../services/operatorQuotes'
 import {
-  addMasteryTargets, getMasteryCatalog, getMasteryOperator, getMasteryPreflight, getMasteryStatus,
+  addMasteryTargets, applyTrainingPlan, generateTrainingPlan, getMasteryCatalog, getMasteryOperator, getMasteryPreflight, getMasteryStatus,
   pauseMasteryCampaign, removeMasteryTarget, reorderMasteryTargets, resumeMasteryCampaign, retryMasteryTarget,
   updateMasterySettings, updateMasteryTarget, getItemIconUrl,
 } from '../../services/api'
-import type { MasteryCandidate, MasteryItemPhase, MasteryOperatorDetail, MasteryPreflight, MasteryQueueItem, MasteryQueueStatus } from '../../types/components'
+import type { MasteryCandidate, MasteryItemPhase, MasteryOperatorDetail, MasteryPreflight, MasteryQueueItem, MasteryQueueStatus, TrainingPlan } from '../../types/components'
 
 interface SkillDraft { selected: boolean; currentLevel: number; targetLevel: number }
 
@@ -249,19 +249,56 @@ const itemProgress = (item: MasteryQueueItem) => [
 
 const ageLabel = (days: number | null) => days === null ? null : days <= 0 ? '今天' : `${days} 天前`
 
-function MaterialPreview({ nodes }: { nodes: Array<{ id: string; name: string; iconId: string; have: number; needed: number; stillNeeded: number }> }) {
+const isStageOpenFlag = (isOpen: boolean | { isOpen: boolean } | undefined): boolean =>
+  typeof isOpen === 'object' && isOpen !== null ? isOpen.isOpen !== false : isOpen !== false
+
+function formatRemainDuration(secs: number): string {
+  const safe = Math.max(0, Math.floor(secs))
+  const hours = Math.floor(safe / 3600)
+  const mins = Math.ceil((safe % 3600) / 60)
+  if (hours > 0 && mins > 0) return `${hours}小时${mins}分`
+  if (hours > 0) return `${hours}小时`
+  return `${Math.max(1, mins)}分`
+}
+
+function aggregateRangeMaterials(
+  levels: MasteryOperatorDetail['skills'][number]['levels'],
+  fromLevel: number,
+  toLevel: number,
+): Array<{ id: string; name: string; iconId: string; have: number; needed: number; stillNeeded: number; craftable?: boolean }> {
+  const inRange = levels.filter(l => l.level > fromLevel && l.level <= toLevel)
+  if (inRange.length === 1) {
+    return inRange[0]?.materialNodes || []
+  }
+  const byId = new Map<string, { id: string; name: string; iconId: string; have: number; needed: number; stillNeeded: number; craftable?: boolean }>()
+  for (const lvl of inRange) {
+    for (const node of lvl.materialNodes || []) {
+      const prev = byId.get(node.id)
+      if (prev) {
+        prev.needed += node.needed
+        prev.stillNeeded = Math.max(0, prev.needed - prev.have)
+        prev.craftable = Boolean(prev.craftable && node.craftable)
+      } else {
+        byId.set(node.id, { ...node })
+      }
+    }
+  }
+  return [...byId.values()]
+}
+
+function MaterialPreview({ nodes }: { nodes: Array<{ id: string; name: string; iconId: string; have: number; needed: number; stillNeeded: number; craftable?: boolean }> }) {
   if (!nodes.length) return <div className="text-xs text-tertiary">这一级没有材料数据</div>
   return (
     <div className="flex flex-wrap gap-1.5">
       {nodes.map(n => (
-        <div key={n.id} className="flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 surface-panel" title={`${n.name} ${n.have}/${n.needed}`}>
+        <div key={n.id} className="flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 surface-panel" title={`${n.name} ${n.have}/${n.needed}${n.craftable ? '（可从下级材料合成）' : ''}`}>
           <span className="relative flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded surface-soft text-tertiary">
             <Package size={11} aria-hidden="true" />
             <img src={getItemIconUrl(n.iconId)} alt="" width={20} height={20} className="absolute inset-0 h-full w-full object-cover" onError={e => { e.currentTarget.style.display = 'none' }} />
           </span>
           <span className="max-w-28 truncate text-xs text-secondary">{n.name}</span>
-          <span className={`text-xs font-semibold tabular-nums ${n.stillNeeded > 0 ? 'text-[var(--app-danger-text)]' : 'text-[var(--app-success-text)]'}`}>
-            {n.stillNeeded > 0 ? `缺 ${n.stillNeeded}` : '齐'}
+          <span className={`text-xs font-semibold tabular-nums ${n.stillNeeded > 0 ? (n.craftable ? 'brand-text' : 'text-[var(--app-danger-text)]') : 'text-[var(--app-success-text)]'}`}>
+            {n.stillNeeded > 0 ? (n.craftable ? '可合成' : `缺 ${n.stillNeeded}`) : '齐'}
           </span>
         </div>
       ))}
@@ -299,7 +336,7 @@ function buildDrafts(detail: MasteryOperatorDetail, queuedItems: MasteryQueueIte
 }
 
 function MasteryTargetModal({
-  isOpen, candidate, detail, loading, submitting, error, queuedKeys, queuedItems, knownLevels, onClose, onSubmit,
+  isOpen, candidate, detail, loading, submitting, error, queuedKeys, queuedItems, knownLevels, autoFarmEnabled, onClose, onSubmit,
 }: {
   isOpen: boolean
   candidate: MasteryCandidate | null
@@ -310,11 +347,16 @@ function MasteryTargetModal({
   queuedKeys: Set<string>
   queuedItems: MasteryQueueItem[]
   knownLevels: Map<string, number>
+  autoFarmEnabled: boolean
   onClose: () => void
   onSubmit: (items: Array<{ operatorId: string; skillIndex: number; targetLevel: number; declaredLevel: number }>) => void
 }) {
   const [draftState, setDraftState] = useState<{ detailId: string; drafts: Record<number, SkillDraft> } | null>(null)
   const [previewLevels, setPreviewLevels] = useState<Record<string, number>>({})
+  const [farmPlan, setFarmPlan] = useState<{ key: string; plan: TrainingPlan } | null>(null)
+  const [farmLoading, setFarmLoading] = useState(false)
+  const [farmApplying, setFarmApplying] = useState(false)
+  const [farmNotice, setFarmNotice] = useState<string | null>(null)
   const queuedBySkill = new Map(queuedItems.map(i => [i.skillIndex, i]))
   const drafts = detail
     ? (draftState?.detailId === detail.id ? draftState.drafts : buildDrafts(detail, queuedItems, knownLevels))
@@ -322,11 +364,73 @@ function MasteryTargetModal({
   const updateDraft = (skillIndex: number, next: SkillDraft) => {
     if (!detail) return
     setDraftState({ detailId: detail.id, drafts: { ...drafts, [skillIndex]: next } })
+    setFarmNotice(null)
   }
   const isQueued = (idx: number) => detail ? queuedKeys.has(`${detail.id}:${idx}`) : false
   const selectedSkills = detail
     ? detail.skills.filter(s => drafts[s.index]?.selected && !isQueued(s.index) && resolveSkillMastery(s, knownLevels) !== 3)
     : []
+  const selectedMissingMaterials = (() => {
+    const totals = new Map<string, { id: string; name: string; count: number }>()
+    for (const s of selectedSkills) {
+      const d = drafts[s.index]
+      if (!d) continue
+      const nodes = aggregateRangeMaterials(s.levels, d.currentLevel, d.targetLevel)
+      for (const n of nodes) {
+        if (n.stillNeeded <= 0 || n.craftable) continue
+        const prev = totals.get(n.id)
+        if (prev) prev.count += n.needed
+        else totals.set(n.id, { id: n.id, name: n.name, count: n.needed })
+      }
+    }
+    return [...totals.values()]
+  })()
+  const farmKey = `${detail?.id ?? ''}:${selectedSkills.map(s => `${s.index}:${drafts[s.index]?.currentLevel}-${drafts[s.index]?.targetLevel}`).join(',')}`
+  const activeFarmPlan = farmPlan?.key === farmKey ? farmPlan.plan : null
+  const activeFarmOpenStages = activeFarmPlan ? (activeFarmPlan.openStages ?? activeFarmPlan.stages?.filter(st => isStageOpenFlag(st.isOpen)) ?? []) : []
+
+  const handleComputeMasteryFarm = async () => {
+    if (!detail || !selectedMissingMaterials.length) return
+    setFarmLoading(true)
+    setFarmNotice(null)
+    try {
+      const res = await generateTrainingPlan({
+        materials: selectedMissingMaterials,
+        label: `${detail.name} 专精`,
+      })
+      if (!res?.success || !res.data) {
+        setFarmNotice('计算专精刷取关卡失败')
+        return
+      }
+      setFarmPlan({ key: farmKey, plan: res.data })
+    } catch (e) {
+      setFarmNotice(getApiErrorMessage(e))
+    } finally {
+      setFarmLoading(false)
+    }
+  }
+
+  const handleApplyMasteryFarm = async () => {
+    if (!activeFarmPlan || !activeFarmOpenStages.length) return
+    setFarmApplying(true)
+    setFarmNotice(null)
+    try {
+      const res = await applyTrainingPlan({
+        plan: { ...activeFarmPlan, stages: activeFarmOpenStages },
+        merge: true,
+      })
+      if (res?.success) {
+        setFarmNotice(`已追加 ${activeFarmOpenStages.length} 个刷取关卡到每日作战流程`)
+        window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: res.data?.stageCount ?? activeFarmOpenStages.length } }))
+      } else {
+        setFarmNotice(res?.message || '加入每日作战失败')
+      }
+    } catch (e) {
+      setFarmNotice(getApiErrorMessage(e))
+    } finally {
+      setFarmApplying(false)
+    }
+  }
   const canSubmit = !loading && Boolean(candidate && detail) && selectedSkills.length > 0 && selectedSkills.every(s => {
     const d = drafts[s.index]
     return Boolean(d && d.targetLevel > d.currentLevel)
@@ -518,8 +622,20 @@ function MasteryTargetModal({
                         }}
                       />
                       <div>
-                        <div className="mb-1.5 text-xs text-tertiary">{nextLevel ? `M${draft.currentLevel} → M${nextLevel.level} 本级材料` : '当前等级已满'}</div>
-                        <MaterialPreview nodes={nextLevel?.materialNodes || []} />
+                        {(() => {
+                          const rangeNodes = aggregateRangeMaterials(skill.levels, draft.currentLevel, draft.targetLevel)
+                          const multiLevel = draft.targetLevel > draft.currentLevel + 1
+                          return (
+                            <>
+                              <div className="mb-1.5 text-xs text-tertiary">
+                                {multiLevel
+                                  ? `M${draft.currentLevel} → M${draft.targetLevel} 累计材料`
+                                  : nextLevel ? `M${draft.currentLevel} → M${nextLevel.level} 本级材料` : '当前等级已满'}
+                              </div>
+                              <MaterialPreview nodes={rangeNodes} />
+                            </>
+                          )
+                        })()}
                       </div>
                     </div>
                   </SpringPresence>
@@ -527,6 +643,53 @@ function MasteryTargetModal({
               )
             })}
           </div>
+
+          {selectedMissingMaterials.length > 0 && (
+            <div className="rounded-2xl px-3.5 py-3 surface-soft space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-secondary">
+                  {autoFarmEnabled
+                    ? '存在材料缺口，加入队列后将自动加入每日作战并在集齐后继续专精'
+                    : '所选专精存在材料缺口，可手动安排刷取关卡'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => void handleComputeMasteryFarm()} loading={farmLoading} loadingText="计算中">
+                    {activeFarmPlan ? '重新计算关卡' : '查看刷取关卡'}
+                  </Button>
+                  {!autoFarmEnabled && activeFarmOpenStages.length > 0 && (
+                    <Button variant="primary" size="sm" onClick={() => void handleApplyMasteryFarm()} loading={farmApplying} loadingText="加入中">
+                      追加到每日作战
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {activeFarmPlan && (
+                <div className="space-y-1.5">
+                  {activeFarmOpenStages.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeFarmOpenStages.slice(0, 6).map((st, idx) => (
+                        <span
+                          key={`${st.stage}-${idx}`}
+                          className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums brand-chip"
+                          title={st.isActivity ? `当前开放活动${st.activityName ? `「${st.activityName}」` : ''}` : undefined}
+                        >
+                          {st.stage} ×{st.totalTimes || 0}{st.isActivity ? ' · 活动' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  ) : !activeFarmPlan.warnings?.length ? (
+                    <div className="text-xs text-tertiary">所需材料均可由仓库下级材料直接合成，无需刷关</div>
+                  ) : null}
+                  {Boolean(activeFarmPlan.warnings?.length) && (
+                    <div className="space-y-0.5 text-xs text-[var(--app-warning-text)]">
+                      {activeFarmPlan.warnings?.map((w, i) => <div key={i}>• {w}</div>)}
+                    </div>
+                  )}
+                </div>
+              )}
+              {farmNotice && <div className="text-xs brand-text">{farmNotice}</div>}
+            </div>
+          )}
 
           <SpringPresence show={Boolean(error)} preset="collapse">
             {error && <div className="rounded-xl px-3.5 py-2.5 text-sm status-danger">{error}</div>}
@@ -564,6 +727,7 @@ export default function MasteryTrainingWorkspace() {
   const [actionPending, setActionPending] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [removeTarget, setRemoveTarget] = useState<MasteryQueueItem | null>(null)
+  const setStatusMessage = useStatusStore(s => s.setMessage)
   const sklandStatus = useSklandStore(s => s.status)
   const sklandSnapshot = useSklandStore(s => s.snapshot)
   const sklandPending = useSklandStore(s => s.pending)
@@ -604,8 +768,11 @@ export default function MasteryTrainingWorkspace() {
 
   useEffect(() => { void loadSkland(true) }, [loadSkland])
   useEffect(() => {
-    if (sklandSyncRev > 0) void loadCatalog()
-  }, [sklandSyncRev, loadCatalog])
+    if (sklandSyncRev > 0) {
+      void loadCatalog()
+      void loadStatus()
+    }
+  }, [sklandSyncRev, loadCatalog, loadStatus])
 
   useEffect(() => {
     let active = true
@@ -738,8 +905,63 @@ export default function MasteryTrainingWorkspace() {
   const startBlocked = Boolean(preflightError) || (preflight !== null && !preflight.supported)
   const startBlockedReason = preflightError || (preflight !== null && !preflight.supported ? (preflight.runtime?.reason || preflight.masteryData?.error || '专精运行前检查未通过') : null)
   const attentionCount = queueItems.filter(i => i.phase === 'blocked' || i.phase === 'failed' || i.phase === 'interrupted').length
+  const completedItems = useMemo(() => queueItems.filter(i => i.phase === 'completed'), [queueItems])
+  const retryableBlockedItems = useMemo(
+    () => queueItems.filter(i => (i.phase === 'blocked' || i.phase === 'failed' || i.phase === 'interrupted') && i.blocked?.retryable !== false),
+    [queueItems],
+  )
   const waitingCount = queueItems.filter(i => i.enabled && i.phase === 'queued').length
   const runningCount = queueItems.filter(i => i.phase === 'starting' || i.phase === 'running' || i.phase === 'verifying').length
+  const liveTraining = sklandSnapshot?.training ?? null
+  const autoFarmEnabled = status?.campaign.settings.autoFarmMaterials !== false
+  const autoFarm = status?.autoFarm ?? null
+  const hasAutoFarmBanner = Boolean(
+    autoFarm && autoFarm.enabled && (autoFarm.syncedStages.length > 0 || autoFarm.closedStages.length > 0 || autoFarm.warnings.length > 0),
+  )
+
+  const handleClearCompleted = () => void runAction('clear:completed', async () => {
+    for (const item of completedItems) {
+      const res = await removeMasteryTarget(item.id)
+      if (!res.success) return res
+    }
+    setStatusMessage(`已清理 ${completedItems.length} 项已完成的专精目标`, 'success')
+    return { success: true }
+  })
+
+  const handleRetryAllBlocked = () => void runAction('retry:all', async () => {
+    for (const item of retryableBlockedItems) {
+      const res = await retryMasteryTarget(item.id)
+      if (!res.success) return res
+    }
+    setStatusMessage(`已重试 ${retryableBlockedItems.length} 项受阻专精目标`, 'success')
+    return { success: true }
+  })
+
+  const handleFarmBlockedItem = (item: MasteryQueueItem) => void runAction(`farm:${item.id}`, async () => {
+    const opRes = await getMasteryOperator(item.operatorId, item.confirmedLevel)
+    if (!opRes.success || !opRes.data) return { success: false, message: opRes.message || '读取专精材料失败' }
+    const skill = opRes.data.skills.find(s => s.index === item.skillIndex)
+    if (!skill) return { success: false, message: '未找到对应技能材料数据' }
+    const nodes = aggregateRangeMaterials(skill.levels, item.confirmedLevel, item.targetLevel)
+    const missing = nodes.filter(n => n.stillNeeded > 0 && !n.craftable).map(n => ({ id: n.id, name: n.name, count: n.needed }))
+    if (!missing.length) {
+      setStatusMessage(`${item.operatorName} · ${item.skillName} 材料已齐或可直接合成，请重试该项`, 'info')
+      return { success: true }
+    }
+    const planRes = await generateTrainingPlan({ materials: missing, label: `${item.operatorName} · ${item.skillName}` })
+    if (!planRes.success || !planRes.data) return { success: false, message: planRes.message || '计算刷取关卡失败' }
+    const openStages = planRes.data.openStages ?? planRes.data.stages?.filter(s => isStageOpenFlag(s.isOpen)) ?? []
+    if (!openStages.length) {
+      setStatusMessage(planRes.data.warnings?.[0] || '当前没有可刷取的开放关卡', 'warning')
+      return { success: true }
+    }
+    const applyRes = await applyTrainingPlan({ plan: { ...planRes.data, stages: openStages }, merge: true })
+    if (applyRes.success) {
+      window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: applyRes.data?.stageCount ?? openStages.length } }))
+      setStatusMessage(`已为 ${item.operatorName} 追加 ${openStages.length} 个刷取关卡到每日作战`, 'success')
+    }
+    return applyRes
+  })
 
   return (
     <>
@@ -916,7 +1138,7 @@ export default function MasteryTrainingWorkspace() {
           </div>
         ) : (
           <div className="training-queue-body divide-y divide-[var(--app-border)]">
-            <div className="shrink-0 px-4 py-2.5">
+            <div className="shrink-0 space-y-1.5 px-4 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-tertiary">
                 <span>等待 {waitingCount} · 执行 {runningCount} · 训练 {status?.counts.training || 0} · 需处理 {attentionCount} · 完成 {status?.counts.completed || 0}</span>
                 <span className="flex items-center gap-2">
@@ -924,6 +1146,61 @@ export default function MasteryTrainingWorkspace() {
                   {status?.scheduler?.lastTickError && <span className="status-warning" title={status.scheduler.lastTickError}>上次检查失败</span>}
                 </span>
               </div>
+              {(liveTraining || completedItems.length > 0 || retryableBlockedItems.length > 1) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  {liveTraining ? (
+                    <span className="tabular-nums text-secondary">
+                      {liveTraining.traineeId
+                        ? liveTraining.slotState === 2 || liveTraining.remainSecs <= 0
+                          ? `训练室：${liveTraining.traineeName || liveTraining.traineeId} 已完成待收取`
+                          : `训练室：${liveTraining.traineeName || liveTraining.traineeId} 训练中 · 剩 ${formatRemainDuration(liveTraining.remainSecs)}`
+                        : '训练室：空闲'}
+                    </span>
+                  ) : <span />}
+                  <span className="flex items-center gap-2">
+                    {retryableBlockedItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleRetryAllBlocked}
+                        disabled={actionPending !== null}
+                        className="font-medium brand-text hover:underline disabled:opacity-50"
+                      >
+                        全部重试 ({retryableBlockedItems.length})
+                      </button>
+                    )}
+                    {completedItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearCompleted}
+                        disabled={actionPending !== null}
+                        className="font-medium text-tertiary hover:text-primary disabled:opacity-50"
+                      >
+                        清理已完成 ({completedItems.length})
+                      </button>
+                    )}
+                  </span>
+                </div>
+              )}
+              {hasAutoFarmBanner && autoFarm && (
+                <div className="space-y-1 text-xs">
+                  {autoFarm.syncedStages.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-secondary">
+                      <span className="font-medium brand-text">自动补刷已接入每日作战</span>
+                      <span className="tabular-nums">
+                        {autoFarm.syncedStages.map(st => `${st.stage} ×${st.times}${st.isActivity ? ' · 活动' : ''}`).join('、')}
+                      </span>
+                    </div>
+                  )}
+                  {autoFarm.closedStages.length > 0 && (
+                    <div className="text-tertiary tabular-nums">
+                      今日未开放（开放后自动加入）：{autoFarm.closedStages.map(st => `${st.stage} ×${st.times}`).join('、')}
+                    </div>
+                  )}
+                  {autoFarm.warnings.map((w, i) => (
+                    <div key={i} className="text-[var(--app-warning-text)]">{w}</div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {!queueItems.length ? (
@@ -968,9 +1245,24 @@ export default function MasteryTrainingWorkspace() {
                                       <span className="whitespace-nowrap font-semibold text-secondary">{itemProgress(item)}</span>
                                       {item.startedLevel && <span className="whitespace-nowrap">已开始 M{item.startedLevel}</span>}
                                       {item.nextProbeAt && item.phase === 'training' && <span className="whitespace-nowrap">下次检查 {formatDateTimeCompact(item.nextProbeAt)}</span>}
+                                      {item.nextProbeAt && item.phase === 'queued' && <span className="whitespace-nowrap">预计接棒 {formatDateTimeCompact(item.nextProbeAt)}</span>}
                                     </>
                                   )}
-                                  extra={item.blocked?.message ? <div className="mt-1.5 text-xs leading-5 status-warning">{item.blocked.message}</div> : null}
+                                  extra={item.blocked?.message ? (
+                                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs leading-5 status-warning">
+                                      <span>{item.blocked.message}</span>
+                                      {item.blocked.code === 'AGENT_MASTERY_RESOURCE_INSUFFICIENT' && !autoFarmEnabled && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleFarmBlockedItem(item)}
+                                          disabled={actionPending !== null}
+                                          className="shrink-0 font-semibold brand-text hover:underline disabled:opacity-50"
+                                        >
+                                          {actionPending === `farm:${item.id}` ? '计算中...' : '追加刷取关卡'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : null}
                                   leftActions={(
                                     <>
                                       <span
@@ -990,7 +1282,21 @@ export default function MasteryTrainingWorkspace() {
                                       {canRetry && (
                                         <IconButton icon={<RotateCcw size={14} strokeWidth={1.9} />} variant="ghost" size="sm" title={item.phase === 'interrupted' ? '继续该目标' : '重试'} aria-label={`${item.phase === 'interrupted' ? '继续' : '重试'} ${label}`} onClick={() => void runAction(`retry:${item.id}`, () => retryMasteryTarget(item.id))} disabled={actionPending !== null} />
                                       )}
-                                      <IconButton icon={<Trash2 size={14} strokeWidth={1.9} />} variant="ghost" size="sm" title="移除" aria-label={`移除 ${label}`} onClick={() => setRemoveTarget(item)} disabled={actionPending !== null || stepBusy} />
+                                      <IconButton
+                                        icon={<Trash2 size={14} strokeWidth={1.9} />}
+                                        variant="ghost"
+                                        size="sm"
+                                        title="移除"
+                                        aria-label={`移除 ${label}`}
+                                        onClick={() => {
+                                          if (item.phase === 'completed') {
+                                            void runAction(`remove:${item.id}`, () => removeMasteryTarget(item.id))
+                                          } else {
+                                            setRemoveTarget(item)
+                                          }
+                                        }}
+                                        disabled={actionPending !== null || stepBusy}
+                                      />
                                     </>
                                   )}
                                 />
@@ -1033,6 +1339,10 @@ export default function MasteryTrainingWorkspace() {
                     <Switch compact checked={status?.campaign.settings.notifyOnBlocked !== false} onChange={v => void runAction('settings:notify-blocked', () => updateMasterySettings({ notifyOnBlocked: v }))} label="受阻通知" />
                   </div>
                 </div>
+                <div className="flex min-h-9 items-center justify-between gap-2" title="缺料时自动把对应关卡同步到每日作战，材料集齐后自动解除阻塞继续专精">
+                  <div className="text-xs font-medium text-primary">缺料自动补刷并续跑专精</div>
+                  <Switch compact checked={autoFarmEnabled} onChange={v => void runAction('settings:auto-farm', () => updateMasterySettings({ autoFarmMaterials: v }))} label="缺料自动补刷并续跑专精" />
+                </div>
               </div>
             </div>
 
@@ -1052,7 +1362,7 @@ export default function MasteryTrainingWorkspace() {
                 </div>
               )}
               <p className="text-xs leading-5 text-tertiary">
-                已默认开启全自动托管：加入目标自动开跑，服务重启自动续跑，关闭页面不影响执行。
+                已默认开启全自动托管：缺料自动同步到每日作战，集齐后自动继续专精，关闭页面不影响执行。
               </p>
             </div>
           </div>
@@ -1069,6 +1379,7 @@ export default function MasteryTrainingWorkspace() {
         queuedKeys={queuedKeys}
         queuedItems={selectedCandidate ? (queuedByOperator.get(selectedCandidate.id) || []) : []}
         knownLevels={selectedCandidate ? (knownMastery.get(selectedCandidate.id) || new Map()) : new Map()}
+        autoFarmEnabled={autoFarmEnabled}
         onClose={closeCandidate}
         onSubmit={items => void submitTargets(items)}
       />

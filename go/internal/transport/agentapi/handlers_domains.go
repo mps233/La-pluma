@@ -91,6 +91,11 @@ func (h *Handler) trainingPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if len(body.Materials) > 0 {
+		plan, err := h.app.Training.GenerateMaterialFarmingPlan(body.Materials, body.Label, firstNonEmpty(body.ClientType, "Official"))
+		respond(w, plan, err)
+		return
+	}
 	plan, err := h.app.Training.GenerateTrainingPlan(firstNonEmpty(body.Mode, "current"), firstNonEmpty(body.ClientType, "Official"))
 	respond(w, plan, err)
 }
@@ -99,12 +104,13 @@ func (h *Handler) applyTrainingPlan(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Plan     *training.TrainingPlan `json:"plan"`
 		Settings map[string]any         `json:"settings"`
+		Merge    bool                   `json:"merge"`
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Plan == nil {
 		writeError(w, apperrors.Validation("AGENT_VALIDATION_PLAN_REQUIRED", "缺少 plan 参数", nil))
 		return
 	}
-	res, err := h.app.Training.ApplyPlanToTasks(*body.Plan, body.Settings)
+	res, err := h.app.Training.ApplyPlanToTasksWithOptions(*body.Plan, body.Settings, body.Merge)
 	respondMsg(w, res, "养成计划已应用到任务流程", err)
 }
 
@@ -632,8 +638,13 @@ func (h *Handler) depotRecognition(w http.ResponseWriter, r *http.Request) {
 	h.runRecognition(w, r, "depot_recognition", "depot-recognition", "update_local_depot_cache", "仓库识别", "AGENT_DEPOT_RECOGNITION_FAILED", "仓库识别失败",
 		func(ctx context.Context) (any, error) {
 			res, err := h.app.Recognition.RecognizeDepot(ctx)
-			if err == nil && h.app.Training != nil {
-				_ = h.app.Training.UpdateSmartTrainingStages()
+			if err == nil {
+				if h.app.Training != nil {
+					_ = h.app.Training.UpdateSmartTrainingStages()
+				}
+				if h.app.Mastery != nil {
+					h.app.Mastery.SyncFromSkland(ctx)
+				}
 			}
 			return res.Data, err
 		})

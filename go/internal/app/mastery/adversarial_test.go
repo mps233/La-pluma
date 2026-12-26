@@ -2,12 +2,22 @@ package mastery
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
+
+func writeJSON(t *testing.T, path string, value any) {
+	t.Helper()
+	if err := jsonstore.Write(path, value, true); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
 
 type mutableTrainingProbe struct {
 	mu    sync.Mutex
@@ -356,5 +366,220 @@ func TestAdversarialConcurrentMasterySyncAndTick(t *testing.T) {
 	}
 	if len(st.Items) != 1 || st.Items[0].Phase != PhaseCompleted || st.Items[0].ConfirmedLevel != 3 {
 		t.Fatalf("expected item cleanly completed after concurrent sync/tick, got %+v", st.Items)
+	}
+}
+
+func TestAdversarialMasteryMaterialNodesCraftableAndNoDoubleCount(t *testing.T) {
+	db := &MaterialDatabase{
+		Items: map[string]MaterialItem{
+			"t4_a": {Name: "高阶材料甲", IconID: "t4_a"},
+			"t4_b": {Name: "高阶材料乙", IconID: "t4_b"},
+			"t3_s": {Name: "共享基础材料", IconID: "t3_s"},
+		},
+		Recipes: map[string]map[string]float64{
+			"t4_a": {"t3_s": 2},
+			"t4_b": {"t3_s": 2},
+		},
+	}
+	level := MasteryLevel{
+		Level: 3,
+		Materials: []MasteryMaterial{
+			{ID: "t4_a", Name: "高阶材料甲", Count: 2}, // needs 4 t3_s
+			{ID: "t4_b", Name: "高阶材料乙", Count: 2}, // needs 4 t3_s (total 8)
+		},
+	}
+	// Depot only has 5 t3_s: enough to craft t4_a (uses 4, leaving 1), NOT enough for t4_b!
+	nodes := MaterialNodesForLevel(level, map[string]float64{"t3_s": 5}, db)
+	if len(nodes) != 2 {
+		t.Fatalf("expected 2 nodes, got %d", len(nodes))
+	}
+	if !nodes[0].Craftable || nodes[0].StillNeeded != 2 {
+		t.Fatalf("t4_a should be Craftable=true with StillNeeded=2, got %+v", nodes[0])
+	}
+	if nodes[1].Craftable {
+		t.Fatalf("t4_b must NOT double-count shared t3_s, got %+v", nodes[1])
+	}
+
+	// Cyclic recipe must never hang and must return Craftable=false.
+	cyclicDB := &MaterialDatabase{
+		Items:   map[string]MaterialItem{"a": {Name: "A"}, "b": {Name: "B"}},
+		Recipes: map[string]map[string]float64{"a": {"b": 1}, "b": {"a": 1}},
+	}
+	cyclicNodes := MaterialNodesForLevel(MasteryLevel{
+		Level:     1,
+		Materials: []MasteryMaterial{{ID: "a", Name: "A", Count: 1}},
+	}, map[string]float64{}, cyclicDB)
+	if cyclicNodes[0].Craftable {
+		t.Fatalf("cyclic recipe must never report craftable: %+v", cyclicNodes[0])
+	}
+}
+
+type fakeMaterialFarmer struct {
+	mu           sync.Mutex
+	calls        int
+	lastMats     []MasteryMaterial
+	lastLabels   []string
+	nextResponse MaterialFarmSyncResult
+}
+
+func (f *fakeMaterialFarmer) SyncMasterySmartStages(materials []MasteryMaterial, labels []string, _ string) (MaterialFarmSyncResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.lastMats = append([]MasteryMaterial{}, materials...)
+	f.lastLabels = append([]string{}, labels...)
+	if len(materials) == 0 {
+		return MaterialFarmSyncResult{OpenStages: []MaterialFarmStage{}, ClosedStages: []MaterialFarmStage{}, Warnings: []string{}, Ready: true}, nil
+	}
+	return f.nextResponse, nil
+}
+
+func TestAdversarialAutoFarmFullClosedLoop(t *testing.T) {
+	var executed []string
+	var execMu sync.Mutex
+	nextDetail := "Completed"
+	fixture := newTestFixture(t, func(_ context.Context, taskConfig map[string]any) (domainrun.DTO, error) {
+		execMu.Lock()
+		tasks := taskConfig["tasks"].([]any)
+		for _, raw := range tasks {
+			task := raw.(map[string]any)
+			if task["type"] == "OperProgress" {
+				executed = append(executed, task["name"].(string))
+			}
+		}
+		detail := nextDetail
+		execMu.Unlock()
+		return domainrun.DTO{
+			RunID: "run-autofarm",
+			Result: map[string]any{
+				"stdout": `Assistant::append_callback | SubTaskExtraInfo {"what":"OperProgressDetail","details":{"name":"测试干员","result":"Success","result_detail":"` + detail + `","skill_mastery":[1,0,0]}}`,
+			},
+		}, nil
+	})
+	// Write mastery data with 2 skills: skill 1 needs 4x 31034 (craftable from 2x 31033 each = 8x 31033),
+	// skill 2 needs 2x 30012 (already in depot).
+	writeJSON(t, filepath.Join(fixture.paths.DataDir, "operator-mastery.json"), map[string]any{
+		"operators": map[string]any{
+			"char_test": map[string]any{
+				"id": "char_test", "name": "测试干员", "rarity": 6, "profession": "近卫", "professionId": "WARRIOR",
+				"skills": []any{
+					map[string]any{
+						"index": 1, "skillId": "skchr_test_1", "name": "缺料技能",
+						"mastery": []any{
+							map[string]any{"level": 1, "materials": []any{map[string]any{"id": "31034", "name": "晶体电路", "count": 4}}},
+						},
+					},
+					map[string]any{
+						"index": 2, "skillId": "skchr_test_2", "name": "齐料技能",
+						"mastery": []any{
+							map[string]any{"level": 1, "materials": []any{map[string]any{"id": "30012", "name": "固源岩", "count": 2}}},
+						},
+					},
+				},
+			},
+		},
+		"metadata": map[string]any{"lastUpdated": "2026-11-08T00:00:00Z"},
+	})
+	fixture.service.Data.materialOverride = &MaterialDatabase{
+		Items: map[string]MaterialItem{
+			"31034": {Name: "晶体电路", IconID: "31034"},
+			"31033": {Name: "晶体元件", IconID: "31033"},
+			"30012": {Name: "固源岩", IconID: "30012"},
+		},
+		Recipes: map[string]map[string]float64{
+			"31034": {"31033": 2},
+		},
+	}
+	writeJSON(t, fixture.paths.DepotPath(), map[string]any{
+		"items":     []any{map[string]any{"id": "30012", "count": 10}, map[string]any{"id": "31033", "count": 0}},
+		"timestamp": "2026-11-08T01:00:00Z",
+	})
+	farmer := &fakeMaterialFarmer{
+		nextResponse: MaterialFarmSyncResult{
+			OpenStages:   []MaterialFarmStage{{Stage: "UR-8", Times: 16, IsActivity: true, ActivityName: "未许之地"}},
+			ClosedStages: []MaterialFarmStage{},
+			Warnings:     []string{},
+			Ready:        false,
+		},
+	}
+	fixture.service.Scheduler.farmer = farmer
+	fixture.service.Scheduler.data = fixture.service.Data
+
+	// 1. Add skill 1 (short) and skill 2 (ready): AddItems immediately syncs auto-farm stages.
+	if _, err := fixture.service.AddItems([]AddItemInput{
+		{OperatorID: "char_test", SkillIndex: 1, TargetLevel: 1, DeclaredLevel: 0},
+		{OperatorID: "char_test", SkillIndex: 2, TargetLevel: 1, DeclaredLevel: 0},
+	}, CampaignContext{}); err != nil {
+		t.Fatal(err)
+	}
+	if farmer.calls == 0 || len(farmer.lastMats) == 0 {
+		t.Fatalf("AddItems must immediately sync mastery auto-farming stages, got calls=%d mats=%+v", farmer.calls, farmer.lastMats)
+	}
+
+	// 2. Single Tick parks skill 1 (without launching MAA!) AND immediately executes skill 2 in the same tick!
+	fixture.service.Scheduler.Tick(context.Background())
+	it1, _ := fixture.service.Queue.GetItem("char_test:1")
+	it2, _ := fixture.service.Queue.GetItem("char_test:2")
+	if it1.Phase != PhaseBlocked || it1.Blocked == nil || it1.Blocked.Code != "AGENT_MASTERY_RESOURCE_INSUFFICIENT" || !strings.Contains(it1.Blocked.Message, "UR-8(活动)") {
+		t.Fatalf("skill 1 must be parked with UR-8(活动) auto-farm message, got %+v", it1)
+	}
+	if it2.Phase != PhaseTraining {
+		t.Fatalf("skill 2 (materials ready) must immediately start training in same tick, got %+v", it2)
+	}
+	if len(executed) != 1 || !strings.Contains(executed[0], "齐料技能") {
+		t.Fatalf("MAA must only launch for ready skill 2, got executed=%+v", executed)
+	}
+
+	// 3. Complete skill 2, then simulate daily combat finishing & Skland updating depot with 8x 31033 (enough to craft 4x 31034!).
+	_, _, _ = fixture.service.Queue.SyncFromSkillMastery(map[string]map[string]int{"char_test": {"skchr_test_2": 1}})
+	_, _ = fixture.service.Queue.AdvanceCampaign()
+	stBlocked, _ := fixture.service.Status()
+	if stBlocked.Campaign.Status != CampaignBlocked {
+		t.Fatalf("campaign should pause in CampaignBlocked while only parked skill 1 remains, got %s", stBlocked.Campaign.Status)
+	}
+	writeJSON(t, fixture.paths.DepotPath(), map[string]any{
+		"items":     []any{map[string]any{"id": "30012", "count": 10}, map[string]any{"id": "31033", "count": 8}},
+		"timestamp": "2026-11-08T02:00:00Z",
+	})
+	fixture.service.SyncFromSkland(context.Background())
+
+	// Skill 1 must auto-unblock to PhaseQueued and campaign must auto-resume to CampaignRunning!
+	stResumed, _ := fixture.service.Status()
+	it1After, _ := fixture.service.Queue.GetItem("char_test:1")
+	if it1After.Phase != PhaseQueued || stResumed.Campaign.Status != CampaignRunning {
+		t.Fatalf("depot refill must auto-unblock skill 1 & resume campaign, got item=%+v campaign=%s", it1After, stResumed.Campaign.Status)
+	}
+
+	// 4. Anti-loop guard: if MAA itself reports ResourceInsufficient on skill 1, SyncFromSkland with UNCHANGED depot timestamp
+	//    must NOT unblock it (zero infinite loop!); newer depot timestamp DOES unblock it.
+	execMu.Lock()
+	nextDetail = "ResourceInsufficient"
+	execMu.Unlock()
+	fixture.service.Scheduler.Tick(context.Background())
+	it1MaaBlocked, _ := fixture.service.Queue.GetItem("char_test:1")
+	if it1MaaBlocked.Phase != PhaseBlocked {
+		t.Fatalf("expected MAA ResourceInsufficient block, got %+v", it1MaaBlocked)
+	}
+	fixture.service.SyncFromSkland(context.Background())
+	it1StillBlocked, _ := fixture.service.Queue.GetItem("char_test:1")
+	if it1StillBlocked.Phase != PhaseBlocked {
+		t.Fatalf("unchanged depot timestamp must NOT auto-unblock MAA ResourceInsufficient (anti-loop), got %+v", it1StillBlocked)
+	}
+	writeJSON(t, fixture.paths.DepotPath(), map[string]any{
+		"items":     []any{map[string]any{"id": "30012", "count": 10}, map[string]any{"id": "31034", "count": 4}},
+		"timestamp": "2026-11-08T03:00:00Z",
+	})
+	fixture.service.SyncFromSkland(context.Background())
+	it1Unblocked, _ := fixture.service.Queue.GetItem("char_test:1")
+	if it1Unblocked.Phase != PhaseQueued {
+		t.Fatalf("newer depot timestamp with sufficient materials must auto-unblock MAA block, got %+v", it1Unblocked)
+	}
+
+	// 5. Turning autoFarmMaterials OFF clears mastery farming stages immediately.
+	if _, err := fixture.service.UpdateSettings(map[string]any{"autoFarmMaterials": false}); err != nil {
+		t.Fatal(err)
+	}
+	if len(farmer.lastMats) != 0 {
+		t.Fatalf("disabling autoFarmMaterials must clear mastery farming stages, got %+v", farmer.lastMats)
 	}
 }

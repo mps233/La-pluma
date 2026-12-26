@@ -73,6 +73,7 @@ type ServiceOptions struct {
 	ExternalExecution ExternalExecutionProbe
 	Notifier          Notifier
 	Training          TrainingProbe
+	Farmer            MaterialFarmer
 	TickInterval      time.Duration
 	StepTimeout       time.Duration
 }
@@ -88,7 +89,7 @@ func NewService(o ServiceOptions) *Service {
 	data := NewDataService(DataOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, Material: o.Material, SkillMastery: o.SkillMastery})
 	queue := NewQueueService(QueueOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now})
 	runs := NewRunService(RunOptions{Executor: o.Executor, Versions: o.Versions, Logs: o.Logs, GameState: o.GameState, Logger: o.Logger, StepTimeout: o.StepTimeout})
-	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training, SkillMastery: o.SkillMastery})
+	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training, SkillMastery: o.SkillMastery, Data: data, Farmer: o.Farmer})
 	return &Service{Data: data, Queue: queue, Run: runs, Scheduler: sched}
 }
 
@@ -124,7 +125,7 @@ func (s *Service) Status() (MasteryStatusResponse, error) {
 	if err != nil {
 		return MasteryStatusResponse{}, err
 	}
-	return MasteryStatusResponse{MasteryQueueStatus: st, Scheduler: s.Scheduler.Status()}, nil
+	return MasteryStatusResponse{MasteryQueueStatus: st, Scheduler: s.Scheduler.Status(), AutoFarm: s.Scheduler.AutoFarmStatus(st.Campaign.Settings.AutoFarmMaterials)}, nil
 }
 func (s *Service) triggerTickIfRunning() {
 	if s.Scheduler == nil || !s.Scheduler.Status().Running {
@@ -138,17 +139,38 @@ func (s *Service) triggerTickIfRunning() {
 func (s *Service) AddItems(in []AddItemInput, ctx CampaignContext) (AddItemsResult, error) {
 	res, err := s.Queue.AddItems(in, s.Data, ctx)
 	if err == nil {
+		s.Scheduler.syncAutoFarm()
 		s.triggerTickIfRunning()
 	}
 	return res, err
 }
 func (s *Service) UpdateItem(id string, p ItemPatch) (MasteryQueueItem, error) {
-	return s.Queue.UpdateItem(id, p)
+	item, err := s.Queue.UpdateItem(id, p)
+	if err == nil {
+		s.Scheduler.syncAutoFarm()
+	}
+	return item, err
 }
-func (s *Service) RemoveItem(id string) error                     { return s.Queue.RemoveItem(id) }
-func (s *Service) Reorder(o []string) ([]MasteryQueueItem, error) { return s.Queue.Reorder(o) }
+func (s *Service) RemoveItem(id string) error {
+	err := s.Queue.RemoveItem(id)
+	if err == nil {
+		s.Scheduler.syncAutoFarm()
+	}
+	return err
+}
+func (s *Service) Reorder(o []string) ([]MasteryQueueItem, error) {
+	items, err := s.Queue.Reorder(o)
+	if err == nil {
+		s.Scheduler.syncAutoFarm()
+	}
+	return items, err
+}
 func (s *Service) UpdateSettings(p map[string]any) (QueueSettings, error) {
-	return s.Queue.UpdateSettings(p)
+	st, err := s.Queue.UpdateSettings(p)
+	if err == nil {
+		s.Scheduler.syncAutoFarm()
+	}
+	return st, err
 }
 func (s *Service) PauseCampaign(r *string) (MasteryQueueStatus, error) {
 	return s.Queue.PauseCampaign(r)
@@ -156,11 +178,18 @@ func (s *Service) PauseCampaign(r *string) (MasteryQueueStatus, error) {
 func (s *Service) RetryItem(id string) (MasteryQueueItem, error) {
 	item, err := s.Queue.RetryItem(id)
 	if err == nil {
+		s.Scheduler.syncAutoFarm()
 		s.triggerTickIfRunning()
 	}
 	return item, err
 }
-func (s *Service) RecoverOnStartup() error            { return s.Queue.RecoverOnStartup() }
+func (s *Service) RecoverOnStartup() error {
+	err := s.Queue.RecoverOnStartup()
+	if err == nil {
+		s.Scheduler.syncAutoFarm()
+	}
+	return err
+}
 func (s *Service) StartScheduler(ctx context.Context) { s.Scheduler.Start(ctx) }
 func (s *Service) StopScheduler()                     { s.Scheduler.Stop() }
 func (s *Service) SchedulerStatus() SchedulerStatus   { return s.Scheduler.Status() }
@@ -489,29 +518,35 @@ type SchedulerOptions struct {
 	Notifier          Notifier
 	Training          TrainingProbe
 	SkillMastery      SkillMasteryProvider
+	Data              *DataService
+	Farmer            MaterialFarmer
 }
 
 type SchedulerService struct {
-	queue        *QueueService
-	runs         *RunService
-	logger       *slog.Logger
-	now          func() time.Time
-	tickInterval time.Duration
-	probe        ExternalExecutionProbe
-	notifier     Notifier
-	training     TrainingProbe
-	skillMastery SkillMasteryProvider
-	mu           sync.Mutex
-	cancel       context.CancelFunc
-	running      bool
-	tickInFlight bool
-	lastTickAt   *string
-	lastTickErr  *string
+	queue          *QueueService
+	runs           *RunService
+	data           *DataService
+	farmer         MaterialFarmer
+	logger         *slog.Logger
+	now            func() time.Time
+	tickInterval   time.Duration
+	probe          ExternalExecutionProbe
+	notifier       Notifier
+	training       TrainingProbe
+	skillMastery   SkillMasteryProvider
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	running        bool
+	tickInFlight   bool
+	lastTickAt     *string
+	lastTickErr    *string
+	lastAutoFarm   *MaterialFarmSyncResult
+	lastAutoFarmAt *string
 }
 
 func NewSchedulerService(q *QueueService, r *RunService, o SchedulerOptions) *SchedulerService {
 	s := &SchedulerService{
-		queue: q, runs: r, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() },
+		queue: q, runs: r, data: o.Data, farmer: o.Farmer, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() },
 		tickInterval: defaultTickInterval, probe: o.ExternalExecution, notifier: o.Notifier, training: o.Training, skillMastery: o.SkillMastery,
 	}
 	if o.Logger != nil {
@@ -593,6 +628,111 @@ func (s *SchedulerService) Tick(ctx context.Context) {
 	}
 }
 
+func (s *SchedulerService) AutoFarmStatus(enabled bool) *AutoFarmStatus {
+	if s == nil || s.farmer == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := &AutoFarmStatus{
+		Enabled:      enabled,
+		SyncedStages: []MaterialFarmStage{},
+		ClosedStages: []MaterialFarmStage{},
+		Warnings:     []string{},
+		UpdatedAt:    s.lastAutoFarmAt,
+	}
+	if s.lastAutoFarm != nil {
+		out.SyncedStages = append(out.SyncedStages, s.lastAutoFarm.OpenStages...)
+		out.ClosedStages = append(out.ClosedStages, s.lastAutoFarm.ClosedStages...)
+		out.Warnings = append(out.Warnings, s.lastAutoFarm.Warnings...)
+	}
+	return out
+}
+
+func (s *SchedulerService) syncAutoFarm() *MaterialFarmSyncResult {
+	if s == nil || s.farmer == nil || s.data == nil || s.queue == nil {
+		return nil
+	}
+	status, err := s.queue.Status()
+	if err != nil {
+		return nil
+	}
+	clientType := nonEmptyStr(derefString(status.Campaign.ClientType), defaultClientType)
+	var materials []MasteryMaterial
+	var labels []string
+	if status.Campaign.Settings.AutoFarmMaterials {
+		totals := map[string]float64{}
+		names := map[string]string{}
+		order := []string{}
+		for _, it := range status.Items {
+			if !it.Enabled {
+				continue
+			}
+			needsFarm := it.Phase == PhaseQueued || it.Phase == PhaseTraining ||
+				(it.Phase == PhaseBlocked && it.Blocked != nil && it.Blocked.Code == "AGENT_MASTERY_RESOURCE_INSUFFICIENT")
+			if !needsFarm {
+				continue
+			}
+			eval := s.data.EvaluateItemMaterials(it)
+			if !eval.Known || len(eval.RemainingNeeded) == 0 {
+				continue
+			}
+			labels = append(labels, fmt.Sprintf("%s·%s", it.OperatorName, it.SkillName))
+			for _, m := range eval.RemainingNeeded {
+				if _, seen := totals[m.ID]; !seen {
+					order = append(order, m.ID)
+					names[m.ID] = m.Name
+				}
+				totals[m.ID] += m.Count
+			}
+		}
+		materials = make([]MasteryMaterial, 0, len(order))
+		for _, id := range order {
+			materials = append(materials, MasteryMaterial{ID: id, Name: names[id], Count: totals[id]})
+		}
+	}
+	res, err := s.farmer.SyncMasterySmartStages(materials, labels, clientType)
+	if err != nil {
+		s.logger.Warn("同步专精自动刷取关卡失败", "error", err)
+		return nil
+	}
+	now := formatISO(s.now())
+	cp := res
+	s.mu.Lock()
+	s.lastAutoFarm = &cp
+	s.lastAutoFarmAt = &now
+	s.mu.Unlock()
+	return &cp
+}
+
+func formatAutoFarmParkMessage(res *MaterialFarmSyncResult) string {
+	if res == nil {
+		return "专精材料不足，已自动加入每日作战刷取，集齐后将自动继续"
+	}
+	if len(res.OpenStages) > 0 {
+		names := make([]string, 0, len(res.OpenStages))
+		for _, st := range res.OpenStages {
+			if st.IsActivity {
+				names = append(names, st.Stage+"(活动)")
+			} else {
+				names = append(names, st.Stage)
+			}
+		}
+		return "专精材料不足，已自动加入每日作战（" + strings.Join(names, "、") + "），集齐后将自动继续"
+	}
+	if len(res.ClosedStages) > 0 {
+		names := make([]string, 0, len(res.ClosedStages))
+		for _, st := range res.ClosedStages {
+			names = append(names, st.Stage)
+		}
+		return "专精材料不足，对应关卡（" + strings.Join(names, "、") + "）今日未开放，开放后将自动加入每日作战"
+	}
+	if len(res.Warnings) > 0 {
+		return "专精材料不足：" + res.Warnings[0]
+	}
+	return "专精材料不足，等待材料补齐后自动继续"
+}
+
 func (s *SchedulerService) syncExternalState(ctx context.Context) bool {
 	changed := false
 	if s.skillMastery != nil {
@@ -633,6 +773,44 @@ func (s *SchedulerService) syncExternalState(ctx context.Context) bool {
 			}
 		}
 	}
+	if s.data != nil {
+		if recovered, recErr := s.queue.RecoverResourceInsufficient(func(it MasteryQueueItem) bool {
+			eval := s.data.EvaluateItemMaterials(it)
+			if !eval.Known || !eval.HasDepot || !eval.NextStepReady {
+				return false
+			}
+			detail := jsval.Record(it.Blocked.Detail)
+			source := strings.TrimSpace(jsval.Text(detail["source"]))
+			if source == "auto_farm" {
+				return true
+			}
+			// For MAA-reported ResourceInsufficient, only auto-recover once depot.json
+			// has a strictly newer snapshot than when the block happened so stale
+			// inventory or locked workshop formulas never cause a retry loop.
+			if eval.DepotTimestamp == "" {
+				return false
+			}
+			recordedTS := strings.TrimSpace(jsval.Text(detail["depotTimestamp"]))
+			if recordedTS != "" {
+				if eval.DepotTimestamp == recordedTS {
+					return false
+				}
+				curT, okCur := parseTimestamp(eval.DepotTimestamp)
+				recT, okRec := parseTimestamp(recordedTS)
+				if okCur && okRec && !curT.After(recT) {
+					return false
+				}
+				return true
+			}
+			curT, okCur := parseTimestamp(eval.DepotTimestamp)
+			blkT, okBlk := parseTimestamp(it.Blocked.At)
+			return okCur && okBlk && curT.After(blkT)
+		}); recErr == nil && recovered > 0 {
+			changed = true
+			s.logger.Info("专精材料已补齐，已自动恢复受阻的专精目标", "recovered", recovered)
+		}
+	}
+	s.syncAutoFarm()
 	return changed
 }
 
@@ -709,6 +887,46 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// When auto-farming is enabled and depot data is available, skip launching the
+	// game for a queued item whose next mastery step is clearly short on materials;
+	// keep farming stages synced and immediately advance to the next ready item.
+	if settings.AutoFarmMaterials && s.farmer != nil && s.data != nil {
+		for range max(len(status.Items), 1) {
+			if item == nil || item.Phase != PhaseQueued || item.SkipAutoFarmPreflight {
+				break
+			}
+			eval := s.data.EvaluateItemMaterials(*item)
+			if !eval.Known || !eval.HasDepot || eval.NextStepReady {
+				break
+			}
+			farmRes := s.syncAutoFarm()
+			msg := formatAutoFarmParkMessage(farmRes)
+			if _, parkErr := s.queue.ParkForAutoFarm(item.ID, eval.DepotTimestamp, msg); parkErr != nil {
+				return parkErr
+			}
+			if settings.OnItemBlocked == "pause" {
+				return s.queue.MarkCampaignBlocked(msg)
+			}
+			adv, advErr := s.queue.AdvanceCampaign()
+			if advErr != nil {
+				return advErr
+			}
+			if adv.Campaign.Status != CampaignRunning || adv.NextActionableItem == nil || adv.NextActionableItem.ID == item.ID {
+				return nil
+			}
+			status = adv
+			item = adv.NextActionableItem
+			if executingPhases[item.Phase] || !nextProbeReached(item, s.now()) {
+				return nil
+			}
+			if s.training != nil {
+				if st, ok := s.training.TrainingState(ctx); ok && item.Phase == PhaseQueued && st.TraineeID != "" && st.RemainSecs > 0 && st.SlotState != 2 {
+					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
+					return err
+				}
+			}
+		}
+	}
 	outcome, err := s.runs.ExecuteStep(ctx, *item, nonEmptyStr(derefString(status.Campaign.ClientType), defaultClientType), StepOptions{
 		StartGameEnabled: settings.AutoStartGame,
 		CloseDownAfter:   settings.AutoCloseGame,
@@ -720,6 +938,25 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 	updated, err := s.queue.ApplyStepOutcome(item.ID, outcome, settings)
 	if err != nil {
 		return err
+	}
+	if updated.Phase == PhaseBlocked && updated.Blocked != nil && updated.Blocked.Code == "AGENT_MASTERY_RESOURCE_INSUFFICIENT" {
+		depotTS := ""
+		if s.data != nil {
+			depotTS = s.data.EvaluateItemMaterials(updated).DepotTimestamp
+		}
+		var farmRes *MaterialFarmSyncResult
+		if settings.AutoFarmMaterials {
+			farmRes = s.syncAutoFarm()
+		}
+		autoMsg := ""
+		if settings.AutoFarmMaterials && farmRes != nil && (len(farmRes.OpenStages) > 0 || len(farmRes.ClosedStages) > 0) {
+			autoMsg = formatAutoFarmParkMessage(farmRes)
+		}
+		if annotated, annErr := s.queue.AnnotateResourceBlocked(updated.ID, depotTS, autoMsg); annErr == nil {
+			updated = annotated
+		}
+	} else {
+		s.syncAutoFarm()
 	}
 	if updated.Phase == PhaseCompleted && settings.NotifyOnComplete {
 		s.notify(ctx, "专精目标完成", updated.OperatorName+" · "+updated.SkillName+" 已确认达到 M"+strconv.Itoa(updated.TargetLevel), "success")

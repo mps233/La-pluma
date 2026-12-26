@@ -160,8 +160,12 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 			}
 		},
 	})
-	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, activitySvc, recogSvc, notifSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles)
-	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc})
+	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, activitySvc, recogSvc, notifSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles, func() {
+		if masterySvc != nil {
+			masterySvc.SyncFromSkland(context.Background())
+		}
+	})
+	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc}, trainingSvc)
 	sklandSvc.StartAutoSync(context.Background())
 
 	maaSvc.SetLineHandler(func(stream, line string) {

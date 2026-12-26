@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   resumeMasteryCampaign: vi.fn(),
   stopMasteryCampaign: vi.fn(),
   retryMasteryTarget: vi.fn(),
+  generateTrainingPlan: vi.fn(),
+  applyTrainingPlan: vi.fn(),
   getSklandStatus: vi.fn(),
   getSklandSnapshot: vi.fn(),
   saveSklandCredentials: vi.fn(),
@@ -67,6 +69,8 @@ vi.mock('../../services/api', () => ({
   reorderMasteryTargets: mocks.reorderMasteryTargets,
   resumeMasteryCampaign: mocks.resumeMasteryCampaign,
   retryMasteryTarget: mocks.retryMasteryTarget,
+  generateTrainingPlan: mocks.generateTrainingPlan,
+  applyTrainingPlan: mocks.applyTrainingPlan,
   startMasteryCampaign: mocks.startMasteryCampaign,
   stopMasteryCampaign: mocks.stopMasteryCampaign,
   updateMasterySettings: mocks.updateMasterySettings,
@@ -259,6 +263,8 @@ beforeEach(() => {
   mocks.resumeMasteryCampaign.mockReset().mockResolvedValue({ success: true, data: status })
   mocks.stopMasteryCampaign.mockReset().mockResolvedValue({ success: true, data: status })
   mocks.retryMasteryTarget.mockReset().mockResolvedValue({ success: true, data: null })
+  mocks.generateTrainingPlan.mockReset().mockResolvedValue({ success: true, data: { stages: [], openStages: [], warnings: [] } })
+  mocks.applyTrainingPlan.mockReset().mockResolvedValue({ success: true, data: { stageCount: 1 } })
   mocks.removeMasteryTarget.mockReset().mockResolvedValue({ success: true })
   mocks.reorderMasteryTargets.mockReset().mockResolvedValue({ success: true, data: { items: [] } })
   mocks.getSklandStatus.mockReset().mockResolvedValue({ success: true, data: { configured: false, characterCount: 0 } })
@@ -501,5 +507,97 @@ describe('MasteryTrainingWorkspace', () => {
     expect(targetDialog.textContent).toContain('攻击力+140%')
     const skill2Checkbox = within(targetDialog).getByRole('checkbox', { name: /技能 2/ }) as HTMLInputElement
     expect(skill2Checkbox.disabled).toBe(true)
+  })
+
+  it('shows live training room status, queued handoff time, batch clear completed, and mastery farming bridge', async () => {
+    const user = userEvent.setup()
+    const completedItem: MasteryQueueItem = {
+      ...queuedItem,
+      id: 'char_done:1',
+      operatorId: 'char_done',
+      operatorName: '冻河',
+      skillName: '意欲呼啸之心',
+      confirmedLevel: 3,
+      targetLevel: 3,
+      phase: 'completed',
+      order: 1,
+    }
+    const waitingItem: MasteryQueueItem = {
+      ...queuedItem,
+      id: 'char_wait:1',
+      operatorName: '玛恩纳',
+      skillName: '未照耀的荣光',
+      phase: 'queued',
+      nextProbeAt: '2026-11-08T04:15:00.000Z',
+      order: 2,
+    }
+    const blockedResourceItem: MasteryQueueItem = {
+      ...queuedItem,
+      id: 'char_test:1',
+      operatorId: 'char_test',
+      operatorName: '测试干员',
+      skillIndex: 1,
+      skillName: '测试技能一',
+      phase: 'blocked',
+      blocked: {
+        code: 'AGENT_MASTERY_RESOURCE_INSUFFICIENT',
+        message: '专精材料不足，且无法从仓库继续合成',
+        retryable: true,
+        at: '2026-11-08T00:00:00.000Z',
+      },
+      order: 3,
+    }
+    mocks.getMasteryStatus.mockResolvedValue({
+      success: true,
+      data: {
+        ...status,
+        campaign: {
+          ...status.campaign,
+          settings: { ...status.campaign.settings, autoFarmMaterials: true },
+        },
+        items: [completedItem, waitingItem, blockedResourceItem],
+        counts: { total: 3, queued: 1, training: 0, blocked: 1, completed: 1 },
+        autoFarm: {
+          enabled: true,
+          syncedStages: [{ stage: 'UR-8', times: 6, isActivity: true, activityName: '未许之地' }],
+          closedStages: [{ stage: 'CA-5', times: 4 }],
+          warnings: [],
+        },
+      },
+    })
+    mocks.getSklandStatus.mockResolvedValue({ success: true, data: { configured: true, characterCount: 1 } })
+    mocks.getSklandSnapshot.mockResolvedValue({
+      success: true,
+      data: {
+        available: true,
+        snapshot: {
+          fetchedAt: '2026-11-08T00:00:00.000Z',
+          uid: '1',
+          characters: [],
+          training: { traineeId: 'char_other', traineeName: '歌蕾蒂娅', targetSkill: 2, remainSecs: 5400, slotState: 1 },
+        },
+      },
+    })
+    mocks.removeMasteryTarget.mockResolvedValue({ success: true })
+
+    renderWorkspace()
+
+    await waitFor(() => expect(document.body.textContent).toContain('训练室：歌蕾蒂娅 训练中 · 剩 1小时30分'))
+    expect(document.body.textContent).toContain('预计接棒')
+    expect(document.body.textContent).toContain('清理已完成 (1)')
+    expect(document.body.textContent).toContain('自动补刷已接入每日作战')
+    expect(document.body.textContent).toContain('UR-8 ×6 · 活动')
+    expect(document.body.textContent).toContain('今日未开放（开放后自动加入）：CA-5 ×4')
+    expect(screen.queryByRole('button', { name: '追加刷取关卡' })).toBeNull()
+
+    // Toggling 缺料自动补刷并续跑专精 persists autoFarmMaterials setting
+    const autoFarmSwitch = screen.getByRole('switch', { name: '缺料自动补刷并续跑专精' })
+    await user.click(autoFarmSwitch)
+    await waitFor(() => expect(mocks.updateMasterySettings).toHaveBeenCalledWith({ autoFarmMaterials: false }))
+
+    // Clicking 清理已完成 removes completed item directly without danger confirmation dialog
+    const clearBtn = screen.getByRole('button', { name: '清理已完成 (1)' })
+    await user.click(clearBtn)
+    await waitFor(() => expect(mocks.removeMasteryTarget).toHaveBeenCalledWith('char_done:1'))
   })
 })

@@ -124,7 +124,14 @@ export interface CopilotSetInfo { id: string; name: string; stages: string[] }
 export interface TelegramConfig { enabled: boolean; botToken: string; chatId: string }
 export interface WebhookConfig { enabled: boolean; url: string; header: string; secret: string }
 export interface NotificationConfig { enabled: boolean; channels: { telegram: TelegramConfig; webhook: WebhookConfig } }
-export interface TrainingQueueResponse { queue: TrainingQueueItem[]; settings: TrainingSettings; lastUpdated?: string }
+export interface TrainingQueueResponse {
+  queue: TrainingQueueItem[]
+  settings: TrainingSettings
+  lastUpdated?: string
+  activePlanMode?: 'current' | 'all'
+  smartStagesSynced?: boolean
+  smartStageCount?: number
+}
 export interface OperatorListData { operators: TrainingOperator[]; count?: number }
 export interface ApplyTrainingPlanResult { success?: boolean; stageCount: number; totalStages?: number; hasFallback?: boolean }
 
@@ -533,7 +540,11 @@ export const addToTrainingQueue = (data: { operatorId: string; currentElite?: nu
 export const removeFromTrainingQueue = (operatorId: string) => del(`/agent/training/queue/${operatorId}`)
 export const updateTrainingQueueOrder = (operatorIds: string[]) => put('/agent/training/queue/order', { operatorIds })
 export const updateTrainingSettings = (settings: TrainingSettings) => put<TrainingSettings>('/agent/training/settings', settings)
-export const generateTrainingPlan = (options: { mode: 'current' | 'all' }) => post<TrainingPlan>('/agent/training/plan', options)
-export const applyTrainingPlan = (data: { plan: TrainingPlan; settings?: TrainingSettings }) =>
+export const generateTrainingPlan = (options: {
+  mode?: 'current' | 'all'
+  materials?: Array<{ id: string; name?: string; count: number }>
+  label?: string
+}) => post<TrainingPlan>('/agent/training/plan', options)
+export const applyTrainingPlan = (data: { plan: TrainingPlan; settings?: TrainingSettings; merge?: boolean }) =>
   post<ApplyTrainingPlanResult>('/agent/actions/apply-training-plan', data)
 export const fetchOperatorMaterials = () => post('/agent/actions/fetch-training-materials')

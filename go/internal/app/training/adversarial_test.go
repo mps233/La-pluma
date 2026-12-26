@@ -513,3 +513,384 @@ func TestAdversarialConcurrentQueueAndStageUpdates(t *testing.T) {
 		t.Fatalf("concurrent training operation failed: %v", err)
 	}
 }
+
+func TestSynthesisTreeCraftableAnnotationAndMasteryFarmingMerge(t *testing.T) {
+	service := NewWithOptions(Options{
+		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Logger: testLogger(),
+		Now:    func() time.Time { return time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) }, // Tuesday: PR-D open
+	})
+	setupDualChipFixtures(t, service,
+		[]any{
+			map[string]any{"id": "30165", "count": 8},
+			map[string]any{"id": "31114", "count": 8},
+			map[string]any{"id": "3282", "count": 9},   // enough for makoto's 4 dual chips
+			map[string]any{"id": "32001", "count": 14}, // enough catalysts
+			map[string]any{"id": "31034", "count": 0},  // missing for dminon
+			map[string]any{"id": "4001", "count": 1000000},
+		},
+		[]any{
+			map[string]any{"operatorId": "char_makoto", "currentElite": 1, "targetElite": 2, "priority": 1},
+			map[string]any{"operatorId": "char_dminon", "currentElite": 1, "targetElite": 2, "priority": 2},
+		},
+		[]any{
+			map[string]any{"stage": "Annihilation", "times": "", "pinned": true},
+			map[string]any{"stage": "1-7", "times": "5", "smart": true, "trainingOperators": []any{"已有养成"}},
+			map[string]any{"stage": "HD-7", "times": ""},
+		},
+		"all",
+	)
+
+	// 1. GetTrainingQueue annotates Craftable=true on makoto's 3283 and reports ActivePlanMode="all" & SmartStagesSynced=true.
+	q, err := service.GetTrainingQueue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.ActivePlanMode != "all" || !q.SmartStagesSynced || q.SmartStageCount != 1 {
+		t.Fatalf("expected activePlanMode=all smartStagesSynced=true smartStageCount=1, got %+v", q)
+	}
+	foundCraftable := false
+	for _, m := range q.Queue[0].Materials {
+		if m.ID == "3283" && m.Craftable && m.StillNeeded == 4 {
+			foundCraftable = true
+		}
+	}
+	if !foundCraftable || !q.Queue[0].IsComplete {
+		t.Fatalf("expected makoto 3283 annotated Craftable=true and IsComplete=true, got %+v", q.Queue[0])
+	}
+
+	// 2. GenerateTrainingPlan("all") populates real recursive SynthesisTree (3283 -> [32001, 3282]).
+	plan, err := service.GenerateTrainingPlan("all", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundTree := false
+	for _, node := range plan.SynthesisTree {
+		if node.ID == "3283" && len(node.Children) == 2 {
+			foundTree = true
+		}
+	}
+	if !foundTree {
+		t.Fatalf("expected recursive synthesisTree for 3283 with 2 children, got %+v", plan.SynthesisTree)
+	}
+
+	// 3. P2 Mastery material farming bridge + merge=true preserves existing elite smart stage 1-7 and appends 10-11.
+	mPlan, err := service.GenerateMaterialFarmingPlan([]MaterialRequirement{
+		{ID: "31034", Name: "晶体电路", Count: 3},
+	}, "玛恩纳 专精", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mPlan.Stages) != 1 || mPlan.Stages[0].Stage != "10-11" {
+		t.Fatalf("expected 10-11 mastery farming stage, got %+v", mPlan.Stages)
+	}
+	if _, err := service.ApplyPlanToTasksWithOptions(mPlan, map[string]any{}, true); err != nil {
+		t.Fatal(err)
+	}
+	cfg := decodeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"))
+	fight := cfg["taskFlow"].([]any)[0].(map[string]any)
+	params := fight["params"].(map[string]any)
+	if params["smartPlanMode"] != "all" {
+		t.Fatalf("merge apply must preserve existing smartPlanMode=all, got %v", params["smartPlanMode"])
+	}
+	stages := params["stages"].([]any)
+	has17, has1011, hasPinned, hasNormal := false, false, false, false
+	for _, raw := range stages {
+		st := raw.(map[string]any)
+		switch st["stage"] {
+		case "1-7":
+			has17 = st["smart"] == true
+		case "10-11":
+			has1011 = st["smart"] == true
+		case "Annihilation":
+			hasPinned = st["pinned"] == true
+		case "HD-7":
+			hasNormal = st["smart"] == nil
+		}
+	}
+	if !has17 || !has1011 || !hasPinned || !hasNormal {
+		t.Fatalf("merge must preserve pinned/existing-smart/normal while adding 10-11, got %+v", stages)
+	}
+}
+
+func TestAdversarialStagesJSONDerivationNonFarmableAndSkillBooks(t *testing.T) {
+	// Monday 2026-11-09: CA-5 (Skill Books) is CLOSED (open Sun/Tue/Thu/Sat).
+	currentNow := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
+	service := NewWithOptions(Options{
+		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Logger: testLogger(),
+		Now:    func() time.Time { return currentNow },
+	})
+	resourceDir := fixtureResourceDir(t, service)
+
+	// Mirrors real MaaResource item_index.json: ZERO explicit bestStage / bestStages entries!
+	writeJSON(t, filepath.Join(resourceDir, "item_index.json"), map[string]any{
+		"3301":           map[string]any{"name": "技巧概要·卷1"},
+		"3302":           map[string]any{"name": "技巧概要·卷2", "formula": map[string]any{"3301": 3}},
+		"3303":           map[string]any{"name": "技巧概要·卷3", "formula": map[string]any{"3302": 3}},
+		"30011":          map[string]any{"name": "源岩"},
+		"30012":          map[string]any{"name": "固源岩", "formula": map[string]any{"30011": 3}},
+		"30013":          map[string]any{"name": "固源岩组", "formula": map[string]any{"30012": 5}},
+		"30073":          map[string]any{"name": "扭转醇"},
+		"30074":          map[string]any{"name": "白马醇", "formula": map[string]any{"30073": 1, "30013": 1}},
+		"mat_event_only": map[string]any{"name": "限时活动专属材料"},
+		"mat_shop_only":  map[string]any{"name": "商店兑换材料"},
+	})
+	writeJSON(t, filepath.Join(resourceDir, "stages.json"), []any{
+		map[string]any{
+			"stageId": "main_01-07", "code": "1-7", "apCost": 6,
+			"dropInfos": []any{map[string]any{"itemId": "30012", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "main_14-05", "code": "14-6", "apCost": 21,
+			"dropInfos": []any{map[string]any{"itemId": "30073", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "main_14-18", "code": "14-20", "apCost": 24,
+			"dropInfos": []any{map[string]any{"itemId": "30073", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "tough_14-05", "code": "14-6磨难", "apCost": 21,
+			"dropInfos": []any{map[string]any{"itemId": "30073", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "randomMaterial_12", "code": "罗德岛物资补给IX", "apCost": 99,
+			"dropInfos": []any{map[string]any{"itemId": "mat_shop_only", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "randomMaterial_3", "code": "32h战略配给", "apCost": 99,
+			"dropInfos": []any{map[string]any{"itemId": "mat_shop_only", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "act99side_08", "code": "EX-99", "apCost": 21,
+			"dropInfos": []any{map[string]any{"itemId": "mat_event_only", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "wk_fly_5", "code": "CA-5", "apCost": 30,
+			"dropInfos": []any{map[string]any{"itemId": "3303", "dropType": "NORMAL_DROP"}},
+		},
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{
+		"items":     []any{},
+		"timestamp": "2026-11-09T12:00:00Z",
+	})
+
+	plan, err := service.GenerateMaterialFarmingPlan([]MaterialRequirement{
+		{ID: "3303", Name: "技巧概要·卷3", Count: 6},
+		{ID: "30074", Name: "白马醇", Count: 2},
+		{ID: "mat_event_only", Name: "限时活动专属材料", Count: 3},
+		{ID: "mat_shop_only", Name: "商店兑换材料", Count: 1},
+	}, "测试专精", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stageByCode := map[string]TrainingStage{}
+	for _, st := range plan.Stages {
+		stageByCode[st.Stage] = st
+	}
+	// 1. 3303 must stop at CA-5 (not expand to 3301) and be flagged closed on Monday.
+	if _, ok := stageByCode["CA-5"]; !ok {
+		t.Fatalf("expected CA-5 for 3303 skill books, got stages: %+v", plan.Stages)
+	}
+	if plan.ClosedStages == nil || len(*plan.ClosedStages) != 1 || (*plan.ClosedStages)[0].Stage != "CA-5" {
+		t.Fatalf("expected CA-5 in ClosedStages on Monday, got %+v", plan.ClosedStages)
+	}
+	// 2. 30074 -> 30073 (prefers 21 AP permanent 14-6 over 24 AP 14-20 and tough_) + 30013 -> 30012 (1-7).
+	if _, ok := stageByCode["14-6"]; !ok {
+		t.Fatalf("expected permanent 21-AP stage 14-6 for 30073, got stages: %+v", plan.Stages)
+	}
+	if _, ok := stageByCode["1-7"]; !ok {
+		t.Fatalf("expected 1-7 for 30013->30012, got stages: %+v", plan.Stages)
+	}
+	// 3. Closed event stage EX-99 and supply boxes must NEVER appear in stages.
+	for _, forbidden := range []string{"EX-99", "罗德岛物资补给IX", "32h战略配给", "14-6磨难"} {
+		if _, ok := stageByCode[forbidden]; ok {
+			t.Fatalf("forbidden stage %q leaked into farming stages: %+v", forbidden, plan.Stages)
+		}
+	}
+	// 4. Activity-only and shop-only materials must emit explicit warnings.
+	joinedWarnings := strings.Join(plan.Warnings, "\n")
+	if !strings.Contains(joinedWarnings, "限时活动专属材料") || !strings.Contains(joinedWarnings, "仅在限时活动关掉落") {
+		t.Fatalf("expected activity-only warning, got warnings: %+v", plan.Warnings)
+	}
+	if !strings.Contains(joinedWarnings, "商店兑换材料") || !strings.Contains(joinedWarnings, "不可通过常规关卡刷取") {
+		t.Fatalf("expected non-farmable warning, got warnings: %+v", plan.Warnings)
+	}
+}
+
+func TestAdversarialActiveSideStoryPriorityAndExpiry(t *testing.T) {
+	// Inside SSReopen window (2026/12/16 04:00 ~ 2026/12/26 03:59:59 UTC+8), after expired DS window.
+	currentNow := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC) // 2026-12-26 00:00+08:00
+	service := NewWithOptions(Options{
+		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Logger: testLogger(),
+		Now:    func() time.Time { return currentNow },
+	})
+	resourceDir := fixtureResourceDir(t, service)
+
+	writeJSON(t, filepath.Join(resourceDir, "item_index.json"), map[string]any{
+		"31023": map[string]any{"name": "炽合金"},
+		"31093": map[string]any{"name": "类凝结核"},
+	})
+	writeJSON(t, filepath.Join(resourceDir, "stages.json"), []any{
+		map[string]any{
+			"stageId": "main_16-13", "code": "16-14", "apCost": 21,
+			"dropInfos": []any{map[string]any{"itemId": "31023", "dropType": "NORMAL_DROP"}},
+		},
+		map[string]any{
+			"stageId": "main_17-03", "code": "17-4", "apCost": 21,
+			"dropInfos": []any{map[string]any{"itemId": "31093", "dropType": "NORMAL_DROP"}},
+		},
+	})
+	writeJSON(t, filepath.Join(service.paths.MaaCacheDir, "StageActivityV2.json"), map[string]any{
+		"Official": map[string]any{
+			"sideStoryStage": map[string]any{
+				"SSReopen": map[string]any{
+					"Activity": map[string]any{
+						"Tip":           "SideStory「未许之地」复刻",
+						"StageName":     "未许之地",
+						"UtcStartTime":  "2026/12/16 04:00:00",
+						"UtcExpireTime": "2026/12/26 03:59:59",
+						"TimeZone":      8,
+					},
+					"Stages": []any{
+						map[string]any{"Display": "SSReopen-UR", "Value": "SSReopen-UR", "Drop": "代理1~8关"},
+						map[string]any{"Display": "UR-7", "Value": "UR-7", "Drop": "31023"},
+					},
+				},
+				"DS": map[string]any{
+					"Activity": map[string]any{
+						"Tip":           "SideStory ｢星星不愿入睡｣",
+						"StageName":     "星星不愿入睡",
+						"UtcStartTime":  "2026/12/02 12:00:00",
+						"UtcExpireTime": "2026/12/16 03:59:59",
+						"TimeZone":      8,
+					},
+					"Stages": []any{
+						map[string]any{"Display": "DS-8", "Value": "DS-8", "Drop": "31093"},
+					},
+				},
+			},
+		},
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{
+		"items":     []any{},
+		"timestamp": "2026-12-25T16:00:00Z",
+	})
+
+	// 1. Active event UR-7 wins for 31023 (with IsActivity=true, ActivityName="未许之地"),
+	//    while expired DS-8 is ignored and 31093 falls back to permanent 17-4.
+	planActive, err := service.GenerateMaterialFarmingPlan([]MaterialRequirement{
+		{ID: "31023", Name: "炽合金", Count: 4},
+		{ID: "31093", Name: "类凝结核", Count: 4},
+	}, "活动测试", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byCode := map[string]TrainingStage{}
+	for _, st := range planActive.Stages {
+		byCode[st.Stage] = st
+	}
+	if ur7, ok := byCode["UR-7"]; !ok || !ur7.IsActivity || ur7.ActivityName != "未许之地" {
+		t.Fatalf("expected active SideStory UR-7 with IsActivity=true ActivityName=未许之地, got %+v", planActive.Stages)
+	}
+	if s174, ok := byCode["17-4"]; !ok || s174.IsActivity {
+		t.Fatalf("expected expired DS-8 ignored and 31093 falling back to permanent 17-4, got %+v", planActive.Stages)
+	}
+	if _, leaked := byCode["DS-8"]; leaked {
+		t.Fatalf("expired event stage DS-8 must never be recommended: %+v", planActive.Stages)
+	}
+
+	// 2. Once current time passes SSReopen expiry (2026-12-26 04:05+08:00),
+	//    31023 automatically falls back to permanent 16-14!
+	currentNow = time.Date(2026, 12, 25, 20, 5, 0, 0, time.UTC)
+	planAfter, err := service.GenerateMaterialFarmingPlan([]MaterialRequirement{
+		{ID: "31023", Name: "炽合金", Count: 4},
+	}, "活动结束后测试", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(planAfter.Stages) != 1 || planAfter.Stages[0].Stage != "16-14" || planAfter.Stages[0].IsActivity {
+		t.Fatalf("after event expiry, expected permanent 16-14 with IsActivity=false, got %+v", planAfter.Stages)
+	}
+}
+
+func TestAdversarialMasterySmartStagesIsolatedFromEliteStages(t *testing.T) {
+	service := NewWithOptions(Options{
+		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Logger: testLogger(),
+		Now:    func() time.Time { return time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) }, // Tuesday
+	})
+	setupDualChipFixtures(t, service,
+		[]any{
+			map[string]any{"id": "30165", "count": 8},
+			map[string]any{"id": "31114", "count": 8},
+			map[string]any{"id": "3282", "count": 8},
+			map[string]any{"id": "32001", "count": 4},
+			map[string]any{"id": "31034", "count": 0},
+			map[string]any{"id": "4001", "count": 1000000},
+		},
+		[]any{
+			map[string]any{"operatorId": "char_makoto", "currentElite": 1, "targetElite": 2, "priority": 1},
+		},
+		[]any{
+			map[string]any{"stage": "Annihilation", "times": "", "pinned": true},
+			map[string]any{"stage": "1-7", "times": "4", "smart": true, "trainingOperators": []any{"精二干员"}},
+			map[string]any{"stage": "HD-7", "times": ""},
+		},
+		"current",
+	)
+
+	// 1. SyncMasterySmartStages adds smartSource="mastery" without touching pinned/elite/normal/smartPlanMode.
+	res, err := service.SyncMasterySmartStages(
+		[]MaterialRequirement{{ID: "31034", Name: "晶体电路", Count: 3}},
+		[]string{"玛恩纳·未照耀的荣光"},
+		"Official",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.OpenStages) != 1 || res.OpenStages[0].Stage != "10-11" || res.Ready {
+		t.Fatalf("expected 10-11 mastery stage synced, got %+v", res)
+	}
+
+	// 2. Elite UpdateSmartTrainingStages completes & clears Elite queue (makoto is 100% craftable),
+	//    but MUST PRESERVE mastery's smartSource="mastery" stage 10-11!
+	if err := service.UpdateSmartTrainingStages(); err != nil {
+		t.Fatal(err)
+	}
+	cfg := decodeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"))
+	stages := cfg["taskFlow"].([]any)[0].(map[string]any)["params"].(map[string]any)["stages"].([]any)
+	hasPinned, hasElite17, hasMastery1011, hasNormal := false, false, false, false
+	for _, raw := range stages {
+		st := raw.(map[string]any)
+		switch st["stage"] {
+		case "Annihilation":
+			hasPinned = st["pinned"] == true
+		case "1-7":
+			hasElite17 = st["smart"] == true
+		case "10-11":
+			hasMastery1011 = st["smart"] == true && st["smartSource"] == "mastery"
+		case "HD-7":
+			hasNormal = st["smart"] == nil
+		}
+	}
+	if !hasPinned || hasElite17 || !hasMastery1011 || !hasNormal {
+		t.Fatalf("elite clear must remove elite 1-7 while preserving pinned/mastery 10-11/normal, got %+v", stages)
+	}
+
+	// 3. Clearing mastery materials removes ONLY smartSource="mastery", preserving pinned and normal.
+	cleared, err := service.SyncMasterySmartStages(nil, nil, "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleared.OpenStages) != 0 || !cleared.Ready {
+		t.Fatalf("expected empty ready result when mastery needs cleared, got %+v", cleared)
+	}
+	cfgAfter := decodeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"))
+	stagesAfter := cfgAfter["taskFlow"].([]any)[0].(map[string]any)["params"].(map[string]any)["stages"].([]any)
+	if len(stagesAfter) != 2 {
+		t.Fatalf("expected only Annihilation and HD-7 left after mastery clear, got %+v", stagesAfter)
+	}
+}

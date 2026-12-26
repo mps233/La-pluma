@@ -24,7 +24,7 @@ const (
 )
 
 var (
-	defaultQueueSettings = QueueSettings{ProbeIntervalMinutes: 60, OnItemBlocked: "skip", AutoStartGame: true, AutoCloseGame: true, NotifyOnComplete: true, NotifyOnBlocked: true}
+	defaultQueueSettings = QueueSettings{ProbeIntervalMinutes: 60, OnItemBlocked: "skip", AutoStartGame: true, AutoCloseGame: true, NotifyOnComplete: true, NotifyOnBlocked: true, AutoFarmMaterials: true}
 	actionPhases         = map[string]bool{PhaseQueued: true, PhaseTraining: true, PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
 	executingPhases      = map[string]bool{PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
 	pendingPhases        = map[string]bool{PhaseQueued: true, PhaseStarting: true, PhaseRunning: true, PhaseTraining: true, PhaseVerifying: true}
@@ -110,6 +110,7 @@ func normalizeSettings(v any) QueueSettings {
 	}
 	st.AutoStartGame, st.AutoCloseGame = boolNotFalse(r["autoStartGame"]), boolNotFalse(r["autoCloseGame"])
 	st.NotifyOnComplete, st.NotifyOnBlocked = boolNotFalse(r["notifyOnComplete"]), boolNotFalse(r["notifyOnBlocked"])
+	st.AutoFarmMaterials = boolNotFalse(r["autoFarmMaterials"])
 	return st
 }
 
@@ -149,6 +150,7 @@ func (s *QueueService) normalizeItem(raw any) (MasteryQueueItem, bool) {
 		LastErrorCode:     optStr(r, "lastErrorCode"), TrainingStartedAt: optStr(r, "trainingStartedAt"),
 		NextProbeAt: optStr(r, "nextProbeAt"), ActiveRunID: optStr(r, "activeRunId"), LastRunID: optStr(r, "lastRunId"),
 		AddedAt: strOr("addedAt", now), UpdatedAt: strOr("updatedAt", now), CompletedAt: optStr(r, "completedAt"), SkippedAt: optStr(r, "skippedAt"),
+		SkipAutoFarmPreflight: r["skipAutoFarmPreflight"] == true,
 	}
 	if v, ok := integerValue(r["startedLevel"]); ok {
 		item.StartedLevel = &v
@@ -590,6 +592,7 @@ func (s *QueueService) UpdateSettings(patch map[string]any) (QueueSettings, erro
 			"probeIntervalMinutes": cur.ProbeIntervalMinutes, "onItemBlocked": cur.OnItemBlocked,
 			"autoStartGame": cur.AutoStartGame, "autoCloseGame": cur.AutoCloseGame,
 			"notifyOnComplete": cur.NotifyOnComplete, "notifyOnBlocked": cur.NotifyOnBlocked,
+			"autoFarmMaterials": cur.AutoFarmMaterials,
 		}
 		maps.Copy(merged, patch)
 		data.Campaign.Settings = normalizeSettings(merged)
@@ -746,7 +749,7 @@ func (s *QueueService) ApplyStepOutcome(id string, outcome StepOutcome, settings
 		if detail != "" {
 			lo.ResultDetail = &detail
 		}
-		item.LastOutcome, item.ActiveRunID, data.Campaign.ActiveStepRunID = lo, nil, nil
+		item.LastOutcome, item.ActiveRunID, item.SkipAutoFarmPreflight, data.Campaign.ActiveStepRunID = lo, nil, false, nil
 		probeAfter := func(d time.Duration) *string {
 			t := formatISO(s.now().Add(d))
 			return &t
@@ -975,6 +978,94 @@ func (s *QueueService) RecoverTrainingRoomBusy() (int, error) {
 	return recovered, nil
 }
 
+// ParkForAutoFarm parks a queued item when depot materials for the next mastery
+// step are insufficient and auto-farming has queued the farming stages.
+func (s *QueueService) ParkForAutoFarm(id, depotTimestamp, message string) (MasteryQueueItem, error) {
+	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
+		now := s.nowISO()
+		code := "AGENT_MASTERY_RESOURCE_INSUFFICIENT"
+		item.Phase = PhaseBlocked
+		item.NextProbeAt = nil
+		item.LastErrorCode = &code
+		item.Blocked = &MasteryBlocked{
+			Code:      code,
+			Message:   nonEmptyStr(message, "专精材料不足，已自动加入每日作战刷取，集齐后将自动继续"),
+			Detail:    map[string]any{"source": "auto_farm", "depotTimestamp": depotTimestamp},
+			Retryable: true,
+			At:        now,
+		}
+		item.UpdatedAt = now
+		return nil
+	})
+}
+
+// AnnotateResourceBlocked attaches depot timestamp metadata to an item that was
+// blocked by MAA due to insufficient materials so auto-recovery only triggers
+// after a fresher depot snapshot arrives (preventing retry loops).
+func (s *QueueService) AnnotateResourceBlocked(id, depotTimestamp, message string) (MasteryQueueItem, error) {
+	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
+		if item.Blocked == nil || item.Blocked.Code != "AGENT_MASTERY_RESOURCE_INSUFFICIENT" {
+			return nil
+		}
+		item.Blocked.Detail = map[string]any{"source": "maa", "depotTimestamp": depotTimestamp}
+		if strings.TrimSpace(message) != "" {
+			item.Blocked.Message = message
+		}
+		item.UpdatedAt = s.nowISO()
+		return nil
+	})
+}
+
+// RecoverResourceInsufficient unblocks items that were waiting on materials once
+// shouldRecover confirms depot materials are satisfied, and resumes a blocked
+// campaign automatically.
+func (s *QueueService) RecoverResourceInsufficient(shouldRecover func(MasteryQueueItem) bool) (int, error) {
+	if shouldRecover == nil {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return 0, err
+	}
+	next := cloneQueueData(data)
+	now := s.nowISO()
+	recovered := 0
+	for i := range next.Items {
+		it := &next.Items[i]
+		if !it.Enabled || it.Phase != PhaseBlocked || it.Blocked == nil || it.Blocked.Code != "AGENT_MASTERY_RESOURCE_INSUFFICIENT" {
+			continue
+		}
+		if !shouldRecover(*it) {
+			continue
+		}
+		it.Phase = PhaseQueued
+		it.Blocked = nil
+		it.LastErrorCode = nil
+		it.NextProbeAt = nil
+		it.ConsecutiveFailures = 0
+		it.SkipAutoFarmPreflight = false
+		it.UpdatedAt = now
+		recovered++
+	}
+	if recovered == 0 {
+		return 0, nil
+	}
+	if next.Campaign.Status == CampaignBlocked {
+		if a := firstActionable(next.Items, &next.Campaign); a != nil {
+			next.Campaign.Status = CampaignRunning
+			next.Campaign.ActiveItemID = &a.ID
+			next.Campaign.ActiveStepRunID = nil
+			next.Campaign.PausedReason = nil
+		}
+	}
+	if err := s.saveLocked(next); err != nil {
+		return 0, err
+	}
+	return recovered, nil
+}
+
 func (s *QueueService) MarkTrainingInterrupted(id, reason string) (MasteryQueueItem, error) {
 	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
 		now := s.nowISO()
@@ -1027,7 +1118,7 @@ func (s *QueueService) RetryItem(id string) (MasteryQueueItem, error) {
 			return apperrors.WithStatus("AGENT_MASTERY_STATE_INVALID", "当前目标正在执行，不能重试", http.StatusConflict, true, map[string]any{"id": id, "phase": item.Phase})
 		}
 		item.Phase, item.Blocked, item.NextProbeAt, item.ConsecutiveFailures = PhaseQueued, nil, nil, 0
-		item.LastErrorCode, item.StartedLevel, item.TrainingStartedAt, item.UpdatedAt = nil, nil, nil, s.nowISO()
+		item.LastErrorCode, item.StartedLevel, item.TrainingStartedAt, item.SkipAutoFarmPreflight, item.UpdatedAt = nil, nil, nil, true, s.nowISO()
 		if data.Campaign.ActiveItemID == nil {
 			data.Campaign.ActiveItemID = &item.ID
 		}

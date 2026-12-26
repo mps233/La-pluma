@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, Package, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
+import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, Package, RefreshCw, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
 import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
 import { Modal } from './common/Modal'
@@ -40,8 +40,29 @@ const extractOperatorRows = (payload: unknown): FallbackOperatorRow[] => {
   return Array.isArray(d) ? d : Array.isArray(d?.operators) ? d.operators : Array.isArray(d?.data) ? d.data : []
 }
 
-const getOpenStagePlan = (p: TrainingPlan): TrainingPlan => ({ ...p, stages: p.openStages ?? p.stages?.filter(s => s.isOpen !== false) ?? [] })
-const getOpenStageCount = (p: TrainingPlan | null) => !p ? 0 : (p.openStages?.length ?? p.stages?.filter(s => s.isOpen !== false).length ?? 0)
+const isStageOpenFlag = (isOpen: boolean | { isOpen: boolean } | undefined): boolean =>
+  typeof isOpen === 'object' && isOpen !== null ? isOpen.isOpen !== false : isOpen !== false
+
+const STAGE_OPEN_DAYS: Record<string, string> = {
+  'PR-A': '周一/四/五/日',
+  'PR-B': '周一/二/五/六',
+  'PR-C': '周三/四/六/日',
+  'PR-D': '周二/三/六/日',
+  'CE-6': '周二/四/六/日',
+  'CA-5': '周二/三/五/日',
+  'AP-5': '周一/三/五/日',
+  'SK-5': '周一/三/五/日',
+}
+
+const getStageOpenSchedule = (stage: string): string | null => {
+  const upper = stage.toUpperCase()
+  if (STAGE_OPEN_DAYS[upper]) return STAGE_OPEN_DAYS[upper]
+  const prefix = upper.match(/^(PR-[A-D])/)?.[1]
+  return prefix ? (STAGE_OPEN_DAYS[prefix] ?? null) : null
+}
+
+const getOpenStagePlan = (p: TrainingPlan): TrainingPlan => ({ ...p, stages: p.openStages ?? p.stages?.filter(s => isStageOpenFlag(s.isOpen)) ?? [] })
+const getOpenStageCount = (p: TrainingPlan | null) => !p ? 0 : (p.openStages?.length ?? p.stages?.filter(s => isStageOpenFlag(s.isOpen)).length ?? 0)
 const stageMatSummary = (mats: Array<{ name: string; count?: number }> | undefined, fallback: string) =>
   mats?.slice(0, 2).map(m => `${m.name}×${m.count}`).join('、') || fallback
 
@@ -168,11 +189,18 @@ export default function OperatorTraining() {
   const setStatusMessage = useStatusStore(s => s.setMessage)
   const trainingMode = useUIStore(s => s.trainingMode)
   const setTrainingMode = useUIStore(s => s.setTrainingMode)
+  const sklandStatus = useSklandStore(s => s.status)
+  const sklandPending = useSklandStore(s => s.pending)
   const sklandSyncRev = useSklandStore(s => s.lastSyncedRevision)
+  const loadSkland = useSklandStore(s => s.load)
+  const syncSkland = useSklandStore(s => s.sync)
+  const setSklandModalOpen = useSklandStore(s => s.setAccountModalOpen)
 
   const [operators, setOperators] = useState<TrainingOperator[]>([])
   const [queue, setQueue] = useState<TrainingQueueItem[]>([])
   const [settings, setSettings] = useState<TrainingSettings>({ useMedicine: 0, useStone: 0, autoSwitch: true, notifyOnComplete: true })
+  const [smartStagesSynced, setSmartStagesSynced] = useState(false)
+  const [smartStageCount, setSmartStageCount] = useState(0)
   const [plan, setPlan] = useState<TrainingPlan | null>(null)
   const [planDetailsOpen, setPlanDetailsOpen] = useState(false)
   const [generatingPlan, setGeneratingPlan] = useState(false)
@@ -242,6 +270,11 @@ export default function OperatorTraining() {
       if (!Array.isArray(res.data?.queue)) throw new Error('养成队列数据格式不正确')
       setQueue(res.data.queue)
       setQueueError(null)
+      setSmartStagesSynced(Boolean(res.data.smartStagesSynced))
+      setSmartStageCount(res.data.smartStageCount ?? 0)
+      if (syncSettings && res.data.activePlanMode) {
+        setPlanMode(res.data.activePlanMode)
+      }
       if (syncSettings && settingsRev === settingsRequestRef.current && res.data.settings) {
         persistedSettingsRef.current = res.data.settings
         setSettings(res.data.settings)
@@ -256,6 +289,7 @@ export default function OperatorTraining() {
   }, [])
 
   useEffect(() => { void loadQueue(true) }, [loadQueue])
+  useEffect(() => { void loadSkland(true) }, [loadSkland])
 
   const loadOperators = useCallback(async () => {
     const reqId = ++operatorsRequestRef.current
@@ -478,6 +512,8 @@ export default function OperatorTraining() {
       if (!todayPlan.stages?.length) { setStatusMessage('今天没有可加入流程的开放关卡', 'error'); return }
       const res = await applyTrainingPlan({ plan: todayPlan, settings })
       if (res.success) {
+        setSmartStagesSynced(true)
+        setSmartStageCount(res.data?.stageCount ?? todayPlan.stages.length)
         setStatusMessage('养成计划已应用到作战任务流程！', 'success')
         window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: res.data?.stageCount ?? todayPlan.stages.length } }))
       }
@@ -529,12 +565,16 @@ export default function OperatorTraining() {
   }
 
   const openStageCount = getOpenStageCount(plan)
+  const closedStages = useMemo(() => plan?.closedStages ?? plan?.stages?.filter(s => !isStageOpenFlag(s.isOpen)) ?? [], [plan])
   const currentTarget = queue[0] ?? null
   const backlogCount = Math.max(queue.length - 1, 0)
   const todayStages = plan ? getOpenStagePlan(plan).stages ?? [] : []
   const todayRunCount = todayStages.reduce((sum, s) => sum + Number(s.totalTimes ?? 0), 0)
   const currentMissing = currentTarget?.materials?.filter(m => m.stillNeeded > 0) ?? []
+  const currentTrueMissing = currentMissing.filter(m => !m.craftable)
+  const currentCraftable = currentMissing.filter(m => m.craftable)
   const planFocusName = plan?.focusOperator?.name || plan?.operators?.[0]?.name || currentTarget?.operator.name || '未设置'
+  const planMaterialsComplete = Boolean(plan && !plan.stages?.length && !(plan.materialHierarchy?.length)) || Boolean(currentTarget?.isComplete && planMode === 'current')
   const previewStages = todayStages.slice(0, 4)
   const hiddenStageCount = Math.max(todayStages.length - previewStages.length, 0)
   const queueMutationPending = pendingOperatorIds.size > 0
@@ -561,6 +601,22 @@ export default function OperatorTraining() {
           <TrainingWorkspaceLayout
             catalogTitleId="elite-operator-title"
             catalogTitle="添加养成目标"
+            catalogHeaderExtra={(
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={sklandPending === 'sync'}
+                loadingText="同步中"
+                disabled={sklandPending !== null}
+                onClick={() => {
+                  if (sklandStatus?.configured) void syncSkland()
+                  else setSklandModalOpen(true)
+                }}
+                icon={<RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />}
+              >
+                {sklandStatus?.configured ? '同步森空岛' : '森空岛'}
+              </Button>
+            )}
             catalogCountText={isInitialOperatorsLoading ? '读取中' : `${activeOperators.length} 名${activeStatusLabel}`}
             filterBarRef={catalogTopRef}
             filterBarClassName="training-filters-elite"
@@ -633,8 +689,8 @@ export default function OperatorTraining() {
             )}
             queueIcon={<GraduationCap size={16} className="brand-text" aria-hidden="true" />}
             queueTitle="精英化队列"
-            queueBadgeText={plan && openStageCount > 0 ? keepNumberWithUnit(`可刷 ${openStageCount} 关`) : queue.length ? `队列 ${queue.length}` : '空闲'}
-            queueBadgeClassName={plan && openStageCount > 0 ? 'status-info' : queue.length ? 'brand-chip' : 'surface-soft text-secondary'}
+            queueBadgeText={plan && openStageCount > 0 ? keepNumberWithUnit(`可刷 ${openStageCount} 关`) : currentTarget?.isComplete ? '可晋升' : closedStages.length > 0 ? '等待开放' : queue.length ? `队列 ${queue.length}` : '空闲'}
+            queueBadgeClassName={plan && openStageCount > 0 ? 'status-info' : currentTarget?.isComplete ? 'status-success' : closedStages.length > 0 ? 'status-warning' : queue.length ? 'brand-chip' : 'surface-soft text-secondary'}
             queueBody={queueLoading ? (
               <div className="flex min-h-[18rem] flex-1 items-center justify-center px-4 py-8"><Loading text="正在读取养成队列..." /></div>
             ) : queueError ? (
@@ -645,8 +701,19 @@ export default function OperatorTraining() {
               <div className="training-queue-body divide-y divide-[var(--app-border)]">
                 <div className="shrink-0 px-4 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-tertiary">
-                    <span>{keepNumberWithUnit(`队列 ${queue.length} · 缺口 ${currentMissing.length} 种 · 后续 ${backlogCount} 个`)}</span>
-                    {plan && <span className="font-medium brand-text">{keepNumberWithUnit(`可刷 ${openStageCount} 关 · 预计 ${todayRunCount} 次`)}</span>}
+                    <span>
+                      {currentTarget?.isComplete
+                        ? keepNumberWithUnit(`队列 ${queue.length} · 当前目标材料已齐 · 后续 ${backlogCount} 个`)
+                        : keepNumberWithUnit(`队列 ${queue.length} · 缺口 ${currentTrueMissing.length} 种${currentCraftable.length > 0 ? `（${currentCraftable.length} 种可合成）` : ''} · 后续 ${backlogCount} 个`)}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      {smartStagesSynced && (
+                        <span className="rounded-full px-2 py-0.5 text-[11px] font-medium status-success">
+                          {smartStageCount > 0 ? keepNumberWithUnit(`已接入 ${smartStageCount} 关`) : '已接入自动切换'}
+                        </span>
+                      )}
+                      {plan && openStageCount > 0 && <span className="font-medium brand-text">{keepNumberWithUnit(`可刷 ${openStageCount} 关 · 预计 ${todayRunCount} 次`)}</span>}
+                    </span>
                   </div>
                 </div>
 
@@ -665,7 +732,10 @@ export default function OperatorTraining() {
                       const isCurrent = idx === 0
                       const isPending = pendingOperatorIds.has(item.operatorId)
                       const itemMissing = isCurrent ? currentMissing : (item.materials?.filter(m => m.stillNeeded > 0) ?? [])
-                      const visibleMissing = isCurrent ? itemMissing.slice(0, 3) : []
+                      const itemTrueMissing = itemMissing.filter(m => !m.craftable)
+                      const itemCraftable = itemMissing.filter(m => m.craftable)
+                      const itemReady = Boolean(item.isComplete) || itemMissing.length === 0
+                      const visibleMissing = isCurrent ? [...itemTrueMissing, ...itemCraftable].slice(0, 3) : []
                       const hiddenMissing = Math.max(itemMissing.length - visibleMissing.length, 0)
                       return (
                         <SpringItem key={item.operatorId} layoutDependency={queue.length}>
@@ -676,6 +746,7 @@ export default function OperatorTraining() {
                             badges={(
                               <>
                                 {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">当前目标</span>}
+                                {itemReady && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold status-success">{itemCraftable.length > 0 ? '可合成集齐' : '已集齐'}</span>}
                                 <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-soft text-secondary">{item.operator.rarity}★</span>
                               </>
                             )}
@@ -684,9 +755,9 @@ export default function OperatorTraining() {
                                 <span className="whitespace-nowrap font-semibold text-secondary">精{item.currentElite} → 精{item.targetElite}</span>
                                 <span className="whitespace-nowrap font-semibold brand-text">{item.progress}%</span>
                                 {isCurrent && (
-                                  itemMissing.length > 0
-                                    ? <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemMissing.length} 种材料`)}</span>
-                                    : <span className="whitespace-nowrap text-[var(--app-success-text)]">材料已集齐</span>
+                                  itemReady
+                                    ? <span className="whitespace-nowrap text-[var(--app-success-text)]">{itemCraftable.length > 0 ? '可合成晋升' : '材料已集齐'}</span>
+                                    : <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemTrueMissing.length} 种材料`)}</span>
                                 )}
                               </>
                             )}
@@ -699,7 +770,10 @@ export default function OperatorTraining() {
                                   <div className="mt-2 flex flex-wrap gap-1">
                                     {visibleMissing.map(m => (
                                       <span key={m.id} className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums surface-panel text-secondary">
-                                        {m.name} <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>
+                                        {m.name}{' '}
+                                        {m.craftable
+                                          ? <span className="font-semibold brand-text">可合成 {m.stillNeeded}</span>
+                                          : <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>}
                                       </span>
                                     ))}
                                     {hiddenMissing > 0 && <span className="rounded-full px-2 py-0.5 text-[11px] tabular-nums surface-soft text-tertiary">+{hiddenMissing}</span>}
@@ -753,16 +827,42 @@ export default function OperatorTraining() {
                         </div>
                       </div>
                       {previewStages.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {previewStages.map((stage, idx) => (
-                            <span key={`${stage.stage}-${idx}`} className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums brand-chip" title={stageMatSummary(stage.materials, '今日可直接推进')}>
-                              {stage.stage} ×{stage.totalTimes || 0}
-                            </span>
-                          ))}
-                          {hiddenStageCount > 0 && (
-                            <span className="rounded-full px-2 py-0.5 text-xs tabular-nums surface-soft text-tertiary">+{hiddenStageCount} 关</span>
+                        <div className="mt-2 space-y-1.5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {previewStages.map((stage, idx) => (
+                              <span
+                                key={`${stage.stage}-${idx}`}
+                                className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums brand-chip"
+                                title={stage.isActivity ? `当前开放活动${stage.activityName ? `「${stage.activityName}」` : ''} · ${stageMatSummary(stage.materials, '高掉率活动关')}` : stageMatSummary(stage.materials, '今日可直接推进')}
+                              >
+                                {stage.stage} ×{stage.totalTimes || 0}{stage.isActivity ? ' · 活动' : ''}
+                              </span>
+                            ))}
+                            {hiddenStageCount > 0 && (
+                              <span className="rounded-full px-2 py-0.5 text-xs tabular-nums surface-soft text-tertiary">+{hiddenStageCount} 关</span>
+                            )}
+                          </div>
+                          {Boolean(plan.warnings?.length) && (
+                            <div className="text-xs text-[var(--app-warning-text)]">{plan.warnings?.[0]}</div>
                           )}
                         </div>
+                      ) : planMaterialsComplete ? (
+                        <div className="mt-1.5 text-xs font-medium text-[var(--app-success-text)]">
+                          材料已集齐{currentCraftable.length > 0 ? '（加工站合成即可晋升）' : '，可直接前往游戏晋升'}
+                        </div>
+                      ) : closedStages.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {closedStages.slice(0, 3).map((stage, idx) => {
+                            const openDays = getStageOpenSchedule(stage.stage)
+                            return (
+                              <span key={`${stage.stage}-${idx}`} className="rounded-full px-2 py-0.5 text-xs font-medium status-warning">
+                                {stage.stage} 今日未开放{openDays ? `（${openDays}）` : ''}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      ) : plan.warnings?.length ? (
+                        <div className="mt-1.5 text-xs text-[var(--app-warning-text)]">{plan.warnings[0]}</div>
                       ) : (
                         <div className="mt-1.5 text-xs text-tertiary">今日无开放关卡</div>
                       )}
@@ -820,58 +920,67 @@ export default function OperatorTraining() {
                   <ul className="space-y-1 text-sm">{plan.warnings?.map((w, i) => <li key={i}>• {w}</li>)}</ul>
                 </div>
               )}
-              {Boolean(plan.closedStages?.length) && (
+              {Boolean(closedStages.length) && (
                 <div className="space-y-3">
                   <h3 className="text-sm font-bold text-primary"><CjkText>今日未开放</CjkText></h3>
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                    {plan.closedStages?.map((s, idx) => (
-                      <div key={`${s.stage}-${idx}`} className="rounded-xl px-3 py-2.5 surface-soft">
-                        <div className="flex items-center justify-between gap-4">
-                          <div>
-                            <div className="text-sm font-bold text-primary">{s.stage}</div>
-                            <div className="mt-1 text-xs text-tertiary">{stageMatSummary(s.materials, '等待开放后再推进')}</div>
+                    {closedStages.map((s, idx) => {
+                      const openDays = getStageOpenSchedule(s.stage)
+                      return (
+                        <div key={`${s.stage}-${idx}`} className="rounded-xl px-3 py-2.5 surface-soft">
+                          <div className="flex items-center justify-between gap-4">
+                            <div>
+                              <div className="text-sm font-bold text-primary">{s.stage}</div>
+                              <div className="mt-1 text-xs text-tertiary">{stageMatSummary(s.materials, '等待开放后再推进')}</div>
+                            </div>
+                            <div className="text-right text-xs font-semibold text-[var(--app-danger-text)]">
+                              <div>未开放</div>
+                              {openDays && <div className="mt-0.5 font-normal text-tertiary">{openDays}</div>}
+                            </div>
                           </div>
-                          <div className="text-xs font-semibold text-[var(--app-danger-text)]">未开放</div>
                         </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )}
-              {Boolean(plan.materialHierarchy?.length) && (
-                <>
-                  <div className="space-y-3">
-                    <h3 className="text-sm font-bold text-primary"><CjkText>材料缺口</CjkText></h3>
-                    <MaterialGapList materials={plan.materialHierarchy} limit={8} emptyText="计划内材料已集齐" />
+              {plan.synthesisTree?.length ? (
+                <div className="space-y-4">
+                  <h3 className="text-base font-bold text-primary"><CjkText>材料合成拆解</CjkText></h3>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {plan.synthesisTree?.map((h, i) => <MaterialHierarchyNode key={`${h.id}-${i}`} node={h} />)}
                   </div>
-                  <div className="space-y-4">
-                    <h3 className="text-base font-bold text-primary"><CjkText>材料需求</CjkText></h3>
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      {plan.materialHierarchy?.map((h, i) => <MaterialHierarchyNode key={`${h.id}-${i}`} node={h} />)}
-                    </div>
-                  </div>
-                </>
-              )}
+                </div>
+              ) : plan.materialHierarchy?.length ? (
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-primary"><CjkText>材料缺口</CjkText></h3>
+                  <MaterialGapList materials={plan.materialHierarchy} limit={12} emptyText="计划内材料已集齐" />
+                </div>
+              ) : null}
               {Boolean(plan.stages?.length) && (
                 <div className="space-y-4">
                   <h3 className="text-base font-bold text-primary"><CjkText>完整关卡列表</CjkText></h3>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    {plan.stages?.map((s, idx) => (
-                      <div key={`${s.stage}-${idx}`} className="relative overflow-hidden rounded-xl p-4 surface-soft">
-                        <div className="mb-3 flex items-center justify-between">
-                          <div className="flex items-center gap-4">
-                            <div className={`rounded-full px-3 py-1.5 text-sm font-semibold ${s.isOpen !== false ? 'brand-chip' : 'status-danger'}`}>{s.stage}</div>
-                            {s.isOpen === false && <div className="text-xs font-medium text-[var(--app-danger-text)]">未开放</div>}
+                    {plan.stages?.map((s, idx) => {
+                      const open = isStageOpenFlag(s.isOpen)
+                      const openDays = !open ? getStageOpenSchedule(s.stage) : null
+                      return (
+                        <div key={`${s.stage}-${idx}`} className="relative overflow-hidden rounded-xl p-4 surface-soft">
+                          <div className="mb-3 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              <div className={`rounded-full px-3 py-1.5 text-sm font-semibold ${open ? 'brand-chip' : 'status-danger'}`}>{s.stage}</div>
+                              {!open && <div className="text-xs font-medium text-[var(--app-danger-text)]">未开放{openDays ? ` · ${openDays}` : ''}</div>}
+                            </div>
+                            <div className="rounded-full px-3 py-1.5 text-sm font-semibold brand-chip">×{s.totalTimes || 0}</div>
                           </div>
-                          <div className="rounded-full px-3 py-1.5 text-sm font-semibold brand-chip">×{s.totalTimes || 0}</div>
+                          {Boolean(s.materials?.length) && (
+                            <div className="flex flex-wrap gap-2">
+                              {s.materials?.map((m, i) => <div key={i} className="rounded-full px-3 py-1.5 text-xs font-medium surface-panel text-secondary">{m.name} ×{m.count}</div>)}
+                            </div>
+                          )}
                         </div>
-                        {Boolean(s.materials?.length) && (
-                          <div className="flex flex-wrap gap-2">
-                            {s.materials?.map((m, i) => <div key={i} className="rounded-full px-3 py-1.5 text-xs font-medium surface-panel text-secondary">{m.name} ×{m.count}</div>)}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )}

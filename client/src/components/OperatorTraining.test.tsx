@@ -587,4 +587,43 @@ describe('OperatorTraining async interactions', () => {
     await user.click(applyButton!)
     await waitFor(() => expect(mocks.applyTrainingPlan).toHaveBeenCalledOnce())
   })
+
+  it('shows craftable completion without red shortage contradiction and explains closed chip stages inline', async () => {
+    mocks.getTrainingQueue.mockResolvedValue({
+      success: true,
+      data: {
+        queue: [
+          {
+            ...queueItem('char_makoto', '结城理'),
+            progress: 100,
+            isComplete: true,
+            materials: [{ id: '3283', name: '特种双芯片', count: 4, needed: 4, have: 0, stillNeeded: 4, craftable: true }],
+          },
+        ],
+        settings,
+        activePlanMode: 'all',
+        smartStagesSynced: true,
+        smartStageCount: 2,
+      },
+    })
+    mocks.generateTrainingPlan.mockResolvedValue({
+      success: true,
+      data: {
+        totalSanity: 0,
+        stages: [{ stage: 'PR-D-2', totalTimes: 8, isOpen: { isOpen: false, reason: '近卫/特种芯片组今日未开放' }, materials: [{ name: '特种芯片组', count: 4 }] }],
+        openStages: [],
+        closedStages: [{ stage: 'PR-D-2', totalTimes: 8, isOpen: { isOpen: false, reason: '近卫/特种芯片组今日未开放' }, materials: [{ name: '特种芯片组', count: 4 }] }],
+      },
+    })
+
+    await renderComponent()
+
+    await waitFor(() => expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'all' }))
+    expect(document.body.textContent).toContain('可合成集齐')
+    expect(document.body.textContent).toContain('可合成 4')
+    expect(document.body.textContent).not.toContain('缺 1 种材料')
+    expect(document.body.textContent).toMatch(/已接入 2\s+关/)
+    expect(document.body.textContent).toContain('PR-D-2 今日未开放（周二/三/六/日）')
+    expect(document.body.textContent).not.toContain('今日无开放关卡')
+  })
 })

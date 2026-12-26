@@ -112,6 +112,7 @@ type MasteryMaterialNode struct {
 	Have        float64 `json:"have"`
 	Needed      float64 `json:"needed"`
 	StillNeeded float64 `json:"stillNeeded"`
+	Craftable   bool    `json:"craftable,omitempty"`
 }
 
 type MasteryLevelDetail struct {
@@ -215,6 +216,7 @@ type QueueSettings struct {
 	AutoCloseGame        bool   `json:"autoCloseGame"`
 	NotifyOnComplete     bool   `json:"notifyOnComplete"`
 	NotifyOnBlocked      bool   `json:"notifyOnBlocked"`
+	AutoFarmMaterials    bool   `json:"autoFarmMaterials"`
 }
 
 type MasteryItemOutcome struct {
@@ -241,38 +243,39 @@ type MasteryRecovery struct {
 }
 
 type MasteryQueueItem struct {
-	ID                  string              `json:"id"`
-	OperatorID          string              `json:"operatorId"`
-	OperatorName        string              `json:"operatorName"`
-	NameForMaa          string              `json:"nameForMaa"`
-	Role                *string             `json:"role"`
-	SkillIndex          int                 `json:"skillIndex"`
-	SkillID             *string             `json:"skillId"`
-	SkillName           string              `json:"skillName"`
-	TargetLevel         int                 `json:"targetLevel"`
-	DeclaredLevel       int                 `json:"declaredLevel"`
-	ConfirmedLevel      int                 `json:"confirmedLevel"`
-	LevelVerified       bool                `json:"levelVerified"`
-	StartedLevel        *int                `json:"startedLevel"`
-	Phase               string              `json:"phase"`
-	Enabled             bool                `json:"enabled"`
-	Order               int                 `json:"order"`
-	VerifyCount         int                 `json:"verifyCount"`
-	Attempts            int                 `json:"attempts"`
-	ConsecutiveFailures int                 `json:"consecutiveFailures"`
-	LastErrorCode       *string             `json:"lastErrorCode"`
-	LastOutcome         *MasteryItemOutcome `json:"lastOutcome"`
-	TrainingStartedAt   *string             `json:"trainingStartedAt"`
-	NextProbeAt         *string             `json:"nextProbeAt"`
-	ProbeBackoffIndex   int                 `json:"probeBackoffIndex"`
-	Blocked             *MasteryBlocked     `json:"blocked"`
-	ActiveRunID         *string             `json:"activeRunId"`
-	LastRunID           *string             `json:"lastRunId"`
-	Recovery            *MasteryRecovery    `json:"recovery"`
-	AddedAt             string              `json:"addedAt"`
-	UpdatedAt           string              `json:"updatedAt"`
-	CompletedAt         *string             `json:"completedAt"`
-	SkippedAt           *string             `json:"skippedAt"`
+	ID                    string              `json:"id"`
+	OperatorID            string              `json:"operatorId"`
+	OperatorName          string              `json:"operatorName"`
+	NameForMaa            string              `json:"nameForMaa"`
+	Role                  *string             `json:"role"`
+	SkillIndex            int                 `json:"skillIndex"`
+	SkillID               *string             `json:"skillId"`
+	SkillName             string              `json:"skillName"`
+	TargetLevel           int                 `json:"targetLevel"`
+	DeclaredLevel         int                 `json:"declaredLevel"`
+	ConfirmedLevel        int                 `json:"confirmedLevel"`
+	LevelVerified         bool                `json:"levelVerified"`
+	StartedLevel          *int                `json:"startedLevel"`
+	Phase                 string              `json:"phase"`
+	Enabled               bool                `json:"enabled"`
+	Order                 int                 `json:"order"`
+	VerifyCount           int                 `json:"verifyCount"`
+	Attempts              int                 `json:"attempts"`
+	ConsecutiveFailures   int                 `json:"consecutiveFailures"`
+	LastErrorCode         *string             `json:"lastErrorCode"`
+	LastOutcome           *MasteryItemOutcome `json:"lastOutcome"`
+	TrainingStartedAt     *string             `json:"trainingStartedAt"`
+	NextProbeAt           *string             `json:"nextProbeAt"`
+	ProbeBackoffIndex     int                 `json:"probeBackoffIndex"`
+	Blocked               *MasteryBlocked     `json:"blocked"`
+	ActiveRunID           *string             `json:"activeRunId"`
+	LastRunID             *string             `json:"lastRunId"`
+	Recovery              *MasteryRecovery    `json:"recovery"`
+	AddedAt               string              `json:"addedAt"`
+	UpdatedAt             string              `json:"updatedAt"`
+	CompletedAt           *string             `json:"completedAt"`
+	SkippedAt             *string             `json:"skippedAt"`
+	SkipAutoFarmPreflight bool                `json:"skipAutoFarmPreflight,omitempty"`
 }
 
 type MasteryCampaign struct {
@@ -310,9 +313,36 @@ type MasteryQueueStatus struct {
 	NextActionableItem *MasteryQueueItem  `json:"nextActionableItem"`
 }
 
+type MaterialFarmStage struct {
+	Stage        string `json:"stage"`
+	Times        int    `json:"times"`
+	IsActivity   bool   `json:"isActivity,omitempty"`
+	ActivityName string `json:"activityName,omitempty"`
+}
+
+type MaterialFarmSyncResult struct {
+	OpenStages   []MaterialFarmStage `json:"openStages"`
+	ClosedStages []MaterialFarmStage `json:"closedStages"`
+	Warnings     []string            `json:"warnings"`
+	Ready        bool                `json:"ready"`
+}
+
+type MaterialFarmer interface {
+	SyncMasterySmartStages(materials []MasteryMaterial, labels []string, clientType string) (MaterialFarmSyncResult, error)
+}
+
+type AutoFarmStatus struct {
+	Enabled      bool                `json:"enabled"`
+	SyncedStages []MaterialFarmStage `json:"syncedStages"`
+	ClosedStages []MaterialFarmStage `json:"closedStages"`
+	Warnings     []string            `json:"warnings"`
+	UpdatedAt    *string             `json:"updatedAt,omitempty"`
+}
+
 type MasteryStatusResponse struct {
 	MasteryQueueStatus
 	Scheduler SchedulerStatus `json:"scheduler"`
+	AutoFarm  *AutoFarmStatus `json:"autoFarm,omitempty"`
 }
 
 type StepOutcome struct {

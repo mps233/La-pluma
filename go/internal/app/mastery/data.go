@@ -2,6 +2,7 @@ package mastery
 
 import (
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -51,7 +52,10 @@ type DataService struct {
 
 type BattleRecord struct{ Name, NameEN, NameJP, NameKR, NameTW *string }
 type MaterialItem struct{ Name, IconID string }
-type MaterialDatabase struct{ Items map[string]MaterialItem }
+type MaterialDatabase struct {
+	Items   map[string]MaterialItem
+	Recipes map[string]map[string]float64
+}
 
 type CatalogOptions struct {
 	ClientType, Search string
@@ -307,7 +311,7 @@ func (s *DataService) loadMaterialDatabase() *MaterialDatabase {
 	}
 	dir := filepath.Join(s.paths.MaaDataDir, "resource")
 	idxVal, err := jsonstore.Read(filepath.Join(dir, "item_index.json"), map[string]any{})
-	db := &MaterialDatabase{Items: map[string]MaterialItem{}}
+	db := &MaterialDatabase{Items: map[string]MaterialItem{}, Recipes: map[string]map[string]float64{}}
 	index := jsval.Record(idxVal)
 	if err != nil || index == nil {
 		return db
@@ -319,6 +323,17 @@ func (s *DataService) loadMaterialDatabase() *MaterialDatabase {
 		db.Items[id] = MaterialItem{
 			Name:   nonEmptyStr(jsval.Text(it["name"]), jsval.Text(ti["name"]), "物品_"+id),
 			IconID: nonEmptyStr(jsval.Text(ti["iconId"]), id),
+		}
+		if formula := jsval.Record(it["formula"]); len(formula) > 0 {
+			recipe := make(map[string]float64, len(formula))
+			for subID, cnt := range formula {
+				if v, ok := jsval.FiniteNumber(cnt); ok && v > 0 {
+					recipe[subID] = v
+				}
+			}
+			if len(recipe) > 0 {
+				db.Recipes[id] = recipe
+			}
 		}
 	}
 	return db
@@ -536,20 +551,176 @@ func (s *DataService) GetCandidates(options CatalogOptions) (MasteryCandidateLis
 	}, nil
 }
 
+func canCraftMasteryMaterial(id string, needed float64, depot map[string]float64, recipes map[string]map[string]float64, visiting map[string]bool) bool {
+	if math.IsNaN(needed) || math.IsInf(needed, 0) || needed <= 0 {
+		return true
+	}
+	have := depot[id]
+	still := max(needed-have, 0)
+	if have > 0 {
+		depot[id] = max(have-needed, 0)
+	}
+	if still == 0 {
+		return true
+	}
+	if visiting[id] {
+		return false
+	}
+	recipe := recipes[id]
+	if len(recipe) == 0 {
+		return false
+	}
+	visiting[id] = true
+	defer delete(visiting, id)
+	keys := make([]string, 0, len(recipe))
+	for subID := range recipe {
+		keys = append(keys, subID)
+	}
+	sort.Strings(keys)
+	for _, subID := range keys {
+		mult := recipe[subID]
+		if math.IsNaN(mult) || math.IsInf(mult, 0) || mult <= 0 {
+			return false
+		}
+		if !canCraftMasteryMaterial(subID, mult*still, depot, recipes, visiting) {
+			return false
+		}
+	}
+	return true
+}
+
 func MaterialNodesForLevel(level MasteryLevel, depotItems map[string]float64, db *MaterialDatabase) []MasteryMaterialNode {
 	nodes := make([]MasteryMaterialNode, 0, len(level.Materials))
+	var simDepot map[string]float64
+	if db != nil && len(db.Recipes) > 0 {
+		simDepot = maps.Clone(depotItems)
+		if simDepot == nil {
+			simDepot = map[string]float64{}
+		}
+		for _, m := range level.Materials {
+			if m.Count > 0 && simDepot[m.ID] > 0 {
+				simDepot[m.ID] = max(simDepot[m.ID]-m.Count, 0)
+			}
+		}
+	}
 	for _, m := range level.Materials {
 		var it MaterialItem
 		if db != nil {
 			it = db.Items[m.ID]
 		}
 		have := depotItems[m.ID]
+		still := math.Max(0, m.Count-have)
+		craftable := false
+		if still > 0 && simDepot != nil {
+			trial := maps.Clone(simDepot)
+			if canCraftMasteryMaterial(m.ID, still, trial, db.Recipes, map[string]bool{}) {
+				craftable = true
+				simDepot = trial
+			}
+		}
 		nodes = append(nodes, MasteryMaterialNode{
 			ID: m.ID, Name: nonEmptyStr(it.Name, m.Name), IconID: nonEmptyStr(it.IconID, m.ID),
-			Count: m.Count, Have: have, Needed: m.Count, StillNeeded: math.Max(0, m.Count-have),
+			Count: m.Count, Have: have, Needed: m.Count, StillNeeded: still, Craftable: craftable,
 		})
 	}
 	return nodes
+}
+
+type ItemMaterialEvaluation struct {
+	Known           bool
+	HasDepot        bool
+	DepotTimestamp  string
+	NextStepReady   bool
+	RemainingNeeded []MasteryMaterial
+}
+
+// EvaluateItemMaterials checks an item's next mastery step against depot.json
+// (including Workshop recipe synthesis) and aggregates all remaining required
+// materials for levels not yet started/confirmed.
+func (s *DataService) EvaluateItemMaterials(item MasteryQueueItem) ItemMaterialEvaluation {
+	out := ItemMaterialEvaluation{}
+	masteryData, err := s.LoadMasteryData()
+	if err != nil || masteryData == nil {
+		return out
+	}
+	op, ok := masteryData.Operators[item.OperatorID]
+	if !ok {
+		return out
+	}
+	var skill *OperatorSkill
+	for i := range op.Skills {
+		if int(op.Skills[i].Index) == item.SkillIndex {
+			skill = &op.Skills[i]
+			break
+		}
+	}
+	if skill == nil {
+		return out
+	}
+	depot, err := s.loadDepot()
+	if err != nil || depot == nil {
+		return out
+	}
+	matDB := s.loadMaterialDatabase()
+	out.Known = true
+	out.HasDepot = len(depot.Items) > 0 || (depot.Timestamp != nil && strings.TrimSpace(*depot.Timestamp) != "")
+	out.DepotTimestamp = strings.TrimSpace(derefString(depot.Timestamp))
+
+	nextLevelNum := item.ConfirmedLevel + 1
+	if item.Phase == PhaseTraining && item.StartedLevel != nil && *item.StartedLevel > item.ConfirmedLevel {
+		nextLevelNum = *item.StartedLevel + 1
+	}
+	out.NextStepReady = true
+	if nextLevelNum <= item.TargetLevel {
+		for _, lvl := range skill.Mastery {
+			if int(lvl.Level) != nextLevelNum {
+				continue
+			}
+			nodes := MaterialNodesForLevel(lvl, depot.Items, matDB)
+			for _, n := range nodes {
+				if n.StillNeeded > 0 && !n.Craftable {
+					out.NextStepReady = false
+					break
+				}
+			}
+			break
+		}
+	}
+
+	// Aggregate all unstarted mastery levels (skipping any level currently inside
+	// the training room since its materials are already consumed in-game).
+	baseLevel := item.ConfirmedLevel
+	if item.Phase == PhaseTraining && item.StartedLevel != nil && *item.StartedLevel > baseLevel {
+		baseLevel = *item.StartedLevel
+	}
+	totals := map[string]float64{}
+	names := map[string]string{}
+	order := []string{}
+	for _, lvl := range skill.Mastery {
+		lv := int(lvl.Level)
+		if lv <= baseLevel || lv > item.TargetLevel {
+			continue
+		}
+		for _, m := range lvl.Materials {
+			if m.ID == "" || m.Count <= 0 {
+				continue
+			}
+			if _, seen := totals[m.ID]; !seen {
+				order = append(order, m.ID)
+				name := m.Name
+				if matDB != nil && matDB.Items[m.ID].Name != "" {
+					name = matDB.Items[m.ID].Name
+				}
+				names[m.ID] = name
+			}
+			totals[m.ID] += m.Count
+		}
+	}
+	out.RemainingNeeded = make([]MasteryMaterial, 0, len(order))
+	for _, id := range order {
+		out.RemainingNeeded = append(out.RemainingNeeded, MasteryMaterial{ID: id, Name: names[id], Count: totals[id]})
+	}
+	return out
 }
 
 func (s *DataService) GetOperatorDetail(operatorID string, options OperatorDetailOptions) (MasteryOperatorDetail, error) {

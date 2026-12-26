@@ -52,7 +52,7 @@ type resourceStageDef struct {
 var resourceStages = []resourceStageDef{
 	{"CE-6", "龙门币", []int{0, 2, 4, 6}, false},
 	{"AP-5", "采购凭证", []int{0, 1, 3, 5}, false},
-	{"CA-5", "技巧概要", []int{0, 2, 4, 6}, false},
+	{"CA-5", "技巧概要", []int{0, 2, 3, 5}, false},
 	{"LS-6", "作战记录", []int{0, 1, 2, 3, 4, 5, 6}, false},
 	{"PR-A", "重装/医疗芯片", []int{0, 1, 4, 5}, false},
 	{"PR-A-1", "重装/医疗芯片", []int{0, 1, 4, 5}, true},
@@ -345,9 +345,7 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 			item.CurrentElite, changed = curElite, true
 		}
 		calc := s.calculateOperatorMaterials(data, curElite, numberOr(item.TargetElite, 2), depot.Items)
-		if !calc.IsComplete && calc.LMD.StillNeeded == 0 && s.canCraftMissingMaterials(calc.Materials, depot.Items, database) {
-			calc.IsComplete = true
-		}
+		s.annotateCraftableMaterials(&calc, depot.Items, database)
 		progress := calculateProgress(calc)
 		if calc.IsComplete {
 			progress = 100
@@ -364,7 +362,14 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 	if changed {
 		_ = s.saveTrainingQueue(queue)
 	}
-	return TrainingQueueResult{Queue: enriched, Settings: queue.Settings, LastUpdated: queue.LastUpdated}, nil
+	res := TrainingQueueResult{Queue: enriched, Settings: queue.Settings, LastUpdated: queue.LastUpdated}
+	if cfg, cfgErr := s.loadAutomationConfig(); cfgErr == nil && configHasSmartTrainingActive(cfg) {
+		mode, _, _ := fightSmartMetadata(cfg)
+		res.ActivePlanMode = mode
+		res.SmartStagesSynced = true
+		res.SmartStageCount = countSmartStages(cfg)
+	}
+	return res, nil
 }
 
 func (s *Service) AddToQueue(operatorID string, options AddToQueueOptions) (QueueItem, error) {
@@ -592,6 +597,89 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 			Stages: []TrainingStage{}, Warnings: []string{"所有干员的材料已集齐！"},
 		}, nil
 	}
+	return s.buildPlanFromNeeds(operators, materialNeeds, needOrder, remainingDepot, depot, database, mode, clientType, resourceCollectionOpen), nil
+}
+
+// GenerateMaterialFarmingPlan builds a farming plan (stages, runs, sanity, and
+// synthesis tree) for an arbitrary material list such as mastery skill costs.
+func (s *Service) GenerateMaterialFarmingPlan(materials []MaterialRequirement, label, clientType string) (TrainingPlan, error) {
+	if len(materials) == 0 {
+		empty := []CalculatedMaterial{}
+		return TrainingPlan{
+			Operators: []PlanOperator{}, Materials: &empty, MaterialHierarchy: []MaterialHierarchyNode{},
+			Stages: []TrainingStage{}, Warnings: []string{"所有材料已集齐！"},
+		}, nil
+	}
+	depot, database := s.loadDepot(), s.loadMaterialsDatabase()
+	resourceCollectionOpen := s.isResourceCollectionOpen(clientType, s.now())
+	remainingDepot := maps.Clone(depot.Items)
+	if remainingDepot == nil {
+		remainingDepot = map[string]float64{}
+	}
+	aggregated, aggOrder := map[string]float64{}, []string{}
+	for _, m := range materials {
+		id := strings.TrimSpace(m.ID)
+		if id == "" || math.IsNaN(m.Count) || math.IsInf(m.Count, 0) || m.Count <= 0 {
+			continue
+		}
+		if _, ok := aggregated[id]; !ok {
+			aggOrder = append(aggOrder, id)
+		}
+		aggregated[id] += m.Count
+	}
+	materialNeeds, needOrder := map[string]float64{}, []string{}
+	calcMats := make([]CalculatedMaterial, 0, len(aggOrder))
+	for _, id := range aggOrder {
+		needed := aggregated[id]
+		have := remainingDepot[id]
+		still := max(needed-have, 0)
+		if needed > 0 && have > 0 {
+			remainingDepot[id] = max(have-needed, 0)
+		}
+		if still > 0 {
+			needOrder = append(needOrder, id)
+			materialNeeds[id] = still
+			name := s.getMaterialName(id, nil)
+			if mat := database.Materials[id]; mat != nil && mat.Name != "" {
+				name = mat.Name
+			}
+			calcMats = append(calcMats, CalculatedMaterial{ID: id, Name: name, Needed: needed, Have: have, StillNeeded: still})
+		}
+	}
+	if len(materialNeeds) == 0 {
+		empty := []CalculatedMaterial{}
+		return TrainingPlan{
+			Operators: []PlanOperator{}, Materials: &empty, MaterialHierarchy: []MaterialHierarchyNode{},
+			Stages: []TrainingStage{}, Warnings: []string{"所有材料已集齐！"},
+		}, nil
+	}
+	operators := []PlanOperator{}
+	if strings.TrimSpace(label) != "" {
+		operators = append(operators, PlanOperator{ID: "mastery", Name: strings.TrimSpace(label), Materials: calcMats})
+	}
+	return s.buildPlanFromNeeds(operators, materialNeeds, needOrder, remainingDepot, depot, database, "current", clientType, resourceCollectionOpen), nil
+}
+
+func (s *Service) buildPlanFromNeeds(
+	operators []PlanOperator,
+	materialNeeds map[string]float64,
+	needOrder []string,
+	remainingDepot map[string]float64,
+	depot depotData,
+	database *materialDatabase,
+	mode, clientType string,
+	resourceCollectionOpen bool,
+) TrainingPlan {
+	treeDepot := maps.Clone(remainingDepot)
+	if treeDepot == nil {
+		treeDepot = map[string]float64{}
+	}
+	synthesisTree := make([]MaterialHierarchyNode, 0, len(needOrder))
+	for _, id := range needOrder {
+		if node, ok := s.buildSynthesisNode(id, materialNeeds[id], treeDepot, depot.Items, database, map[string]bool{}); ok {
+			synthesisTree = append(synthesisTree, node)
+		}
+	}
 
 	farmable, farmableOrder := map[string]float64{}, []string{}
 	unknownMissing := false
@@ -599,16 +687,20 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 		if database.Materials[id] == nil {
 			unknownMissing = true
 		}
-		s.expandMaterialTree(id, materialNeeds[id], remainingDepot, database, farmable, &farmableOrder)
+		if !s.expandMaterialTreeVisited(id, materialNeeds[id], remainingDepot, database, farmable, &farmableOrder, map[string]bool{}) {
+			unknownMissing = true
+		}
 	}
 	if len(farmableOrder) == 0 && !unknownMissing {
 		empty := []CalculatedMaterial{}
 		return TrainingPlan{
 			Operators: []PlanOperator{}, Materials: &empty, MaterialHierarchy: []MaterialHierarchyNode{},
-			Stages: []TrainingStage{}, Warnings: []string{"所有干员的材料已集齐！"},
-		}, nil
+			SynthesisTree: synthesisTree,
+			Stages:        []TrainingStage{}, Warnings: []string{"所有干员的材料已集齐！"},
+		}
 	}
 	_, weekday := gameDay(s.now(), clientType)
+	activeDrops := s.loadActiveActivityDrops(clientType, s.now())
 	hierarchy := make([]MaterialHierarchyNode, 0, len(farmableOrder))
 	stages, stageIndex, warnings := make([]TrainingStage, 0, len(farmableOrder)), map[string]int{}, []string{}
 
@@ -625,16 +717,31 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 			continue
 		}
 		stage := chipStage(mat.Name)
+		isActivityStage := false
+		activityName := ""
+		if stage == "" {
+			stage = skillBookStage(id, mat.Name)
+		}
+		if stage == "" {
+			if actDrop, ok := activeDrops[id]; ok {
+				stage = actDrop.Stage
+				isActivityStage = true
+				activityName = actDrop.ActivityName
+			}
+		}
 		if stage == "" {
 			rawStage := derefStr(mat.BestStage)
 			if rawStage == "" && len(mat.BestStages) > 0 {
 				rawStage = derefStr(mat.BestStages[0].Stage)
 			}
 			if rawStage == "" {
-				if id == "32001" || mat.Name == "芯片助剂" {
+				switch {
+				case id == "32001" || mat.Name == "芯片助剂":
 					warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个芯片助剂，请在采购中心使用采购凭证兑换", math.Ceil(needed)))
-				} else {
-					warnings = append(warnings, fmt.Sprintf("材料 %s 没有最优关卡信息", mat.Name))
+				case mat.ActivityOnly:
+					warnings = append(warnings, fmt.Sprintf("材料 %s 仅在限时活动关掉落（当前无对应开放活动），暂无法加入常驻刷取", mat.Name))
+				default:
+					warnings = append(warnings, fmt.Sprintf("材料 %s 不可通过常规关卡刷取，请通过活动、商店兑换或加工站获取", mat.Name))
 				}
 				continue
 			}
@@ -644,7 +751,10 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 		if !ok {
 			pos = len(stages)
 			stageIndex[stage] = pos
-			stages = append(stages, TrainingStage{Stage: stage, Materials: []StageMaterialNeed{}, IsOpen: true})
+			stages = append(stages, TrainingStage{
+				Stage: stage, Materials: []StageMaterialNeed{}, IsOpen: true,
+				IsActivity: isActivityStage, ActivityName: activityName,
+			})
 		}
 		entry := &stages[pos]
 		entry.Materials = append(entry.Materials, StageMaterialNeed{ID: id, Name: mat.Name, Count: needed})
@@ -678,17 +788,84 @@ func (s *Service) GenerateTrainingPlan(mode, clientType string) (TrainingPlan, e
 	}
 	estimated := int(math.Ceil(float64(totalSanity) / 240 * 60))
 	return TrainingPlan{
-		Operators: operators, MaterialHierarchy: hierarchy, Stages: stages,
+		Operators: operators, MaterialHierarchy: hierarchy, SynthesisTree: synthesisTree, Stages: stages,
 		OpenStages: &openStages, ClosedStages: &closedStages, FocusOperator: focus,
 		TotalSanity: totalSanity, EstimatedTime: &estimated, Warnings: warnings, Mode: mode,
 		Summary: &PlanSummary{
 			BacklogCount: max(len(operators)-1, 0), OpenStageCount: len(openStages), ClosedStageCount: len(closedStages),
 			TodayOpenResourceStages: todayOpen.Open, TodayClosedResourceStages: todayOpen.Closed,
 		},
-	}, nil
+	}
+}
+
+func (s *Service) buildSynthesisNode(
+	materialID string,
+	stillNeeded float64,
+	simDepot map[string]float64,
+	origDepot map[string]float64,
+	database *materialDatabase,
+	visiting map[string]bool,
+) (MaterialHierarchyNode, bool) {
+	if math.IsNaN(stillNeeded) || math.IsInf(stillNeeded, 0) || stillNeeded <= 0 {
+		return MaterialHierarchyNode{}, false
+	}
+	mat := database.Materials[materialID]
+	if mat == nil {
+		return MaterialHierarchyNode{}, false
+	}
+	node := MaterialHierarchyNode{
+		ID:          materialID,
+		Name:        mat.Name,
+		IconID:      mat.IconID,
+		Needed:      stillNeeded + origDepot[materialID],
+		Have:        origDepot[materialID],
+		StillNeeded: stillNeeded,
+		Children:    []MaterialHierarchyNode{},
+	}
+	if !shouldStopExpansion(materialID, mat) && !visiting[materialID] {
+		if recipe := database.Recipes[materialID]; recipe != nil && len(recipe.Materials) > 0 {
+			visiting[materialID] = true
+			for _, subID := range recipe.Order {
+				mult := recipe.Materials[subID]
+				if math.IsNaN(mult) || math.IsInf(mult, 0) || mult <= 0 {
+					continue
+				}
+				subNeed := mult * stillNeeded
+				subHave := simDepot[subID]
+				subStill := max(subNeed-subHave, 0)
+				if subHave > 0 {
+					simDepot[subID] = max(subHave-subNeed, 0)
+				}
+				if subStill > 0 {
+					if child, ok := s.buildSynthesisNode(subID, subStill, simDepot, origDepot, database, visiting); ok {
+						child.Needed = subNeed
+						child.Have = subHave
+						child.StillNeeded = subStill
+						node.Children = append(node.Children, child)
+					}
+				} else if subMat := database.Materials[subID]; subMat != nil {
+					node.Children = append(node.Children, MaterialHierarchyNode{
+						ID:          subID,
+						Name:        subMat.Name,
+						IconID:      subMat.IconID,
+						Needed:      subNeed,
+						Have:        subHave,
+						StillNeeded: 0,
+						Children:    []MaterialHierarchyNode{},
+					})
+				}
+			}
+			delete(visiting, materialID)
+		}
+	}
+	return node, true
 }
 
 func (s *Service) ApplyPlanToTasks(plan TrainingPlan, settings map[string]any) (ApplyPlanResult, error) {
+	return s.ApplyPlanToTasksWithOptions(plan, settings, false)
+}
+
+func (s *Service) ApplyPlanToTasksWithOptions(plan TrainingPlan, settings map[string]any, merge bool) (ApplyPlanResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	queue, err := s.loadTrainingQueue()
@@ -724,13 +901,17 @@ func (s *Service) ApplyPlanToTasks(plan TrainingPlan, settings map[string]any) (
 	if curParams == nil {
 		curParams = map[string]any{}
 	}
-	var pinned, normal []any
+	var pinned, existingEliteSmart, existingMasterySmart, normal []any
 	for _, raw := range jsval.Array(curParams["stages"]) {
 		r := jsval.Record(raw)
 		switch {
 		case r != nil && jsval.Truthy(r["pinned"]):
 			pinned = append(pinned, raw)
-		case r == nil || !jsval.Truthy(r["smart"]):
+		case isMasterySmartStage(r):
+			existingMasterySmart = append(existingMasterySmart, raw)
+		case isEliteSmartStage(r):
+			existingEliteSmart = append(existingEliteSmart, raw)
+		default:
 			normal = append(normal, raw)
 		}
 	}
@@ -738,42 +919,79 @@ func (s *Service) ApplyPlanToTasks(plan TrainingPlan, settings map[string]any) (
 	for _, op := range plan.Operators {
 		opNames = append(opNames, op.Name)
 	}
-	smart := make([]any, 0, len(applicable)+1)
-	for _, st := range applicable {
-		times := stageTimes(st)
-		smart = append(smart, map[string]any{"stage": st.Stage, "times": jsval.StringOrNullish(times), "smart": true, "trainingOperators": opNames})
-	}
-	fallbackStage := strings.TrimSpace(jsval.Text(eff["fallbackStage"]))
-	if fallbackStage != "" {
-		fbTimes := eff["fallbackTimes"]
-		if !jsval.Truthy(fbTimes) {
-			fbTimes = float64(999)
+	var smart []any
+	if merge {
+		existingSmart := append(append([]any{}, existingEliteSmart...), existingMasterySmart...)
+		smart = make([]any, 0, len(existingSmart)+len(applicable))
+		byStage := make(map[string]int, len(existingSmart))
+		for _, raw := range existingSmart {
+			cp := maps.Clone(jsval.Record(raw))
+			key := strings.ToUpper(strings.TrimSpace(jsval.Text(cp["stage"])))
+			byStage[key] = len(smart)
+			smart = append(smart, cp)
 		}
-		smart = append(smart, map[string]any{"stage": fallbackStage, "times": jsval.StringOrNullish(fbTimes), "smart": true, "trainingOperators": opNames})
+		for _, st := range applicable {
+			key := strings.ToUpper(strings.TrimSpace(st.Stage))
+			addTimes := int(math.Round(stageTimes(st)))
+			if idx, ok := byStage[key]; ok {
+				ex := smart[idx].(map[string]any)
+				if cur, ok := parsePositiveStageTimes(ex["times"]); ok && addTimes > 0 {
+					ex["times"] = strconv.Itoa(cur + addTimes)
+				}
+				existingOps := stringList(ex["trainingOperators"])
+				for _, name := range opNames {
+					if name != "" && !slices.Contains(existingOps, name) {
+						existingOps = append(existingOps, name)
+					}
+				}
+				ex["trainingOperators"] = existingOps
+			} else {
+				byStage[key] = len(smart)
+				smart = append(smart, map[string]any{"stage": st.Stage, "times": jsval.StringOrNullish(stageTimes(st)), "smart": true, "trainingOperators": opNames})
+			}
+		}
+	} else {
+		smart = make([]any, 0, len(applicable)+len(existingMasterySmart)+1)
+		for _, st := range applicable {
+			times := stageTimes(st)
+			smart = append(smart, map[string]any{"stage": st.Stage, "times": jsval.StringOrNullish(times), "smart": true, "trainingOperators": opNames})
+		}
+		fallbackStage := strings.TrimSpace(jsval.Text(eff["fallbackStage"]))
+		if fallbackStage != "" {
+			fbTimes := eff["fallbackTimes"]
+			if !jsval.Truthy(fbTimes) {
+				fbTimes = float64(999)
+			}
+			smart = append(smart, map[string]any{"stage": fallbackStage, "times": jsval.StringOrNullish(fbTimes), "smart": true, "trainingOperators": opNames})
+		}
+		smart = append(smart, existingMasterySmart...)
 	}
 	newStages := append(append(append([]any{}, pinned...), smart...), normal...)
 	nextParams := maps.Clone(curParams)
 	nextParams["stages"] = newStages
-	nextParams["medicine"] = truthyOrZero(eff["useMedicine"])
-	nextParams["expiringMedicine"] = 0
-	nextParams["stone"] = truthyOrZero(eff["useStone"])
-	if series, ok := curParams["series"]; !ok || !jsval.Truthy(series) {
-		nextParams["series"] = 0
+	if !merge {
+		nextParams["medicine"] = truthyOrZero(eff["useMedicine"])
+		nextParams["expiringMedicine"] = 0
+		nextParams["stone"] = truthyOrZero(eff["useStone"])
+		if series, ok := curParams["series"]; !ok || !jsval.Truthy(series) {
+			nextParams["series"] = 0
+		}
+		planMode := strings.TrimSpace(plan.Mode)
+		if planMode != "all" {
+			planMode = "current"
+		}
+		nextParams["smartPlanMode"] = planMode
+		nextParams["smartDepotTimestamp"] = derefStr(s.loadDepot().Timestamp)
+		nextParams["smartProgressRecorded"] = false
 	}
-	planMode := strings.TrimSpace(plan.Mode)
-	if planMode != "all" {
-		planMode = "current"
-	}
-	nextParams["smartPlanMode"] = planMode
-	nextParams["smartDepotTimestamp"] = derefStr(s.loadDepot().Timestamp)
-	nextParams["smartProgressRecorded"] = false
 	fightTask["params"] = nextParams
 	cfg["taskFlow"] = taskFlow
 	if err := jsonstore.Write(s.automationTaskPath(), cfg, true); err != nil {
 		s.logger.Error("应用任务流程失败", "error", err)
 		return ApplyPlanResult{}, apperrors.WithStatus("AGENT_TRAINING_APPLY_FAILED", "应用任务流程失败", http.StatusInternalServerError, false, map[string]any{"path": s.automationTaskPath(), "error": err.Error()})
 	}
-	return ApplyPlanResult{Success: true, StageCount: len(smart), TotalStages: len(newStages), HasFallback: fallbackStage != ""}, nil
+	fallbackStage := strings.TrimSpace(jsval.Text(eff["fallbackStage"]))
+	return ApplyPlanResult{Success: true, StageCount: len(smart), TotalStages: len(newStages), HasFallback: !merge && fallbackStage != ""}, nil
 }
 
 // RecordSmartStageProgress decrements the remaining target count of a smart
@@ -803,10 +1021,12 @@ func (s *Service) RecordSmartStageProgress(stage string, completedRuns int) erro
 			continue
 		}
 		changed := false
+		eliteChanged := false
+		remainingToDeduct := completedRuns
 		nextStages := make([]any, 0, len(origStages))
 		for _, stageRaw := range origStages {
 			st := jsval.Record(stageRaw)
-			if st == nil || !jsval.Truthy(st["smart"]) || !strings.EqualFold(strings.TrimSpace(jsval.Text(st["stage"])), stage) {
+			if remainingToDeduct <= 0 || st == nil || !jsval.Truthy(st["smart"]) || !strings.EqualFold(strings.TrimSpace(jsval.Text(st["stage"])), stage) {
 				nextStages = append(nextStages, stageRaw)
 				continue
 			}
@@ -816,27 +1036,153 @@ func (s *Service) RecordSmartStageProgress(stage string, completedRuns int) erro
 				continue
 			}
 			changed = true
-			remaining := curTimes - completedRuns
+			if isEliteSmartStage(st) {
+				eliteChanged = true
+			}
+			deduct := min(curTimes, remainingToDeduct)
+			remainingToDeduct -= deduct
+			remaining := curTimes - deduct
 			if remaining > 0 {
 				updated := maps.Clone(st)
 				updated["times"] = strconv.Itoa(remaining)
 				nextStages = append(nextStages, updated)
-				s.logger.Info("已扣减智能养成关卡剩余次数", "stage", stage, "completed", completedRuns, "remaining", remaining)
+				s.logger.Info("已扣减智能养成关卡剩余次数", "stage", stage, "completed", deduct, "remaining", remaining)
 			} else {
-				s.logger.Info("智能养成关卡已完成目标次数，已自动移除", "stage", stage, "completed", completedRuns)
+				s.logger.Info("智能养成关卡已完成目标次数，已自动移除", "stage", stage, "completed", deduct)
 			}
 		}
 		if !changed {
 			return nil
 		}
 		params["stages"] = nextStages
-		params["smartProgressRecorded"] = true
+		if eliteChanged {
+			params["smartProgressRecorded"] = true
+		}
 		if err := jsonstore.Write(s.automationTaskPath(), cfg, true); err != nil {
 			return apperrors.WithStatus("AGENT_TRAINING_PROGRESS_UPDATE_FAILED", "更新智能关卡剩余次数失败", http.StatusInternalServerError, false, map[string]any{"path": s.automationTaskPath(), "error": err.Error()})
 		}
 		return nil
 	}
 	return nil
+}
+
+// SyncMasterySmartStages reconciles auto-managed mastery material farming
+// stages (tagged smartSource="mastery") in automation-tasks.json without
+// touching pinned, elite smart, or normal stages.
+func (s *Service) SyncMasterySmartStages(materials []MaterialRequirement, labels []string, clientType string) (MasteryFarmSyncResult, error) {
+	result := MasteryFarmSyncResult{
+		OpenStages:   []MasteryFarmStage{},
+		ClosedStages: []MasteryFarmStage{},
+		Warnings:     []string{},
+		Ready:        true,
+	}
+	var applicable []TrainingStage
+	if len(materials) > 0 {
+		plan, err := s.GenerateMaterialFarmingPlan(materials, strings.Join(labels, " / "), clientType)
+		if err != nil {
+			return result, err
+		}
+		applicable = getApplicableStages(plan)
+		for _, st := range applicable {
+			result.OpenStages = append(result.OpenStages, MasteryFarmStage{
+				Stage: st.Stage, Times: int(math.Round(stageTimes(st))),
+				IsActivity: st.IsActivity, ActivityName: st.ActivityName,
+			})
+		}
+		if plan.ClosedStages != nil {
+			for _, st := range *plan.ClosedStages {
+				result.ClosedStages = append(result.ClosedStages, MasteryFarmStage{
+					Stage: st.Stage, Times: int(math.Round(stageTimes(st))),
+					IsActivity: st.IsActivity, ActivityName: st.ActivityName,
+				})
+			}
+		}
+		for _, w := range plan.Warnings {
+			if w != "" && w != "所有材料已集齐！" && w != "所有干员的材料已集齐！" {
+				result.Warnings = append(result.Warnings, w)
+			}
+		}
+		result.Ready = len(plan.MaterialHierarchy) == 0 && len(plan.Stages) == 0
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.loadAutomationConfig()
+	if err != nil {
+		return result, err
+	}
+	taskFlow := jsval.Array(cfg["taskFlow"])
+	var fightTask map[string]any
+	for _, raw := range taskFlow {
+		if t := jsval.Record(raw); t != nil && t["commandId"] == "fight" {
+			fightTask = t
+			break
+		}
+	}
+	if fightTask == nil {
+		if len(applicable) == 0 {
+			return result, nil
+		}
+		fightTask = map[string]any{
+			"id": fmt.Sprintf("fight-%d", s.now().UnixMilli()), "name": "理智作战", "description": "自动刷关卡消耗理智",
+			"commandId": "fight", "enabled": true,
+			"params": map[string]any{"stage": "1-7", "stages": []any{}, "medicine": float64(0), "expiringMedicine": 0, "stone": float64(0), "series": 0},
+		}
+		taskFlow = append(taskFlow, fightTask)
+		cfg["taskFlow"] = taskFlow
+	}
+	curParams := jsval.Record(fightTask["params"])
+	if curParams == nil {
+		curParams = map[string]any{}
+	}
+	var pinned, eliteSmart, existingMasterySmart, normal []any
+	for _, raw := range jsval.Array(curParams["stages"]) {
+		r := jsval.Record(raw)
+		switch {
+		case r != nil && jsval.Truthy(r["pinned"]):
+			pinned = append(pinned, raw)
+		case isMasterySmartStage(r):
+			existingMasterySmart = append(existingMasterySmart, raw)
+		case isEliteSmartStage(r):
+			eliteSmart = append(eliteSmart, raw)
+		default:
+			normal = append(normal, raw)
+		}
+	}
+	if len(applicable) == 0 && len(existingMasterySmart) == 0 {
+		return result, nil
+	}
+	masteryOps := make([]string, 0, len(labels))
+	for _, label := range labels {
+		if trimmed := strings.TrimSpace(label); trimmed != "" && !slices.Contains(masteryOps, trimmed) {
+			masteryOps = append(masteryOps, trimmed)
+		}
+	}
+	masterySmart := make([]any, 0, len(applicable))
+	for _, st := range applicable {
+		times := stageTimes(st)
+		entry := map[string]any{
+			"stage":             st.Stage,
+			"times":             jsval.StringOrNullish(times),
+			"smart":             true,
+			"smartSource":       "mastery",
+			"trainingOperators": masteryOps,
+		}
+		masterySmart = append(masterySmart, entry)
+	}
+	newStages := make([]any, 0, len(pinned)+len(eliteSmart)+len(masterySmart)+len(normal))
+	newStages = append(newStages, pinned...)
+	newStages = append(newStages, eliteSmart...)
+	newStages = append(newStages, masterySmart...)
+	newStages = append(newStages, normal...)
+	nextParams := maps.Clone(curParams)
+	nextParams["stages"] = newStages
+	fightTask["params"] = nextParams
+	cfg["taskFlow"] = taskFlow
+	if err := jsonstore.Write(s.automationTaskPath(), cfg, true); err != nil {
+		return result, apperrors.WithStatus("AGENT_TRAINING_MASTERY_SYNC_FAILED", "同步专精自动刷取关卡失败", http.StatusInternalServerError, false, map[string]any{"path": s.automationTaskPath(), "error": err.Error()})
+	}
+	return result, nil
 }
 
 func (s *Service) UpdateSmartTrainingStages() error {
@@ -1027,7 +1373,7 @@ func (s *Service) clearSmartTrainingStages() error {
 		}
 		remaining := []any{}
 		for _, stageRaw := range jsval.Array(params["stages"]) {
-			if st := jsval.Record(stageRaw); st != nil && jsval.Truthy(st["smart"]) {
+			if st := jsval.Record(stageRaw); isEliteSmartStage(st) {
 				continue
 			}
 			remaining = append(remaining, stageRaw)
@@ -1044,17 +1390,41 @@ func (s *Service) clearSmartTrainingStages() error {
 	return nil
 }
 
-func configHasSmartStages(cfg map[string]any) bool {
+func isMasterySmartStage(r map[string]any) bool {
+	return r != nil && jsval.Truthy(r["smart"]) && strings.EqualFold(strings.TrimSpace(jsval.Text(r["smartSource"])), "mastery")
+}
+
+func isEliteSmartStage(r map[string]any) bool {
+	return r != nil && jsval.Truthy(r["smart"]) && !isMasterySmartStage(r)
+}
+
+func countSmartStages(cfg map[string]any) int {
+	n := 0
 	for _, raw := range jsval.Array(cfg["taskFlow"]) {
 		if task := jsval.Record(raw); task != nil && task["commandId"] == "fight" {
 			for _, stRaw := range jsval.Array(jsval.Record(task["params"])["stages"]) {
-				if st := jsval.Record(stRaw); st != nil && jsval.Truthy(st["smart"]) {
-					return true
+				if st := jsval.Record(stRaw); isEliteSmartStage(st) {
+					n++
 				}
 			}
 		}
 	}
-	return false
+	return n
+}
+
+func stringList(v any) []string {
+	arr := jsval.Array(v)
+	out := make([]string, 0, len(arr))
+	for _, raw := range arr {
+		if s := strings.TrimSpace(jsval.Text(raw)); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func configHasSmartStages(cfg map[string]any) bool {
+	return countSmartStages(cfg) > 0
 }
 
 func configHasSmartTrainingActive(cfg map[string]any) bool {
@@ -1176,6 +1546,39 @@ func calculateProgress(calc materialCalculation) int {
 	return int(math.Round(min(max((total-still)/total*100, 0), 100)))
 }
 
+func (s *Service) annotateCraftableMaterials(calc *materialCalculation, depot map[string]float64, database *materialDatabase) {
+	if calc == nil || database == nil || len(database.Materials) == 0 {
+		return
+	}
+	simDepot := maps.Clone(depot)
+	if simDepot == nil {
+		simDepot = map[string]float64{}
+	}
+	for _, m := range calc.Materials {
+		if m.Needed > 0 && simDepot[m.ID] > 0 {
+			simDepot[m.ID] = max(simDepot[m.ID]-m.Needed, 0)
+		}
+	}
+	allSatisfied := true
+	for i := range calc.Materials {
+		m := &calc.Materials[i]
+		if m.StillNeeded <= 0 {
+			continue
+		}
+		trial := maps.Clone(simDepot)
+		farmable, order := map[string]float64{}, []string{}
+		if s.expandMaterialTreeVisited(m.ID, m.StillNeeded, trial, database, farmable, &order, map[string]bool{}) && len(order) == 0 {
+			m.Craftable = true
+			simDepot = trial
+		} else {
+			allSatisfied = false
+		}
+	}
+	if allSatisfied && calc.LMD.StillNeeded == 0 {
+		calc.IsComplete = true
+	}
+}
+
 func (s *Service) canCraftMissingMaterials(materials []CalculatedMaterial, depot map[string]float64, database *materialDatabase) bool {
 	hasMissing := false
 	for _, m := range materials {
@@ -1274,7 +1677,7 @@ func (s *Service) expandMaterialTreeVisited(materialID string, needed float64, d
 	if still == 0 {
 		return true
 	}
-	if !strings.Contains(mat.Name, "芯片组") && !visiting[materialID] {
+	if !shouldStopExpansion(materialID, mat) && !visiting[materialID] {
 		if recipe := database.Recipes[materialID]; recipe != nil && len(recipe.Materials) > 0 {
 			visiting[materialID] = true
 			allKnown := true
@@ -1355,9 +1758,16 @@ type depotData struct {
 type materialStageCandidate struct{ Stage *string }
 
 type materialInfo struct {
-	ID, Name, IconID string
-	BestStage        *string
-	BestStages       []materialStageCandidate
+	ID, Name, IconID  string
+	BestStage         *string
+	BestStages        []materialStageCandidate
+	DerivedFromStages bool
+	ActivityOnly      bool
+}
+
+type activeActivityDrop struct {
+	Stage        string
+	ActivityName string
 }
 
 type materialRecipe struct {
@@ -1553,7 +1963,8 @@ func (s *Service) loadMaterialsDatabase() *materialDatabase {
 	dir := filepath.Join(s.paths.MaaDataDir, "resource")
 	idxPath := filepath.Join(dir, "item_index.json")
 	tblPath := filepath.Join(dir, "gamedata", "excel", "item_table.json")
-	db, err := s.matDBCache.Get(dir, []string{idxPath, tblPath}, func() (*materialDatabase, error) {
+	stagesPath := filepath.Join(dir, "stages.json")
+	db, err := s.matDBCache.Get(dir, []string{idxPath, tblPath, stagesPath}, func() (*materialDatabase, error) {
 		idxVal, err1 := jsonstore.Read(idxPath, map[string]any{})
 		tblVal, err2 := jsonstore.Read(tblPath, map[string]any{})
 		if err1 != nil || err2 != nil {
@@ -1592,6 +2003,9 @@ func (s *Service) loadMaterialsDatabase() *materialDatabase {
 				db.Recipes[id] = recipe
 			}
 		}
+		if stagesVal, err := jsonstore.Read(stagesPath, nil); err == nil && stagesVal != nil {
+			enrichMaterialsFromStages(db, jsval.Array(stagesVal))
+		}
 		s.nameMu.Lock()
 		s.materialNames = names
 		s.nameMu.Unlock()
@@ -1602,6 +2016,196 @@ func (s *Service) loadMaterialsDatabase() *materialDatabase {
 		return &materialDatabase{Materials: map[string]*materialInfo{}, Recipes: map[string]*materialRecipe{}}
 	}
 	return db
+}
+
+// enrichMaterialsFromStages derives permanent main/weekly NORMAL_DROP stages
+// from MaaResource's stages.json for materials that lack explicit bestStage
+// metadata, while marking activity-only items so closed event stages are never
+// injected into regular farming plans.
+func enrichMaterialsFromStages(db *materialDatabase, stages []any) {
+	if db == nil || len(stages) == 0 {
+		return
+	}
+	type candidate struct {
+		code   string
+		apCost float64
+		order  int
+	}
+	permanent := map[string][]candidate{}
+	activityDrop := map[string]bool{}
+	for idx, raw := range stages {
+		st := jsval.Record(raw)
+		if st == nil {
+			continue
+		}
+		stageID := strings.TrimSpace(jsval.Text(st["stageId"]))
+		code := strings.TrimSpace(jsval.Text(st["code"]))
+		if code == "" || strings.Contains(code, "补给") || strings.HasPrefix(stageID, "tough_") || strings.HasPrefix(stageID, "randomMaterial_") || strings.HasSuffix(stageID, "#f#") {
+			continue
+		}
+		apCost, _ := jsval.FiniteNumber(st["apCost"])
+		isMain := strings.HasPrefix(stageID, "main_") || strings.HasPrefix(stageID, "sub_")
+		isWeekly := strings.HasPrefix(stageID, "wk_") || strings.HasPrefix(stageID, "pro_")
+		for _, dropRaw := range jsval.Array(st["dropInfos"]) {
+			drop := jsval.Record(dropRaw)
+			if drop == nil {
+				continue
+			}
+			dropType := strings.TrimSpace(jsval.Text(drop["dropType"]))
+			if dropType != "NORMAL_DROP" && dropType != "REGULAR_DROP" {
+				continue
+			}
+			itemID := normalizeID(drop["itemId"])
+			if itemID == "" {
+				continue
+			}
+			if isMain || isWeekly {
+				permanent[itemID] = append(permanent[itemID], candidate{code: code, apCost: apCost, order: idx})
+			} else if !strings.HasSuffix(stageID, "_perm") {
+				activityDrop[itemID] = true
+			}
+		}
+	}
+	for id, info := range db.Materials {
+		if derefStr(info.BestStage) != "" || len(info.BestStages) > 0 {
+			continue
+		}
+		cands := permanent[id]
+		if len(cands) == 0 {
+			if activityDrop[id] {
+				info.ActivityOnly = true
+			}
+			continue
+		}
+		best := cands[0]
+		if id == "30012" {
+			// Classic 1-7 (6 AP) is strictly optimal for Orirock Cube.
+			for _, c := range cands {
+				if c.code == "1-7" || (c.apCost > 0 && (best.apCost == 0 || c.apCost < best.apCost)) {
+					best = c
+					if c.code == "1-7" {
+						break
+					}
+				}
+			}
+		} else {
+			// Later permanent main chapters have strictly higher T3/T2 drop rates;
+			// among late chapters prefer standard 18-21 AP stages over 24 AP.
+			best = cands[len(cands)-1]
+			for i := len(cands) - 1; i >= 0; i-- {
+				c := cands[i]
+				if c.apCost > 0 && c.apCost <= 21 {
+					best = c
+					break
+				}
+			}
+		}
+		code := best.code
+		info.BestStage = &code
+		info.DerivedFromStages = true
+	}
+}
+
+func (s *Service) loadActiveActivityDrops(clientType string, now time.Time) map[string]activeActivityDrop {
+	out := map[string]activeActivityDrop{}
+	val, err := jsonstore.Read(filepath.Join(s.paths.MaaCacheDir, "StageActivityV2.json"), map[string]any{})
+	if err != nil {
+		return out
+	}
+	root := jsval.Record(val)
+	key := "Official"
+	switch strings.ToLower(strings.TrimSpace(clientType)) {
+	case "txwy":
+		key = "txwy"
+	case "yostaren":
+		key = "YostarEN"
+	case "yostarjp":
+		key = "YostarJP"
+	case "yostarkr":
+		key = "YostarKR"
+	}
+	clientVal := root[key]
+	if !jsval.Truthy(clientVal) {
+		clientVal = root["Official"]
+	}
+	sideStories := jsval.Record(jsval.Record(clientVal)["sideStoryStage"])
+	nowMs := now.UnixMilli()
+	keys := make([]string, 0, len(sideStories))
+	for k := range sideStories {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		entry := jsval.Record(sideStories[k])
+		if entry == nil {
+			continue
+		}
+		act := jsval.Record(entry["Activity"])
+		if act == nil {
+			continue
+		}
+		start, okStart := parseStageActivityTime(act["UtcStartTime"], act["TimeZone"])
+		end, okEnd := parseStageActivityTime(act["UtcExpireTime"], act["TimeZone"])
+		if !okStart || !okEnd || nowMs < start || nowMs >= end {
+			continue
+		}
+		actName := firstNonEmpty(strings.TrimSpace(jsval.Text(act["StageName"])), strings.TrimSpace(jsval.Text(act["Tip"])))
+		for _, stRaw := range jsval.Array(entry["Stages"]) {
+			st := jsval.Record(stRaw)
+			if st == nil {
+				continue
+			}
+			dropID := strings.TrimSpace(jsval.Text(st["Drop"]))
+			stageCode := strings.TrimSpace(jsval.Text(st["Value"]))
+			if stageCode == "" || !isNumericID(dropID) {
+				continue
+			}
+			out[dropID] = activeActivityDrop{Stage: stageCode, ActivityName: actName}
+		}
+	}
+	return out
+}
+
+func isNumericID(s string) bool {
+	if len(s) < 4 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func shouldStopExpansion(materialID string, mat *materialInfo) bool {
+	if mat == nil {
+		return true
+	}
+	if strings.Contains(mat.Name, "芯片组") {
+		return true
+	}
+	if skillBookStage(materialID, mat.Name) != "" {
+		return true
+	}
+	// Stop at directly farmable permanent main-story materials (e.g. 30012 Orirock Cube
+	// and T3 blue materials 30023..30063) instead of over-expanding down to T1 scraps.
+	// Keep expanding 30013 (Orirock Cluster) so it resolves to 1-7 (30012).
+	if mat.DerivedFromStages && materialID != "30013" {
+		return true
+	}
+	return false
+}
+
+func skillBookStage(materialID, name string) string {
+	switch materialID {
+	case "3301", "3302", "3303":
+		return "CA-5"
+	}
+	if strings.HasPrefix(name, "技巧概要") {
+		return "CA-5"
+	}
+	return ""
 }
 
 func (s *Service) isResourceCollectionOpen(clientType string, now time.Time) bool {
@@ -1853,7 +2457,21 @@ func normalizeTrainingSettings(value any) TrainingSettings {
 	return res
 }
 
-func stageClosed(v any) bool { b, ok := v.(bool); return ok && !b }
+func stageClosed(v any) bool {
+	switch info := v.(type) {
+	case bool:
+		return !info
+	case StageOpenInfo:
+		return !info.IsOpen
+	case *StageOpenInfo:
+		return info != nil && !info.IsOpen
+	case map[string]any:
+		if b, ok := info["isOpen"].(bool); ok {
+			return !b
+		}
+	}
+	return false
+}
 func stageTimes(s TrainingStage) float64 {
 	if s.TotalTimes != nil {
 		return *s.TotalTimes
