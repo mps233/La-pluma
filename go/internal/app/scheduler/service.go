@@ -126,10 +126,6 @@ func (s *Service) connectionDefaults() ConnectionDefaults {
 func (s *Service) nowMillis() int64 { return s.now().UnixMilli() }
 func (s *Service) nowISO() string   { return isoMillis(s.nowMillis()) }
 
-func (s *Service) RegisterSchedule(id string, times []string, taskFlow any) ScheduleResult {
-	return s.RegisterScheduleForClient(id, times, taskFlow, s.connectionDefaults().ClientType)
-}
-
 func (s *Service) RegisterScheduleForClient(id string, times []string, taskFlow any, clientType string) ScheduleResult {
 	if !taskFlowIsArray(taskFlow) {
 		return ScheduleResult{Message: "任务流程格式无效"}

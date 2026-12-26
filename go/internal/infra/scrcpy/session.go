@@ -605,13 +605,6 @@ func (s *Session) setFrameSize(w, h uint32) {
 	s.widthMu.Unlock()
 }
 
-func (s *Session) SetFrameSize(w, h int) {
-	if w <= 0 || h <= 0 {
-		return
-	}
-	s.setFrameSize(uint32(w), uint32(h))
-}
-
 func (s *Session) FrameSize() (int, int) {
 	s.widthMu.RLock()
 	defer s.widthMu.RUnlock()

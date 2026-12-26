@@ -207,7 +207,6 @@ export function TrainingOperatorCard({
 
 export const MasteryOperatorList = TrainingOperatorGrid
 export const MasteryOperatorRow = TrainingOperatorCard
-export type MasteryOperatorRowProps = TrainingOperatorCardProps
 
 export function TrainingCatalogPagination({
   visibleCount,

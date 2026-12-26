@@ -843,10 +843,6 @@ func (s *Service) SaveCredentials(ctx context.Context, cred, token, uid string) 
 	return s.SaveAccountCredentialsForUser(ctx, "", cred, token, uid, "")
 }
 
-func (s *Service) SaveAccountCredentials(ctx context.Context, cred, token, uid, accountID string) (Status, error) {
-	return s.SaveAccountCredentialsForUser(ctx, "", cred, token, uid, accountID)
-}
-
 func (s *Service) SaveAccountCredentialsForUser(ctx context.Context, userID, cred, token, uid, accountID string) (Status, error) {
 	cred, token = strings.TrimSpace(cred), strings.TrimSpace(token)
 	if cred == "" || token == "" {
@@ -857,10 +853,6 @@ func (s *Service) SaveAccountCredentialsForUser(ctx context.Context, userID, cre
 
 func (s *Service) Login(ctx context.Context, account, password, uid string) (Status, error) {
 	return s.LoginAccountForUser(ctx, "", account, password, uid, "")
-}
-
-func (s *Service) LoginAccount(ctx context.Context, account, password, uid, accountID string) (Status, error) {
-	return s.LoginAccountForUser(ctx, "", account, password, uid, accountID)
 }
 
 func (s *Service) LoginAccountForUser(ctx context.Context, userID, account, password, uid, accountID string) (Status, error) {

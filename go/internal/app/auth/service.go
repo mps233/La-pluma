@@ -343,15 +343,6 @@ func (s *Service) toUserSummaryLocked(u User) UserSummary {
 	}
 }
 
-func (s *Service) HasAccount() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.ensureLoadedLocked(); err != nil {
-		return false
-	}
-	return len(s.users) > 0
-}
-
 // FirstAdminUserID returns the earliest admin's ID (used for legacy Skland vault migration).
 func (s *Service) FirstAdminUserID() string {
 	s.mu.Lock()

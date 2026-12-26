@@ -282,18 +282,6 @@ func (s *Store) SaveCredentials(credentials Credentials) error {
 	return s.SaveVault(vault)
 }
 
-func (s *Store) LoadCredentials() (Credentials, bool, error) {
-	vault, err := s.LoadVault()
-	if err != nil {
-		return Credentials{}, false, err
-	}
-	active, ok := vault.Active()
-	if !ok {
-		return Credentials{}, false, nil
-	}
-	return active.Credentials, true, nil
-}
-
 func (s *Store) ClearCredentials() error {
 	if err := os.Remove(s.credentialsPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -360,19 +348,6 @@ func (s *Store) RemoveAccountSnapshot(accountID string) {
 
 func (s *Store) SaveSnapshot(snapshot Snapshot) error {
 	return jsonstore.Write(s.snapshotPath(), snapshot, true)
-}
-
-func (s *Store) LoadSnapshot() (Snapshot, bool, error) {
-	raw, err := os.ReadFile(s.snapshotPath())
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Snapshot{}, false, nil
-		}
-		return Snapshot{}, false, err
-	}
-	var snap Snapshot
-	err = json.Unmarshal(raw, &snap)
-	return snap, err == nil, err
 }
 
 func newAccountID() string {

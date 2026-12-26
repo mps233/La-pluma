@@ -1579,41 +1579,6 @@ func (s *Service) annotateCraftableMaterials(calc *materialCalculation, depot ma
 	}
 }
 
-func (s *Service) canCraftMissingMaterials(materials []CalculatedMaterial, depot map[string]float64, database *materialDatabase) bool {
-	hasMissing := false
-	for _, m := range materials {
-		if m.StillNeeded > 0 {
-			hasMissing = true
-			break
-		}
-	}
-	if !hasMissing {
-		return true
-	}
-	if database == nil || len(database.Materials) == 0 {
-		return false
-	}
-	simDepot := maps.Clone(depot)
-	if simDepot == nil {
-		simDepot = map[string]float64{}
-	}
-	for _, m := range materials {
-		if m.Needed > 0 && simDepot[m.ID] > 0 {
-			simDepot[m.ID] = max(simDepot[m.ID]-m.Needed, 0)
-		}
-	}
-	farmable, order := map[string]float64{}, []string{}
-	for _, m := range materials {
-		if m.StillNeeded <= 0 {
-			continue
-		}
-		if !s.expandMaterialTreeVisited(m.ID, m.StillNeeded, simDepot, database, farmable, &order, map[string]bool{}) {
-			return false
-		}
-	}
-	return len(order) == 0
-}
-
 // checkOperatorMaterialsSatisfied reports whether an operator's elite materials
 // are 100% satisfied (directly or via recipe synthesis) against depot, returning
 // the post-consumption depot copy when satisfied.
