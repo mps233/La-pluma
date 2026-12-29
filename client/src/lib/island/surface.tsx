@@ -356,13 +356,16 @@ export const IslandSurface = (props: IslandSurfaceProps) => {
         };
         const toRow = entering && band && !reduced ? look.rowAnchor : 0, onRow = (s0: { x: number; y: number }) => (toRow > 0 ? { x: s0.x, y: s0.y + (bandMid - s0.y) * toRow } : s0);
         if (split) {
-          const s = m.split, lw = split.attached.leading, lx = s.attached.outerPadding + lw / 2, tx = s.attached.outerPadding + lw + (lw > 0 ? s.attached.gap : 0) + split.attached.trailing / 2;
+          const s = m.split, noSensor = m.sensor.opacity <= 0, lw = split.attached.leading, tw = split.attached.trailing;
+          const lx = s.attached.outerPadding + lw / 2;
+          const packedTx = s.attached.outerPadding + lw + (lw > 0 ? s.attached.gap : 0) + tw / 2;
+          const tx = noSensor ? Math.max(packedTx, restBox.w - s.attached.outerPadding - tw / 2) : packedTx;
           const stepV = entering && !reduced && look.partStep ? partSteps.current.get(key) : undefined, stepRaw = stepV && look.partStep ? look.partStep.by * stepV.valueAt(t) : 0;
           const step = Math.abs(stepRaw) < 0.005 ? 0 : stepRaw, stepped = (s0: { x: number; y: number }) => (step === 0 ? s0 : { x: s0.x + step, y: s0.y });
           const ld = onGrid(stepped(onRow(slotAt(lx, restBox.h / 2, p, true, lw))), restAt(lx, restBox.h / 2), lw, slotH);
-          const tr = onGrid(stepped(onRow(slotAt(tx, restBox.h / 2, pTrailing, false))), restAt(tx, restBox.h / 2), split.attached.trailing, slotH);
+          const tr = onGrid(stepped(onRow(slotAt(tx, restBox.h / 2, pTrailing, false))), restAt(tx, restBox.h / 2), tw, slotH);
           put("splitAttachedLeading", ld.x, ld.y, lw, slotH, p, k, leadFade, accentScale, accentBlur);
-          put("splitAttachedTrailing", tr.x + slide(1, pTrailing), tr.y, split.attached.trailing, slotH, pTrailing, k, fade, undefined, trailingBlur);
+          put("splitAttachedTrailing", tr.x + slide(noSensor ? -1 : 1, pTrailing), tr.y, tw, slotH, pTrailing, k, fade, undefined, trailingBlur);
           const dl = split.detached.leading, dlx = s.detached.outerPadding + dl / 2;
           const dl0 = onGrid({ x: bubbleSlot(dlx, dlx), y: bubbleY }, { x: restBX + dlx, y: bandMid }, dl, slotH), dlCx = dl0.x + exitSlide;
           put("splitDetachedLeading", dlCx, dl0.y, dl, slotH, pBubble, gb, bubbleFade, accentScaleAt, bubbleAccentBlur, accentStretch, capped(band, { rest: restBX + dlx, now: dlCx, w: dl }));
@@ -372,7 +375,7 @@ export const IslandSurface = (props: IslandSurfaceProps) => {
           const dt0 = onGrid({ x: bubbleSlot(bw / gb - dtx, restBW - dtx) + textSlide, y: bubbleY }, { x: restBX + restBW - dtx, y: bandMid }, trailing.width, slotH);
           put("splitDetachedTrailing", dt0.x, dt0.y, trailing.width, slotH, pBubbleText, gb, entering && look.bubbleTrailingFade > 0 ? look.bubbleTrailingFade : bubbleFade, bubbleScaleAt, bTextBlur, stretch, band);
         } else {
-          const ax = m.minimal.attached.outerPadding + size.attached / 2;
+          const ax = m.sensor.opacity <= 0 ? restBox.w / 2 : m.minimal.attached.outerPadding + size.attached / 2;
           const ld = onGrid(onRow(slotAt(ax, restBox.h / 2, p, true, size.attached)), restAt(ax, restBox.h / 2), size.attached, slotH);
           put("attached", ld.x, ld.y, size.attached, slotH, p, k, fade, accentScale, accentBlur);
           const d0 = onGrid({ x: bubbleSlot(bw / gb / 2, restBW / 2), y: bubbleY }, { x: restBX + restBW / 2, y: bandMid }, size.detached, slotH), dCx = d0.x + exitSlide;

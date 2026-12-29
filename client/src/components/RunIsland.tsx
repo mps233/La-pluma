@@ -55,11 +55,12 @@ function RunActivity({ run, final, task, step, total, stage, mode, progress, sta
         },
       }
     }
+    const leading = <IslandDotLead pattern={activePattern} color={color} size={24} />
     const compactRing = <IslandDotRing value={progress} color={color} size={24} />
     return {
       id: ACTIVITY_ID, priority: 1, onPress: () => island.expand(ACTIVITY_ID), label: `自动化任务：${task}，${stepText}，进度 ${Math.round(progress * 100)}%`,
-      compact: withBubble({ leading: <IslandDotLead pattern={activePattern} color={color} size={24} />, trailing: compactRing }, compactRing),
-      minimal: compactRing,
+      compact: withBubble({ leading, trailing: compactRing }, leading),
+      minimal: leading,
       expanded: {
         leading: <MediaLead><IslandDotLead pattern={activePattern} color={color} size={mediaRow.lead} /></MediaLead>,
         center: <MediaText line={actionText} title={stepText} />,

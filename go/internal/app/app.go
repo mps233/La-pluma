@@ -103,7 +103,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	worker := maaworker.NewClient(nil)
 	maaSvc := maaapp.NewService(cfg, logger, worker, execMgr, runs)
 	maaAdapter := maaServiceAdapter{service: maaSvc}
-	logSvc := logs.New(cfg.LogBufferSize)
+	logSvc := logs.NewPersistent(cfg.LogBufferSize, filepath.Join(cfg.Paths.DataDir, "realtime-logs.json"))
 	cfgStore := configapp.NewStorage(cfg.Paths)
 	profiles := configapp.NewProfiles(cfg.Paths.UserConfigDir())
 	cliCfg := configapp.NewRuntimeConfig(cfg.Paths.UserConfigDir())
@@ -293,6 +293,9 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		record(a.WebRTC.Stop(ctx))
 		record(a.Runs.Flush())
+		if a.Logs != nil {
+			record(a.Logs.Close())
+		}
 		record(a.instanceLock.Release())
 	})
 	return first

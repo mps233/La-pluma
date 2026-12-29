@@ -1298,6 +1298,10 @@ func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[s
 			break
 		}
 		display := fmt.Sprintf("%s (%s)", name, entry.Stage)
+		if unresolvedHDStagePattern.MatchString(strings.TrimSpace(entry.Stage)) {
+			e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, "当前无开放活动"))
+			continue
+		}
 		if !allowsRefill && hasRemainingSanity && s.options.StageCostLookup != nil && !annihilationPattern.MatchString(entry.Stage) {
 			if cost := s.options.StageCostLookup(entry.Stage); cost > 0 && remainingSanity < cost {
 				e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, fmt.Sprintf("剩余理智不足（当前 %.0f，需要 %.0f）", remainingSanity, cost)))

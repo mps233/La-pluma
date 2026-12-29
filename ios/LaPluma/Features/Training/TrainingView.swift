@@ -40,13 +40,6 @@ struct TrainingView: View {
         }
     }
 
-    private enum PlanModeOption: String, CaseIterable, Identifiable {
-        case current = "current"
-        case all = "all"
-        var id: String { rawValue }
-        var label: String { self == .current ? "仅当前目标" : "全部队列" }
-    }
-
     @State private var mode: Mode = .elite
     @State private var hapticTrigger = false
 
@@ -62,10 +55,8 @@ struct TrainingView: View {
     @State private var eliteNeedsElite2 = false
     @State private var eliteVisibleCount = 18
     @State private var pendingEliteIDs: Set<String> = []
-    @State private var planMode: PlanModeOption = .current
     @State private var currentPlan: TrainingPlanResponse?
     @State private var isGeneratingPlan = false
-    @State private var isApplyingPlan = false
     @State private var planRequestToken = 0
     @State private var showPlanDetailSheet = false
     @State private var showEliteCatalogSheet = false
@@ -175,9 +166,6 @@ struct TrainingView: View {
             masteryVisibleCount = 18
             Task { await loadMasteryCatalog() }
         }
-        .onChange(of: planMode) { _, _ in
-            Task { await refreshPlanSilently() }
-        }
         .sheet(isPresented: $showEliteCatalogSheet) {
             eliteCatalogSheet
                 .presentationDetents([.large])
@@ -192,10 +180,8 @@ struct TrainingView: View {
         }
         .sheet(isPresented: $showPlanDetailSheet) {
             if let plan = currentPlan {
-                TrainingPlanDetailSheet(plan: plan) {
-                    Task { await applyCurrentPlan() }
-                }
-                .scrollIndicators(.hidden)
+                TrainingPlanDetailSheet(plan: plan)
+                    .scrollIndicators(.hidden)
             }
         }
         .alert(
@@ -472,7 +458,7 @@ struct TrainingView: View {
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                Text(planMode == .all ? "今日推荐 · 全部队列" : "今日推荐")
+                                Text("今日自动刷取 · 按队列优先")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 if let plan = currentPlan {
@@ -533,49 +519,33 @@ struct TrainingView: View {
                 // iOS 27 Liquid Glass Action Bar
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
-                        Menu {
-                            ForEach(PlanModeOption.allCases) { opt in
-                                Button {
-                                    planMode = opt
-                                } label: {
-                                    if planMode == opt {
-                                        Label(opt.label, systemImage: "checkmark")
-                                    } else {
-                                        Text(opt.label)
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(planMode.label)
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Color.green)
+                            Text(openStages.isEmpty ? "今日无开放关卡 · 自动等待" : "已自动同步 \(openStages.count) 关 · 未开放顺延")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: 40)
+                        .glassEffect(.regular, in: Capsule())
+
+                        if currentPlan != nil {
+                            Button {
+                                showPlanDetailSheet = true
+                            } label: {
+                                Text("材料详情")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.primary)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 13)
+                                    .frame(height: 40)
+                                    .glassEffect(.regular.interactive(), in: Capsule())
                             }
-                            .padding(.horizontal, 13)
-                            .frame(height: 40)
-                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            hapticTrigger.toggle()
-                            Task { await applyCurrentPlan() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isApplyingPlan { ProgressView().tint(.white).scaleEffect(0.75) }
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 12.5, weight: .bold))
-                                Text(isApplyingPlan ? "应用中…" : "加入今日流程")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 30)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .disabled(isApplyingPlan || isGeneratingPlan || openStages.isEmpty)
 
                         Menu {
                             if currentPlan != nil {
@@ -830,7 +800,7 @@ struct TrainingView: View {
                     hapticTrigger.toggle()
                     Task { await moveTrainingItem(from: index, to: 0) }
                 } label: {
-                    Label("设为当前目标", systemImage: "arrow.up.to.line")
+                    Label("置顶优先", systemImage: "pin")
                 }
                 if index > 1 {
                     Button {
@@ -2066,30 +2036,9 @@ struct TrainingView: View {
                 isGeneratingPlan = false
             }
         }
-        if let plan = try? await appState.client.generateTrainingPlan(mode: planMode.rawValue),
+        if let plan = try? await appState.client.generateTrainingPlan(mode: "all"),
            token == planRequestToken {
             currentPlan = plan
-        }
-    }
-
-    private func applyCurrentPlan() async {
-        guard !trainingQueue.isEmpty, !isApplyingPlan else { return }
-        isApplyingPlan = true
-        defer { isApplyingPlan = false }
-        do {
-            let plan: TrainingPlanResponse
-            if let existing = currentPlan {
-                plan = existing
-            } else {
-                let fetched = try await appState.client.generateTrainingPlan(mode: planMode.rawValue)
-                currentPlan = fetched
-                plan = fetched
-            }
-            let res = try await appState.client.applyTrainingPlan(plan, settings: trainingSettings)
-            let count = res.stageCount ?? res.totalStages ?? 0
-            appState.showToast(count > 0 ? "已将 \(count) 个推荐关卡加入今日流程" : "已将推荐关卡加入今日流程")
-        } catch {
-            appState.showToast("应用失败：\(error.localizedDescription)", isError: true)
         }
     }
 
@@ -2903,7 +2852,6 @@ private struct TrainingPlanDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let plan: TrainingPlanResponse
-    let onApply: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -2959,17 +2907,6 @@ private struct TrainingPlanDetailSheet: View {
                             }
                         }
                     }
-
-                    Button {
-                        onApply()
-                        dismiss()
-                    } label: {
-                        Label("应用推荐关卡到今日流程", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.glassProminent)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)

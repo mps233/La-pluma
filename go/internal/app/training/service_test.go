@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -1017,5 +1018,159 @@ func TestRecordSmartStageProgressDecrementsAndRespectsDepotFreshness(t *testing.
 	// elite1 needs 30012 x2 (4 of 30011) + elite2 needs 30013 x3 (18 of 30011) = 22 total - 15 in depot = 7 -> ceil(7 / 0.5) = 14 runs
 	if got, ok := getTimes("1-7"); !ok || got != "14" {
 		t.Fatalf("fresh depot should recalculate 1-7 to 14, got %q (found=%v)", got, ok)
+	}
+}
+
+func TestUpdateSmartTrainingStagesPreservesConfigWhenMaaResourceMissing(t *testing.T) {
+	service := newTestService(t)
+	writeTrainingFixtures(t, service)
+	plan, err := service.GenerateTrainingPlan("current", "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ApplyPlanToTasks(plan, map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate startup before MaaResource finishes downloading into DataDir/maa/resource.
+	if err := os.Remove(filepath.Join(fixtureResourceDir(t, service), "item_index.json")); err != nil {
+		t.Fatal(err)
+	}
+	// Update depot timestamp so UpdateSmartTrainingStages does not hit the stale-depot short-circuit.
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{
+		"items":     []any{map[string]any{"id": "30011", "count": 5}},
+		"timestamp": "2026-12-29T18:33:40.000Z",
+	})
+
+	if err := service.UpdateSmartTrainingStages(); err != nil {
+		t.Fatalf("UpdateSmartTrainingStages() error = %v", err)
+	}
+
+	cfg := decodeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"))
+	fight := cfg["taskFlow"].([]any)[1].(map[string]any)
+	params := fight["params"].(map[string]any)
+	if params["smartPlanMode"] != "current" {
+		t.Fatalf("smartPlanMode was wiped when MaaResource missing: %#v", params["smartPlanMode"])
+	}
+	stages, _ := params["stages"].([]any)
+	foundSmart := false
+	for _, raw := range stages {
+		if st, _ := raw.(map[string]any); st["smart"] == true && st["stage"] == "1-7" {
+			foundSmart = true
+		}
+	}
+	if !foundSmart {
+		t.Fatalf("smart stage 1-7 was wiped when MaaResource missing: %#v", stages)
+	}
+}
+
+func TestQueueMutationsAutoSyncPriorityOrderAndOpenFallback(t *testing.T) {
+	// Monday (fixedNow): PR-A-2 (days 0,1,4,5) is OPEN; PR-B-2 (days 1,2,5,6) is OPEN; PR-D-2 (days 0,2,3,6) is CLOSED!
+	service := newTestService(t)
+	writeJSON(t, filepath.Join(fixtureResourceDir(t, service), "item_index.json"), map[string]any{
+		"3222": map[string]any{"name": "近卫芯片组"},
+		"3232": map[string]any{"name": "医疗芯片组"},
+		"3242": map[string]any{"name": "狙击芯片组"},
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "operator-materials.json"), map[string]any{
+		"operators": map[string]any{
+			"char_guard":  map[string]any{"id": "char_guard", "name": "近卫甲", "rarity": 6, "profession": "近卫", "elite2": map[string]any{"chips": []any{map[string]any{"id": "3222", "name": "近卫芯片组", "count": 4}}}},
+			"char_medic":  map[string]any{"id": "char_medic", "name": "医疗乙", "rarity": 6, "profession": "医疗", "elite2": map[string]any{"chips": []any{map[string]any{"id": "3232", "name": "医疗芯片组", "count": 4}}}},
+			"char_sniper": map[string]any{"id": "char_sniper", "name": "狙击丙", "rarity": 6, "profession": "狙击", "elite2": map[string]any{"chips": []any{map[string]any{"id": "3242", "name": "狙击芯片组", "count": 4}}}},
+		},
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{"items": []any{}, "timestamp": "2026-11-09T12:00:00Z"})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"), map[string]any{
+		"taskFlow": []any{map[string]any{"id": "fight-1", "commandId": "fight", "enabled": true, "params": map[string]any{"stages": []any{}}}},
+	})
+
+	getSmartStages := func() ([]string, string) {
+		cfg := decodeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "automation-tasks.json"))
+		params := cfg["taskFlow"].([]any)[0].(map[string]any)["params"].(map[string]any)
+		var out []string
+		for _, raw := range params["stages"].([]any) {
+			st := raw.(map[string]any)
+			if st["smart"] == true {
+				out = append(out, jsval.Text(st["stage"]))
+			}
+		}
+		return out, jsval.Text(params["smartPlanMode"])
+	}
+
+	// 1. Add guard (PR-D-2 closed on Monday) + medic (PR-A-2 open) + sniper (PR-B-2 open).
+	// Even though guard is #1 and its stage is closed today, today's open stages from medic & sniper auto-sync!
+	if _, err := service.AddToQueue("char_guard", AddToQueueOptions{CurrentElite: 1, TargetElite: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AddToQueue("char_medic", AddToQueueOptions{CurrentElite: 1, TargetElite: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AddToQueue("char_sniper", AddToQueueOptions{CurrentElite: 1, TargetElite: 2}); err != nil {
+		t.Fatal(err)
+	}
+	stages, mode := getSmartStages()
+	if mode != "all" || len(stages) != 2 || stages[0] != "PR-A-2" || stages[1] != "PR-B-2" {
+		t.Fatalf("after AddToQueue: stages=%v mode=%q, want [PR-A-2 PR-B-2] mode=all", stages, mode)
+	}
+
+	// 2. Pin sniper to top -> PR-B-2 immediately moves ahead of PR-A-2!
+	if err := service.UpdateQueueOrder([]string{"char_sniper", "char_guard", "char_medic"}); err != nil {
+		t.Fatal(err)
+	}
+	stages, mode = getSmartStages()
+	if mode != "all" || len(stages) != 2 || stages[0] != "PR-B-2" || stages[1] != "PR-A-2" {
+		t.Fatalf("after pin sniper: stages=%v mode=%q, want [PR-B-2 PR-A-2] mode=all", stages, mode)
+	}
+}
+
+func TestGetTrainingQueueDeductsSharedDepotSequentially(t *testing.T) {
+	service := newTestService(t)
+	writeJSON(t, filepath.Join(fixtureResourceDir(t, service), "item_index.json"), map[string]any{
+		"30014": map[string]any{"name": "提纯源岩", "formula": map[string]any{"30013": 4}},
+		"30013": map[string]any{"name": "固源岩组"},
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "operator-materials.json"), map[string]any{
+		"operators": map[string]any{
+			"char_a": map[string]any{"id": "char_a", "name": "甲", "rarity": 6, "profession": "近卫", "elite2": map[string]any{"lmd": 180000, "materials": []any{map[string]any{"id": "30014", "name": "提纯源岩", "count": 4}}}},
+			"char_b": map[string]any{"id": "char_b", "name": "乙", "rarity": 6, "profession": "近卫", "elite2": map[string]any{"lmd": 180000, "materials": []any{map[string]any{"id": "30014", "name": "提纯源岩", "count": 4}}}},
+			"char_c": map[string]any{"id": "char_c", "name": "丙", "rarity": 6, "profession": "近卫", "elite2": map[string]any{"lmd": 180000, "materials": []any{map[string]any{"id": "30014", "name": "提纯源岩", "count": 4}}}},
+		},
+	})
+	// Depot has enough for 2 operators (4 direct + 16 sub-materials = 8 total 30014; 400k LMD = enough for 2x 180k, NOT 3x 180k).
+	writeJSON(t, filepath.Join(service.paths.DataDir, "depot.json"), map[string]any{
+		"items": []any{
+			map[string]any{"id": "30014", "count": 4},
+			map[string]any{"id": "30013", "count": 16},
+			map[string]any{"id": "4001", "count": 400000},
+		},
+		"timestamp": "2026-11-09T12:00:00Z",
+	})
+	writeJSON(t, filepath.Join(service.paths.DataDir, "user-configs", "training-queue.json"), map[string]any{
+		"queue": []any{
+			map[string]any{"operatorId": "char_a", "currentElite": 1, "targetElite": 2, "priority": 1},
+			map[string]any{"operatorId": "char_b", "currentElite": 1, "targetElite": 2, "priority": 2},
+			map[string]any{"operatorId": "char_c", "currentElite": 1, "targetElite": 2, "priority": 3},
+		},
+		"settings": map[string]any{"autoSwitch": true},
+	})
+
+	q, err := service.GetTrainingQueue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Queue) != 3 {
+		t.Fatalf("queue len = %d, want 3", len(q.Queue))
+	}
+	if !q.Queue[0].IsComplete || q.Queue[0].Progress != 100 {
+		t.Fatalf("operator #1 should be complete using direct stock: %+v", q.Queue[0])
+	}
+	if !q.Queue[1].IsComplete || q.Queue[1].Progress != 100 || !q.Queue[1].Materials[0].Craftable {
+		t.Fatalf("operator #2 should be complete via synthesis stock: %+v", q.Queue[1])
+	}
+	if q.Queue[2].IsComplete || q.Queue[2].Progress == 100 {
+		t.Fatalf("operator #3 must NOT double-count shared materials/LMD already allocated to #1 and #2: %+v", q.Queue[2])
+	}
+	if q.Queue[2].Materials[0].StillNeeded != 4 || q.Queue[2].Materials[0].Craftable {
+		t.Fatalf("operator #3 material shortage = %+v, want StillNeeded=4 Craftable=false", q.Queue[2].Materials[0])
 	}
 }

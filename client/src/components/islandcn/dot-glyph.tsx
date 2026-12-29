@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 import { DotMatrix } from "@/components/dot-matrix/dot-matrix";
+import type { DotMatrixDot } from "@/components/dot-matrix/dot-matrix-dots";
 import type { DotMatrixLatticeName, DotMatrixLatticeSpec } from "@/components/dot-matrix/dot-matrix-lattice";
 import type { DotMatrixPatternName } from "@/components/dot-matrix/dot-matrix-patterns";
 import { NumberText } from "./island-text";
@@ -26,6 +27,8 @@ export interface IslandDotGlyphProps {
   color: string;
   size?: number;
   lattice?: DotMatrixLatticeName;
+  dot?: DotMatrixDot;
+  grid?: number;
   speed?: number;
   value?: number;
 }
@@ -35,10 +38,12 @@ export function IslandDotGlyph({
   color,
   size = mediaCompact.bubbleThumb,
   lattice = "circle",
+  dot = "square",
+  grid: explicitGrid,
   speed = 1,
   value,
 }: IslandDotGlyphProps) {
-  const grid = size <= 24 ? 5 : size <= 36 ? 7 : 9;
+  const grid = explicitGrid ?? (size <= 24 ? 5 : size <= 36 ? 7 : 9);
   return (
     <span
       aria-hidden
@@ -56,7 +61,7 @@ export function IslandDotGlyph({
         size={size}
         color={color}
         value={value}
-        look={{ grid, floor: 1, glow: 0.24, dot: "square", speed, morph: "wave" }}
+        look={{ grid, floor: 1, glow: 0.24, dot, speed, morph: "wave" }}
         aria-hidden="true"
       />
     </span>
@@ -68,10 +73,12 @@ export function IslandDotLead({
   color,
   size = mediaCompact.bubbleThumb,
   lattice = "circle",
+  dot = "square",
+  grid,
   speed = 1,
 }: IslandDotGlyphProps) {
   if (size <= 30) {
-    return <IslandDotGlyph pattern={pattern} color={color} size={size} lattice={lattice} speed={speed} />;
+    return <IslandDotGlyph pattern={pattern} color={color} size={size} lattice={lattice} dot={dot} grid={grid} speed={speed} />;
   }
   const innerSize = Math.round(size * 0.72);
   return (
@@ -87,7 +94,7 @@ export function IslandDotLead({
         background: tint(color, 0.14),
       }}
     >
-      <IslandDotGlyph pattern={pattern} color={color} size={innerSize} lattice={lattice} speed={speed} />
+      <IslandDotGlyph pattern={pattern} color={color} size={innerSize} lattice={lattice} dot={dot} grid={grid} speed={speed} />
     </span>
   );
 }
@@ -97,15 +104,17 @@ export function IslandDotRing({
   color,
   size = mediaCompact.ring,
   mark = "none",
+  dot = "square",
 }: {
   value: number;
   color: string;
   size?: number;
   mark?: "count" | "none";
+  dot?: DotMatrixDot;
 }) {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
   if (clamped >= 1) {
-    return <IslandDotLead pattern="check" color={color} size={size} />;
+    return <IslandDotLead pattern="check" color={color} size={size} dot={dot} />;
   }
   const large = size > 30;
   const grid = large ? 9 : 5;
@@ -130,7 +139,7 @@ export function IslandDotRing({
         size={size}
         color={color}
         value={visualValue}
-        look={{ grid, floor: 1, glow: 0.22, dot: "square", speed: 0.9, morph: "wave" }}
+        look={{ grid, floor: 1, glow: 0.22, dot, speed: 0.9, morph: "wave" }}
         aria-hidden="true"
       />
       {large && mark === "count" && (

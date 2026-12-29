@@ -350,6 +350,7 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-bento-hero-tile { --flow-hero-tint: var(--app-accent); flex: 1.12 1 auto; min-height: 8.75rem; }
   .dashboard-bento-hero-tile > .app-card-smooth-surface { background-image: radial-gradient( ellipse 72% 115% at 8% 0%, color-mix(in srgb, var(--flow-hero-tint) 7%, transparent) 0%, transparent 66% ); }
   .dashboard-bento-hero-tile.is-running { --flow-hero-tint: var(--app-success); }
+  .dashboard-bento-hero-tile.is-mastery { --flow-hero-tint: var(--app-mastery); }
   .dashboard-bento-hero-tile.is-warning { --flow-hero-tint: var(--app-warning); }
   .dashboard-bento-hero-tile.is-danger { --flow-hero-tint: var(--app-danger); }
   .dashboard-sanity-liquid { --liquid-tone: var(--app-accent); --liquid-top: color-mix(in srgb, var(--liquid-tone) 18%, transparent); --liquid-bottom: color-mix(in srgb, var(--liquid-tone) 6%, transparent); --liquid-back: color-mix(in srgb, var(--liquid-tone) 11%, transparent); position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
@@ -382,9 +383,11 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-flow-status { display: inline-flex; flex: none; white-space: nowrap; min-height: 1.5rem; align-items: center; gap: 0.375rem; border-radius: var(--app-radius-pill); padding: 0 0.6rem; background: color-mix(in srgb, var(--app-surface-solid) 68%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--app-text-muted); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--la-white) 28%, transparent), inset 0 0 0 1px var(--app-border); font-size: var(--app-font-meta); font-weight: 600; line-height: 1rem; }
   .dark .dashboard-flow-status { background: color-mix(in srgb, var(--app-surface-muted) 72%, transparent); }
   .dashboard-flow-status.is-running { background: color-mix(in srgb, var(--app-success) 13%, transparent); color: var(--app-success-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-success) 26%, transparent); }
+  .dashboard-flow-status.is-mastery { background: color-mix(in srgb, var(--app-mastery) 13%, transparent); color: var(--app-mastery-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-mastery) 26%, transparent); }
   .dashboard-flow-status.is-checking { background: color-mix(in srgb, var(--app-info) 13%, transparent); color: var(--app-info-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-info) 24%, transparent); }
   .dashboard-flow-status-dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--app-text-soft); }
   .dashboard-flow-status.is-running .dashboard-flow-status-dot { background: var(--app-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 14%, transparent); }
+  .dashboard-flow-status.is-mastery .dashboard-flow-status-dot { background: var(--app-mastery); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-mastery) 16%, transparent); }
   .dashboard-flow-status.is-checking .dashboard-flow-status-dot { background: var(--app-info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-info) 13%, transparent); }
   .dashboard-flow-doctor-trigger { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 0.6875rem; border: 0; padding: 0; border-radius: var(--app-radius-md); background: transparent; cursor: pointer; text-align: left; }
   .dashboard-flow-doctor-trigger:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 3px; }
@@ -496,10 +499,12 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   }
   .dashboard-flow-command { --command-tint: var(--app-accent); }
   .dashboard-flow-command.is-running { --command-tint: var(--app-success); }
+  .dashboard-flow-command.is-mastery { --command-tint: var(--app-mastery); }
   .dashboard-flow-command.is-warning { --command-tint: var(--app-warning); }
   .dashboard-flow-command.is-danger { --command-tint: var(--app-danger); }
   .dashboard-flow-command-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--app-accent-strong); opacity: 0.85; transition: color var(--app-duration-base) var(--app-ease-standard); }
   .dashboard-flow-command-icon.is-running { color: var(--app-success-text); }
+  .dashboard-flow-command-icon.is-mastery { color: var(--app-mastery-text); }
   .dashboard-flow-command-icon.is-warning { color: var(--app-warning-text); }
   .dashboard-flow-command-icon.is-danger { color: var(--app-danger-text); }
   .dashboard-flow-context-slot { display: flex; min-height: 1.25rem; margin-bottom: 0.25rem; align-items: center; }
@@ -1444,6 +1449,9 @@ html.is-standalone-pwa, html.is-standalone-pwa body { touch-action: pan-x pan-y;
   --la-cyan-450: #0ea5e9;
   --la-cyan-600: #0284c7;
   --la-emerald-400: #34d399;
+  --la-lagoon-400: #46f0c6;
+  --la-lagoon-550: #10b998;
+  --la-lagoon-700: #0b8a72;
   --la-green-500: #34c759;
   --la-green-550: #30d158;
   --la-green-650: #1f7a36;
@@ -1645,6 +1653,8 @@ html.is-standalone-pwa, html.is-standalone-pwa body { touch-action: pan-x pan-y;
   --app-success-text: var(--la-green-700);
   --app-success-action: var(--la-green-650);
   --app-success-rgb: 52, 199, 89;
+  --app-mastery: var(--la-lagoon-550);
+  --app-mastery-text: var(--la-lagoon-700);
   --app-warning: var(--la-orange-500);
   --app-warning-text: var(--la-amber-800);
   --app-warning-rgb: 255, 149, 0;
@@ -1853,6 +1863,8 @@ html.dark, #app-root.dark {
   --app-success-text: var(--la-green-550);
   --app-success-action: var(--la-green-650);
   --app-success-rgb: 48, 209, 88;
+  --app-mastery: var(--la-lagoon-400);
+  --app-mastery-text: var(--la-lagoon-400);
   --app-warning: var(--la-orange-400);
   --app-warning-text: var(--la-orange-400);
   --app-warning-rgb: 245, 161, 35;

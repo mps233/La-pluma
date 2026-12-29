@@ -25,7 +25,8 @@ import {
 import { createConfigSyncGate } from '../utils/configSync'
 import { formatClockDuration } from '../utils/format'
 import { keepNumberWithUnit } from '../utils/typography'
-import { useDashboardStore, useStatusStore, useRunStore } from '@/state'
+import { TRAINING_PLAN_APPLIED_EVENT, getTrainingPlanAppliedRevision } from '../utils/trainingPlanSync'
+import { useDashboardStore, useSklandStore, useStatusStore, useRunStore } from '@/state'
 import type { AgentRunState, RunTaskResult } from '../types/run'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import type { AutomationAvailableTask, TaskFlowItem, TaskParamValue, ConnectionTestStatus, StageConfig } from '@/types/components'
@@ -489,11 +490,12 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
       }
       const qRes = await maaApi.loadUserConfig<{ queue?: unknown[] }>('training-queue')
       if (!qRes.success || !qRes.data?.queue?.length) { onError('智能养成队列为空，请先添加干员'); return }
-      const pRes = await generateTrainingPlan({ mode: 'current' })
+      const pRes = await generateTrainingPlan({ mode: 'all' })
       if (!pRes.success || !pRes.data) { onError('生成刷取计划失败'); return }
-      if (!pRes.data.stages?.length) { onSuccess('当前干员材料已集齐！'); return }
+      const openStages = pRes.data.openStages ?? pRes.data.stages ?? []
+      if (!openStages.length) { onSuccess(pRes.data.stages?.length ? '队列所需关卡今日均未开放' : '队列干员材料已集齐！'); return }
       const opNames = pRes.data.operators?.map((o: { name: string }) => o.name) || []
-      const generated: StageConfig[] = pRes.data.stages.map(s => ({ stage: s.stage, times: String(s.totalTimes ?? ''), smart: true, trainingOperators: opNames }))
+      const generated: StageConfig[] = openStages.map(s => ({ stage: s.stage, times: String(s.totalTimes ?? ''), smart: true, trainingOperators: opNames }))
       updateStages([...pinned, ...generated, ...normal])
       onSuccess(`已添加智能养成计划：${generated.length} 个关卡`)
     } catch (e: unknown) {
@@ -643,6 +645,7 @@ export default function AutomationTasks() {
   const reflowTransition = useSpringTransition('reflow')
   const setStatusMessage = useStatusStore(s => s.setMessage)
   const setIsActiveStatus = useStatusStore(s => s.setActive)
+  const sklandSyncRev = useSklandStore(s => s.lastSyncedRevision)
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
   const showSuccess = (m: string) => setStatusMessage(m, 'success')
   const showError = (m: string) => setStatusMessage(m, 'error')
@@ -718,6 +721,8 @@ export default function AutomationTasks() {
   const connTestAbortRef = useRef<AbortController | null>(null)
   const connTestMountedRef = useRef(true)
   const lastExecFpRef = useRef('')
+  const lastSeenTrainingPlanRevRef = useRef(getTrainingPlanAppliedRevision())
+  const lastSeenSklandSyncRevRef = useRef(sklandSyncRev)
   const appliedExecKeyRef = useRef('')
   const fetchingExecKeyRef = useRef<string | null>(null)
   const pointerSortRef = useRef<PointerSortSession | null>(null)
@@ -1324,13 +1329,25 @@ export default function AutomationTasks() {
   }, [])
 
   useEffect(() => {
+    const latestRev = getTrainingPlanAppliedRevision()
+    if (lastSeenTrainingPlanRevRef.current !== latestRev) {
+      lastSeenTrainingPlanRevRef.current = latestRev
+      void loadTaskFlow(true)
+    }
     const onPlan = async (e: Event) => {
+      lastSeenTrainingPlanRevRef.current = getTrainingPlanAppliedRevision()
       await loadTaskFlow(true)
       setStatusMessage(keepNumberWithUnit(`智能养成计划已更新：${(e as CustomEvent<{ stageCount?: number }>).detail?.stageCount || 0} 个关卡`), 'success')
     }
-    window.addEventListener('training-plan-applied', onPlan)
-    return () => window.removeEventListener('training-plan-applied', onPlan)
+    window.addEventListener(TRAINING_PLAN_APPLIED_EVENT, onPlan)
+    return () => window.removeEventListener(TRAINING_PLAN_APPLIED_EVENT, onPlan)
   }, [setStatusMessage])
+
+  useEffect(() => {
+    if (lastSeenSklandSyncRevRef.current === sklandSyncRev) return
+    lastSeenSklandSyncRevRef.current = sklandSyncRev
+    void loadTaskFlow(true)
+  }, [sklandSyncRev])
 
   useEffect(() => {
     const onVis = () => { if (!document.hidden) void loadTaskFlow() }

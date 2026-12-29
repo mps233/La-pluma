@@ -256,10 +256,41 @@ func formatCallbackLine(ev maacore.Event) string {
 	return fmt.Sprintf("%s%s %s", results.CallbackMarker, ev.Type, raw)
 }
 
+func nativeEventStream(ev maacore.Event, line string) string {
+	switch ev.MessageID {
+	case maacore.MsgTaskChainError, maacore.MsgSubTaskError, maacore.MsgInternalError, maacore.MsgInitFailed:
+		return "error"
+	case maacore.MsgTaskChainStopped, maacore.MsgSubTaskStopped:
+		return "warn"
+	case maacore.MsgSubTaskStart:
+		if strings.Contains(line, "FightMissionFailed") {
+			return "error"
+		}
+		if strings.Contains(line, "StageDrops-Stars-3") || strings.Contains(line, "StageDrops-Adverse") || strings.Contains(line, "StageDrops-Stars-Adverse") {
+			return "stdout"
+		}
+		return "debug"
+	case maacore.MsgSubTaskCompleted, maacore.MsgAllTasksCompleted:
+		return "debug"
+	case maacore.MsgConnectionInfo:
+		if ev.What == "ScreencapCost" || ev.What == "EmulatorFPS" {
+			return "debug"
+		}
+		return "stdout"
+	case maacore.MsgSubTaskExtraInfo:
+		if ev.What == "RecruitSpecialTag" || ev.What == "RecruitNoPermit" {
+			return "warn"
+		}
+		return "stdout"
+	default:
+		return "stdout"
+	}
+}
+
 func (s *Service) recordNativeEvent(ev maacore.Event, scope *runapp.Scope, req RunRequest) {
 	line := formatCallbackLine(ev)
 	if onLine := s.lineHandler(); onLine != nil {
-		onLine("stdout", line)
+		onLine(nativeEventStream(ev, line), line)
 	}
 
 	s.eventMu.Lock()

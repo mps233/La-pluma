@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AutomationTasks from './AutomationTasks'
+import { notifyTrainingPlanApplied } from '../utils/trainingPlanSync'
 
 afterEach(cleanup)
 
@@ -350,6 +351,41 @@ describe('AutomationTasks layout surfaces', () => {
 
     expect(mocks.loadUserConfig).toHaveBeenCalledOnce()
     expect(container.textContent).toContain('理智作战')
+  })
+
+  it('reloads task flow after Activity restore when a training plan was applied while hidden', async () => {
+    const initialFlow = [{
+      id: 'fight-1',
+      name: '理智作战',
+      commandId: 'fight',
+      enabled: true,
+      params: { stages: [{ stage: 'Annihilation', times: '', pinned: true }] },
+    }]
+    const updatedFlow = [{
+      id: 'fight-1',
+      name: '理智作战',
+      commandId: 'fight',
+      enabled: true,
+      params: {
+        stages: [
+          { stage: 'Annihilation', times: '', pinned: true },
+          { stage: 'PR-B-2', times: '8', smart: true, trainingOperators: ['谬因'] },
+        ],
+      },
+    }]
+    mocks.loadUserConfig
+      .mockResolvedValueOnce({ success: true, data: { taskFlow: initialFlow } })
+      .mockResolvedValueOnce({ success: true, data: { taskFlow: updatedFlow } })
+
+    await renderMode('visible')
+    expect(mocks.loadUserConfig).toHaveBeenCalledTimes(1)
+
+    await renderMode('hidden')
+    notifyTrainingPlanApplied(1)
+    await renderMode('visible')
+
+    expect(mocks.loadUserConfig).toHaveBeenCalledTimes(2)
+    expect(container.innerHTML).toContain('PR-B-2')
   })
 
   it('prefers a pending local draft and never replaces it with a server copy', async () => {
@@ -719,7 +755,7 @@ describe('AutomationTasks layout surfaces', () => {
     expect(stageEditor.querySelectorAll('.automation-stage-item.is-smart')).toHaveLength(1)
     expect(stageEditor.textContent).toContain('正在养成：阿米娅')
     expect(stageEditor.querySelector<HTMLInputElement>('.automation-stage-item.is-smart .automation-stage-name-input input')?.value).toBe('AP-5')
-    expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'current' })
+    expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'all' })
 
     const removeSmartStages = stageEditor.querySelector<HTMLButtonElement>('[aria-label="移除智能养成关卡"]')!
     await user.click(removeSmartStages)

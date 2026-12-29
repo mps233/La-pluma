@@ -15,6 +15,7 @@ import {
 import { TRAINING_RARITY_OPTIONS, resolveProfessionKey } from './trainingUtils'
 import { formatDateTimeCompact } from '../../utils/format'
 import { getApiErrorMessage } from '../../utils/errorMessage'
+import { notifyTrainingPlanApplied } from '../../utils/trainingPlanSync'
 import { useMasteryStore, useSklandStore, useStatusStore } from '@/state'
 import { getOperatorAvatarUrl } from '../../services/operatorQuotes'
 import {
@@ -427,7 +428,7 @@ function MasteryTargetModal({
       })
       if (res?.success) {
         setFarmNotice(`已追加 ${activeFarmOpenStages.length} 个刷取关卡到每日作战流程`)
-        window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: res.data?.stageCount ?? activeFarmOpenStages.length } }))
+        notifyTrainingPlanApplied(res.data?.stageCount ?? activeFarmOpenStages.length)
       } else {
         setFarmNotice(res?.message || '加入每日作战失败')
       }
@@ -975,7 +976,7 @@ export default function MasteryTrainingWorkspace() {
     }
     const applyRes = await applyTrainingPlan({ plan: { ...planRes.data, stages: openStages }, merge: true })
     if (applyRes.success) {
-      window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: applyRes.data?.stageCount ?? openStages.length } }))
+      notifyTrainingPlanApplied(applyRes.data?.stageCount ?? openStages.length)
       setStatusMessage(`已为 ${item.operatorName} 追加 ${openStages.length} 个刷取关卡到每日作战`, 'success')
     }
     return applyRes

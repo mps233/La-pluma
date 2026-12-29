@@ -281,14 +281,12 @@ describe('OperatorTraining async interactions', () => {
     const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索干员名称"]')
     const rarity = container.querySelector<HTMLSelectElement>('select[aria-label="稀有度"]')
     const scope = container.querySelector<HTMLSelectElement>('select[aria-label="干员范围"]')
-    const planModeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="计划范围"]')
     expect(search?.closest('[data-glass-host]')?.className).toContain('app-glass-input')
     expect(rarity?.className).toContain('app-native-control')
     expect(rarity?.querySelectorAll('option')).toHaveLength(4)
     expect(scope?.className).toContain('app-native-control')
     expect(scope?.querySelectorAll('option')).toHaveLength(3)
-    expect(planModeSelect?.className).toContain('app-native-control')
-    expect(planModeSelect?.querySelectorAll('option')).toHaveLength(2)
+    expect(container.querySelector('select[aria-label="计划范围"]')).toBeNull()
     expect(switchByLabel('自动切换')).not.toBeNull()
     expect(switchByLabel('完成通知')).not.toBeNull()
     const settingsPanel = container.querySelector('.training-settings-panel')
@@ -339,6 +337,30 @@ describe('OperatorTraining async interactions', () => {
     await user.click(moveDownButton!)
 
     await waitFor(() => expect(mocks.updateTrainingQueueOrder).toHaveBeenCalledWith(['char_second', 'char_first']))
+  })
+
+  it('pins a queued operator to top priority with one click', async () => {
+    const user = userEvent.setup()
+    const first = queueItem('char_first', '阿米娅')
+    const second = queueItem('char_second', '能天使')
+    const third = queueItem('char_third', '银灰')
+    let currentQueue = [first, second, third]
+    mocks.getTrainingQueue.mockImplementation(async () => ({
+      success: true,
+      data: { queue: [...currentQueue], settings, smartStagesSynced: true, smartStageCount: 3 },
+    }))
+    mocks.updateTrainingQueueOrder.mockImplementation(async (ids: string[]) => {
+      currentQueue = ids.map(id => currentQueue.find(item => item.operatorId === id)!)
+      return { success: true }
+    })
+
+    await renderComponent()
+    expect(container.querySelector('button[aria-label="置顶阿米娅"]')).toBeNull()
+    const pinThirdButton = container.querySelector<HTMLButtonElement>('button[aria-label="置顶银灰"]')
+    expect(pinThirdButton).not.toBeNull()
+    await user.click(pinThirdButton!)
+
+    await waitFor(() => expect(mocks.updateTrainingQueueOrder).toHaveBeenCalledWith(['char_third', 'char_first', 'char_second']))
   })
 
   it('serializes settings writes so an older response cannot overwrite the latest value on disk', async () => {
@@ -555,11 +577,10 @@ describe('OperatorTraining async interactions', () => {
     )
   })
 
-  it('auto-computes today plan on load and scope switch without a manual generate button', async () => {
-    const user = userEvent.setup()
+  it('auto-computes all-queue today plan on load without manual apply button or mode selector', async () => {
     mocks.getTrainingQueue.mockResolvedValue({
       success: true,
-      data: { queue: [queueItem('char_current', '阿米娅')], settings },
+      data: { queue: [queueItem('char_current', '阿米娅')], settings, smartStagesSynced: true, smartStageCount: 1 },
     })
     mocks.generateTrainingPlan.mockResolvedValue({
       success: true,
@@ -569,23 +590,14 @@ describe('OperatorTraining async interactions', () => {
         openStages: [{ stage: '1-7', totalTimes: 10, isOpen: true, materials: [{ name: '固源岩', count: 10 }] }],
       },
     })
-    mocks.applyTrainingPlan.mockResolvedValue({ success: true, data: { stageCount: 1 } })
 
     await renderComponent()
 
-    await waitFor(() => expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'current' }))
+    await waitFor(() => expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'all' }))
     expect(document.body.textContent).toContain('1-7 ×10')
     expect(document.body.textContent).not.toContain('生成计划')
-
-    const planModeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="计划范围"]')
-    await user.selectOptions(planModeSelect!, 'all')
-    await waitFor(() => expect(mocks.generateTrainingPlan).toHaveBeenCalledWith({ mode: 'all' }))
-
-    const applyButton = Array.from(container.querySelectorAll('button'))
-      .find(btn => btn.textContent?.includes('加入今日流程')) as HTMLButtonElement | undefined
-    expect(applyButton).toBeDefined()
-    await user.click(applyButton!)
-    await waitFor(() => expect(mocks.applyTrainingPlan).toHaveBeenCalledOnce())
+    expect(document.body.textContent).not.toContain('加入今日流程')
+    expect(container.querySelector('select[aria-label="计划范围"]')).toBeNull()
   })
 
   it('shows craftable completion without red shortage contradiction and explains closed chip stages inline', async () => {

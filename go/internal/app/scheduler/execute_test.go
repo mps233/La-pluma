@@ -637,3 +637,37 @@ func TestExecuteFightSkipsUnaffordableStageAndRunsCheaperStage(t *testing.T) {
 		t.Fatalf("action statuses = %+v", res.Summary.Actions)
 	}
 }
+
+func TestExecuteFightSkipsUnresolvedHDStageAndRejectedFightStage(t *testing.T) {
+	executor := &fakeExecutor{}
+	service := newTestService(executor, Options{})
+	defer service.Close()
+
+	flow := []any{
+		map[string]any{
+			"id": "fight-1", "name": "理智作战", "enabled": true, "commandId": "fight",
+			"params": map[string]any{
+				"stages": []any{
+					map[string]any{"stage": "HD-7", "times": "5"},
+					map[string]any{"stage": "1-7", "times": "2"},
+				},
+			},
+		},
+	}
+	res := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "hd-skip", TaskFlow: flow})
+	if !res.Success || res.Summary == nil {
+		t.Fatalf("result = %+v", res)
+	}
+	calls := executor.callsSnapshot()
+	if len(calls) != 1 || calls[0].Args[0] != "1-7" {
+		t.Fatalf("expected unresolved HD-7 to be skipped before executor, got calls=%+v", calls)
+	}
+	if len(res.Summary.Actions) != 2 || res.Summary.Actions[0].Status != "skipped" || res.Summary.Actions[1].Status != "success" {
+		t.Fatalf("unexpected actions = %+v", res.Summary.Actions)
+	}
+
+	rejected := buildFightAction("理智作战 (UR-8)", "UR-8", nil, "", errors.New("maacore: AsstAppendTask(Fight) returned 0: maacore: native call rejected"), "")
+	if rejected.Status != "skipped" {
+		t.Fatalf("expected MaaCore rejected Fight stage to be skipped, got %+v", rejected)
+	}
+}

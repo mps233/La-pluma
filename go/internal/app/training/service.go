@@ -328,6 +328,10 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 		ownedMap[op.ID] = op
 	}
 	changed := false
+	remainingDepot := maps.Clone(depot.Items)
+	if remainingDepot == nil {
+		remainingDepot = map[string]float64{}
+	}
 	enriched := make([]EnrichedQueueItem, 0, len(queue.Queue))
 	for i := range queue.Queue {
 		item := &queue.Queue[i]
@@ -344,8 +348,8 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 		if v, num := jsval.Numeric(item.CurrentElite); !num || v != curElite {
 			item.CurrentElite, changed = curElite, true
 		}
-		calc := s.calculateOperatorMaterials(data, curElite, numberOr(item.TargetElite, 2), depot.Items)
-		s.annotateCraftableMaterials(&calc, depot.Items, database)
+		calc := s.calculateOperatorMaterials(data, curElite, numberOr(item.TargetElite, 2), remainingDepot)
+		remainingDepot = s.annotateCraftableMaterials(&calc, remainingDepot, database)
 		progress := calculateProgress(calc)
 		if calc.IsComplete {
 			progress = 100
@@ -374,13 +378,14 @@ func (s *Service) GetTrainingQueue() (TrainingQueueResult, error) {
 
 func (s *Service) AddToQueue(operatorID string, options AddToQueueOptions) (QueueItem, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	queue, err := s.loadTrainingQueue()
 	if err != nil {
+		s.mu.Unlock()
 		return QueueItem{}, err
 	}
 	data := s.loadOperatorMaterials()[operatorID]
 	if data == nil {
+		s.mu.Unlock()
 		return QueueItem{}, apperrors.WithStatus("AGENT_TRAINING_OPERATOR_MATERIALS_MISSING", "干员材料数据不存在，暂不支持该干员", http.StatusNotFound, false, map[string]any{"operatorId": operatorID})
 	}
 	operBox := s.loadOperBox()
@@ -397,6 +402,7 @@ func (s *Service) AddToQueue(operatorID string, options AddToQueueOptions) (Queu
 	}
 	for _, item := range queue.Queue {
 		if item.OperatorID == operatorID {
+			s.mu.Unlock()
 			return QueueItem{}, apperrors.WithStatus("AGENT_TRAINING_QUEUE_DUPLICATE", "干员 "+opName+" 已在养成队列中", http.StatusConflict, false, map[string]any{"operatorId": operatorID})
 		}
 	}
@@ -411,9 +417,14 @@ func (s *Service) AddToQueue(operatorID string, options AddToQueueOptions) (Queu
 	}
 	item := QueueItem{OperatorID: operatorID, CurrentElite: curElite, TargetElite: tgtElite, Priority: len(queue.Queue) + 1, Status: "pending", AddedAt: s.nowISO()}
 	queue.Queue = append(queue.Queue, item)
-	if err := s.saveTrainingQueue(queue); err != nil {
-		return QueueItem{}, err
+	settings := maps.Clone(queue.Settings)
+	remaining := len(queue.Queue)
+	saveErr := s.saveTrainingQueue(queue)
+	s.mu.Unlock()
+	if saveErr != nil {
+		return QueueItem{}, saveErr
 	}
+	s.syncQueueToSmartStages(remaining, settings)
 	return item, nil
 }
 
@@ -445,28 +456,15 @@ func (s *Service) RemoveFromQueue(operatorID string) error {
 		return saveErr
 	}
 	s.logger.Info("干员已从养成队列移除", "operatorName", opName, "remainingCount", remaining)
-	if remaining > 0 {
-		plan, err := s.GenerateTrainingPlan("current", "")
-		if err != nil {
-			s.logger.Error("更新刷取计划失败", "error", err)
-			return nil
-		}
-		if _, err := s.ApplyPlanToTasks(plan, settings); err != nil {
-			s.logger.Error("更新刷取计划失败", "error", err)
-		}
-		return nil
-	}
-	if err := s.clearSmartTrainingStages(); err != nil {
-		s.logger.Error("更新刷取计划失败", "error", err)
-	}
+	s.syncQueueToSmartStages(remaining, settings)
 	return nil
 }
 
 func (s *Service) UpdateQueueOrder(operatorIDs []string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	queue, err := s.loadTrainingQueue()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	next := make([]QueueItem, 0, len(operatorIDs))
@@ -480,7 +478,37 @@ func (s *Service) UpdateQueueOrder(operatorIDs []string) error {
 		}
 	}
 	queue.Queue = next
-	return s.saveTrainingQueue(queue)
+	settings := maps.Clone(queue.Settings)
+	remaining := len(queue.Queue)
+	saveErr := s.saveTrainingQueue(queue)
+	s.mu.Unlock()
+	if saveErr != nil {
+		return saveErr
+	}
+	s.syncQueueToSmartStages(remaining, settings)
+	return nil
+}
+
+func (s *Service) syncQueueToSmartStages(remaining int, settings TrainingSettings) {
+	if remaining <= 0 {
+		if err := s.clearSmartTrainingStages(); err != nil {
+			s.logger.Error("更新刷取计划失败", "error", err)
+		}
+		return
+	}
+	materialsData, database := s.loadOperatorMaterials(), s.loadMaterialsDatabase()
+	if len(materialsData) == 0 || database == nil || len(database.Materials) == 0 {
+		s.logger.Warn("养成数据或 MAA 资源尚未就绪，跳过自动同步智能养成关卡")
+		return
+	}
+	plan, err := s.GenerateTrainingPlan("all", "")
+	if err != nil {
+		s.logger.Error("更新刷取计划失败", "error", err)
+		return
+	}
+	if _, err := s.ApplyPlanToTasks(plan, settings); err != nil {
+		s.logger.Error("更新刷取计划失败", "error", err)
+	}
 }
 
 func (s *Service) UpdateSettings(overrides map[string]any) (TrainingSettings, error) {
@@ -1218,6 +1246,18 @@ func (s *Service) UpdateSmartTrainingStages() error {
 		s.mu.Unlock()
 		return s.clearSmartTrainingStages()
 	}
+	if len(materialsData) == 0 || database == nil || len(database.Materials) == 0 {
+		itemIndexCount := 0
+		if database != nil {
+			itemIndexCount = len(database.Materials)
+		}
+		s.mu.Unlock()
+		s.logger.Warn("养成数据或 MAA 资源尚未就绪，跳过智能养成关卡刷新以保留现有配置",
+			"materialsDataCount", len(materialsData),
+			"itemIndexCount", itemIndexCount,
+		)
+		return nil
+	}
 	autoSwitch, ok := queue.Settings["autoSwitch"].(bool)
 	if !ok {
 		autoSwitch = true
@@ -1546,20 +1586,27 @@ func calculateProgress(calc materialCalculation) int {
 	return int(math.Round(min(max((total-still)/total*100, 0), 100)))
 }
 
-func (s *Service) annotateCraftableMaterials(calc *materialCalculation, depot map[string]float64, database *materialDatabase) {
-	if calc == nil || database == nil || len(database.Materials) == 0 {
-		return
-	}
+func (s *Service) annotateCraftableMaterials(calc *materialCalculation, depot map[string]float64, database *materialDatabase) map[string]float64 {
 	simDepot := maps.Clone(depot)
 	if simDepot == nil {
 		simDepot = map[string]float64{}
+	}
+	if calc == nil {
+		return simDepot
+	}
+	if calc.LMD.Needed > 0 && simDepot["4001"] > 0 {
+		simDepot["4001"] = max(simDepot["4001"]-calc.LMD.Needed, 0)
 	}
 	for _, m := range calc.Materials {
 		if m.Needed > 0 && simDepot[m.ID] > 0 {
 			simDepot[m.ID] = max(simDepot[m.ID]-m.Needed, 0)
 		}
 	}
+	if database == nil || len(database.Materials) == 0 {
+		return simDepot
+	}
 	allSatisfied := true
+	var uncraftable []CalculatedMaterial
 	for i := range calc.Materials {
 		m := &calc.Materials[i]
 		if m.StillNeeded <= 0 {
@@ -1572,11 +1619,19 @@ func (s *Service) annotateCraftableMaterials(calc *materialCalculation, depot ma
 			simDepot = trial
 		} else {
 			allSatisfied = false
+			uncraftable = append(uncraftable, *m)
 		}
+	}
+	// Reserve partial lower-tier stock needed by uncraftable materials so later
+	// operators in the queue cannot falsely claim the same shared sub-materials.
+	for _, m := range uncraftable {
+		farmable, order := map[string]float64{}, []string{}
+		s.expandMaterialTreeVisited(m.ID, m.StillNeeded, simDepot, database, farmable, &order, map[string]bool{})
 	}
 	if allSatisfied && calc.LMD.StillNeeded == 0 {
 		calc.IsComplete = true
 	}
+	return simDepot
 }
 
 // checkOperatorMaterialsSatisfied reports whether an operator's elite materials

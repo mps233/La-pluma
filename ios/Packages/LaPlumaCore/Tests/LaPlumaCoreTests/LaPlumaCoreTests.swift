@@ -120,6 +120,28 @@ struct LaPlumaCoreTests {
         )
         #expect(errCallback.level == .error)
         #expect(errCallback.message == "任务失败：作业执行")
+
+        let stoppedCallback = LogLineParser.parseLine(
+            "[2026-12-29 20:04:56][INFO] Assistant::append_callback | TaskChainStopped {\"taskchain\":\"Reclamation\"}"
+        )
+        #expect(stoppedCallback.level == .warn)
+        #expect(stoppedCallback.message == "任务已停止：生息演算")
+
+        let infrastCallback = LogLineParser.parseLine(
+            "[2026-12-29 20:04:56][INFO] Assistant::append_callback | SubTaskExtraInfo {\"what\":\"ProductOfFacility\",\"details\":{\"facility\":\"Mfg\",\"index\":1,\"product\":\"PureGold\"}}"
+        )
+        #expect(infrastCallback.message == "基建产物：制造站 2 · 赤金")
+
+        let recruitCallback = LogLineParser.parseLine(
+            "[2026-12-29 20:05:00][INFO] Assistant::append_callback | SubTaskExtraInfo {\"what\":\"RecruitSpecialTag\",\"details\":{\"tag\":\"高级资深干员\"}}"
+        )
+        #expect(recruitCallback.level == .warn)
+        #expect(recruitCallback.message == "公招发现稀有标签：高级资深干员")
+
+        let sanityCallback = LogLineParser.parseLine(
+            "[2026-12-29 20:05:01][INFO] Assistant::append_callback | SubTaskExtraInfo {\"what\":\"SanityBeforeStage\",\"details\":{\"current_sanity\":69,\"max_sanity\":210}}"
+        )
+        #expect(sanityCallback.message == "战前理智：69/210")
     }
 
     @Test("AutomationConfigPayload decodes task flow and produces concise param summaries")

@@ -6,7 +6,6 @@ import { ExpandedBottom, SensorRow } from '@/components/islandcn/island-layout'
 import { Caption, CompactText, ContextLabel, ExpandedSubtitle, ExpandedTitle, MinimalPair, withBubble } from '@/components/islandcn/island-text'
 import { MediaLead, MediaText, MediaTrail, mediaRow } from '@/components/islandcn/media-row'
 import { islandAccent } from '@/components/islandcn/theme'
-import { useThemeAccent } from '@/hooks/useThemeAccent'
 import { useIslandActions } from '@/lib/island'
 import { useMasteryStore, type MasteryOutcome } from '@/state'
 import type { MasteryQueueStatus } from '@/types/components'
@@ -21,7 +20,7 @@ function finishOf(status: 'completed' | 'blocked' | 'interrupted'): { title: str
 
 function MasteryActivity({ status, outcome }: { status: MasteryQueueStatus | null; outcome: MasteryOutcome | null }) {
   const island = useIslandActions()
-  const color = useThemeAccent()
+  const color = islandAccent.lagoon
   const progress = masteryProgressOf(status)
   const item = masteryActiveItem(status)
   const skillLine = item ? `${item.operatorName} · ${item.skillName}` : '技能专精'
@@ -46,14 +45,15 @@ function MasteryActivity({ status, outcome }: { status: MasteryQueueStatus | nul
         },
       }
     }
+    const leading = <IslandDotLead pattern="breathe" lattice="circle" dot="square" color={color} size={24} />
     const compactRing = <IslandDotRing value={progress.value} color={color} size={24} />
     return {
       id: MASTERY_ACTIVITY_ID, priority: 1, onPress: () => island.expand(MASTERY_ACTIVITY_ID),
       label: `技能专精：${masteryTitle(status)}，${stateText}，已确认 ${progress.percent}%`,
-      compact: withBubble({ leading: <IslandDotLead pattern="orbit" color={color} size={24} />, trailing: compactRing }, compactRing),
-      minimal: compactRing,
+      compact: withBubble({ leading, trailing: compactRing }, leading),
+      minimal: leading,
       expanded: {
-        leading: <MediaLead><IslandDotLead pattern="orbit" color={color} size={mediaRow.lead} /></MediaLead>,
+        leading: <MediaLead><IslandDotLead pattern="breathe" lattice="circle" dot="square" color={color} size={mediaRow.lead} /></MediaLead>,
         center: <MediaText line={skillLine} title={`${stateText} · 已确认 ${progress.done}/${progress.total} 级`} />,
         trailing: <MediaTrail><IslandDotRing value={progress.value} color={color} size={mediaRow.ring} mark="count" /></MediaTrail>,
         bottom: <ExpandedBottom gap={4}><ExpandedSubtitle>{timing}</ExpandedSubtitle></ExpandedBottom>,

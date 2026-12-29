@@ -1,15 +1,15 @@
-import { getResponseErrorMessage } from '@/utils/errorMessage'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, LoaderCircle, LockKeyhole, Package, RefreshCw, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
-import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, applyTrainingPlan, getItemIconUrl } from '../services/api'
+import { AlertCircle, Check, ChevronDown, ChevronUp, ClipboardList, Filter, FolderOpen, GraduationCap, LoaderCircle, LockKeyhole, Package, Pin, RefreshCw, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
+import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan, getItemIconUrl } from '../services/api'
 import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
 import { Modal } from './common/Modal'
 import { SkeletonGate, TrainingCatalogSkeleton } from '@/components/skeleton'
 import { SPRING_SNAPPY, SpringItem, SpringPanelTransition, SpringPresence } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
+import { notifyTrainingPlanApplied } from '../utils/trainingPlanSync'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
 import MasteryTrainingWorkspace from './training/MasteryTrainingWorkspace'
 import {
@@ -22,14 +22,13 @@ import {
 import { TRAINING_RARITY_OPTIONS, formatProfessionName, resolveProfessionKey } from './training/trainingUtils'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
-import type { MaterialHierarchyNodeProps, TrainingOperator, TrainingQueueItem, TrainingSettings, TrainingPlan, MaterialNode, TrainingFilters, TrainingPlanMode } from '@/types/components'
+import type { MaterialHierarchyNodeProps, TrainingOperator, TrainingQueueItem, TrainingSettings, TrainingPlan, MaterialNode, TrainingFilters } from '@/types/components'
 
 const TRAINING_STATUS_OPTIONS: Array<{ value: TrainingFilters['status']; label: string }> = [
   { value: 'trainable', label: '可养成' },
   { value: 'owned', label: '已拥有' },
   { value: 'all', label: '全部' },
 ]
-const PLAN_MODE_OPTIONS = [{ value: 'current', label: '仅当前目标' }, { value: 'all', label: '全部队列' }]
 const OPERATOR_RENDER_BATCH_SIZE = 72
 
 type FallbackOperatorRow = Partial<TrainingOperator> & { elite?: number; level?: number; potential?: number; position?: string }
@@ -204,7 +203,6 @@ export default function OperatorTraining() {
   const [plan, setPlan] = useState<TrainingPlan | null>(null)
   const [planDetailsOpen, setPlanDetailsOpen] = useState(false)
   const [generatingPlan, setGeneratingPlan] = useState(false)
-  const [applyingPlan, setApplyingPlan] = useState(false)
   const [operatorsLoading, setOperatorsLoading] = useState(true)
   const [operatorsError, setOperatorsError] = useState<string | null>(null)
   const [queueLoading, setQueueLoading] = useState(true)
@@ -212,7 +210,6 @@ export default function OperatorTraining() {
   const [trainingStatusCounts, setTrainingStatusCounts] = useState<TrainingStatusCounts>({ trainable: 0, owned: 0, all: 0 })
   const [filters, setFilters] = useState<TrainingFilters>({ rarity: '', status: 'trainable', needsElite2: true })
   const [searchTerm, setSearchTerm] = useState('')
-  const [planMode, setPlanMode] = useState<TrainingPlanMode>('current')
   const [visibleOperatorLimit, setVisibleOperatorLimit] = useState(OPERATOR_RENDER_BATCH_SIZE)
   const [pendingOperatorIds, setPendingOperatorIds] = useState<Set<string>>(new Set())
   const [recentlyRemoved, setRecentlyRemoved] = useState<{ item: TrainingQueueItem; index: number } | null>(null)
@@ -272,9 +269,6 @@ export default function OperatorTraining() {
       setQueueError(null)
       setSmartStagesSynced(Boolean(res.data.smartStagesSynced))
       setSmartStageCount(res.data.smartStageCount ?? 0)
-      if (syncSettings && res.data.activePlanMode) {
-        setPlanMode(res.data.activePlanMode)
-      }
       if (syncSettings && settingsRev === settingsRequestRef.current && res.data.settings) {
         persistedSettingsRef.current = res.data.settings
         setSettings(res.data.settings)
@@ -363,13 +357,13 @@ export default function OperatorTraining() {
       setGeneratingPlan(false)
       return
     }
-    const planKey = `${queueSignature}|${planMode}|${sklandSyncRev}`
+    const planKey = `${queueSignature}|${sklandSyncRev}`
     if (lastComputedPlanKeyRef.current === planKey) return
     const reqId = ++planRequestRef.current
     setGeneratingPlan(true)
     void (async () => {
       try {
-        const res = await generateTrainingPlan({ mode: planMode })
+        const res = await generateTrainingPlan({ mode: 'all' })
         if (reqId !== planRequestRef.current) return
         if (res?.success && res.data) {
           lastComputedPlanKeyRef.current = planKey
@@ -381,7 +375,7 @@ export default function OperatorTraining() {
         if (reqId === planRequestRef.current) setGeneratingPlan(false)
       }
     })()
-  }, [queueSignature, planMode, sklandSyncRev])
+  }, [queueSignature, sklandSyncRev])
 
   const handleAddToQueue = (operator: TrainingOperator) => void withQueueMutation(operator.id, async () => {
     setRecentlyRemoved(null)
@@ -389,9 +383,9 @@ export default function OperatorTraining() {
       setStatusMessage('正在添加干员...')
       const res = await addToTrainingQueue({ operatorId: operator.id, currentElite: operator.currentElite ?? 0, targetElite: operator.targetElite ?? 2 })
       if (!res.success) { setStatusMessage('添加失败', 'error'); return }
+      lastComputedPlanKeyRef.current = null
       const qData = await loadQueue()
       if (!qData) {
-        lastComputedPlanKeyRef.current = null
         setPlan(null)
         setQueue(c => c.some(i => i.operatorId === operator.id) ? c : [...c, {
           operatorId: operator.id, operator: { name: operator.name, rarity: operator.rarity, profession: operator.profession },
@@ -400,31 +394,8 @@ export default function OperatorTraining() {
         setStatusMessage(`${operator.name} 已添加，但队列刷新失败，请稍后重试`, 'warning')
         return
       }
-      if (qData.queue?.[0]?.operatorId !== operator.id) {
-        lastComputedPlanKeyRef.current = null
-        setStatusMessage(`${operator.name} 已加入队列，将在当前目标完成后处理`, 'success')
-        return
-      }
-      setStatusMessage('正在计算刷取路线...')
-      try {
-        const reqId = ++planRequestRef.current
-        const pRes = await generateTrainingPlan({ mode: planMode })
-        if (reqId !== planRequestRef.current) return
-        if (!pRes?.success || !pRes.data) { setPlan(null); setStatusMessage('计算刷取路线失败', 'error'); return }
-        const nextSig = (qData.queue ?? []).map(i => i.operatorId).join(',')
-        lastComputedPlanKeyRef.current = `${nextSig}|${planMode}|${sklandSyncRev}`
-        setPlan(pRes.data)
-        const todayPlan = getOpenStagePlan(pRes.data)
-        if (!todayPlan.stages?.length) { setStatusMessage('今天没有可直接加入流程的开放关卡', 'warning'); return }
-        setStatusMessage('正在应用到作战任务...')
-        try {
-          const aRes = await applyTrainingPlan({ plan: todayPlan, settings })
-          if (aRes.success) {
-            window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: aRes.data?.stageCount ?? todayPlan.stages.length } }))
-            setStatusMessage('刷取计划已应用到作战任务！', 'success')
-          } else setStatusMessage('应用失败', 'error')
-        } catch { setStatusMessage('应用失败', 'error') }
-      } catch { setPlan(null); setStatusMessage('计算刷取路线失败', 'error') }
+      notifyTrainingPlanApplied(qData.smartStageCount ?? 0)
+      setStatusMessage(`${operator.name} 已加入队列并自动同步到今日流程`, 'success')
     } catch { setStatusMessage('添加失败', 'error') }
   })
 
@@ -440,8 +411,31 @@ export default function OperatorTraining() {
         const qData = await loadQueue()
         if (removed) setRecentlyRemoved({ item: removed, index: idx })
         if (!qData) { setQueue(c => c.filter(i => i.operatorId !== operatorId)); setStatusMessage('已移除，但队列刷新失败，请稍后重试', 'warning') }
-        else setStatusMessage('已从养成队列移除', 'success')
+        else {
+          notifyTrainingPlanApplied(qData.smartStageCount ?? 0)
+          setStatusMessage('已从养成队列移除并同步今日流程', 'success')
+        }
       } catch { setStatusMessage('删除失败', 'error') }
+    })
+  }
+
+  const handlePinQueueItem = (index: number) => {
+    if (index <= 0 || index >= queue.length) return
+    const item = queue[index]
+    if (!item) return
+    const next = [item, ...queue.filter((_, i) => i !== index)]
+    void withQueueMutation(item.operatorId, async () => {
+      try {
+        const res = await updateTrainingQueueOrder(next.map(i => i.operatorId))
+        if (!res.success) { setStatusMessage('置顶失败', 'error'); return }
+        lastComputedPlanKeyRef.current = null
+        const qData = await loadQueue()
+        if (!qData) { setQueue(next); setStatusMessage('已置顶，但队列刷新失败，请稍后重试', 'warning') }
+        else {
+          notifyTrainingPlanApplied(qData.smartStageCount ?? 0)
+          setStatusMessage(`${item.operator.name} 已置顶，将优先刷取其开放关卡`, 'success')
+        }
+      } catch { setStatusMessage('置顶失败', 'error') }
     })
   }
 
@@ -461,6 +455,7 @@ export default function OperatorTraining() {
         lastComputedPlanKeyRef.current = null
         const qData = await loadQueue()
         if (!qData) { setQueue(next); setStatusMessage('排序已更新，但队列刷新失败，请稍后重试', 'warning') }
+        else { notifyTrainingPlanApplied(qData.smartStageCount ?? 0) }
       } catch { setStatusMessage('排序更新失败', 'error') }
     })
   }
@@ -482,7 +477,10 @@ export default function OperatorTraining() {
         const qData = await loadQueue()
         setRecentlyRemoved(null)
         if (!qData) { setQueue(restored); setStatusMessage(`${snap.item.operator.name} 已恢复，但队列刷新失败`, 'warning') }
-        else setStatusMessage(`${snap.item.operator.name} 已恢复到养成队列`, 'success')
+        else {
+          notifyTrainingPlanApplied(qData.smartStageCount ?? 0)
+          setStatusMessage(`${snap.item.operator.name} 已恢复到养成队列`, 'success')
+        }
       } catch {
         if (added) {
           const qData = await loadQueue()
@@ -492,33 +490,6 @@ export default function OperatorTraining() {
         } else setStatusMessage('撤销失败，请重新添加干员', 'error')
       }
     }, true)
-  }
-
-  const handleApplyPlan = async () => {
-    if (!queue.length) return
-    try {
-      setApplyingPlan(true); setStatusMessage('应用中...')
-      let targetPlan = plan
-      if (!targetPlan) {
-        const pRes = await generateTrainingPlan({ mode: planMode })
-        if (!pRes?.success || !pRes.data) {
-          setStatusMessage('计算刷取路线失败', 'error')
-          return
-        }
-        targetPlan = pRes.data
-        setPlan(targetPlan)
-      }
-      const todayPlan = getOpenStagePlan(targetPlan)
-      if (!todayPlan.stages?.length) { setStatusMessage('今天没有可加入流程的开放关卡', 'error'); return }
-      const res = await applyTrainingPlan({ plan: todayPlan, settings })
-      if (res.success) {
-        setSmartStagesSynced(true)
-        setSmartStageCount(res.data?.stageCount ?? todayPlan.stages.length)
-        setStatusMessage('养成计划已应用到作战任务流程！', 'success')
-        window.dispatchEvent(new CustomEvent('training-plan-applied', { detail: { stageCount: res.data?.stageCount ?? todayPlan.stages.length } }))
-      }
-    } catch (e) { setStatusMessage(getResponseErrorMessage(e) || '应用失败', 'error') }
-    finally { setApplyingPlan(false) }
   }
 
   const handleUpdateSettings = (next: TrainingSettings) => {
@@ -573,8 +544,8 @@ export default function OperatorTraining() {
   const currentMissing = currentTarget?.materials?.filter(m => m.stillNeeded > 0) ?? []
   const currentTrueMissing = currentMissing.filter(m => !m.craftable)
   const currentCraftable = currentMissing.filter(m => m.craftable)
-  const planFocusName = plan?.focusOperator?.name || plan?.operators?.[0]?.name || currentTarget?.operator.name || '未设置'
-  const planMaterialsComplete = Boolean(plan && !plan.stages?.length && !(plan.materialHierarchy?.length)) || Boolean(currentTarget?.isComplete && planMode === 'current')
+  const planFocusName = currentTarget?.operator.name || plan?.focusOperator?.name || plan?.operators?.[0]?.name || '未设置'
+  const planMaterialsComplete = Boolean(plan && !plan.stages?.length && !(plan.materialHierarchy?.length))
   const previewStages = todayStages.slice(0, 4)
   const hiddenStageCount = Math.max(todayStages.length - previewStages.length, 0)
   const queueMutationPending = pendingOperatorIds.size > 0
@@ -766,7 +737,7 @@ export default function OperatorTraining() {
                             title={item.operator.name}
                             badges={(
                               <>
-                                {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">当前目标</span>}
+                                {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">优先刷取</span>}
                                 {itemReady && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold status-success">{itemCraftable.length > 0 ? '可合成集齐' : '已集齐'}</span>}
                                 <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums surface-soft text-secondary">{item.operator.rarity}★</span>
                               </>
@@ -809,18 +780,31 @@ export default function OperatorTraining() {
                               </>
                             )}
                             rightActions={(
-                              <IconButton
-                                onClick={() => handleRemoveFromQueue(item.operatorId)}
-                                disabled={queueMutationPending}
-                                variant="ghost"
-                                size="sm"
-                                title={isPending ? '正在移除' : '移除'}
-                                aria-label={isPending ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
-                                className="text-[var(--app-danger-text)]"
-                                icon={isPending
-                                  ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
-                                  : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
-                              />
+                              <div className="flex items-center gap-0.5">
+                                {!isCurrent && (
+                                  <IconButton
+                                    onClick={() => handlePinQueueItem(idx)}
+                                    disabled={queueMutationPending}
+                                    variant="ghost"
+                                    size="sm"
+                                    title="置顶优先刷取"
+                                    aria-label={`置顶${item.operator.name}`}
+                                    icon={<Pin size={14} strokeWidth={2} aria-hidden="true" />}
+                                  />
+                                )}
+                                <IconButton
+                                  onClick={() => handleRemoveFromQueue(item.operatorId)}
+                                  disabled={queueMutationPending}
+                                  variant="ghost"
+                                  size="sm"
+                                  title={isPending ? '正在移除' : '移除'}
+                                  aria-label={isPending ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
+                                  className="text-[var(--app-danger-text)]"
+                                  icon={isPending
+                                    ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+                                    : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
+                                />
+                              </div>
                             )}
                           />
                         </SpringItem>
@@ -833,7 +817,7 @@ export default function OperatorTraining() {
                   {plan ? (
                     <div className="px-4 py-2.5">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate font-semibold text-primary">今日推荐 · {planFocusName}</span>
+                        <span className="truncate font-semibold text-primary">今日自动刷取 · 优先 {planFocusName}</span>
                         <div className="flex shrink-0 items-center gap-2">
                           <span className="tabular-nums text-tertiary">
                             {generatingPlan ? '更新中…' : keepNumberWithUnit(`约 ${plan.totalSanity || 0} 理智`)}
@@ -894,7 +878,10 @@ export default function OperatorTraining() {
                 </SpringPresence>
 
                 <section className="training-settings-panel shrink-0 px-4 py-2.5" aria-labelledby="training-automation-settings-title">
-                  <h3 id="training-automation-settings-title" className="text-sm font-semibold text-primary"><CjkText>自动化设置</CjkText></h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 id="training-automation-settings-title" className="text-sm font-semibold text-primary"><CjkText>自动化设置</CjkText></h3>
+                    <span className="text-[11px] text-tertiary">勾选即同步今日开放关卡，未开放自动顺延</span>
+                  </div>
                   <div className="mt-2 grid grid-cols-2 gap-3">
                     <div className="flex min-h-9 items-center justify-between gap-2" title="当前目标完成后继续下一个">
                       <div className="text-xs font-medium text-primary">自动切换</div>
@@ -906,24 +893,6 @@ export default function OperatorTraining() {
                     </div>
                   </div>
                 </section>
-
-                <div className="shrink-0 px-4 py-2.5">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                    <Select aria-label="计划范围" value={planMode} onChange={m => setPlanMode(m as TrainingPlanMode)} options={PLAN_MODE_OPTIONS} className="min-w-0" />
-                    <Button
-                      onClick={handleApplyPlan}
-                      disabled={applyingPlan || generatingPlan || !queue.length || openStageCount === 0}
-                      loading={applyingPlan}
-                      loadingText="应用中"
-                      variant="primary"
-                      size="md"
-                      className="shrink-0 whitespace-nowrap"
-                      icon={<Check size={15} strokeWidth={2.2} aria-hidden="true" />}
-                    >
-                      加入今日流程
-                    </Button>
-                  </div>
-                </div>
               </div>
             )}
           />

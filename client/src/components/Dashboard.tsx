@@ -562,8 +562,10 @@ export default function Dashboard() {
   const flowContextLabel = automationAvailable && flowIsRunning ? '当前任务' : (activityPreflightLoading || quickStartLoading) ? '当前操作' : masteryRunning ? '技能专精' : ''
   const showSanityWave = sklandConfigured && liveSanity !== null
   const sanityTileTone = ''
+  const masteryActiveOnly = automationAvailable && !flowIsRunning && masteryRunning
   const statusTileTone = [
     automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : '',
+    masteryActiveOnly ? 'is-mastery' : '',
     serviceStatus === 'offline' ? 'is-warning' : serviceStatus === 'unavailable' ? 'is-danger' : '',
   ].filter(Boolean).join(' ')
 
@@ -757,7 +759,7 @@ export default function Dashboard() {
                                 <span className="dashboard-bento-status-label truncate text-xs font-medium text-secondary">今日流程</span>
                               )}
                             </div>
-                            <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
+                            <div className={`dashboard-flow-status ${automationAvailable && (flowIsRunning || masteryRunning) ? 'is-running' : ''} ${masteryActiveOnly ? 'is-mastery' : ''} ${automationAvailable && (activityPreflightLoading || quickStartLoading) ? 'is-checking' : ''} ${serviceStatus === 'offline' ? 'status-warning' : serviceStatus === 'unavailable' ? 'status-danger' : ''}`}>
                               <span className="dashboard-flow-status-dot" />{flowStatusLabel}
                             </div>
                           </div>

@@ -499,3 +499,48 @@ func TestRunLongTaskNotTruncatedByDefaultTaskTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeEventStreamStratification(t *testing.T) {
+	cases := []struct {
+		name string
+		ev   maacore.Event
+		line string
+		want string
+	}{
+		{
+			name: "screencap cost heartbeat is debug",
+			ev:   maacore.Event{MessageID: maacore.MsgConnectionInfo, What: "ScreencapCost"},
+			want: "debug",
+		},
+		{
+			name: "emulator fps heartbeat is debug",
+			ev:   maacore.Event{MessageID: maacore.MsgConnectionInfo, What: "EmulatorFPS"},
+			want: "debug",
+		},
+		{
+			name: "other connection info stays stdout",
+			ev:   maacore.Event{MessageID: maacore.MsgConnectionInfo, What: "Connected"},
+			want: "stdout",
+		},
+		{
+			name: "task chain stopped is warn",
+			ev:   maacore.Event{MessageID: maacore.MsgTaskChainStopped},
+			want: "warn",
+		},
+		{
+			name: "task chain error is error",
+			ev:   maacore.Event{MessageID: maacore.MsgTaskChainError},
+			want: "error",
+		},
+		{
+			name: "recruit special tag is warn",
+			ev:   maacore.Event{MessageID: maacore.MsgSubTaskExtraInfo, What: "RecruitSpecialTag"},
+			want: "warn",
+		},
+	}
+	for _, tc := range cases {
+		if got := nativeEventStream(tc.ev, tc.line); got != tc.want {
+			t.Errorf("%s: nativeEventStream() = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

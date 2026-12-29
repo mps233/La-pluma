@@ -235,4 +235,30 @@ describe('LogViewer recovery and controls', () => {
     await waitFor(() => expect(container.querySelector('.log-console-state.is-error')).toBeNull())
     expect(container.textContent).toContain('recovered')
   })
+
+  it('summarizes native MaaCore infrast, recruit, sanity, copilot, and stopped callbacks', async () => {
+    mocks.getRealtimeLogs.mockResolvedValue({
+      success: true,
+      data: [
+        { time: '2026-12-29T12:00:01.000Z', level: 'INFO', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"EnterFacility","details":{"facility":"Mfg","index":1}}' },
+        { time: '2026-12-29T12:00:02.000Z', level: 'INFO', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"ProductOfFacility","details":{"facility":"Mfg","index":1,"product":"PureGold"}}' },
+        { time: '2026-12-29T12:00:03.000Z', level: 'INFO', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"InfrastConfirmButton","details":{"facility":"Mfg","index":1}}' },
+        { time: '2026-12-29T12:00:04.000Z', level: 'INFO', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"RecruitTagsDetected","details":{"tags":["快速复活","近卫干员"]}}' },
+        { time: '2026-12-29T12:00:05.000Z', level: 'WARN', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"RecruitSpecialTag","details":{"tag":"高级资深干员"}}' },
+        { time: '2026-12-29T12:00:06.000Z', level: 'INFO', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"SanityBeforeStage","details":{"current_sanity":69,"max_sanity":210}}' },
+        { time: '2026-12-29T12:00:07.000Z', level: 'INFO', message: 'Assistant::append_callback | SubTaskExtraInfo {"what":"CopilotAction","details":{"action":"Deploy","target":"塔露拉","elapsed_time":-1}}' },
+        { time: '2026-12-29T12:00:08.000Z', level: 'WARN', message: 'Assistant::append_callback | TaskChainStopped {"taskchain":"Reclamation"}' },
+      ],
+    })
+
+    await renderComponent()
+    await waitFor(() => expect(container.textContent).toContain('基建换班：进入制造站 2'))
+    expect(container.textContent).toContain('基建产物：制造站 2 · 赤金')
+    expect(container.textContent).toContain('基建换班：已确认制造站 2排班')
+    expect(container.textContent).toContain('公招识别标签：快速复活、近卫干员')
+    expect(container.textContent).toContain('公招发现稀有标签：高级资深干员')
+    expect(container.textContent).toContain('战前理智：69/210')
+    expect(container.textContent).toContain('战斗进行中：部署 塔露拉')
+    expect(container.textContent).toContain('任务已停止：生息演算')
+  })
 })

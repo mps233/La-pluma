@@ -29,7 +29,19 @@ const CONTENT_MODES = [{ id: 'summary', label: '摘要' }, { id: 'raw', label: '
 const LEVEL_ALIASES: Record<string, LogEntry['level']> = { ERR: 'ERROR', ERROR: 'ERROR', WRN: 'WARN', WARN: 'WARN', WARNING: 'WARN', INF: 'INFO', INFO: 'INFO', DBG: 'DEBUG', DEBUG: 'DEBUG', TRC: 'DEBUG', TRACE: 'DEBUG' }
 const TASK_NAMES: Record<string, string> = {
   StartUp: '启动游戏', CloseDown: '关闭游戏', Fight: '作战', Award: '领取奖励', Mall: '信用商店', Recruit: '自动公招',
-  Infrast: '基建换班', Depot: '仓库识别', Roguelike: '集成战略', ReclamationAlgorithm: '生息演算', Copilot: '作业执行', SSSCopilot: '保全作业',
+  Infrast: '基建换班', Depot: '仓库识别', OperBox: '干员识别', Roguelike: '集成战略',
+  Reclamation: '生息演算', ReclamationAlgorithm: '生息演算',
+  Copilot: '作业执行', SSSCopilot: '保全作业', ParadoxCopilot: '悖论模拟', StrongholdProtocol: '卫戍协议', Custom: '自定义工具',
+}
+const FACILITY_NAMES: Record<string, string> = {
+  Mfg: '制造站', Trade: '贸易站', Power: '发电站', Control: '控制中枢', Reception: '会客室',
+  Office: '办公室', Dorm: '宿舍', Processing: '加工站', Training: '训练室', Recycle: '回收站', AssistantChange: '副手',
+}
+const PRODUCT_NAMES: Record<string, string> = {
+  PureGold: '赤金', BattleRecord: '作战记录', OriginiumShard: '源石碎片', Chip: '芯片组', LMD: '龙门币', Orundum: '合成玉',
+}
+const COPILOT_ACTION_NAMES: Record<string, string> = {
+  Deploy: '部署', Skill: '开技能', Retreat: '撤退', SpeedUp: '二倍速', BulletTime: '子弹时间', SkillDaemon: '技能托管', MoveCamera: '移动视角',
 }
 const NOISY_INFO = /^(Call `|record path |load |already loaded |load ret |set_instance_option |append_task \| task_id|Candidate templates count:|Item id:|command server start |touch_program |pipe str|minitouch key props|adb -s |Try to find |Raw\w+ is not supported|screencap_end_of_line|Encode cost |The fastest way is )/
 
@@ -69,6 +81,7 @@ function summarizeCallback(log: LogEntry): LogEntry | null {
   switch (m[1]) {
     case 'TaskChainStart': return { ...log, message: `任务开始：${taskName}` }
     case 'TaskChainCompleted': return { ...log, message: `任务完成：${taskName}` }
+    case 'TaskChainStopped': return { ...log, level: 'WARN', message: `任务已停止：${taskName}` }
     case 'TaskChainError': return { ...log, level: 'ERROR', message: `任务失败：${taskName}` }
     case 'SubTaskError': return { ...log, level: 'ERROR', message: `执行步骤失败：${taskName}` }
     case 'SubTaskStart': {
@@ -80,13 +93,53 @@ function summarizeCallback(log: LogEntry): LogEntry | null {
       const clear = clearText(payload.what)
       if (clear) return { ...log, message: clear }
       if (payload.what === 'DepotInfo') return { ...log, message: '仓库识别数据已生成' }
+      if (payload.what === 'OperBoxInfo') return { ...log, message: '干员识别数据已生成' }
+      if (payload.what === 'EnterFacility' || payload.what === 'InfrastConfirmButton' || payload.what === 'ProductOfFacility') {
+        const rawFac = textOf(details, 'facility')
+        const fac = (rawFac && FACILITY_NAMES[rawFac]) || rawFac || '基建设施'
+        const idx = numOf(details, 'index')
+        const facLabel = idx !== null ? `${fac} ${idx + 1}` : fac
+        if (payload.what === 'EnterFacility') return { ...log, message: `基建换班：进入${facLabel}` }
+        if (payload.what === 'InfrastConfirmButton') return { ...log, message: `基建换班：已确认${facLabel}排班` }
+        const rawProd = textOf(details, 'product')
+        const prod = (rawProd && PRODUCT_NAMES[rawProd]) || rawProd
+        return { ...log, message: prod ? `基建产物：${facLabel} · ${prod}` : `基建产物：${facLabel}` }
+      }
+      if (payload.what === 'RecruitTagsDetected') {
+        const tags = (Array.isArray(details.tags) ? details.tags : []).map(t => String(t).trim()).filter(Boolean)
+        return tags.length ? { ...log, message: `公招识别标签：${tags.join('、')}` } : null
+      }
+      if (payload.what === 'RecruitSpecialTag') {
+        const tag = textOf(details, 'tag') || (Array.isArray(details.tags) ? details.tags.map(t => String(t).trim()).filter(Boolean).join('、') : '')
+        return { ...log, level: 'WARN', message: tag ? `公招发现稀有标签：${tag}` : '公招发现稀有标签' }
+      }
+      if (payload.what === 'RecruitResult') {
+        const lvl = numOf(details, 'level')
+        const tags = (Array.isArray(details.tags) ? details.tags : []).map(t => String(t).trim()).filter(Boolean)
+        const parts = [lvl !== null ? `${lvl}★` : null, tags.length ? tags.join('、') : null].filter(Boolean)
+        return parts.length ? { ...log, message: `公招选择：${parts.join(' · ')}` } : { ...log, message: '公招已完成选择' }
+      }
+      if (payload.what === 'RecruitNoPermit') return { ...log, level: 'WARN', message: '公招：已无招聘许可' }
+      if (payload.what === 'RecruitRefresh') return { ...log, message: '公招：已刷新标签' }
+      if (payload.what === 'SanityBeforeStage' || payload.what === 'SanityAfterStage') {
+        const cur = numOf(details, 'current_sanity') ?? numOf(details, 'current')
+        const max = numOf(details, 'max_sanity') ?? numOf(details, 'max')
+        const prefix = payload.what === 'SanityBeforeStage' ? '战前理智' : '战后理智'
+        if (cur !== null && max !== null) return { ...log, message: `${prefix}：${cur}/${max}` }
+        if (cur !== null) return { ...log, message: `${prefix}：${cur}` }
+        return null
+      }
       if (payload.what === 'CopilotListLoadTaskFileSuccess') {
         const s = textOf(details, 'stage_name'), f = textOf(details, 'file_name')
         return { ...log, message: s && f ? `开始作业：${s}（${f}）` : s ? `开始作业：${s}` : f ? `开始作业：${f}` : '开始加载作业文件' }
       }
       if (payload.what === 'CopilotAction') {
+        const rawAct = textOf(details, 'action')
+        const act = (rawAct && COPILOT_ACTION_NAMES[rawAct]) || rawAct
         const t = textOf(details, 'target'), e = numOf(details, 'elapsed_time')
-        return { ...log, message: t && e !== null ? `战斗进行中：${t} · 已用 ${e}ms` : t ? `战斗进行中：${t}` : e !== null ? `战斗进行中 · 已用 ${e}ms` : '战斗进行中' }
+        const body = [act, t].filter(Boolean).join(' ')
+        const timeText = e !== null && e >= 0 ? ` · 已用 ${e}ms` : ''
+        return { ...log, message: body ? `战斗进行中：${body}${timeText}` : timeText ? `战斗进行中${timeText}` : '战斗进行中' }
       }
       if (payload.what === 'StageDrops') {
         const parts = (Array.isArray(details.drops) ? details.drops : []).flatMap(item => {

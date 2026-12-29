@@ -438,9 +438,48 @@ public enum LogLineParser {
         "Recruit": "自动公招",
         "Infrast": "基建换班",
         "Depot": "仓库识别",
+        "OperBox": "干员识别",
         "Roguelike": "集成战略",
+        "Reclamation": "生息演算",
+        "ReclamationAlgorithm": "生息演算",
         "Copilot": "作业执行",
         "SSSCopilot": "保全作业",
+        "ParadoxCopilot": "悖论模拟",
+        "StrongholdProtocol": "卫戍协议",
+        "Custom": "自定义工具",
+    ]
+
+    private static let facilityNameMap: [String: String] = [
+        "Mfg": "制造站",
+        "Trade": "贸易站",
+        "Power": "发电站",
+        "Control": "控制中枢",
+        "Reception": "会客室",
+        "Office": "办公室",
+        "Dorm": "宿舍",
+        "Processing": "加工站",
+        "Training": "训练室",
+        "Recycle": "回收站",
+        "AssistantChange": "副手",
+    ]
+
+    private static let productNameMap: [String: String] = [
+        "PureGold": "赤金",
+        "BattleRecord": "作战记录",
+        "OriginiumShard": "源石碎片",
+        "Chip": "芯片组",
+        "LMD": "龙门币",
+        "Orundum": "合成玉",
+    ]
+
+    private static let copilotActionNameMap: [String: String] = [
+        "Deploy": "部署",
+        "Skill": "开技能",
+        "Retreat": "撤退",
+        "SpeedUp": "二倍速",
+        "BulletTime": "子弹时间",
+        "SkillDaemon": "技能托管",
+        "MoveCamera": "移动视角",
     ]
 
     public static func parse(_ raw: RawRealtimeLogItem) -> RealtimeLogEntry {
@@ -494,10 +533,14 @@ public enum LogLineParser {
         let event = String(match.output.1)
         let rawTask = (json["taskchain"] as? String) ?? (json["subtask"] as? String) ?? (json["class"] as? String) ?? ""
         let taskName = taskNameMap[rawTask] ?? (rawTask.isEmpty ? "任务" : rawTask)
+        let details = (json["details"] as? [String: Any]) ?? [:]
 
         switch event {
         case "TaskChainStart": return "任务开始：\(taskName)"
         case "TaskChainCompleted": return "任务完成：\(taskName)"
+        case "TaskChainStopped":
+            level = .warn
+            return "任务已停止：\(taskName)"
         case "TaskChainError":
             level = .error
             return "任务失败：\(taskName)"
@@ -506,16 +549,67 @@ public enum LogLineParser {
             return "执行步骤失败：\(taskName)"
         case "SubTaskExtraInfo":
             let what = json["what"] as? String ?? ""
-            if what == "StageDrops", let details = json["details"] as? [String: Any],
-               let drops = details["drops"] as? [[String: Any]] {
-                let items = drops.compactMap { d -> String? in
-                    guard let name = (d["itemName"] as? String) ?? (d["item_name"] as? String) else { return nil }
-                    let qty = (d["quantity"] as? Int) ?? (d["count"] as? Int)
-                    return qty.map { "\(name) ×\($0)" } ?? name
+            switch what {
+            case "StageDrops":
+                if let drops = details["drops"] as? [[String: Any]] {
+                    let items = drops.compactMap { d -> String? in
+                        guard let name = (d["itemName"] as? String) ?? (d["item_name"] as? String) else { return nil }
+                        let qty = (d["quantity"] as? Int) ?? (d["count"] as? Int)
+                        return qty.map { "\(name) ×\($0)" } ?? name
+                    }
+                    if !items.isEmpty { return "掉落：\(items.joined(separator: "、"))" }
                 }
-                if !items.isEmpty { return "掉落：\(items.joined(separator: "、"))" }
+            case "DepotInfo":
+                return "仓库识别数据已生成"
+            case "OperBoxInfo":
+                return "干员识别数据已生成"
+            case "EnterFacility", "InfrastConfirmButton", "ProductOfFacility":
+                let rawFac = details["facility"] as? String ?? ""
+                let fac = facilityNameMap[rawFac] ?? (rawFac.isEmpty ? "基建设施" : rawFac)
+                let facLabel = (details["index"] as? Int).map { "\(fac) \($0 + 1)" } ?? fac
+                if what == "EnterFacility" { return "基建换班：进入\(facLabel)" }
+                if what == "InfrastConfirmButton" { return "基建换班：已确认\(facLabel)排班" }
+                let rawProd = details["product"] as? String ?? ""
+                let prod = productNameMap[rawProd] ?? rawProd
+                return prod.isEmpty ? "基建产物：\(facLabel)" : "基建产物：\(facLabel) · \(prod)"
+            case "RecruitTagsDetected":
+                if let tags = details["tags"] as? [String], !tags.isEmpty {
+                    return "公招识别标签：\(tags.joined(separator: "、"))"
+                }
+            case "RecruitSpecialTag":
+                level = .warn
+                if let tag = details["tag"] as? String, !tag.isEmpty {
+                    return "公招发现稀有标签：\(tag)"
+                }
+                if let tags = details["tags"] as? [String], !tags.isEmpty {
+                    return "公招发现稀有标签：\(tags.joined(separator: "、"))"
+                }
+                return "公招发现稀有标签"
+            case "RecruitResult":
+                let lvl = details["level"] as? Int
+                let tags = (details["tags"] as? [String]) ?? []
+                let parts = [lvl.map { "\($0)★" }, tags.isEmpty ? nil : tags.joined(separator: "、")].compactMap { $0 }
+                return parts.isEmpty ? "公招已完成选择" : "公招选择：\(parts.joined(separator: " · "))"
+            case "RecruitNoPermit":
+                level = .warn
+                return "公招：已无招聘许可"
+            case "RecruitRefresh":
+                return "公招：已刷新标签"
+            case "SanityBeforeStage", "SanityAfterStage":
+                let cur = (details["current_sanity"] as? Int) ?? (details["current"] as? Int)
+                let maxVal = (details["max_sanity"] as? Int) ?? (details["max"] as? Int)
+                let prefix = what == "SanityBeforeStage" ? "战前理智" : "战后理智"
+                if let cur, let maxVal { return "\(prefix)：\(cur)/\(maxVal)" }
+                if let cur { return "\(prefix)：\(cur)" }
+            case "CopilotAction":
+                let rawAct = details["action"] as? String ?? ""
+                let act = copilotActionNameMap[rawAct] ?? rawAct
+                let target = details["target"] as? String ?? ""
+                let parts = [act, target].filter { !$0.isEmpty }.joined(separator: " ")
+                return parts.isEmpty ? "战斗进行中" : "战斗进行中：\(parts)"
+            default:
+                break
             }
-            if what == "DepotInfo" { return "仓库识别数据已生成" }
             return nil
         default:
             return nil
