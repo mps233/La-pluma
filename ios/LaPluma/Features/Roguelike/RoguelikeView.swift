@@ -202,6 +202,8 @@ struct RoguelikeView: View {
             specific = ["集群分队", "矛头分队", "魂灵护送分队", "博闻广记分队", "蓝图测绘分队", "因地制宜分队", "异想天开分队", "点刺成锭分队", "拟态学者分队", "专业人士分队"]
         case "JieGarden":
             specific = ["特勤分队", "高台突破分队", "地面突破分队", "游客分队", "司岁台分队", "天师府分队", "花团锦簇分队", "棋行险着分队", "岁影回音分队", "知学分队", "商贾分队"]
+        case "BlackFlow":
+            specific = ["特勤分队"]
         default:
             specific = []
         }
@@ -741,7 +743,7 @@ struct RoguelikeView: View {
             if let invCnt = adv["investmentsCount"]?.stringValue { investmentsCount = invCnt }
             if let sFull = adv["stopWhenInvestmentFull"]?.boolValue { stopWhenInvestmentFull = sFull }
             if let ims = adv["investmentWithMoreScore"]?.boolValue { investmentWithMoreScore = ims }
-            if let col = adv["collectibleModeStartList"]?.stringArrayValue { collectibleModeStartList = Set(col) }
+            if let col = adv["collectibleModeStartList"]?.enabledFlagKeys { collectibleModeStartList = col }
             if let e2 = adv["startWithEliteTwo"]?.boolValue { startWithEliteTwo = e2 }
             if let oe2 = adv["onlyStartWithEliteTwo"]?.boolValue { onlyStartWithEliteTwo = oe2 }
             if let cs = adv["collectibleModeShopping"]?.boolValue { collectibleModeShopping = cs }
@@ -804,7 +806,7 @@ struct RoguelikeView: View {
                     "investmentsCount": .string(investmentsCount),
                     "stopWhenInvestmentFull": .bool(stopWhenInvestmentFull),
                     "investmentWithMoreScore": .bool(investmentWithMoreScore),
-                    "collectibleModeStartList": .array(collectibleModeStartList.sorted().map { .string($0) }),
+                    "collectibleModeStartList": .object(Dictionary(uniqueKeysWithValues: collectibleRewardOptions.map { ($0.key, .bool(collectibleModeStartList.contains($0.key))) })),
                     "startWithEliteTwo": .bool(startWithEliteTwo),
                     "onlyStartWithEliteTwo": .bool(onlyStartWithEliteTwo),
                     "collectibleModeShopping": .bool(collectibleModeShopping),

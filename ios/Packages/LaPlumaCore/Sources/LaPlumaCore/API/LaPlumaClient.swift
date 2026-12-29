@@ -1022,19 +1022,6 @@ public actor LaPlumaClient {
         return "MaaCore 更新已完成"
     }
 
-    public func updateMaaCLI() async throws -> String {
-        let raw: JSONValue = try await requestJSON(
-            method: "POST",
-            path: "/api/agent/actions/update-cli",
-            body: EmptyPayload(),
-            longRunning: true
-        )
-        if case .object(let dict) = raw, let msg = dict["message"]?.stringValue, !msg.isEmpty {
-            return msg
-        }
-        return "MAA CLI 更新已完成"
-    }
-
     public func hotUpdateMaaResources() async throws -> String {
         let raw: JSONValue = try await requestJSON(
             method: "POST",
@@ -1046,6 +1033,22 @@ public actor LaPlumaClient {
             return msg
         }
         return "MAA 资源同步已完成"
+    }
+
+    public func cancelMaaUpdate() async throws -> String {
+        let raw: JSONValue = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/cancel-update",
+            body: EmptyPayload()
+        )
+        if case .object(let dict) = raw, let msg = dict["message"]?.stringValue, !msg.isEmpty {
+            return msg
+        }
+        return "已请求取消更新"
+    }
+
+    public func fetchMaaUpdateProgress() async throws -> MaaUpdateProgress {
+        try await requestJSON(method: "GET", path: "/api/agent/updates/progress")
     }
 
     public func fetchScreenFrame() async throws -> Data {

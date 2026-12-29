@@ -46,25 +46,25 @@ struct ConfigView: View {
 
     // Component updates & auto-update
     private enum PendingComponentUpdate: Identifiable {
-        case resources, core, cli
+        case resources, core
         var id: Self { self }
         var title: String {
             switch self {
             case .resources: return "同步 MAA 资源"
             case .core: return "更新 MaaCore"
-            case .cli: return "更新 MAA CLI"
             }
         }
         var detail: String {
             switch self {
             case .resources: return "将从远程拉取最新 MAA 活动与干员识别资源包，可能需要数分钟。"
             case .core: return "将下载并更新服务端 MaaCore 核心与资源，耗时较长，请确认当前无任务运行。"
-            case .cli: return "将检查并更新服务端 MAA CLI 版本。"
             }
         }
     }
     @State private var pendingUpdateAction: PendingComponentUpdate?
     @State private var activeUpdateKind: PendingComponentUpdate?
+    @State private var maaUpdateProgress: MaaUpdateProgress?
+    @State private var isCancelingMaaUpdate = false
     @State private var autoUpdate = AutoUpdateConfig()
     @State private var isAutoUpdateDirty = false
     @State private var isSavingAutoUpdate = false
@@ -380,6 +380,22 @@ struct ConfigView: View {
                         }
                     }
 
+                    VStack(spacing: 8) {
+                        Toggle("部署干员时自动暂停", isOn: Binding(
+                            get: { maaConfig.deployment_with_pause == true },
+                            set: { maaConfig.deployment_with_pause = $0 }
+                        ))
+                        .font(.system(size: 13))
+                        .tint(Color.accentColor)
+
+                        Toggle("启用 AdbLite 控制器", isOn: Binding(
+                            get: { maaConfig.adb_lite_enabled == true },
+                            set: { maaConfig.adb_lite_enabled = $0 }
+                        ))
+                        .font(.system(size: 13))
+                        .tint(Color.accentColor)
+                    }
+
                     if !discoveredDevices.isEmpty || discoveryMessage != nil {
                         VStack(alignment: .leading, spacing: 8) {
                             if let msg = discoveryMessage {
@@ -603,10 +619,43 @@ struct ConfigView: View {
             } bodyContent: {
                 VStack(spacing: 12) {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        versionTile(label: "MAA CLI", value: versionInfo?.cli ?? "-")
-                        versionTile(label: "MAA Core", value: versionInfo?.core ?? "-")
+                        versionTile(label: "MaaCore", value: versionInfo?.core ?? "-")
+                        versionTile(
+                            label: "版本渠道",
+                            value: (versionInfo?.core?.contains("beta") == true || versionInfo?.core?.contains("alpha") == true)
+                                ? "测试版"
+                                : (versionInfo?.core != nil ? "正式版" : "-")
+                        )
                         versionTile(label: "资源状态", value: versionInfo?.resource?.status ?? "-")
                         versionTile(label: "资源更新日", value: versionInfo?.resource?.lastUpdated ?? "-")
+                    }
+
+                    if activeUpdateKind != nil, let prog = maaUpdateProgress {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                Text(prog.message?.isEmpty == false ? (prog.message ?? "") : "正在更新 MAA 组件…")
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                Spacer()
+                                if let pct = prog.percent, pct > 0 {
+                                    Text("\(min(100, pct))%")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Button {
+                                    hapticTrigger.toggle()
+                                    Task { await cancelActiveMaaUpdate() }
+                                } label: {
+                                    Text(isCancelingMaaUpdate ? "取消中…" : "取消")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .disabled(isCancelingMaaUpdate)
+                            }
+                            ProgressView(value: Double(max(6, min(100, prog.percent ?? 12))), total: 100)
+                                .tint(Color.accentColor)
+                        }
+                        .padding(10)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
 
                     HStack(spacing: 8) {
@@ -630,20 +679,6 @@ struct ConfigView: View {
                             HStack(spacing: 4) {
                                 if activeUpdateKind == .core { ProgressView().scaleEffect(0.75) }
                                 Text(activeUpdateKind == .core ? "更新中…" : "更新 Core")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 28)
-                        }
-                        .buttonStyle(.glass)
-                        .disabled(activeUpdateKind != nil)
-
-                        Button {
-                            pendingUpdateAction = .cli
-                        } label: {
-                            HStack(spacing: 4) {
-                                if activeUpdateKind == .cli { ProgressView().scaleEffect(0.75) }
-                                Text(activeUpdateKind == .cli ? "更新中…" : "更新 CLI")
                                     .font(.system(size: 12, weight: .semibold))
                             }
                             .frame(maxWidth: .infinity)
@@ -760,9 +795,9 @@ struct ConfigView: View {
                     .font(.system(size: 13.5))
                     .tint(Color.accentColor)
 
-                    Toggle("自动更新 MAA CLI", isOn: Binding(
-                        get: { autoUpdate.updateCli },
-                        set: { autoUpdate.updateCli = $0; isAutoUpdateDirty = true }
+                    Toggle("自动同步游戏资源", isOn: Binding(
+                        get: { autoUpdate.updateResources },
+                        set: { autoUpdate.updateResources = $0; isAutoUpdateDirty = true }
                     ))
                     .font(.system(size: 13.5))
                     .tint(Color.accentColor)
@@ -1068,7 +1103,30 @@ struct ConfigView: View {
     private func runComponentUpdate(_ kind: PendingComponentUpdate) async {
         guard activeUpdateKind == nil else { return }
         activeUpdateKind = kind
-        defer { activeUpdateKind = nil }
+        maaUpdateProgress = MaaUpdateProgress(
+            active: true,
+            kind: kind == .core ? "core" : "resources",
+            phase: "starting",
+            percent: 6,
+            message: kind == .core ? "正在准备更新 MaaCore…" : "正在准备同步游戏资源…"
+        )
+        let pollTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(800))
+                if Task.isCancelled { break }
+                if let p = try? await appState.client.fetchMaaUpdateProgress(), p.active {
+                    await MainActor.run {
+                        maaUpdateProgress = p
+                    }
+                }
+            }
+        }
+        defer {
+            pollTask.cancel()
+            activeUpdateKind = nil
+            maaUpdateProgress = nil
+            isCancelingMaaUpdate = false
+        }
         do {
             let msg: String
             switch kind {
@@ -1076,8 +1134,6 @@ struct ConfigView: View {
                 msg = try await appState.client.hotUpdateMaaResources()
             case .core:
                 msg = try await appState.client.updateMaaCore()
-            case .cli:
-                msg = try await appState.client.updateMaaCLI()
             }
             appState.showToast(msg)
             if let v = try? await appState.client.fetchMaaVersion() {
@@ -1085,6 +1141,18 @@ struct ConfigView: View {
             }
         } catch {
             appState.showToast("更新失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func cancelActiveMaaUpdate() async {
+        guard !isCancelingMaaUpdate else { return }
+        isCancelingMaaUpdate = true
+        defer { isCancelingMaaUpdate = false }
+        do {
+            let msg = try await appState.client.cancelMaaUpdate()
+            appState.showToast(msg)
+        } catch {
+            appState.showToast("取消失败：\(error.localizedDescription)", isError: true)
         }
     }
 

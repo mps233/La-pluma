@@ -517,6 +517,22 @@ struct LaPlumaCoreTests {
         #expect(autoUpd.enabled == true)
         #expect(autoUpd.time == "04:30")
         #expect(autoUpd.updateCore == true)
+        #expect(autoUpd.updateResources == true)
+
+        let maaProg = try JSONDecoder().decode(
+            MaaUpdateProgress.self,
+            from: "{\"active\":true,\"kind\":\"core\",\"phase\":\"downloading\",\"bytesDownloaded\":5242880,\"totalBytes\":10485760,\"percent\":50,\"message\":\"正在下载 MaaCore...\"}".data(using: .utf8)!
+        )
+        #expect(maaProg.active == true)
+        #expect(maaProg.kind == "core")
+        #expect(maaProg.percent == 50)
+
+        let connCfg = try JSONDecoder().decode(
+            MaaConnectionSettings.self,
+            from: "{\"adb_path\":\"adb\",\"address\":\"127.0.0.1:16384\",\"deployment_with_pause\":true,\"adb_lite_enabled\":true}".data(using: .utf8)!
+        )
+        #expect(connCfg.deployment_with_pause == true)
+        #expect(connCfg.adb_lite_enabled == true)
 
         let auditResp = try JSONDecoder().decode(
             AuthAuditResponse.self,

@@ -788,6 +788,34 @@ public struct AppUpdateInstallResponse: Codable, Sendable, Equatable {
     public let progress: AppUpdateProgress?
 }
 
+public struct MaaUpdateProgress: Codable, Sendable, Equatable {
+    public let active: Bool
+    public let kind: String?
+    public let phase: String?
+    public let bytesDownloaded: Int64?
+    public let totalBytes: Int64?
+    public let percent: Int?
+    public let message: String?
+
+    public init(
+        active: Bool = false,
+        kind: String? = nil,
+        phase: String? = nil,
+        bytesDownloaded: Int64? = nil,
+        totalBytes: Int64? = nil,
+        percent: Int? = nil,
+        message: String? = nil
+    ) {
+        self.active = active
+        self.kind = kind
+        self.phase = phase
+        self.bytesDownloaded = bytesDownloaded
+        self.totalBytes = totalBytes
+        self.percent = percent
+        self.message = message
+    }
+}
+
 public struct MaaConnectionSettings: Codable, Sendable, Equatable {
     public var adb_path: String
     public var address: String
@@ -796,6 +824,8 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
     public var touch_mode: String?
     public var gpu_ocr: String?
     public var auto_reconnect: Bool?
+    public var deployment_with_pause: Bool?
+    public var adb_lite_enabled: Bool?
 
     public init(
         adb_path: String = "",
@@ -804,7 +834,9 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
         client_type: String? = "Official",
         touch_mode: String? = nil,
         gpu_ocr: String? = nil,
-        auto_reconnect: Bool? = true
+        auto_reconnect: Bool? = true,
+        deployment_with_pause: Bool? = false,
+        adb_lite_enabled: Bool? = false
     ) {
         self.adb_path = adb_path
         self.address = address
@@ -813,10 +845,12 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
         self.touch_mode = touch_mode
         self.gpu_ocr = gpu_ocr
         self.auto_reconnect = auto_reconnect
+        self.deployment_with_pause = deployment_with_pause
+        self.adb_lite_enabled = adb_lite_enabled
     }
 
     private enum CodingKeys: String, CodingKey {
-        case adb_path, address, config, client_type, touch_mode, gpu_ocr, auto_reconnect
+        case adb_path, address, config, client_type, touch_mode, gpu_ocr, auto_reconnect, deployment_with_pause, adb_lite_enabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -834,6 +868,8 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
             self.gpu_ocr = nil
         }
         self.auto_reconnect = try? c.decode(Bool.self, forKey: .auto_reconnect)
+        self.deployment_with_pause = try? c.decode(Bool.self, forKey: .deployment_with_pause)
+        self.adb_lite_enabled = try? c.decode(Bool.self, forKey: .adb_lite_enabled)
     }
 }
 
@@ -1719,22 +1755,22 @@ public struct AutoUpdateConfig: Codable, Sendable, Equatable {
     public var enabled: Bool
     public var time: String
     public var updateCore: Bool
-    public var updateCli: Bool
+    public var updateResources: Bool
 
     public init(
         enabled: Bool = false,
         time: String = "04:00",
         updateCore: Bool = true,
-        updateCli: Bool = true
+        updateResources: Bool = true
     ) {
         self.enabled = enabled
         self.time = time
         self.updateCore = updateCore
-        self.updateCli = updateCli
+        self.updateResources = updateResources
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, time, updateCore, updateCli
+        case enabled, time, updateCore, updateResources
     }
 
     public init(from decoder: Decoder) throws {
@@ -1742,7 +1778,7 @@ public struct AutoUpdateConfig: Codable, Sendable, Equatable {
         self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
         self.time = (try? c.decode(String.self, forKey: .time)) ?? "04:00"
         self.updateCore = (try? c.decode(Bool.self, forKey: .updateCore)) ?? true
-        self.updateCli = (try? c.decode(Bool.self, forKey: .updateCli)) ?? true
+        self.updateResources = (try? c.decode(Bool.self, forKey: .updateResources)) ?? true
     }
 }
 
@@ -2127,5 +2163,19 @@ extension JSONValue {
             return arr.compactMap(\.stringValue).joined(separator: ",")
         }
         return nil
+    }
+
+    /// Reads either a boolean-flag object (`{"hot_water": true}`) or legacy string array (`["hot_water"]`) as a set of enabled keys.
+    public var enabledFlagKeys: Set<String>? {
+        switch self {
+        case .object(let dict):
+            return Set(dict.compactMap { key, value in
+                value.boolValue == true ? key : nil
+            })
+        case .array(let arr):
+            return Set(arr.compactMap(\.stringValue))
+        default:
+            return nil
+        }
     }
 }
