@@ -593,6 +593,11 @@ func TestAutoSyncCoversAllUserScopesAndOnDemandRefreshesStaleFullSanity(t *testi
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for background refresh")
 	}
+	svc.bgWG.Wait()
+	refreshedSt, err := svc.StatusForUser("usr_member")
+	if err != nil || refreshedSt.Sanity == nil || refreshedSt.Sanity.Current != memberAP {
+		t.Fatalf("expected refreshed member sanity %d, got %+v err=%v", memberAP, refreshedSt, err)
+	}
 }
 
 func TestTrainingExtractsStationedOperatorsAcrossRooms(t *testing.T) {

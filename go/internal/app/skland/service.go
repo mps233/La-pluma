@@ -472,6 +472,7 @@ type Service struct {
 
 	bgRefreshMu sync.Mutex
 	bgRefreshAt map[string]time.Time
+	bgWG        sync.WaitGroup
 }
 
 func NewService(o Options) *Service {
@@ -676,7 +677,9 @@ func (s *Service) TriggerRefreshIfStaleForUser(userID string) bool {
 	s.bgRefreshAt[scopeKey] = now
 	s.bgRefreshMu.Unlock()
 
+	s.bgWG.Add(1)
 	go func(uid string) {
+		defer s.bgWG.Done()
 		syncCtx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 		defer cancel()
 		if _, err := s.SyncForUser(syncCtx, uid); err != nil {
