@@ -139,14 +139,23 @@ type playerPayload struct {
 		Furniture *struct {
 			Total int `json:"total"`
 		} `json:"furniture"`
-		Meeting *struct {
-			Clue *struct {
+		Control      *buildingRoom  `json:"control"`
+		Dormitories  []buildingRoom `json:"dormitories"`
+		Manufactures []buildingRoom `json:"manufactures"`
+		Tradings     []buildingRoom `json:"tradings"`
+		Powers       []buildingRoom `json:"powers"`
+		Meeting      *struct {
+			SlotID string         `json:"slotId"`
+			Chars  []buildingChar `json:"chars"`
+			Clue   *struct {
 				Board   []string `json:"board"`
 				Sharing bool     `json:"sharing"`
 			} `json:"clue"`
 		} `json:"meeting"`
 		Hire *struct {
-			RefreshCount int `json:"refreshCount"`
+			SlotID       string         `json:"slotId"`
+			Chars        []buildingChar `json:"chars"`
+			RefreshCount int            `json:"refreshCount"`
 		} `json:"hire"`
 		Training *struct {
 			Trainee *struct {
@@ -193,6 +202,85 @@ type playerPayload struct {
 			} `json:"higherItem"`
 		} `json:"reward"`
 	} `json:"tower"`
+}
+
+type buildingChar struct {
+	CharID string `json:"charId"`
+}
+
+func (c *buildingChar) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err == nil {
+		c.CharID = strings.TrimSpace(raw)
+		return nil
+	}
+	var obj struct {
+		CharID string `json:"charId"`
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	c.CharID = strings.TrimSpace(obj.CharID)
+	return nil
+}
+
+type buildingRoom struct {
+	SlotID string         `json:"slotId"`
+	Chars  []buildingChar `json:"chars"`
+}
+
+// extractStationedOperators maps operator charID -> base facility label for all
+// operators stationed in Rhodes Island base rooms other than the Training Room
+// trainee slot. Returns (map, known) where known is true when the payload
+// included building room/facility data.
+func extractStationedOperators(p *playerPayload) (map[string]string, bool) {
+	if p == nil {
+		return nil, false
+	}
+	b := &p.Building
+	known := b.Control != nil || b.Meeting != nil || b.Hire != nil || b.Labor != nil ||
+		len(b.Dormitories) > 0 || len(b.Manufactures) > 0 || len(b.Tradings) > 0 || len(b.Powers) > 0
+	stationed := make(map[string]string)
+	addChars := func(label string, chars []buildingChar) {
+		for _, ch := range chars {
+			if id := strings.TrimSpace(ch.CharID); id != "" {
+				stationed[id] = label
+			}
+		}
+	}
+	if b.Control != nil {
+		addChars("控制中枢", b.Control.Chars)
+	}
+	for _, r := range b.Manufactures {
+		addChars("制造站", r.Chars)
+	}
+	for _, r := range b.Tradings {
+		addChars("贸易站", r.Chars)
+	}
+	for _, r := range b.Powers {
+		addChars("发电站", r.Chars)
+	}
+	for _, r := range b.Dormitories {
+		addChars("宿舍", r.Chars)
+	}
+	if b.Meeting != nil {
+		addChars("会客室", b.Meeting.Chars)
+	}
+	if b.Hire != nil {
+		addChars("办公室", b.Hire.Chars)
+	}
+	if b.Training != nil && b.Training.Trainer != nil {
+		if id := strings.TrimSpace(b.Training.Trainer.CharID); id != "" {
+			stationed[id] = "训练室协助"
+		}
+	}
+	if len(stationed) > 0 {
+		known = true
+	}
+	if len(stationed) == 0 {
+		return nil, known
+	}
+	return stationed, known
 }
 
 func buildSanity(currentPtr, maxPtr *int, completePtr *int64) *Sanity {

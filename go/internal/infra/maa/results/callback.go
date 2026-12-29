@@ -29,10 +29,12 @@ type FightDropItem struct {
 	Count  float64 `json:"count"`
 }
 type FightCallbackSummary struct {
-	Stage      string
-	Items      []FightDropItem
-	SanityUsed float64
-	Battles    int
+	Stage              string
+	Items              []FightDropItem
+	SanityUsed         float64
+	Battles            int
+	RemainingSanity    float64
+	HasRemainingSanity bool
 }
 type RecruitCallbackSummary struct {
 	Observed, NoPermit, NoRefresh, Failed, Completed bool
@@ -213,14 +215,20 @@ func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 			if !okCost || cost <= 0 {
 				return true
 			}
+			series := 1.0
+			if s, okSeries := lookupNumber(d, "series"); okSeries && s >= 1 {
+				series = s
+			}
+			perRunCost := cost / series
 			fin, okFin := lookupNumber(d, "times_finished")
 			if !okFin {
 				sanityCost += cost
-				lastFinished++
+				lastFinished += series
 			} else if fin > lastFinished {
+				delta := fin - lastFinished
 				lastFinished = fin
-				if fin > 0 {
-					sanityCost += cost
+				if delta > 0 {
+					sanityCost += delta * perRunCost
 				}
 			}
 		case "SanityBeforeStage":
@@ -237,6 +245,10 @@ func SummarizeFightCallbacks(logOutput any) FightCallbackSummary {
 		summary.SanityUsed = sanityCost
 	} else if haveBefore && haveAfter && before > after {
 		summary.SanityUsed = before - after
+	}
+	if haveAfter {
+		summary.RemainingSanity = after
+		summary.HasRemainingSanity = true
 	}
 	summary.Items, summary.Battles = items, int(lastFinished)
 	return summary

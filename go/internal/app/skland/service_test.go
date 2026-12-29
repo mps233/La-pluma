@@ -594,3 +594,97 @@ func TestAutoSyncCoversAllUserScopesAndOnDemandRefreshesStaleFullSanity(t *testi
 		t.Fatal("timed out waiting for background refresh")
 	}
 }
+
+func TestTrainingExtractsStationedOperatorsAcrossRooms(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/game/player/binding":
+			writeEnvelope(t, w, map[string]any{
+				"list": []any{map[string]any{
+					"appCode":    "arknights",
+					"defaultUid": "uid-base",
+					"bindingList": []any{
+						map[string]any{"uid": "uid-base", "channelName": "官服", "nickName": "基建测试", "isOfficial": true, "isDefault": true},
+					},
+				}},
+			})
+		case "/api/v1/game/player/info":
+			writeEnvelope(t, w, map[string]any{
+				"status": map[string]any{"uid": "uid-base", "name": "基建测试"},
+				"building": map[string]any{
+					"control": map[string]any{
+						"slotId": "slot_13",
+						"chars":  []any{map[string]any{"charId": "char_ctrl"}},
+					},
+					"manufactures": []any{map[string]any{
+						"slotId": "slot_14",
+						"chars":  []any{map[string]any{"charId": "char_mfg"}},
+					}},
+					"tradings": []any{map[string]any{
+						"slotId": "slot_15",
+						"chars":  []any{map[string]any{"charId": "char_trd"}},
+					}},
+					"powers": []any{map[string]any{
+						"slotId": "slot_16",
+						"chars":  []any{map[string]any{"charId": "char_pwr"}},
+					}},
+					"dormitories": []any{map[string]any{
+						"slotId": "slot_20",
+						"chars":  []any{map[string]any{"charId": "char_dorm"}},
+					}},
+					"meeting": map[string]any{
+						"slotId": "slot_36",
+						"chars":  []any{map[string]any{"charId": "char_meet"}},
+					},
+					"hire": map[string]any{
+						"slotId": "slot_34",
+						"chars":  []any{map[string]any{"charId": "char_hire"}},
+					},
+					"training": map[string]any{
+						"trainee":    map[string]any{"charId": "char_trainee", "targetSkill": 2},
+						"trainer":    map[string]any{"charId": "char_trainer"},
+						"remainSecs": 1200,
+						"slotState":  1,
+					},
+				},
+			})
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(Options{
+		Paths:   config.Paths{DataDir: dir},
+		BaseURL: server.URL,
+	})
+	if _, err := svc.SaveCredentials(context.Background(), "cred-b", "tok-b", ""); err != nil {
+		t.Fatalf("save credentials: %v", err)
+	}
+	st, ok, err := svc.Training(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("training: ok=%v err=%v", ok, err)
+	}
+	if !st.StationedKnown {
+		t.Fatal("expected StationedKnown=true")
+	}
+	want := map[string]string{
+		"char_ctrl":    "控制中枢",
+		"char_mfg":     "制造站",
+		"char_trd":     "贸易站",
+		"char_pwr":     "发电站",
+		"char_dorm":    "宿舍",
+		"char_meet":    "会客室",
+		"char_hire":    "办公室",
+		"char_trainer": "训练室协助",
+	}
+	for id, label := range want {
+		if got := st.StationedOperators[id]; got != label {
+			t.Fatalf("stationed[%s] = %q, want %q", id, got, label)
+		}
+	}
+	if _, exists := st.StationedOperators["char_trainee"]; exists {
+		t.Fatalf("training room trainee must NOT be marked as base-stationed: %+v", st.StationedOperators)
+	}
+}

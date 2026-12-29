@@ -365,6 +365,8 @@ type ResultDetail struct {
 type TrainingState struct {
 	TraineeID, TraineeName string
 	RemainSecs, SlotState  int
+	StationedOperators     map[string]string
+	StationedKnown         bool
 }
 
 type TrainingProbe interface {

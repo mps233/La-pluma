@@ -580,7 +580,7 @@ describe('MasteryTrainingWorkspace', () => {
           fetchedAt: '2026-11-08T00:00:00.000Z',
           uid: '1',
           characters: [],
-          training: { traineeId: 'char_other', traineeName: '歌蕾蒂娅', targetSkill: 2, remainSecs: 5400, slotState: 1 },
+          training: { traineeId: 'char_other', traineeName: '歌蕾蒂娅', targetSkill: 2, remainSecs: 5400, slotState: 2 },
         },
       },
     })

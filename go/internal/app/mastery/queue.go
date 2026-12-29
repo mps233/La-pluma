@@ -787,7 +787,7 @@ func (s *QueueService) ApplyStepOutcome(id string, outcome StepOutcome, settings
 					item.LastErrorCode = &item.Blocked.Code
 					break
 				}
-				item.Phase, item.NextProbeAt, item.Blocked, item.ConsecutiveFailures = PhaseTraining, probeAfter(probeDur), nil, 0
+				item.Phase, item.NextProbeAt, item.Blocked, item.LastErrorCode, item.ConsecutiveFailures = PhaseTraining, probeAfter(probeDur), nil, nil, 0
 			} else {
 				item.ConsecutiveFailures++
 				item.Blocked = &MasteryBlocked{Code: "AGENT_MASTERY_TRAINING_ROOM_BUSY", Message: "训练室被其他训练占用，稍后自动重试", Retryable: true, At: now}
@@ -816,7 +816,9 @@ func (s *QueueService) ApplyStepOutcome(id string, outcome StepOutcome, settings
 				msg := nonEmptyStr(derefString(outcome.Message), "专精结果无法确认，需要人工复核")
 				item.Phase, item.NextProbeAt = PhaseFailed, nil
 				item.Blocked = &MasteryBlocked{Code: code, Message: msg, Retryable: true, At: now}
-				data.Campaign.Status, data.Campaign.PausedReason = CampaignBlocked, &msg
+				if settings.OnItemBlocked == "pause" || firstActionable(data.Items, &data.Campaign) == nil {
+					data.Campaign.Status, data.Campaign.PausedReason = CampaignBlocked, &msg
+				}
 			} else {
 				item.Phase = PhaseQueued
 				if item.TrainingStartedAt != nil {
@@ -1066,6 +1068,177 @@ func (s *QueueService) RecoverResourceInsufficient(shouldRecover func(MasteryQue
 	return recovered, nil
 }
 
+func formatBaseStationedMessage(facility string) string {
+	if fac := strings.TrimSpace(facility); fac != "" {
+		return "目标干员正在基建（" + fac + "）值班，MAA 训练室选人会被设施标签遮挡；换班离开基建后将自动恢复"
+	}
+	return "目标干员正在基建值班，MAA 训练室选人会被设施标签遮挡；换班离开基建后将自动恢复"
+}
+
+// ParkForBaseStationed parks a queued item when Skland reports the target
+// operator is currently stationed in a base facility (other than the training
+// room trainee slot), where MAA's training-room picker OCR is obscured by the
+// facility banner. The item auto-recovers once the operator leaves the base.
+func (s *QueueService) ParkForBaseStationed(id, facility string) (MasteryQueueItem, error) {
+	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
+		now := s.nowISO()
+		code := "AGENT_MASTERY_BASE_STATIONED"
+		item.Phase = PhaseBlocked
+		item.NextProbeAt = nil
+		item.LastErrorCode = &code
+		item.Blocked = &MasteryBlocked{
+			Code:      code,
+			Message:   formatBaseStationedMessage(facility),
+			Detail:    map[string]any{"source": "skland_building", "wasStationed": true, "facility": strings.TrimSpace(facility)},
+			Retryable: true,
+			At:        now,
+		}
+		item.UpdatedAt = now
+		return nil
+	})
+}
+
+// AnnotateBaseStationed marks an OperatorNotFound/RecognitionFailed item with
+// the base facility observed via Skland so it can automatically recover once
+// the operator rotates out of the base.
+func (s *QueueService) AnnotateBaseStationed(id, facility string) (MasteryQueueItem, error) {
+	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
+		if item.Blocked == nil {
+			return nil
+		}
+		if item.Blocked.Code != "AGENT_MASTERY_OPERATOR_NOT_FOUND" && item.Blocked.Code != "AGENT_MASTERY_RECOGNITION_FAILED" {
+			return nil
+		}
+		detail := jsval.Record(item.Blocked.Detail)
+		if detail == nil {
+			detail = map[string]any{}
+		}
+		detail["source"] = "skland_building"
+		detail["wasStationed"] = true
+		if fac := strings.TrimSpace(facility); fac != "" {
+			detail["facility"] = fac
+		}
+		item.Blocked.Detail = detail
+		item.Blocked.Message = formatBaseStationedMessage(facility)
+		item.UpdatedAt = s.nowISO()
+		return nil
+	})
+}
+
+// RecoverBaseStationed reconciles base-stationed mastery items against fresh
+// Skland building state:
+//   - Items parked with AGENT_MASTERY_BASE_STATIONED auto-recover once the
+//     operator leaves the base.
+//   - Items blocked/failed with AGENT_MASTERY_OPERATOR_NOT_FOUND or
+//     AGENT_MASTERY_RECOGNITION_FAILED have wasStationed stamped if Skland
+//     currently sees them in a base room, and auto-recover once they leave
+//     (preventing infinite retry loops for operators that fail while idle).
+func (s *QueueService) RecoverBaseStationed(isStationed func(operatorID string) (facility string, stationed bool)) (int, error) {
+	if isStationed == nil {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return 0, err
+	}
+	next := cloneQueueData(data)
+	now := s.nowISO()
+	recovered := 0
+	dirty := false
+	for i := range next.Items {
+		it := &next.Items[i]
+		if !it.Enabled || it.Blocked == nil {
+			continue
+		}
+		code := it.Blocked.Code
+		isParked := it.Phase == PhaseBlocked && code == "AGENT_MASTERY_BASE_STATIONED"
+		isNotFound := (it.Phase == PhaseBlocked && code == "AGENT_MASTERY_OPERATOR_NOT_FOUND") ||
+			(it.Phase == PhaseFailed && code == "AGENT_MASTERY_RECOGNITION_FAILED")
+		if !isParked && !isNotFound {
+			continue
+		}
+		facility, stationed := isStationed(it.OperatorID)
+		if isParked {
+			if stationed {
+				detail := jsval.Record(it.Blocked.Detail)
+				if fac := strings.TrimSpace(facility); fac != "" && (detail == nil || strings.TrimSpace(jsval.Text(detail["facility"])) != fac) {
+					if detail == nil {
+						detail = map[string]any{}
+					}
+					detail["source"] = "skland_building"
+					detail["wasStationed"] = true
+					detail["facility"] = fac
+					it.Blocked.Detail = detail
+					it.Blocked.Message = formatBaseStationedMessage(fac)
+					it.UpdatedAt = now
+					dirty = true
+				}
+				continue
+			}
+			it.Phase = PhaseQueued
+			it.Blocked = nil
+			it.LastErrorCode = nil
+			it.NextProbeAt = nil
+			it.ConsecutiveFailures = 0
+			it.SkipAutoFarmPreflight = false
+			it.UpdatedAt = now
+			recovered++
+			dirty = true
+			continue
+		}
+		// OperatorNotFound / RecognitionFailed: stamp when observed in base,
+		// auto-recover only after leaving base.
+		detail := jsval.Record(it.Blocked.Detail)
+		wasStationed := detail != nil && detail["wasStationed"] == true
+		if stationed {
+			fac := strings.TrimSpace(facility)
+			if !wasStationed || (fac != "" && strings.TrimSpace(jsval.Text(detail["facility"])) != fac) {
+				if detail == nil {
+					detail = map[string]any{}
+				}
+				detail["source"] = "skland_building"
+				detail["wasStationed"] = true
+				if fac != "" {
+					detail["facility"] = fac
+				}
+				it.Blocked.Detail = detail
+				it.Blocked.Message = formatBaseStationedMessage(fac)
+				it.UpdatedAt = now
+				dirty = true
+			}
+			continue
+		}
+		if wasStationed {
+			it.Phase = PhaseQueued
+			it.Blocked = nil
+			it.LastErrorCode = nil
+			it.NextProbeAt = nil
+			it.ConsecutiveFailures = 0
+			it.SkipAutoFarmPreflight = false
+			it.UpdatedAt = now
+			recovered++
+			dirty = true
+		}
+	}
+	if !dirty {
+		return 0, nil
+	}
+	if recovered > 0 && next.Campaign.Status == CampaignBlocked {
+		if a := firstActionable(next.Items, &next.Campaign); a != nil {
+			next.Campaign.Status = CampaignRunning
+			next.Campaign.ActiveItemID = &a.ID
+			next.Campaign.ActiveStepRunID = nil
+			next.Campaign.PausedReason = nil
+		}
+	}
+	if err := s.saveLocked(next); err != nil {
+		return 0, err
+	}
+	return recovered, nil
+}
+
 func (s *QueueService) MarkTrainingInterrupted(id, reason string) (MasteryQueueItem, error) {
 	return s.mutateItem(id, func(_ *MasteryQueueData, item *MasteryQueueItem) error {
 		now := s.nowISO()
@@ -1148,6 +1321,23 @@ func (s *QueueService) RecoverOnStartup() error {
 		}
 	}
 	switch data.Campaign.Status {
+	case CampaignBlocked:
+		if data.Campaign.Settings.OnItemBlocked == "skip" {
+			if a := firstActionable(data.Items, &data.Campaign); a != nil {
+				data.Campaign.Status = CampaignRunning
+				data.Campaign.ActiveItemID = &a.ID
+				data.Campaign.ActiveStepRunID = nil
+				data.Campaign.PausedReason = nil
+				if data.Campaign.StartedAt == nil {
+					data.Campaign.StartedAt = &now
+				}
+				changed = true
+			}
+		}
+		if data.Campaign.ActiveStepRunID != nil {
+			data.Campaign.ActiveStepRunID = nil
+			changed = true
+		}
 	case CampaignRunning, CampaignStopping, CampaignInterrupted, CampaignIdle, CampaignCompleted:
 		a := firstActionable(data.Items, &data.Campaign)
 		if a != nil {

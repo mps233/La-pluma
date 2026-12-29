@@ -119,13 +119,15 @@ type BuildingSummary struct {
 }
 
 type Training struct {
-	TraineeID   string `json:"traineeId,omitempty"`
-	TraineeName string `json:"traineeName,omitempty"`
-	TargetSkill int    `json:"targetSkill"`
-	TrainerID   string `json:"trainerId,omitempty"`
-	TrainerName string `json:"trainerName,omitempty"`
-	RemainSecs  int    `json:"remainSecs"`
-	SlotState   int    `json:"slotState"`
+	TraineeID          string            `json:"traineeId,omitempty"`
+	TraineeName        string            `json:"traineeName,omitempty"`
+	TargetSkill        int               `json:"targetSkill"`
+	TrainerID          string            `json:"trainerId,omitempty"`
+	TrainerName        string            `json:"trainerName,omitempty"`
+	RemainSecs         int               `json:"remainSecs"`
+	SlotState          int               `json:"slotState"`
+	StationedOperators map[string]string `json:"-"`
+	StationedKnown     bool              `json:"-"`
 }
 
 type Sanity struct {
@@ -1025,9 +1027,18 @@ func (s *Service) Training(ctx context.Context) (Training, bool, error) {
 		return Training{}, false, err
 	}
 	var state Training
-	ok := false
+	stationed, stationedKnown := extractStationedOperators(&player)
+	state.StationedOperators = stationed
+	state.StationedKnown = stationedKnown
+	ok := stationedKnown
 	if tr := player.Building.Training; tr != nil && tr.Trainee != nil {
-		state = Training{TraineeID: tr.Trainee.CharID, TargetSkill: tr.Trainee.TargetSkill, RemainSecs: tr.RemainSecs, SlotState: tr.SlotState}
+		state.TraineeID = tr.Trainee.CharID
+		state.TargetSkill = tr.Trainee.TargetSkill
+		state.RemainSecs = tr.RemainSecs
+		state.SlotState = tr.SlotState
+		if tr.Trainer != nil {
+			state.TrainerID = tr.Trainer.CharID
+		}
 		if snap, has, _ := stStore.LoadAccountSnapshot(active.ID, creds.UID); has {
 			for _, ch := range snap.Characters {
 				if ch.ID == state.TraineeID {

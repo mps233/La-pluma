@@ -83,3 +83,32 @@ func TestReadHeadSinceHandlesInvalidOrTruncatedCheckpoint(t *testing.T) {
 		t.Fatalf("expected empty result on invalid checkpoint, got %q, %v", gotInvalid, err)
 	}
 }
+
+func TestReadMatchingLinesSinceStreamsPastHeadLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "asst.log")
+	if err := os.WriteFile(path, []byte("old-callback Assistant::append_callback | ignored\n"), 0o600); err != nil {
+		t.Fatalf("write seed: %v", err)
+	}
+	cp := Checkpoint(path)
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("open append: %v", err)
+	}
+	_, _ = f.WriteString("[TRC] Assistant::append_callback | first\n")
+	noise := "[TRC] verbose match_templ noise line 0123456789abcdef0123456789abcdef\n"
+	for range 2000 {
+		_, _ = f.WriteString(noise)
+	}
+	_, _ = f.WriteString("[INF] Assistant::append_callback | tail-facility\n")
+	f.Close()
+
+	matched, err := ReadMatchingLinesSince(path, cp, "Assistant::append_callback | ", 1024*1024, 4096)
+	if err != nil {
+		t.Fatalf("ReadMatchingLinesSince: %v", err)
+	}
+	want := "[TRC] Assistant::append_callback | first\n[INF] Assistant::append_callback | tail-facility\n"
+	if matched != want {
+		t.Fatalf("matched = %q, want %q", matched, want)
+	}
+}

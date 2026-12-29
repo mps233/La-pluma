@@ -165,3 +165,92 @@ func TestWebhookChannelHeaderAndHMACSecretTogether(t *testing.T) {
 		t.Fatalf("signatures got=(%q, %q), want %q", gotSig, gotHubSig, wantSig)
 	}
 }
+
+func TestWebhookChannelRetriesTransientEOF(t *testing.T) {
+	attempts := 0
+	var gotIDs []string
+	var gotBody []byte
+	var retryCloseHeader string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts < 3 {
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, err := hj.Hijack()
+				if err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+		gotIDs = append(gotIDs, r.Header.Get("webhook-id"))
+		retryCloseHeader = r.Header.Get("Connection")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	var sleeps []time.Duration
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("retry-signing-key-32-bytes-long!"))
+	svc := New(Options{
+		Paths:      config.Paths{DataDir: t.TempDir()},
+		HTTPClient: srv.Client(),
+		Now:        func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) },
+		Sleep: func(_ context.Context, d time.Duration) error {
+			sleeps = append(sleeps, d)
+			return nil
+		},
+	})
+	svc.SetConfig(Config{
+		Enabled: true,
+		Channels: map[string]ChannelConfig{
+			"webhook": {"enabled": true, "url": srv.URL, "secret": secret},
+		},
+	})
+
+	res := svc.Send(context.Background(), Message{Title: "日常任务完成", Content: "测试重试", Level: "info"})
+	if !res.Success {
+		t.Fatalf("expected retry to succeed, got %+v", res)
+	}
+	if attempts != 3 {
+		t.Fatalf("attempts = %d, want 3", attempts)
+	}
+	if len(sleeps) != 2 {
+		t.Fatalf("sleeps = %v, want 2 backoff waits", sleeps)
+	}
+	if len(gotIDs) != 1 || !strings.HasPrefix(gotIDs[0], "msg_") {
+		t.Fatalf("gotIDs = %v", gotIDs)
+	}
+	if !strings.Contains(string(gotBody), `"title":"日常任务完成"`) {
+		t.Fatalf("body = %s", string(gotBody))
+	}
+	if !strings.EqualFold(retryCloseHeader, "close") {
+		t.Fatalf("expected Connection: close on retry, got %q", retryCloseHeader)
+	}
+}
+
+func TestWebhookChannelDoesNotRetry4xxStatus(t *testing.T) {
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		http.Error(w, "bad request", http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
+	svc := New(Options{
+		Paths:      config.Paths{DataDir: t.TempDir()},
+		HTTPClient: srv.Client(),
+		Sleep:      func(context.Context, time.Duration) error { return nil },
+	})
+	res, err := svc.TestChannel(context.Background(), "webhook", ChannelConfig{
+		"enabled": true,
+		"url":     srv.URL,
+	})
+	if err != nil || res.Success {
+		t.Fatalf("TestChannel = (%+v, %v), want failure", res, err)
+	}
+	if attempts != 1 {
+		t.Fatalf("attempts = %d, want 1", attempts)
+	}
+}

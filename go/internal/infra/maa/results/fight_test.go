@@ -61,3 +61,27 @@ func TestSummarizeFightCallbacksDoesNotDoubleCountRepeatedReports(t *testing.T) 
 		t.Fatalf("battles = %d, want 10", summary.Battles)
 	}
 }
+
+func TestSummarizeFightCallbacksAccountsForMultiRunSeriesDelta(t *testing.T) {
+	// Real MAA series=0 log: runs 2x PR-B-2 (36 sanity/run = 72 total), then
+	// resets series to 1 on the post-battle check where times_finished jumps 0 -> 2.
+	log := strings.Join([]string{
+		`Assistant::append_callback | SubTaskExtraInfo {"details":{"current_sanity":105,"max_sanity":210},"what":"SanityBeforeStage","taskchain":"Fight"}`,
+		`Assistant::append_callback | SubTaskExtraInfo {"details":{"sanity_cost":360,"series":10,"times_finished":0},"what":"FightTimes","taskchain":"Fight"}`,
+		`Assistant::append_callback | SubTaskExtraInfo {"details":{"sanity_cost":72,"series":2,"times_finished":0},"what":"FightTimes","taskchain":"Fight"}`,
+		`Assistant::append_callback | SubTaskExtraInfo {"details":{"current_sanity":33,"max_sanity":210},"what":"SanityBeforeStage","taskchain":"Fight"}`,
+		`Assistant::append_callback | SubTaskExtraInfo {"details":{"sanity_cost":36,"series":1,"times_finished":2},"what":"FightTimes","taskchain":"Fight"}`,
+		`Assistant::append_callback | SubTaskExtraInfo {"details":{"sanity_cost":36,"series":1,"times_finished":2},"what":"FightTimes","taskchain":"Fight"}`,
+	}, "\n")
+
+	summary := SummarizeFightCallbacks(log)
+	if summary.Battles != 2 {
+		t.Fatalf("battles = %d, want 2", summary.Battles)
+	}
+	if summary.SanityUsed != 72 {
+		t.Fatalf("sanity = %v, want 72", summary.SanityUsed)
+	}
+	if !summary.HasRemainingSanity || summary.RemainingSanity != 33 {
+		t.Fatalf("remaining sanity = (%v, %v), want (33, true)", summary.RemainingSanity, summary.HasRemainingSanity)
+	}
+}

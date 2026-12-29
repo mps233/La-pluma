@@ -3,6 +3,7 @@
 package logtail
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"os"
@@ -69,6 +70,77 @@ func ReadHeadSince(path, checkpoint string, maxBytes int64) (string, error) {
 		return "", err
 	}
 	return string(data), nil
+}
+
+// ReadMatchingLinesSince streams bytes appended to path since checkpoint (up to
+// maxScanBytes when positive) and returns only lines containing needle (capped
+// at maxOutBytes when positive). This keeps callback extraction lossless across
+// multi-megabyte verbose logs such as long Infrast runs without holding the
+// full raw log in memory.
+func ReadMatchingLinesSince(path, checkpoint, needle string, maxScanBytes, maxOutBytes int64) (string, error) {
+	if needle == "" {
+		return ReadAnyMatchingLinesSince(path, checkpoint, nil, maxScanBytes, maxOutBytes)
+	}
+	return ReadAnyMatchingLinesSince(path, checkpoint, []string{needle}, maxScanBytes, maxOutBytes)
+}
+
+// ReadAnyMatchingLinesSince streams bytes appended to path since checkpoint (up
+// to maxScanBytes when positive) and returns lines containing any needle in
+// needles (or all lines when needles is empty), capped at maxOutBytes.
+func ReadAnyMatchingLinesSince(path, checkpoint string, needles []string, maxScanBytes, maxOutBytes int64) (string, error) {
+	offset, ok := ParseOffset(checkpoint)
+	if !ok {
+		return "", nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.Size() <= offset {
+		return "", nil
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		return "", err
+	}
+	limit := info.Size() - offset
+	if maxScanBytes > 0 && limit > maxScanBytes {
+		limit = maxScanBytes
+	}
+	reader := bufio.NewReaderSize(io.LimitReader(file, limit), 64*1024)
+	var out strings.Builder
+	for {
+		line, readErr := reader.ReadString('\n')
+		if len(line) > 0 && lineMatchesAny(line, needles) {
+			if maxOutBytes > 0 && int64(out.Len()+len(line)) > maxOutBytes {
+				break
+			}
+			out.WriteString(line)
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			return out.String(), readErr
+		}
+	}
+	return out.String(), nil
+}
+
+func lineMatchesAny(line string, needles []string) bool {
+	if len(needles) == 0 {
+		return true
+	}
+	for _, needle := range needles {
+		if needle == "" || strings.Contains(line, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadTailSince returns up to maxBytes appended to path since checkpoint,

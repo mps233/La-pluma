@@ -406,6 +406,63 @@ func TestOutcomeTransitions(t *testing.T) {
 	}
 }
 
+func TestUnknownFailureSkipsToNextItemWhenOnItemBlockedIsSkip(t *testing.T) {
+	fixture := newTestFixture(t, nil)
+	res1 := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
+	res2 := addDefaultItem(t, fixture.service, "char_test", 2, 1, 0)
+	firstID, secondID := res1.Items[0].ID, res2.Items[0].ID
+
+	// Fail the first item twice with Unknown while onItemBlocked == "skip".
+	_, err := fixture.service.Queue.ApplyStepOutcome(firstID, StepOutcome{ResultDetail: "Unknown"}, defaultQueueSettings)
+	if err != nil {
+		t.Fatalf("first unknown: %v", err)
+	}
+	failed, err := fixture.service.Queue.ApplyStepOutcome(firstID, StepOutcome{ResultDetail: "Unknown"}, defaultQueueSettings)
+	if err != nil {
+		t.Fatalf("second unknown: %v", err)
+	}
+	if failed.Phase != PhaseFailed {
+		t.Fatalf("first phase = %s, want failed", failed.Phase)
+	}
+	st, err := fixture.service.Queue.AdvanceCampaign()
+	if err != nil {
+		t.Fatalf("advance: %v", err)
+	}
+	if st.Campaign.Status != CampaignRunning {
+		t.Fatalf("campaign status = %s, want running when skip mode has next item", st.Campaign.Status)
+	}
+	if st.Campaign.ActiveItemID == nil || *st.Campaign.ActiveItemID != secondID {
+		t.Fatalf("activeItemId = %v, want %s", st.Campaign.ActiveItemID, secondID)
+	}
+}
+
+func TestRecoverOnStartupResumesBlockedSkipCampaignWhenActionableItemExists(t *testing.T) {
+	fixture := newTestFixture(t, nil)
+	res1 := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
+	res2 := addDefaultItem(t, fixture.service, "char_test", 2, 1, 0)
+	firstID, secondID := res1.Items[0].ID, res2.Items[0].ID
+
+	// Simulate the stuck state: item 1 failed, item 2 queued, campaign blocked despite onItemBlocked=="skip".
+	_, _ = fixture.service.Queue.ApplyStepOutcome(firstID, StepOutcome{ResultDetail: "Unknown"}, defaultQueueSettings)
+	_, _ = fixture.service.Queue.ApplyStepOutcome(firstID, StepOutcome{ResultDetail: "Unknown"}, defaultQueueSettings)
+	if err := fixture.service.Queue.MarkCampaignBlocked("专精结果无法确认，需要人工复核"); err != nil {
+		t.Fatalf("mark blocked: %v", err)
+	}
+	if err := fixture.service.Queue.RecoverOnStartup(); err != nil {
+		t.Fatalf("RecoverOnStartup: %v", err)
+	}
+	st, err := fixture.service.Queue.Status()
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if st.Campaign.Status != CampaignRunning || st.Campaign.ActiveItemID == nil || *st.Campaign.ActiveItemID != secondID {
+		t.Fatalf("campaign = %+v, want running on %s", st.Campaign, secondID)
+	}
+	if st.Campaign.PausedReason != nil {
+		t.Fatalf("expected pausedReason cleared, got %v", *st.Campaign.PausedReason)
+	}
+}
+
 func TestTrainingRoomBusyWithoutHistoryAndTransientReset(t *testing.T) {
 	fixture := newTestFixture(t, nil)
 	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)

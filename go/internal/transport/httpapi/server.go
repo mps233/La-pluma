@@ -145,6 +145,7 @@ func Recover(logger *slog.Logger) Middleware {
 type statusRecorder struct {
 	http.ResponseWriter
 	status, bytes int
+	hijacked      bool
 }
 
 func (r *statusRecorder) WriteHeader(status int) {
@@ -165,7 +166,14 @@ func (r *statusRecorder) Write(p []byte) (int, error) {
 
 func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if h, ok := r.ResponseWriter.(http.Hijacker); ok {
-		return h.Hijack()
+		conn, rw, err := h.Hijack()
+		if err == nil {
+			r.hijacked = true
+			if r.status == 0 {
+				r.status = http.StatusSwitchingProtocols
+			}
+		}
+		return conn, rw, err
 	}
 	return nil, nil, http.ErrNotSupported
 }
@@ -176,12 +184,37 @@ func (r *statusRecorder) Flush() {
 	}
 }
 
+var quietPollingSuffixes = []string{
+	"/api/agent/schedules/execution",
+	"/api/agent/runs/current",
+	"/api/agent/tasks/status",
+	"/api/agent/skland/status",
+	"/api/agent/operator-mastery/status",
+	"/api/agent/device-stats",
+	"/api/agent/webrtc/status",
+	"/health",
+}
+
+func isQuietPollingPath(p string) bool {
+	for _, suffix := range quietPollingSuffixes {
+		if p == suffix || strings.HasSuffix(p, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func AccessLog(logger *slog.Logger) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start, rec := time.Now(), &statusRecorder{ResponseWriter: w}
 			next.ServeHTTP(rec, r)
-			logger.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status, "bytes", rec.bytes, "duration_ms", time.Since(start).Milliseconds())
+			durMs := time.Since(start).Milliseconds()
+			if r.Method == http.MethodGet && isQuietPollingPath(r.URL.Path) && rec.status >= 200 && rec.status < 400 && durMs < 500 {
+				logger.Debug("http", "method", r.Method, "path", r.URL.Path, "status", rec.status, "bytes", rec.bytes, "duration_ms", durMs)
+				return
+			}
+			logger.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status, "bytes", rec.bytes, "duration_ms", durMs)
 		})
 	}
 }

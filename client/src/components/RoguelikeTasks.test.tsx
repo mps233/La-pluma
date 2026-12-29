@@ -740,16 +740,25 @@ describe('RoguelikeTasks execution recovery', () => {
     const view = renderView()
     await flush()
 
-    const panel = container.querySelector('.roguelike-progress-panel')
-    expect(panel).not.toBeNull()
-    expect(panel?.textContent).toContain('肉鸽实时进度')
-    expect(panel?.textContent).toContain('黑流树海')
-    expect(panel?.textContent).toContain('培育襁褓动物')
-    expect(panel?.textContent).toContain('第 2 层')
-    expect(panel?.textContent).toContain('不期而遇')
-    expect(panel?.textContent).toContain('襁褓培育室')
-    expect(panel?.textContent).toContain('swaddled_cat:reached')
-    expect(panel?.querySelector('button[aria-label="收起肉鸽进度"]')).toBeNull()
+    const modeArea = container.querySelector('.roguelike-mode-area')
+    const inlineBar = modeArea?.querySelector('.roguelike-progress-inline')
+    expect(inlineBar).not.toBeNull()
+    const trigger = inlineBar?.querySelector<HTMLButtonElement>('.roguelike-progress-trigger')
+    expect(trigger?.getAttribute('aria-label')).toContain('运行中')
+    expect(inlineBar?.textContent).toContain('黑流树海')
+    expect(inlineBar?.textContent).toContain('2F')
+    expect(inlineBar?.textContent).toContain('不期而遇')
+    expect(inlineBar?.textContent).not.toContain('swaddled_cat:reached')
+    expect(inlineBar?.querySelector('button[aria-label="收起肉鸽进度"]')).toBeNull()
+
+    // Clicking the inline capsule opens the floating detail popover without adding layout height.
+    expect(trigger).not.toBeNull()
+    fireEvent.click(trigger!)
+    const popover = inlineBar?.querySelector('.roguelike-progress-popover')
+    expect(popover?.textContent).toContain('肉鸽实时进度')
+    expect(popover?.textContent).toContain('培育襁褓动物')
+    expect(popover?.textContent).toContain('襁褓培育室')
+    expect(popover?.textContent).toContain('抱走襁褓猫')
 
     view.unmount()
     mocks.getTaskStatus.mockResolvedValueOnce({
@@ -769,16 +778,17 @@ describe('RoguelikeTasks execution recovery', () => {
     renderView()
     await flush()
 
-    const settledPanel = container.querySelector('.roguelike-progress-panel')
-    expect(settledPanel?.textContent).toContain('最近一次肉鸽记录')
-    expect(settledPanel?.textContent).toContain('萨卡兹')
-    expect(settledPanel?.textContent).toContain('通关')
-    expect(settledPanel?.textContent).toContain('1850')
+    const settledBar = container.querySelector('.roguelike-mode-area .roguelike-progress-inline')
+    const settledTrigger = settledBar?.querySelector<HTMLButtonElement>('.roguelike-progress-trigger')
+    expect(settledTrigger?.getAttribute('aria-label')).toContain('已完成')
+    expect(settledBar?.textContent).toContain('萨卡兹')
+    expect(settledBar?.textContent).toContain('5F')
+    expect(settledBar?.textContent).toContain('1850')
 
-    const dismissButton = settledPanel?.querySelector<HTMLButtonElement>('button[aria-label="收起肉鸽进度"]')
+    const dismissButton = settledBar?.querySelector<HTMLButtonElement>('button[aria-label="收起肉鸽进度"]')
     expect(dismissButton).not.toBeNull()
     fireEvent.click(dismissButton!)
-    expect(container.querySelector('.roguelike-progress-panel')).toBeNull()
+    expect(container.querySelector('.roguelike-progress-inline')).toBeNull()
   })
 
   it('shows stopped roguelike progress as interrupted rather than completed', async () => {
@@ -797,8 +807,85 @@ describe('RoguelikeTasks execution recovery', () => {
     renderView()
     await flush()
 
-    const panel = container.querySelector('.roguelike-progress-panel')
-    expect(panel?.textContent).toContain('已中断')
-    expect(panel?.textContent).not.toContain('已完成')
+    const inlineBar = container.querySelector('.roguelike-mode-area .roguelike-progress-inline')
+    const trigger = inlineBar?.querySelector<HTMLButtonElement>('.roguelike-progress-trigger')
+    expect(trigger?.getAttribute('aria-label')).toContain('已中断')
+    expect(trigger?.getAttribute('aria-label')).not.toContain('已完成')
+  })
+
+  it('reconciles incompatible mode/squad on theme switch and reports validation errors without network prefix', async () => {
+    mocks.executeCommand.mockResolvedValueOnce({ success: true })
+    mocks.loadUserConfig.mockResolvedValueOnce({
+      success: true,
+      data: {
+        taskInputs: { roguelike: 'BlackFlow' },
+        advancedParams: {
+          roguelike: {
+            mode: '30001',
+            squad: '特勤分队',
+          },
+        },
+      },
+    })
+    renderView()
+    await flush()
+
+    // Switching from BlackFlow (mode 30001, 特勤分队) to Phantom resets incompatible mode & squad.
+    const phantomBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('傀影'))
+    expect(phantomBtn).toBeDefined()
+    await user().click(phantomBtn!)
+    await user().click(buttonByText('立即执行')!)
+
+    expect(mocks.executeCommand).toHaveBeenCalledWith(
+      'run',
+      ['roguelike'],
+      expect.objectContaining({
+        type: 'Roguelike',
+        params: expect.objectContaining({ theme: 'Phantom', mode: 0 }),
+      }),
+      null,
+      '集成战略',
+      'roguelike',
+      true,
+    )
+    const sentParams = mocks.executeCommand.mock.calls[0]?.[2]?.params as Record<string, unknown>
+    expect(sentParams.squad).toBeUndefined()
+
+    // Validation errors (e.g. BlackFlow mode 30003 with >2 animals) must NOT be prefixed with "网络错误:".
+    mocks.executeCommand.mockClear()
+    const blackflowBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('黑流树海'))
+    await user().click(blackflowBtn!)
+    const modeSelect = container.querySelector<HTMLSelectElement>('#roguelike-roguelike-mode')
+    fireEvent.change(modeSelect!, { target: { value: '30003' } })
+    const animalsInput = container.querySelector<HTMLInputElement>('#roguelike-roguelike-blackflowStartAnimals')
+    fireEvent.change(animalsInput!, { target: { value: 'a,b,c' } })
+    await user().click(buttonByText('立即执行')!)
+
+    expect(mocks.executeCommand).not.toHaveBeenCalled()
+    expect(mocks.setMessage).toHaveBeenCalledWith('黑流树海襁褓动物最多选择 2 项', 'error')
+  })
+
+  it('localizes known strategy outcomes such as burn_completed', async () => {
+    mocks.getTaskStatus.mockResolvedValueOnce({
+      success: true,
+      data: {
+        isRunning: false,
+        roguelikeProgress: {
+          status: 'completed',
+          theme: 'BlackFlow',
+          strategy: 'burn_with_investment',
+          strategyOutcome: 'burn_completed',
+          floor: 2,
+        },
+      },
+    })
+    renderView()
+    await flush()
+
+    const trigger = container.querySelector<HTMLButtonElement>('.roguelike-progress-trigger')
+    expect(trigger).not.toBeNull()
+    fireEvent.click(trigger!)
+    const popover = container.querySelector('.roguelike-progress-popover')
+    expect(popover?.textContent).toContain('速通三层完成')
   })
 })

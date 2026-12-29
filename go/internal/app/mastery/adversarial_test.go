@@ -121,17 +121,30 @@ func TestAdversarialQueuedItemRunsWhenSlotFinished(t *testing.T) {
 			},
 		}, nil
 	})
-	// SlotState=2 means previous trainee finished and is waiting to be collected.
-	fixture.service.Scheduler.training = &mutableTrainingProbe{
-		state: TrainingState{TraineeID: "char_other", TraineeName: "已完成干员", RemainSecs: 100, SlotState: 2},
+	// In Skland's real API, SlotState=2 denotes a built training room slot,
+	// so RemainSecs > 0 with SlotState=2 is still actively training and must defer.
+	probe := &mutableTrainingProbe{
+		state: TrainingState{TraineeID: "char_other", TraineeName: "训练中干员", RemainSecs: 38077, SlotState: 2},
 		ok:    true,
 	}
-	addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
+	fixture.service.Scheduler.training = probe
+	added := addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
 	startQueue(t, fixture)
 
 	fixture.service.Scheduler.Tick(context.Background())
+	if calls := fixture.executor.callCount(); calls != 0 {
+		t.Fatalf("active training slot (SlotState=2, RemainSecs=38077) must defer MAA, got %d calls", calls)
+	}
+
+	// Once RemainSecs <= 0 (finished and waiting to collect), advance past deferred probe and run MAA.
+	fixture.clock.Advance(12 * time.Hour)
+	probe.set(TrainingState{TraineeID: "char_other", TraineeName: "已完成干员", RemainSecs: 0, SlotState: 2}, true)
+	fixture.service.Scheduler.Tick(context.Background())
 	if calls := fixture.executor.callCount(); calls != 1 {
-		t.Fatalf("finished training slot (SlotState=2) must proceed to MAA, got %d calls", calls)
+		t.Fatalf("finished training slot (RemainSecs=0) must proceed to MAA, got %d calls", calls)
+	}
+	if _, err := fixture.service.Queue.GetItem(added.Items[0].ID); err != nil {
+		t.Fatalf("get item: %v", err)
 	}
 }
 

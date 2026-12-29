@@ -78,6 +78,19 @@ func (r *activeRuntime) closeAll() error {
 	return nil
 }
 
+const deviceStatsCacheTTL = 5 * time.Second
+
+type deviceStatsCacheEntry struct {
+	stats     *adb.DeviceStats
+	fetchedAt time.Time
+}
+
+type deviceStatsInFlight struct {
+	done  chan struct{}
+	stats *adb.DeviceStats
+	err   error
+}
+
 type Service struct {
 	cfg             config.Config
 	logger          *slog.Logger
@@ -86,6 +99,10 @@ type Service struct {
 	turnMu          sync.Mutex
 	turnServer      *turn.Server
 	turnCredentials *turnCredentials
+	statsMu         sync.Mutex
+	statsCache      map[string]deviceStatsCacheEntry
+	statsInFlight   map[string]*deviceStatsInFlight
+	statsFetcher    func(ctx context.Context, adbPath, address string) (*adb.DeviceStats, error)
 	adbPath         string
 	address         string
 	deviceID        string
@@ -404,7 +421,64 @@ func (s *Service) DevicesWithConnection(ctx context.Context, adbPath string) ([]
 
 func (s *Service) DeviceStatsWithConnection(ctx context.Context, adbPath, address string) (*adb.DeviceStats, error) {
 	p, a := s.connectionFor(adbPath, address)
-	return adb.New(p).DeviceStats(ctx, a)
+	key := p + "\x00" + a
+
+	s.statsMu.Lock()
+	if s.statsCache != nil {
+		if entry, ok := s.statsCache[key]; ok && entry.stats != nil && time.Since(entry.fetchedAt) < deviceStatsCacheTTL {
+			cp := *entry.stats
+			s.statsMu.Unlock()
+			return &cp, nil
+		}
+	}
+	if s.statsInFlight != nil {
+		if flight, ok := s.statsInFlight[key]; ok {
+			s.statsMu.Unlock()
+			select {
+			case <-flight.done:
+				if flight.stats != nil {
+					cp := *flight.stats
+					return &cp, flight.err
+				}
+				return nil, flight.err
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+	} else {
+		s.statsInFlight = map[string]*deviceStatsInFlight{}
+	}
+	flight := &deviceStatsInFlight{done: make(chan struct{})}
+	s.statsInFlight[key] = flight
+	fetcher := s.statsFetcher
+	s.statsMu.Unlock()
+
+	var stats *adb.DeviceStats
+	var err error
+	if fetcher != nil {
+		stats, err = fetcher(ctx, p, a)
+	} else {
+		stats, err = adb.New(p).DeviceStats(ctx, a)
+	}
+
+	s.statsMu.Lock()
+	flight.stats, flight.err = stats, err
+	delete(s.statsInFlight, key)
+	if err == nil && stats != nil {
+		if s.statsCache == nil {
+			s.statsCache = map[string]deviceStatsCacheEntry{}
+		}
+		cp := *stats
+		s.statsCache[key] = deviceStatsCacheEntry{stats: &cp, fetchedAt: time.Now()}
+	}
+	close(flight.done)
+	s.statsMu.Unlock()
+
+	if stats != nil {
+		cp := *stats
+		return &cp, err
+	}
+	return nil, err
 }
 
 func (s *Service) Screenshot(ctx context.Context) ([]byte, error) {

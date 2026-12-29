@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -233,5 +236,65 @@ func TestTokenSourceCanChangeAtRuntime(t *testing.T) {
 	}
 	if rec := request(t, handler, http.MethodGet, "/api/nope", map[string]string{"X-La-Pluma-Token": "initial-token"}); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("old token still accepted: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+type hijackableRecorder struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+}
+
+func (r *hijackableRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	r.hijacked = true
+	return nil, nil, nil
+}
+
+func TestAccessLogDemotesFastPollingAndRecordsHijackedStatus(t *testing.T) {
+	var infoBuf bytes.Buffer
+	infoLogger := slog.New(slog.NewTextHandler(&infoBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	mw := AccessLog(infoLogger)
+
+	okHandler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	rec := httptest.NewRecorder()
+	okHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/agent/schedules/execution", nil))
+	if infoBuf.Len() != 0 {
+		t.Fatalf("fast 200 polling GET should not log at INFO, got %q", infoBuf.String())
+	}
+
+	errHandler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	errHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/agent/schedules/execution", nil))
+	if !strings.Contains(infoBuf.String(), "status=500") {
+		t.Fatalf("polling 500 should log at INFO, got %q", infoBuf.String())
+	}
+
+	infoBuf.Reset()
+	okHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/agent/schedules/execution", nil))
+	if !strings.Contains(infoBuf.String(), "method=POST") {
+		t.Fatalf("POST should log at INFO, got %q", infoBuf.String())
+	}
+
+	infoBuf.Reset()
+	wsHandler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Fatal("expected http.Hijacker")
+		}
+		_, _, err := hj.Hijack()
+		if err != nil {
+			t.Fatalf("Hijack: %v", err)
+		}
+	}))
+	hjRec := &hijackableRecorder{ResponseRecorder: httptest.NewRecorder()}
+	wsHandler.ServeHTTP(hjRec, httptest.NewRequest(http.MethodGet, "/webrtc-signaling/connect_client", nil))
+	if !hjRec.hijacked {
+		t.Fatal("expected Hijack to be called")
+	}
+	if !strings.Contains(infoBuf.String(), "status=101") {
+		t.Fatalf("hijacked connection should log status=101, got %q", infoBuf.String())
 	}
 }

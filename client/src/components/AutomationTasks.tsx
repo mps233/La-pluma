@@ -147,7 +147,7 @@ export const buildDynamicFightCommand = (task: TaskFlowItem) => {
   const setNum = (k: string, v: unknown) => { if (v !== undefined && v !== '' && v !== null) common[k] = Number(v) }
   setNum('medicine', p?.medicine)
   if (expireDays > 0) common.medicine_expire_days = expireDays
-  else setNum('expiring_medicine', p?.expiringMedicine)
+  else if (Number(p?.expiringMedicine) > 0) setNum('expiring_medicine', p?.expiringMedicine)
   setNum('stone', p?.stone)
   setNum('series', p?.series)
   if (drops) common.drops = drops
@@ -202,7 +202,7 @@ const buildCommand = (task: TaskFlowItem): { command: string; params: string; ta
     params = stages.map(s => typeof s === 'string' ? { stage: s, times: '' } : s).filter(s => s.stage?.trim())
       .map(s => `${s.stage.trim()}${s.times ? `:${s.times}` : ''}`).join(',')
     if (p?.medicine !== undefined && p.medicine !== '' && p.medicine !== null) params += ` -m ${p.medicine}`
-    if (p?.expiringMedicine !== undefined && p.expiringMedicine !== '' && p.expiringMedicine !== null) params += ` --expiring-medicine ${p.expiringMedicine}`
+    if (p?.expiringMedicine !== undefined && p.expiringMedicine !== '' && p.expiringMedicine !== null && Number(p.expiringMedicine) > 0) params += ` --expiring-medicine ${p.expiringMedicine}`
     if (p?.stone !== undefined && p.stone !== '' && p.stone !== null) params += ` --stone ${p.stone}`
     if (p?.series !== undefined && p.series !== '' && String(p.series) !== '1') params += ` --series=${p.series}`
     const drops = parseDropTargetEntries(p?.drops)

@@ -103,7 +103,7 @@ func New(options Options) *Service {
 		return &telegramChannel{config: cfg, client: s.client, now: s.now, sleep: s.sleep, logger: s.logger}
 	})
 	s.RegisterChannel("webhook", func(cfg ChannelConfig) Channel {
-		return &webhookChannel{config: cfg, http: s.httpClient, now: s.now}
+		return &webhookChannel{config: cfg, http: s.httpClient, now: s.now, sleep: s.sleep}
 	})
 	return s
 }

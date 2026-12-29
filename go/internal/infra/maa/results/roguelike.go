@@ -56,11 +56,19 @@ func isRoguelikeChain(chain string) bool {
 	}
 }
 
+func callbackEventName(p CallbackPayload) string {
+	if p.What != "" {
+		return p.What
+	}
+	return p.Callback
+}
+
 func isRoguelikeCallback(p CallbackPayload) bool {
 	if isRoguelikeChain(p.Taskchain) {
 		return true
 	}
-	return strings.HasPrefix(p.What, "Roguelike") || strings.HasPrefix(p.What, "BlackFlow")
+	ev := callbackEventName(p)
+	return strings.HasPrefix(ev, "Roguelike") || strings.HasPrefix(ev, "BlackFlow")
 }
 
 func lookupInt(rec map[string]any, keys ...string) (int, bool) {
@@ -81,6 +89,59 @@ func lookupString(rec map[string]any, keys ...string) string {
 			if s := strings.TrimSpace(jsval.StringOrNullish(v)); s != "" {
 				return s
 			}
+		}
+	}
+	return ""
+}
+
+// lookupDisplayString returns the first non-empty string value that is NOT a
+// bare numeric/scientific-notation ID (e.g. BlackFlow 64-bit node IDs like
+// 562949953421320 or 5.6294995342132e+14).
+func lookupDisplayString(rec map[string]any, keys ...string) string {
+	if rec == nil {
+		return ""
+	}
+	for _, key := range keys {
+		v, ok := rec[key]
+		if !ok || v == nil {
+			continue
+		}
+		s, isStr := v.(string)
+		if !isStr {
+			continue
+		}
+		s = strings.TrimSpace(s)
+		if s == "" || isNumericIDString(s) {
+			continue
+		}
+		return s
+	}
+	return ""
+}
+
+func isNumericIDString(s string) bool {
+	if s == "" {
+		return false
+	}
+	hasDigit := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			hasDigit = true
+			continue
+		}
+		if (c == '+' || c == '-' || c == '.' || c == 'e' || c == 'E') && len(s) > 1 {
+			continue
+		}
+		return false
+	}
+	return hasDigit
+}
+
+func inferRoguelikeThemeFromLine(line string) string {
+	for _, theme := range []string{"BlackFlow", "JieGarden", "Sarkaz", "Sami", "Mizuki", "Phantom"} {
+		if strings.Contains(line, theme+"@Roguelike") || strings.Contains(line, "Roguelike@"+theme) {
+			return theme
 		}
 	}
 	return ""
@@ -149,6 +210,8 @@ func upsertMilestone(milestones []string, id, status string) []string {
 func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 	var progress RoguelikeProgress
 	observed := false
+	pendingTheme := ""
+	pendingStrategy := ""
 
 	forEachLogLine(jsval.StringOrNullish(logOutput), func(line string) bool {
 		if !strings.Contains(line, CallbackMarker) {
@@ -162,12 +225,47 @@ func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 			return true
 		}
 		d := jsval.Record(p.Details)
+		ev := callbackEventName(p)
 
-		if p.What == "TaskChainStart" && isRoguelikeChain(p.Taskchain) {
+		if ev == "BlackFlowStrategyStarted" {
+			pendingTheme = "BlackFlow"
+			if profile := lookupString(d, "profile"); profile != "" {
+				pendingStrategy = profile
+			}
+			if !observed {
+				progress = RoguelikeProgress{
+					Taskchain: "Roguelike",
+					Status:    "running",
+					Theme:     pendingTheme,
+					Strategy:  pendingStrategy,
+				}
+				observed = true
+			} else {
+				if progress.Theme == "" {
+					progress.Theme = pendingTheme
+				}
+				if pendingStrategy != "" {
+					progress.Strategy = pendingStrategy
+				}
+			}
+			return true
+		}
+
+		if ev == "TaskChainStart" && isRoguelikeChain(p.Taskchain) {
+			theme := lookupString(d, "theme")
+			strategy := ""
+			if theme == "" && pendingTheme != "" {
+				theme = pendingTheme
+			}
+			if pendingStrategy != "" && (theme == "" || theme == pendingTheme) {
+				strategy = pendingStrategy
+			}
+			pendingTheme, pendingStrategy = "", ""
 			progress = RoguelikeProgress{
 				Taskchain: p.Taskchain,
 				Status:    "running",
-				Theme:     lookupString(d, "theme"),
+				Theme:     theme,
+				Strategy:  strategy,
 			}
 			observed = true
 			return true
@@ -185,6 +283,10 @@ func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 
 		if theme := lookupString(d, "theme"); theme != "" {
 			progress.Theme = theme
+		} else if progress.Theme == "" {
+			if inferred := inferRoguelikeThemeFromLine(line); inferred != "" {
+				progress.Theme = inferred
+			}
 		}
 		applyRoguelikeEvent(&progress, p, d)
 		return true
@@ -197,7 +299,7 @@ func LatestRoguelikeProgress(logOutput any) (RoguelikeProgress, bool) {
 }
 
 func applyRoguelikeEvent(progress *RoguelikeProgress, p CallbackPayload, d map[string]any) {
-	switch p.What {
+	switch callbackEventName(p) {
 	case "TaskChainCompleted":
 		if isRoguelikeChain(p.Taskchain) {
 			progress.Status = "completed"
@@ -214,9 +316,16 @@ func applyRoguelikeEvent(progress *RoguelikeProgress, p CallbackPayload, d map[s
 		if task := stripRoguelikeTaskPrefix(lookupString(d, "task", "subtask")); task != "" {
 			progress.CurrentTask = task
 		}
+	case "StageInfo":
+		if name := lookupDisplayString(d, "name", "stage"); name != "" {
+			progress.CurrentTask = name
+			if progress.CurrentNode == "" || progress.CurrentNode == "作战" || progress.CurrentNode == "紧急作战" {
+				progress.CurrentNode = name
+			}
+		}
 	case "RoguelikeEvent", "RoguelikeEventSelected":
-		name := lookupString(d, "name", "event_name")
-		opt := lookupString(d, "option_text", "choose_option", "option")
+		name := lookupDisplayString(d, "name", "event_name")
+		opt := lookupDisplayString(d, "option_text", "option", "choose_option")
 		if name != "" {
 			progress.LastEvent = name
 		}
@@ -293,7 +402,7 @@ func applyRoguelikeEvent(progress *RoguelikeProgress, p CallbackPayload, d map[s
 		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
 			progress.Floor = floor
 		}
-		if node := lookupString(d, "current_node", "updated_node"); node != "" {
+		if node := lookupDisplayString(d, "current_node", "updated_node"); node != "" {
 			progress.CurrentNode = node
 		}
 	case "BlackFlowRoutingDecision":
@@ -306,7 +415,7 @@ func applyRoguelikeEvent(progress *RoguelikeProgress, p CallbackPayload, d map[s
 		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
 			progress.Floor = floor
 		}
-		if node := lookupString(d, "node_name", "target", "landing"); node != "" {
+		if node := lookupDisplayString(d, "node_name", "target", "landing"); node != "" {
 			progress.CurrentNode = node
 		}
 		if nt := lookupString(d, "node_type"); nt != "" {
@@ -322,20 +431,20 @@ func applyRoguelikeEvent(progress *RoguelikeProgress, p CallbackPayload, d map[s
 		if floor, ok := lookupInt(d, "floor"); ok && floor > 0 {
 			progress.Floor = floor
 		}
-		if node := lookupString(d, "node", "node_name"); node != "" {
+		if node := lookupDisplayString(d, "node_name", "node", "event_name"); node != "" {
 			progress.CurrentNode = node
 		}
 		if nt := lookupString(d, "node_type"); nt != "" {
 			progress.NodeType = nt
 		}
-		if ev := lookupString(d, "event_name"); ev != "" {
+		if ev := lookupDisplayString(d, "event_name"); ev != "" {
 			progress.LastEvent = ev
 			progress.RecentEvents = appendRecentEvent(progress.RecentEvents, ev)
 		}
 		if lookupString(d, "progress") == "completed" {
 			progress.CompletedNodes++
 		}
-	case "BlackFlowMilestone":
+	case "BlackFlowMilestone", "BlackFlowMilestoneChanged":
 		if progress.Theme == "" {
 			progress.Theme = "BlackFlow"
 		}

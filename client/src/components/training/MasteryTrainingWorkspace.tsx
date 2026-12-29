@@ -1191,7 +1191,7 @@ export default function MasteryTrainingWorkspace() {
                   {liveTraining ? (
                     <span className="tabular-nums text-secondary">
                       {liveTraining.traineeId
-                        ? liveTraining.slotState === 2 || liveTraining.remainSecs <= 0
+                        ? liveTraining.remainSecs <= 0
                           ? `训练室：${liveTraining.traineeName || liveTraining.traineeId} 已完成待收取`
                           : `训练室：${liveTraining.traineeName || liveTraining.traineeId} 训练中 · 剩 ${formatRemainDuration(liveTraining.remainSecs)}`
                         : '训练室：空闲'}

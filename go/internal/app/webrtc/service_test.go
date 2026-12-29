@@ -1,19 +1,23 @@
 package webrtc
 
 import (
-	"github.com/mps233/la-pluma/go/internal/config"
-	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
-	scwebrtc "github.com/mps233/la-pluma/go/internal/infra/webrtc"
+	"context"
 	"io"
 	"log/slog"
 	"net"
 	"os"
-
-	"github.com/pion/turn/v5"
 	"path/filepath"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/adb"
+	"github.com/mps233/la-pluma/go/internal/infra/scrcpy"
+	scwebrtc "github.com/mps233/la-pluma/go/internal/infra/webrtc"
+	"github.com/pion/turn/v5"
 )
 
 func TestStatusReportsScrcpyServerAvailability(t *testing.T) {
@@ -369,5 +373,50 @@ func TestEmbeddedTURNFallsBackWhenPreferredPortOccupied(t *testing.T) {
 	}
 	if len(urls) != len(want) || urls[0] != want[0] || urls[1] != want[1] || urls[2] != want[2] {
 		t.Fatalf("urls = %#v, want %#v", urls, want)
+	}
+}
+
+func TestDeviceStatsWithConnectionCachesAndDeduplicatesConcurrentCalls(t *testing.T) {
+	var calls atomic.Int32
+	gate := make(chan struct{})
+	svc := &Service{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		statsFetcher: func(_ context.Context, _, _ string) (*adb.DeviceStats, error) {
+			if calls.Add(1) == 1 {
+				<-gate
+			}
+			return &adb.DeviceStats{MemTotalKB: 8192}, nil
+		},
+	}
+
+	var wg sync.WaitGroup
+	results := make([]*adb.DeviceStats, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx], errs[idx] = svc.DeviceStatsWithConnection(context.Background(), "adb", "127.0.0.1:16384")
+		}(i)
+	}
+	time.Sleep(15 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+
+	for i := range 2 {
+		if errs[i] != nil || results[i] == nil || results[i].MemTotalKB != 8192 {
+			t.Fatalf("call %d = (%+v, %v)", i, results[i], errs[i])
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("concurrent calls = %d, want 1", calls.Load())
+	}
+
+	cached, err := svc.DeviceStatsWithConnection(context.Background(), "adb", "127.0.0.1:16384")
+	if err != nil || cached == nil || cached.MemTotalKB != 8192 {
+		t.Fatalf("cached = (%+v, %v)", cached, err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls after TTL cache hit = %d, want 1", calls.Load())
 	}
 }

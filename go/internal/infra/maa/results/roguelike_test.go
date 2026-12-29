@@ -89,3 +89,52 @@ func TestLatestRoguelikeProgressMarksTaskChainStopped(t *testing.T) {
 		t.Fatalf("stopped progress = %+v", got)
 	}
 }
+
+func TestLatestRoguelikeProgressHandlesRealMaaCoreV6BlackFlowCallbacks(t *testing.T) {
+	lines := []string{
+		`[2026-12-29 16:37:24.520][INF] Assistant::append_callback | SubTaskExtraInfo {"class":"asst::blackflow::BlackFlowLifecycleTaskPlugin","details":{"profile":"burn_with_investment"},"subtask":"BlackFlowLifecycleTask","taskchain":"Roguelike","taskid":0,"uuid":"","what":"BlackFlowStrategyStarted"}`,
+		`[2026-12-29 16:37:51.542][INF] Assistant::append_callback | TaskChainStart {"taskchain":"Roguelike","taskid":2,"uuid":"11111111"}`,
+		`[2026-12-29 16:39:36.876][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"floor":1,"milestone_id":"burn_floor1_shop","progress":0,"status":"available"},"taskchain":"Roguelike","what":"BlackFlowMilestoneChanged"}`,
+		`[2026-12-29 16:39:36.876][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"current_node":281475010265092,"floor":1},"taskchain":"Roguelike","what":"BlackFlowMapSummary"}`,
+		`[2026-12-29 16:39:50.251][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"action_points_after":4,"floor":1,"landing":281474976710660,"node_name":"作战","node_type":"battle_normal","profile":"burn_with_investment","target":281474976710660},"taskchain":"Roguelike","what":"BlackFlowRoutingDecision"}`,
+		`[2026-12-29 16:40:04.683][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"name":"急不可耐","size":70},"taskchain":"Roguelike","what":"StageInfo"}`,
+		`[2026-12-29 16:46:49.472][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"current_node":562949953421318,"floor":2},"taskchain":"Roguelike","what":"BlackFlowMapSummary"}`,
+		`[2026-12-29 16:46:49.472][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"action_points_after":4,"floor":2,"landing":562949953421320,"node_name":"险路尽头","node_type":"final","profile":"burn_with_investment","target":562949953421320},"taskchain":"Roguelike","what":"BlackFlowRoutingDecision"}`,
+		`[2026-12-29 16:46:52.836][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"choose_option":1,"default_choose":1,"name":"险路尽头"},"taskchain":"Roguelike","what":"RoguelikeEvent"}`,
+		`[2026-12-29 16:46:57.022][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"choose_option":1,"name":"险路尽头","option_text":"说服同伴"},"taskchain":"Roguelike","what":"RoguelikeEventSelected"}`,
+		`[2026-12-29 16:47:04.368][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"event_name":"险路尽头","floor":2,"node":562949953421320,"node_type":"final","progress":"completed"},"taskchain":"Roguelike","what":"BlackFlowNodeResolution"}`,
+		`[2026-12-29 16:47:08.867][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"outcome":"burn_completed","profile":"burn_with_investment","termination_reason":"third_floor_reached"},"taskchain":"Roguelike","what":"BlackFlowStrategyResult"}`,
+		`[2026-12-29 16:47:27.973][INF] Assistant::append_callback | SubTaskExtraInfo {"details":{"boss":0,"collection":3,"combat":2,"difficulty":0,"emergency":0,"exp":"+125","floor":2,"game_pass":false,"recruit":1,"score":125,"skill":"+0","step":8},"taskchain":"Roguelike","what":"RoguelikeSettlement"}`,
+		`[2026-12-29 16:47:36.177][INF] Assistant::append_callback | TaskChainCompleted {"taskchain":"Roguelike","taskid":2,"uuid":"11111111"}`,
+	}
+
+	// Verify StrategyStarted is preserved right after TaskChainStart (before routing arrives).
+	early, ok := LatestRoguelikeProgress(strings.Join(lines[:2], "\n"))
+	if !ok || early.Theme != "BlackFlow" || early.Strategy != "burn_with_investment" {
+		t.Fatalf("early progress should retain BlackFlowStrategyStarted: %+v ok=%v", early, ok)
+	}
+
+	// Verify StageInfo promotes combat stage name over generic "作战" and ignores numeric node IDs.
+	combat, ok := LatestRoguelikeProgress(strings.Join(lines[:6], "\n"))
+	if !ok || combat.CurrentNode != "急不可耐" || combat.CurrentTask != "急不可耐" {
+		t.Fatalf("combat StageInfo should display stage name, got %+v", combat)
+	}
+	if len(combat.Milestones) != 1 || combat.Milestones[0] != "burn_floor1_shop:available" {
+		t.Fatalf("BlackFlowMilestoneChanged not captured: %+v", combat.Milestones)
+	}
+
+	// Verify numeric node ID in BlackFlowNodeResolution does not overwrite "险路尽头".
+	final, ok := LatestRoguelikeProgress(strings.Join(lines, "\n"))
+	if !ok {
+		t.Fatal("expected final progress")
+	}
+	if final.Theme != "BlackFlow" || final.Strategy != "burn_with_investment" || final.CurrentNode != "险路尽头" {
+		t.Fatalf("unexpected final theme/strategy/node: %+v", final)
+	}
+	if final.LastEvent != "险路尽头" || final.LastOption != "说服同伴" {
+		t.Fatalf("unexpected event/option: %+v", final)
+	}
+	if final.Status != "completed" || final.StrategyOutcome != "burn_completed" || final.Settlement == nil || final.Settlement.Exp != 125 || final.Settlement.Score != 125 {
+		t.Fatalf("unexpected final settlement/status: %+v", final)
+	}
+}

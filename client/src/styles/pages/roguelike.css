@@ -1,6 +1,7 @@
 @layer components {
   .roguelike-workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "mode" "pager"; align-items: start; gap: var(--app-space-section); }
-  .roguelike-mode-area { grid-area: mode; min-width: 0; }
+  .roguelike-mode-area { grid-area: mode; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; }
+  .roguelike-mode-shell { flex: none; }
   .roguelike-mode-pager { grid-area: pager; min-width: 0; --swipe-mode-gap: var(--app-space-section); }
   .roguelike-mode-panels { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--app-space-section); }
   .roguelike-panel { width: 100%; min-width: 0; container-type: inline-size; }
@@ -59,24 +60,44 @@
 .roguelike-toggle-label { display: flex; min-height: 2.75rem; min-width: 0; flex: 1; cursor: pointer; align-items: center; color: var(--app-text-muted); font-size: var(--app-font-body); font-weight: 550; }
 .roguelike-settings-body { position: relative; }
 
-.roguelike-progress-panel { width: 100%; min-width: 0; }
-.roguelike-progress-surface { display: flex; flex-direction: column; gap: 0.625rem; padding: 0.75rem var(--app-space-panel); }
-.roguelike-progress-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.roguelike-progress-title-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.roguelike-progress-title { color: var(--app-text); font-size: var(--app-font-body); font-weight: 600; }
-.roguelike-progress-tag { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: var(--app-radius-pill); background: var(--app-surface-muted); padding: 0.125rem 0.5rem; color: var(--app-text-muted); font-size: var(--app-font-meta); font-weight: 550; }
-.roguelike-progress-actions { display: flex; align-items: center; gap: 0.375rem; }
-.roguelike-progress-status { display: inline-flex; align-items: center; gap: 0.375rem; border-radius: var(--app-radius-pill); background: var(--app-surface-muted); padding: 0.1875rem 0.625rem; color: var(--app-text-muted); font-size: var(--app-font-meta); font-weight: 600; }
-.roguelike-progress-status.is-running { background: color-mix(in srgb, var(--app-success) 14%, transparent); color: var(--app-success-text); }
-.roguelike-progress-status.is-failed { background: color-mix(in srgb, var(--app-danger) 14%, transparent); color: var(--app-danger-text); }
-.roguelike-progress-dismiss { display: inline-flex; height: 1.75rem; width: 1.75rem; cursor: pointer; align-items: center; justify-content: center; border-radius: var(--app-radius-sm); color: var(--app-text-soft); transition: background-color var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard); }
+.roguelike-progress-inline { position: relative; display: flex; min-width: 0; max-width: 100%; flex: 0 1 auto; align-items: center; }
+.roguelike-progress-bar { display: inline-flex; box-sizing: border-box; height: 2.5rem; min-width: 0; max-width: 100%; align-items: center; gap: 0.25rem; border: 1px solid var(--app-border); border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent); padding: 0.25rem; transition: border-color var(--app-duration-fast) var(--app-ease-standard), background-color var(--app-duration-fast) var(--app-ease-standard); }
+.roguelike-progress-bar.is-running { border-color: color-mix(in srgb, var(--app-success) 32%, var(--app-border)); }
+.roguelike-progress-bar.is-failed { border-color: color-mix(in srgb, var(--app-danger) 32%, var(--app-border)); }
+.roguelike-progress-trigger { display: inline-flex; height: 100%; min-width: 0; max-width: 100%; flex: 1 1 auto; cursor: pointer; align-items: center; gap: 0.5rem; border: 0; border-radius: var(--app-radius-pill); background: transparent; padding: 0 0.375rem 0 0; color: var(--app-text-muted); font-size: var(--app-font-caption); text-align: left; }
+.roguelike-progress-trigger:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
-  .roguelike-progress-dismiss:hover { background: var(--app-surface-muted); color: var(--app-text); }
+  .roguelike-progress-bar:hover { border-color: var(--app-border-strong); background: color-mix(in srgb, var(--app-surface-muted) 96%, var(--app-surface-solid)); }
 }
-.roguelike-progress-metrics { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.roguelike-progress-metric { display: flex; min-width: 0; flex-direction: column; gap: 0.125rem; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); background: var(--app-surface-muted); padding: 0.375rem 0.625rem; }
-.roguelike-progress-metric span { color: var(--app-text-soft); font-size: var(--app-font-meta); line-height: 1.2; }
-.roguelike-progress-metric strong { color: var(--app-text); font-size: var(--app-font-caption); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
-.roguelike-progress-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--app-text-muted); font-size: var(--app-font-caption); }
-.roguelike-progress-milestones { display: flex; flex-wrap: wrap; gap: 0.375rem; }
-.roguelike-progress-milestone { border-radius: var(--app-radius-pill); background: var(--app-accent-soft); padding: 0.125rem 0.5rem; color: var(--app-accent-strong); font-size: var(--app-font-meta); font-weight: 550; }
+.roguelike-progress-badge { display: inline-flex; height: 2rem; flex: none; align-items: center; gap: 0.375rem; border-radius: var(--app-radius-pill); background: color-mix(in srgb, var(--app-surface-solid) 64%, var(--app-surface-muted)); padding: 0 0.6875rem; color: var(--app-text); font-size: var(--app-font-caption); font-weight: 600; white-space: nowrap; }
+.roguelike-progress-badge.is-running { background: color-mix(in srgb, var(--app-success) 14%, var(--app-surface-solid)); color: var(--app-success-text); }
+.roguelike-progress-badge.is-failed { background: color-mix(in srgb, var(--app-danger) 14%, var(--app-surface-solid)); color: var(--app-danger-text); }
+.roguelike-progress-chips { display: inline-flex; min-width: 0; align-items: center; gap: 0.625rem; overflow: hidden; }
+.roguelike-progress-chip { display: inline-flex; min-width: 0; flex: none; align-items: center; gap: 0.25rem; color: var(--app-text-soft); font-size: var(--app-font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.roguelike-progress-chip.is-node { flex: 0 1 auto; overflow: hidden; }
+.roguelike-progress-chip strong { color: var(--app-text); font-weight: 600; }
+.roguelike-progress-chip-sub { min-width: 0; overflow: hidden; color: var(--app-text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.roguelike-progress-chip.is-pass { color: var(--app-success-text); }
+.roguelike-progress-chip.is-pass strong { color: var(--app-success-text); }
+.roguelike-progress-status { flex: none; color: var(--app-text); font-size: var(--app-font-meta); font-weight: 650; white-space: nowrap; }
+.roguelike-progress-status.is-running { color: var(--app-success-text); }
+.roguelike-progress-status.is-failed { color: var(--app-danger-text); }
+.roguelike-progress-chevron { flex: none; color: var(--app-text-soft); transition: transform var(--app-duration-fast) var(--app-ease-standard); }
+.roguelike-progress-chevron.is-open { transform: rotate(180deg); }
+.roguelike-progress-dismiss { display: inline-flex; height: 1.75rem; width: 1.75rem; flex: none; cursor: pointer; align-items: center; justify-content: center; border-radius: var(--app-radius-pill); color: var(--app-text-soft); transition: background-color var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard); }
+.roguelike-progress-dismiss:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .roguelike-progress-dismiss:hover { background: var(--app-surface-solid); color: var(--app-text); }
+}
+.roguelike-progress-popover { position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: var(--app-z-popover); width: min(24rem, calc(100vw - 2rem)); border: 1px solid var(--app-border-strong); border-radius: var(--app-radius-lg); background: var(--app-surface-solid); box-shadow: var(--app-shadow-floating); padding: 0.75rem 0.875rem; }
+.roguelike-progress-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--app-border); }
+.roguelike-progress-popover-title { color: var(--app-text); font-size: var(--app-font-body); font-weight: 600; }
+.roguelike-progress-popover-list { display: grid; gap: 0.375rem; margin-top: 0.5rem; }
+.roguelike-progress-popover-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; font-size: var(--app-font-caption); }
+.roguelike-progress-popover-row span { flex: none; color: var(--app-text-soft); }
+.roguelike-progress-popover-row strong { min-width: 0; overflow: hidden; color: var(--app-text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 639px) {
+  .roguelike-progress-inline { width: 100%; }
+  .roguelike-progress-bar { width: 100%; }
+  .roguelike-progress-popover { right: 0; left: 0; width: 100%; }
+}
