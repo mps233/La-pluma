@@ -13,11 +13,10 @@ import (
 
 func TestAppRefusesSecondInstanceOnSameDataDir(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("MAA_CLI_PATH", filepath.Join(root, "missing-maa"))
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{Paths: config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}}
 
 	first, err := New(cfg, logger)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/app/activity"
+	"github.com/mps233/la-pluma/go/internal/app/mastery"
 	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/config"
 	"github.com/mps233/la-pluma/go/internal/infra/maa/logtail"
@@ -40,7 +41,7 @@ func TestReplaceActivityCodeUsesCurrentActivityPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := activity.NewWithOptions(activity.Options{
-		Paths:             config.Paths{MaaCacheDir: filepath.Dir(path)},
+		Paths:             config.Paths{CacheDir: filepath.Dir(path)},
 		StageActivityPath: path,
 		Now:               func() time.Time { return now },
 	})
@@ -133,5 +134,51 @@ func TestSchedulerFightCallbacksKeepsTheWindowStart(t *testing.T) {
 	result := adapter.Summary(context.Background(), checkpoint)
 	if result == nil || result.Stage != "OS-9" || len(result.Items) != 1 {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestMasteryLogReaderStreamsPastNoiseAndHandlesRotation(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "asst.log")
+	if err := os.WriteFile(logPath, []byte("old seed line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader := masteryLogReader{path: logPath}
+	cp, err := reader.CreateCheckpoint(context.Background())
+	if err != nil || cp == nil {
+		t.Fatalf("CreateCheckpoint: %v", err)
+	}
+
+	// Write >2MB of verbose non-callback noise before the terminal OperProgressDetail.
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := strings.Repeat("[TRC] verbose template scan line 0123456789abcdef\n", 1000)
+	for range 50 {
+		_, _ = f.WriteString(chunk)
+	}
+	detail := `[INF] Assistant::append_callback | SubTaskExtraInfo {"what":"OperProgressDetail","details":{"name":"玛恩纳","result":"Success","result_detail":"Completed","skill_mastery":[0,0,3]}}` + "\n"
+	_, _ = f.WriteString(detail)
+	_ = f.Close()
+
+	got, err := reader.ReadSince(context.Background(), cp, 2*1024*1024)
+	if err != nil {
+		t.Fatalf("ReadSince: %v", err)
+	}
+	if !strings.Contains(got, `"OperProgressDetail"`) || !strings.Contains(got, `"玛恩纳"`) {
+		t.Fatalf("expected terminal OperProgressDetail past >2MB noise, got len=%d", len(got))
+	}
+
+	// Simulate asst.log rotation where file size drops below cp.Size.
+	cpLarge := &mastery.LogCheckpoint{Path: logPath, Size: 99 * 1024 * 1024}
+	if err := os.WriteFile(logPath, []byte(detail), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := reader.ReadSince(context.Background(), cpLarge, 2*1024*1024)
+	if err != nil {
+		t.Fatalf("ReadSince rotated: %v", err)
+	}
+	if !strings.Contains(rotated, `"OperProgressDetail"`) {
+		t.Fatalf("expected callback after log rotation, got %q", rotated)
 	}
 }

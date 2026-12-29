@@ -1888,7 +1888,7 @@ func (s *Service) loadDepot() depotData {
 }
 
 func (s *Service) loadAllOperators() ([]baseOperator, error) {
-	path := filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json")
+	path := filepath.Join(s.paths.MaaResourceDir(), "battle_data.json")
 	return s.allOpsCache.Get(path, []string{path}, func() ([]baseOperator, error) {
 		val, err := jsonstore.Read(path, map[string]any{})
 		if err != nil {
@@ -1925,7 +1925,7 @@ func (s *Service) loadAllOperators() ([]baseOperator, error) {
 }
 
 func (s *Service) loadMaterialsDatabase() *materialDatabase {
-	dir := filepath.Join(s.paths.MaaDataDir, "resource")
+	dir := s.paths.MaaResourceDir()
 	idxPath := filepath.Join(dir, "item_index.json")
 	tblPath := filepath.Join(dir, "gamedata", "excel", "item_table.json")
 	stagesPath := filepath.Join(dir, "stages.json")
@@ -2073,7 +2073,7 @@ func enrichMaterialsFromStages(db *materialDatabase, stages []any) {
 
 func (s *Service) loadActiveActivityDrops(clientType string, now time.Time) map[string]activeActivityDrop {
 	out := map[string]activeActivityDrop{}
-	val, err := jsonstore.Read(filepath.Join(s.paths.MaaCacheDir, "StageActivityV2.json"), map[string]any{})
+	val, err := jsonstore.Read(s.paths.StageActivityPath(), map[string]any{})
 	if err != nil {
 		return out
 	}
@@ -2174,7 +2174,7 @@ func skillBookStage(materialID, name string) string {
 }
 
 func (s *Service) isResourceCollectionOpen(clientType string, now time.Time) bool {
-	val, err := jsonstore.Read(filepath.Join(s.paths.MaaCacheDir, "StageActivityV2.json"), map[string]any{})
+	val, err := jsonstore.Read(s.paths.StageActivityPath(), map[string]any{})
 	if err != nil {
 		return false
 	}

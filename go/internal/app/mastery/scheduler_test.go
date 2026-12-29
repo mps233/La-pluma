@@ -335,7 +335,7 @@ func TestServiceStopCampaign(t *testing.T) {
 
 func TestServiceStartCampaignPreflightGate(t *testing.T) {
 	fixture := newTestFixture(t, nil)
-	fixture.versions.cli = "0.7.7"
+	fixture.versions.core = "6.20.0"
 	addDefaultItem(t, fixture.service, "char_test", 1, 3, 0)
 	if _, err := fixture.service.Queue.StopCampaign(); err != nil {
 		t.Fatalf("stop before preflight test: %v", err)
@@ -352,7 +352,7 @@ func TestServiceStartCampaignPreflightGate(t *testing.T) {
 		t.Fatalf("campaign must not arm when preflight fails: %+v", status.Campaign)
 	}
 
-	fixture.versions.cli = "0.7.8"
+	fixture.versions.core = "6.21.4"
 	started, err := fixture.service.StartCampaign(context.Background(), CampaignContext{})
 	if err != nil {
 		t.Fatalf("start campaign: %v", err)

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
-	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
@@ -151,30 +150,9 @@ func (s *Service) ExecutePlan(ctx context.Context, req PlanExecution) (*Executio
 	loopTimes := NormalizeCopilotLoopTimes(opts["loopTimes"])
 	tracker := trackerForLifecycle(req.Lifecycle, pending)
 	preTasks := jsval.Array(opts["preTasks"])
-	nativeDelegation := true
-	if b, ok := opts["nativeDelegation"].(bool); ok {
-		nativeDelegation = b
-	}
 	emitExecutionProgress(req.Lifecycle, tracker, map[string]any{
 		"setId": planID, "name": plan.Name, "phase": "starting", "message": "准备执行", "currentStep": 0, "totalSteps": len(uniqueItemSteps(pending)),
 	})
-	copOpts := ParseCopilotOptions(opts)
-	hasPreset := planHasPresetFormation(plan)
-	totalItems := len(plan.Items)
-	if totalItems == 0 {
-		totalItems = len(plan.Entries)
-	}
-	selAny := make([]any, len(req.SelectedIndexes))
-	for i, v := range req.SelectedIndexes {
-		selAny[i] = v
-	}
-	if tracker == nil && len(preTasks) == 0 && nativeDelegation && CanUseNativeCopilotSet(NativeSetOptions{
-		Entries: selected, TotalItems: totalItems, HasPresetFormation: &hasPreset, Raid: raid,
-		LoopTimes: loopTimes, SelectedIndexes: selAny, CompletedKeys: sortedSetKeys(completed),
-		FormationMode: copOpts.FormationMode, UserAdditional: opts["userAdditional"],
-	}) {
-		return s.executeNativePlan(ctx, plan, planID, raid, opts, selected, completed, loopTimes, req.Lifecycle)
-	}
 	return s.executeWithLease(ctx, LeaseRequest{executionPlanSource, plan.Name, executionPlanCommand}, dynamicExecution{
 		planID: planID, name: plan.Name, plan: plan, entries: pending, options: opts, lifecycle: req.Lifecycle,
 		tracker: tracker, loopTimes: loopTimes, preTasks: preTasks, navigationStage: jsval.StringOrEmpty(opts["navigationStage"]),
@@ -244,57 +222,14 @@ func (s *Service) executeWithLease(ctx context.Context, req LeaseRequest, exec d
 	return res, nil
 }
 
-func (s *Service) executeNativePlan(ctx context.Context, plan *Plan, planID, raid string, opts map[string]any, entries []PlanEntry, completed map[string]struct{}, loopTimes int, lifecycle *ExecutionLifecycle) (*ExecutionResult, error) {
-	memberIDs := make([]int, len(entries))
-	for i, e := range entries {
-		memberIDs[i] = e.CopilotID
-	}
-	infraMaa.InvalidateCopilotCache(s.paths.MaaCacheDir, memberIDs)
-	args := BuildNativeCopilotCommand(planID, raid, ParseCopilotOptions(opts))
-	emitExecutionStarted(lifecycle)
-	dto, err := s.executor.RunCommand(ctx, "copilot", args, plan.Name, "copilot", true)
-	if err == nil {
-		err = runDTOError(dto)
-	}
-	cmdStr := "maa copilot " + strings.Join(args, " ")
-	if err != nil {
-		msg := executionErrorMessage(err)
-		results := make([]ExecutionEntryResult, len(entries))
-		for i, e := range entries {
-			results[i] = makeEntryResult(e, false, msg)
-		}
-		data := planExecutionData(plan, "native", results, entries, completed, loopTimes)
-		data["success"], data["command"] = false, cmdStr
-		return &ExecutionResult{Results: results, Data: data}, executionRunError(err, isStoppedExecution(err, ctx, dto), data)
-	}
-	results := make([]ExecutionEntryResult, len(entries))
-	for i, e := range entries {
-		results[i] = makeEntryResult(e, true, "")
-	}
-	s.recordCompletedEntries(entries, loopTimes)
-	if keys := entryKeys(entries); len(keys) > 0 {
-		if err := s.MarkCompleted(planID, keys); err != nil {
-			data := planExecutionData(plan, "native", results, entries, completed, loopTimes)
-			data["success"], data["command"] = true, cmdStr
-			return &ExecutionResult{Results: results, Data: data}, err
-		}
-	}
-	completed = progressSet(s.LoadProgress()[planID])
-	data := planExecutionData(plan, "native", results, entries, completed, loopTimes)
-	data["success"], data["command"] = true, cmdStr
-	if out := dtoOutput(dto); out != "" {
-		data["output"] = out
-	}
-	return &ExecutionResult{Results: results, Data: data}, nil
-}
-
 func (s *Service) executeDynamicEntries(ctx context.Context, exec dynamicExecution) (*ExecutionResult, error) {
 	emitExecutionStarted(exec.lifecycle)
-	configDir := strings.TrimSpace(s.paths.MaaConfigDir)
-	if configDir == "" {
-		return nil, apperrors.WithStatus("COPILOT_EXECUTION_CONFIG_UNAVAILABLE", "MAA 配置目录未接入，无法执行作业集", http.StatusServiceUnavailable, false, map[string]any{"planId": exec.planID})
+	plansRoot := strings.TrimSpace(s.paths.MaaCopilotPlansDir())
+	userResDir := strings.TrimSpace(s.paths.MaaUserResourceDir())
+	if plansRoot == "" {
+		return nil, apperrors.WithStatus("COPILOT_EXECUTION_CONFIG_UNAVAILABLE", "MAA 数据目录未接入，无法执行作业集", http.StatusServiceUnavailable, false, map[string]any{"planId": exec.planID})
 	}
-	planDir := filepath.Join(configDir, "copilot-plans", exec.planID)
+	planDir := filepath.Join(plansRoot, exec.planID)
 	if err := jsonstore.EnsureDir(planDir); err != nil {
 		return nil, apperrors.WithStatus("COPILOT_EXECUTION_WORKDIR_FAILED", "无法创建作业执行目录", http.StatusInternalServerError, false, map[string]any{"path": planDir, "error": err.Error()})
 	}
@@ -395,7 +330,7 @@ func (s *Service) executeDynamicEntries(ctx context.Context, exec dynamicExecuti
 		}
 		emitExecutionProgress(exec.lifecycle, exec.tracker, baseProgress)
 
-		if preErr := s.preGroupCheck(group.entries, group.presetFormation, configDir); preErr != nil {
+		if preErr := s.preGroupCheck(group.entries, group.presetFormation, userResDir); preErr != nil {
 			gr, _ := settleGroupFailure(exec.tracker, group.entries, progressItems, "", executionErrorMessage(preErr), false)
 			results = append(results, gr...)
 			return failOut(preErr, false, "", true)
@@ -471,7 +406,7 @@ func (s *Service) preGroupCheck(entries []PlanEntry, preset bool, configDir stri
 			missing = append(missing, lbl)
 		}
 		if len(missing) > 0 {
-			return apperrors.WithStatus("MAA_COPILOT_STAGE_UNAVAILABLE", "当前 MAA 资源不包含作业关卡 "+strings.Join(missing, "、")+"，请先热更新 MAA 资源后重试", http.StatusConflict, false, map[string]any{"stages": missing, "action": "maa hot-update"})
+			return apperrors.WithStatus("MAA_COPILOT_STAGE_UNAVAILABLE", "当前 MAA 资源不包含作业关卡 "+strings.Join(missing, "、")+"，请先热更新 MAA 资源后重试", http.StatusConflict, false, map[string]any{"stages": missing, "action": "hot-update-resources"})
 		}
 	}
 	if preset {
@@ -718,11 +653,14 @@ func NormalizeUserAdditional(v any) []UserAdditional {
 func BuildCopilotTaskParams(list []any, presetFormation bool, o CopilotOptions) map[string]any {
 	formation := !presetFormation && o.FormationMode != "off"
 	ignoreReq := o.IgnoreRequirements == nil || *o.IgnoreRequirements
+	supportUsage := jsval.NumberOrZero(o.SupportUsage)
 	p := map[string]any{
 		"copilot_list": list, "formation": formation, "ignore_requirements": ignoreReq,
 		"use_sanity_potion": o.UseSanityPotion, "add_trust": o.AddTrust,
-		"formation_index": jsval.NumberOrZero(o.FormationIndex), "support_unit_usage": jsval.NumberOrZero(o.SupportUsage),
-		"support_unit_name": jsval.StringOrEmpty(o.SupportName),
+		"formation_index": jsval.NumberOrZero(o.FormationIndex), "support_unit_usage": supportUsage,
+	}
+	if supportName := strings.TrimSpace(jsval.StringOrEmpty(o.SupportName)); supportName != "" && supportUsage == 2 {
+		p["support_unit_name"] = supportName
 	}
 	if formation {
 		if ua := NormalizeUserAdditional(o.UserAdditional); len(ua) > 0 {
@@ -1122,4 +1060,64 @@ func executionClientType(opts map[string]any) string {
 		return v
 	}
 	return jsval.StringOrEmpty(opts["client_type"])
+}
+
+// ResolveCopilotURI downloads a prts://<id> or maa://<id> copilot URI, normalizes it
+// for native MaaCore consumption, writes it into the unified copilot-plans directory,
+// and returns the local JSON file path. Non-URI local file paths are returned as-is.
+func (s *Service) ResolveCopilotURI(ctx context.Context, rawURI, raidMode string) (string, error) {
+	trimmed := strings.TrimSpace(rawURI)
+	lower := strings.ToLower(trimmed)
+	var id string
+	switch {
+	case strings.HasPrefix(lower, "prts://"):
+		id = strings.TrimSpace(trimmed[len("prts://"):])
+	case strings.HasPrefix(lower, "maa://"):
+		id = strings.TrimSpace(trimmed[len("maa://"):])
+	default:
+		return trimmed, nil
+	}
+	if id == "" {
+		return "", apperrors.Validation("COPILOT_URI_INVALID", "作业 URI 缺少编号: "+rawURI, nil)
+	}
+	if strings.HasPrefix(strings.ToLower(id), "s") {
+		return "", apperrors.Validation("COPILOT_SET_URI_UNSUPPORTED_DIRECT", "作业集链接请通过作业集接口执行: "+rawURI, map[string]any{"uri": rawURI})
+	}
+	if s == nil || s.prts == nil {
+		return "", apperrors.WithStatus("COPILOT_PRTS_UNAVAILABLE", "PRTS 客户端未初始化", http.StatusServiceUnavailable, false, nil)
+	}
+	data, err := s.prts.GetCopilot(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	content := NormalizeCopilotContentForMAA(ParseCopilotContent(data))
+	if content == nil {
+		return "", apperrors.WithStatus("COPILOT_CONTENT_INVALID", "作业内容解析失败: "+rawURI, http.StatusBadGateway, false, nil)
+	}
+	mode := strings.ToLower(strings.TrimSpace(raidMode))
+	switch mode {
+	case "normal":
+		content["difficulty"] = 1
+	case "raid":
+		content["difficulty"] = 2
+	}
+	safeID := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, id)
+	suffix := ""
+	if mode == "normal" || mode == "raid" {
+		suffix = "-" + mode
+	}
+	planDir := s.paths.MaaCopilotPlansDir()
+	if planDir == "" {
+		planDir = filepath.Join(s.paths.DataDir, "maa", "copilot-plans")
+	}
+	dst := filepath.Join(planDir, "uri-"+safeID+suffix+".json")
+	if err := jsonstore.Write(dst, content, true); err != nil {
+		return "", apperrors.WithStatus("COPILOT_CACHE_WRITE_FAILED", "写入本地作业缓存失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	}
+	return dst, nil
 }

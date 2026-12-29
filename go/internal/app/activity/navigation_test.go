@@ -364,7 +364,7 @@ func TestCheckReportsSpecialStageNavigation(t *testing.T) {
 	service := NewWithOptions(Options{
 		Paths:       paths,
 		Now:         testNow,
-		ResourceDir: staticResourceDir{dir: filepath.Join(paths.MaaDataDir, "resource")},
+		ResourceDir: staticResourceDir{dir: paths.MaaResourceDir()},
 	})
 	result, err := service.Check(context.Background(), "Official")
 	if err != nil {

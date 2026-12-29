@@ -289,6 +289,11 @@ func BuildScheduledTaskCommand(task map[string]any, defaults ConnectionDefaults)
 		}
 		for _, pair := range [][2]string{{"medicine", "-m"}, {"expiringMedicine", "--expiring-medicine"}, {"stone", "--stone"}} {
 			if v := params[pair[0]]; v != nil && jsval.StringOrNullish(v) != "" {
+				if pair[0] == "expiringMedicine" {
+					if n, ok := configuredNumber(v); ok && n <= 0 {
+						continue
+					}
+				}
 				args = append(args, pair[1], jsval.StringOrNullish(v))
 			}
 		}
@@ -357,7 +362,9 @@ func buildDynamicFightTaskConfig(task map[string]any, defaults ConnectionDefault
 	}
 	setNum("medicine", "medicine")
 	if !(medExpire > 0) {
-		setNum("expiringMedicine", "expiring_medicine")
+		if n, ok := configuredNumber(params["expiringMedicine"]); ok && n > 0 {
+			cp["expiring_medicine"] = n
+		}
 	} else {
 		cp["medicine_expire_days"] = medExpire
 	}

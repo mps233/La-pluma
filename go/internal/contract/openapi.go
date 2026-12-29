@@ -18,7 +18,7 @@ func OpenAPI() map[string]any {
 
 	return schema{
 		"openapi": "3.1.0",
-		"info":    schema{"title": "La Pluma Agent API", "version": APIVersion, "description": "AI-friendly action and status surface for La Pluma / maa-cli automation."},
+		"info":    schema{"title": "La Pluma Agent API", "version": APIVersion, "description": "AI-friendly action and status surface for La Pluma / MaaCore automation."},
 		"servers": []any{schema{"url": "/"}}, "security": securityReqs(), "paths": paths,
 		"tags": []any{
 			schema{"name": "Discovery"}, schema{"name": "Status"}, schema{"name": "Connection"},

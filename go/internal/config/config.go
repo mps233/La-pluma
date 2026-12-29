@@ -25,14 +25,79 @@ const (
 type Getenv func(string) string
 
 type Paths struct {
-	DataDir, CacheDir, ClientDist                      string
-	MaaDataDir, MaaConfigDir, MaaStateDir, MaaCacheDir string
+	DataDir, CacheDir, ClientDist string
 }
 
 func (p Paths) OperBoxPath() string            { return filepath.Join(p.DataDir, OperBoxFile) }
 func (p Paths) DepotPath() string              { return filepath.Join(p.DataDir, DepotFile) }
 func (p Paths) UserConfigDir() string          { return filepath.Join(p.DataDir, UserConfigsDir) }
 func (p Paths) UserConfigPath(n string) string { return filepath.Join(p.UserConfigDir(), n) }
+
+func (p Paths) MaaDir() string {
+	if strings.TrimSpace(p.DataDir) == "" {
+		return ""
+	}
+	return filepath.Join(p.DataDir, "maa")
+}
+
+func (p Paths) MaaCoreDir() string {
+	if d := p.MaaDir(); d != "" {
+		return filepath.Join(d, "core")
+	}
+	return ""
+}
+
+func (p Paths) MaaResourceDir() string {
+	if d := p.MaaDir(); d != "" {
+		return filepath.Join(d, "resource")
+	}
+	return ""
+}
+
+func (p Paths) MaaUserResourceDir() string {
+	if d := p.MaaDir(); d != "" {
+		return filepath.Join(d, "user-resource")
+	}
+	return ""
+}
+
+func (p Paths) MaaStateDir() string {
+	if d := p.MaaDir(); d != "" {
+		return filepath.Join(d, "state")
+	}
+	return ""
+}
+
+func (p Paths) MaaLogDir() string {
+	if d := p.MaaStateDir(); d != "" {
+		return filepath.Join(d, "debug")
+	}
+	return ""
+}
+
+func (p Paths) MaaLogPath() string {
+	if d := p.MaaLogDir(); d != "" {
+		return filepath.Join(d, "asst.log")
+	}
+	return ""
+}
+
+func (p Paths) MaaCopilotPlansDir() string {
+	if d := p.MaaDir(); d != "" {
+		return filepath.Join(d, "copilot-plans")
+	}
+	return ""
+}
+
+func (p Paths) StageActivityPath() string {
+	if strings.TrimSpace(p.CacheDir) != "" {
+		return filepath.Join(p.CacheDir, "StageActivityV2.json")
+	}
+	if strings.TrimSpace(p.DataDir) != "" {
+		return filepath.Join(p.DataDir, "cache", "StageActivityV2.json")
+	}
+	return ""
+}
 
 type Tuning struct {
 	BattleOCRDisabled    bool
@@ -62,10 +127,10 @@ type Tuning struct {
 }
 
 type Config struct {
-	Host, BasePath, Token, TLSCertFile, TLSKeyFile, MAACLIPath string
-	Port, LogBufferSize                                        int
-	Tuning                                                     Tuning
-	Paths                                                      Paths
+	Host, BasePath, Token, TLSCertFile, TLSKeyFile string
+	Port, LogBufferSize                            int
+	Tuning                                         Tuning
+	Paths                                          Paths
 }
 
 func DefaultTuning() Tuning {
@@ -164,7 +229,7 @@ func DetectDocker(getenv Getenv) bool {
 	return err == nil
 }
 
-func ResolvePaths(getenv Getenv, osName, home, cwd string) Paths {
+func ResolvePaths(getenv Getenv, _, _, cwd string) Paths {
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
@@ -175,36 +240,11 @@ func ResolvePaths(getenv Getenv, osName, home, cwd string) Paths {
 		}
 		return fb
 	}
-	var maaData, maaState, maaConfig, maaCache string
-	switch osName {
-	case "darwin":
-		support := filepath.Join(home, "Library", "Application Support", "com.loong.maa")
-		maaData, maaState, maaConfig = support, support, filepath.Join(support, "config")
-		maaCache = filepath.Join(home, "Library", "Caches", "com.loong.maa")
-	case "windows":
-		roaming := dirEnv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
-		local := dirEnv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
-		maaData = filepath.Join(roaming, "loong", "maa", "data")
-		maaState, maaConfig = maaData, filepath.Join(roaming, "loong", "maa", "config")
-		maaCache = filepath.Join(local, "loong", "maa", "cache")
-	default:
-		xdg := func(k, fb string) string {
-			if v := read(k); v != "" {
-				return filepath.Join(v, "maa")
-			}
-			return fb
-		}
-		maaData = xdg("XDG_DATA_HOME", filepath.Join(home, ".local", "share", "maa"))
-		maaState = xdg("XDG_STATE_HOME", filepath.Join(home, ".local", "state", "maa"))
-		maaConfig = xdg("XDG_CONFIG_HOME", filepath.Join(home, ".config", "maa"))
-		maaCache = xdg("XDG_CACHE_HOME", filepath.Join(home, ".cache", "maa"))
-	}
+	dataDir := dirEnv("LA_PLUMA_DATA_DIR", filepath.Join(cwd, "server", "data"))
 	return Paths{
-		DataDir:    dirEnv("LA_PLUMA_DATA_DIR", filepath.Join(cwd, "server", "data")),
-		CacheDir:   dirEnv("LA_PLUMA_CACHE_DIR", filepath.Join(cwd, "server", "data", "cache")),
+		DataDir:    dataDir,
+		CacheDir:   dirEnv("LA_PLUMA_CACHE_DIR", filepath.Join(dataDir, "cache")),
 		ClientDist: dirEnv("LA_PLUMA_CLIENT_DIST", filepath.Join(cwd, "client", "dist")),
-		MaaDataDir: dirEnv("MAA_DATA_DIR", maaData), MaaConfigDir: dirEnv("MAA_CONFIG_DIR", maaConfig),
-		MaaStateDir: dirEnv("MAA_STATE_DIR", maaState), MaaCacheDir: dirEnv("MAA_CACHE_DIR", maaCache),
 	}
 }
 
@@ -258,14 +298,6 @@ func Load(getenv Getenv, osName, home, cwd string) (Config, error) {
 		}
 		logBufferSize = p
 	}
-	maaCLIPath := read("MAA_CLI_PATH", "")
-	if maaCLIPath == "" {
-		if read("DOCKER_ENV", "") != "" {
-			maaCLIPath = "/usr/local/bin/maa"
-		} else {
-			maaCLIPath = "maa"
-		}
-	}
 	cert, key := strings.TrimSpace(getenv("LA_PLUMA_HTTPS_CERT_PATH")), strings.TrimSpace(getenv("LA_PLUMA_HTTPS_KEY_PATH"))
 	if (cert == "") != (key == "") {
 		return Config{}, fmt.Errorf("LA_PLUMA_HTTPS_CERT_PATH 和 LA_PLUMA_HTTPS_KEY_PATH 必须同时配置")
@@ -287,18 +319,8 @@ func Load(getenv Getenv, osName, home, cwd string) (Config, error) {
 	return Config{
 		Host: host, Port: port, BasePath: NormalizeBasePath(getenv("LA_PLUMA_BASE_PATH")),
 		Token: strings.TrimSpace(getenv("LA_PLUMA_TOKEN")), TLSCertFile: cert, TLSKeyFile: key,
-		LogBufferSize: logBufferSize, MAACLIPath: maaCLIPath, Tuning: LoadTuning(getenv), Paths: paths,
+		LogBufferSize: logBufferSize, Tuning: LoadTuning(getenv), Paths: paths,
 	}, nil
-}
-
-func (c Config) MAAExecutable() string {
-	if v := strings.TrimSpace(c.MAACLIPath); v != "" {
-		return v
-	}
-	if v := strings.TrimSpace(os.Getenv("MAA_CLI_PATH")); v != "" {
-		return v
-	}
-	return "maa"
 }
 
 func NormalizeBasePath(value string) string {

@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mps233/la-pluma/go/internal/app"
@@ -21,11 +23,12 @@ import (
 	appconfig "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
+	"github.com/mps233/la-pluma/go/internal/infra/maacore"
+	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 )
 
 func newTestHandler(t *testing.T) (*app.App, http.Handler) {
 	t.Helper()
-	t.Setenv("MAA_CLI_PATH", filepath.Join(t.TempDir(), "missing-maa"))
 	cfg := config.Config{Paths: config.Paths{DataDir: t.TempDir()}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	application, err := app.New(cfg, logger)
@@ -176,31 +179,176 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 }
 
-func newActionApp(t *testing.T, paths config.Paths, script string) (*app.App, *Handler) {
-	t.Helper()
-	if err := os.MkdirAll(paths.MaaConfigDir, 0o700); err != nil {
-		t.Fatal(err)
+type testWorkerTransport struct {
+	stdinW  *io.PipeWriter
+	stdoutR *io.PipeReader
+	cancel  context.CancelFunc
+	doneCh  chan struct{}
+}
+
+func (p *testWorkerTransport) Stdin() io.Writer  { return p.stdinW }
+func (p *testWorkerTransport) Stdout() io.Reader { return p.stdoutR }
+func (p *testWorkerTransport) Kill() error {
+	p.cancel()
+	_ = p.stdinW.Close()
+	_ = p.stdoutR.Close()
+	return nil
+}
+func (p *testWorkerTransport) Wait() error { <-p.doneCh; return nil }
+
+type recordedWorkerBatch struct {
+	Address string
+	Tasks   []struct {
+		Type   string
+		Params string
 	}
-	t.Setenv("MAA_CLI_PATH", script)
+}
+
+type mockWorkerRecorder struct {
+	mu      sync.Mutex
+	batches []recordedWorkerBatch
+}
+
+type handlerMockAPI struct {
+	rec         *mockWorkerRecorder
+	mu          sync.Mutex
+	cb          maacore.CallbackFunc
+	connected   bool
+	running     atomic.Bool
+	nextTaskID  int32
+	nextAsyncID int32
+	lastAddr    string
+	tasks       []struct {
+		id     maacore.TaskID
+		typ    string
+		params string
+	}
+}
+
+func (m *handlerMockAPI) SetUserDir(string) bool                               { return true }
+func (m *handlerMockAPI) LoadResource(string) bool                             { return true }
+func (m *handlerMockAPI) SetStaticOption(maacore.StaticOptionKey, string) bool { return true }
+func (m *handlerMockAPI) SetInstanceOption(uintptr, maacore.InstanceOptionKey, string) bool {
+	return true
+}
+func (m *handlerMockAPI) SetTaskParams(uintptr, maacore.TaskID, string) bool { return true }
+func (m *handlerMockAPI) BackToHome(uintptr) bool                            { return true }
+func (m *handlerMockAPI) GetVersion() string                                 { return "v6.23.5" }
+func (m *handlerMockAPI) Close() error                                       { return nil }
+func (m *handlerMockAPI) Destroy(uintptr)                                    {}
+func (m *handlerMockAPI) CreateEx(cb maacore.CallbackFunc) (uintptr, func(), error) {
+	m.mu.Lock()
+	m.cb = cb
+	m.mu.Unlock()
+	return 1, func() {}, nil
+}
+func (m *handlerMockAPI) AppendTask(_ uintptr, taskType, paramsJSON string) maacore.TaskID {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextTaskID++
+	id := maacore.TaskID(m.nextTaskID)
+	m.tasks = append(m.tasks, struct {
+		id     maacore.TaskID
+		typ    string
+		params string
+	}{id: id, typ: taskType, params: paramsJSON})
+	return id
+}
+func (m *handlerMockAPI) Start(uintptr) bool {
+	if !m.running.CompareAndSwap(false, true) {
+		return false
+	}
+	go func() {
+		m.mu.Lock()
+		cb := m.cb
+		tasks := append([]struct {
+			id     maacore.TaskID
+			typ    string
+			params string
+		}{}, m.tasks...)
+		m.tasks = nil
+		addr := m.lastAddr
+		m.mu.Unlock()
+		batch := recordedWorkerBatch{Address: addr}
+		for _, tk := range tasks {
+			batch.Tasks = append(batch.Tasks, struct {
+				Type   string
+				Params string
+			}{Type: tk.typ, Params: tk.params})
+		}
+		m.rec.mu.Lock()
+		m.rec.batches = append(m.rec.batches, batch)
+		m.rec.mu.Unlock()
+		for _, tk := range tasks {
+			b, _ := json.Marshal(map[string]any{"taskid": tk.id, "taskchain": tk.typ})
+			cb(maacore.MsgTaskChainCompleted, string(b))
+		}
+		cb(maacore.MsgAllTasksCompleted, `{}`)
+		m.running.Store(false)
+	}()
+	return true
+}
+func (m *handlerMockAPI) Stop(uintptr) bool    { m.running.Store(false); return true }
+func (m *handlerMockAPI) Running(uintptr) bool { return m.running.Load() }
+func (m *handlerMockAPI) Connected(uintptr) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.connected
+}
+func (m *handlerMockAPI) AsyncConnect(_ uintptr, _, addr, _ string, _ bool) maacore.AsyncID {
+	m.mu.Lock()
+	m.nextAsyncID++
+	id := maacore.AsyncID(m.nextAsyncID)
+	m.lastAddr = addr
+	m.mu.Unlock()
+	go func() {
+		m.mu.Lock()
+		m.connected = true
+		cb := m.cb
+		m.mu.Unlock()
+		b, _ := json.Marshal(map[string]any{"what": "Connect", "async_call_id": int32(id), "details": map[string]any{"ret": true}})
+		cb(maacore.MsgAsyncCallInfo, string(b))
+	}()
+	return id
+}
+
+func newActionAppWithWorker(t *testing.T, paths config.Paths) (*app.App, *Handler, *mockWorkerRecorder) {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	application, err := app.New(config.Config{Paths: paths}, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
+	rec := &mockWorkerRecorder{}
+	worker := maaworker.NewClient(func() (maaworker.Transport, error) {
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		ctx, cancel := context.WithCancel(context.Background())
+		doneCh := make(chan struct{})
+		go func() {
+			defer close(doneCh)
+			defer outW.Close()
+			_ = maaworker.RunServer(ctx, inR, outW, func(cfg maacore.CoreConfig) (*maacore.Core, error) {
+				return maacore.OpenWithAPI(&handlerMockAPI{rec: rec}, cfg)
+			})
+		}()
+		return &testWorkerTransport{stdinW: inW, stdoutR: outR, cancel: cancel, doneCh: doneCh}, nil
+	})
+	application.MAAService.SetWorker(worker)
 	t.Cleanup(func() { _ = application.Close(t.Context()) })
-	return application, New(application, logger)
+	return application, New(application, logger), rec
+}
+
+func newActionApp(t *testing.T, paths config.Paths, _ string) (*app.App, *Handler) {
+	t.Helper()
+	application, handler, _ := newActionAppWithWorker(t, paths)
+	return application, handler
 }
 
 func TestFightDryRunDoesNotInvokeMAA(t *testing.T) {
 	root := t.TempDir()
-	marker := filepath.Join(root, "maa-called")
-	script := filepath.Join(root, "maa")
-	writeTestFile(t, script, "#!/bin/sh\ntouch \""+marker+"\"\nexit 0\n")
-	if err := os.Chmod(script, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, script)
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler, workerRec := newActionAppWithWorker(t, paths)
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/fight", `{"stages":[{"stage":"1-7","times":2},{"stage":"1-8"}],"dryRun":true}`)
 	if rec.Code != http.StatusOK {
@@ -213,21 +361,17 @@ func TestFightDryRunDoesNotInvokeMAA(t *testing.T) {
 	if len(tasks) != 2 {
 		t.Fatalf("plan tasks = %#v", taskConfig)
 	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("dry run started MAA")
+	workerRec.mu.Lock()
+	defer workerRec.mu.Unlock()
+	if len(workerRec.batches) != 0 {
+		t.Fatalf("dry run invoked worker: %+v", workerRec.batches)
 	}
 }
 
 func TestFightStagesAreAcceptedAndWaited(t *testing.T) {
 	root := t.TempDir()
-	argsFile := filepath.Join(root, "maa-args.txt")
-	script := filepath.Join(root, "maa")
-	writeTestFile(t, script, "#!/bin/sh\necho \"$@\" > \""+argsFile+"\"\nif [ \"$1\" = run ]; then cat \"tasks/$3.json\" 2>/dev/null; fi\nexit 0\n")
-	if err := os.Chmod(script, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, script)
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler, workerRec := newActionAppWithWorker(t, paths)
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/fight", `{"stages":[{"stage":"1-7","times":2},{"stage":"1-8"}],"waitForCompletion":false}`)
 	if rec.Code != http.StatusOK {
@@ -237,18 +381,14 @@ func TestFightStagesAreAcceptedAndWaited(t *testing.T) {
 	if data["state"] != "succeeded" {
 		t.Fatalf("multi-stage fight should wait: %#v", data)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
+	workerRec.mu.Lock()
+	defer workerRec.mu.Unlock()
+	if len(workerRec.batches) != 1 || len(workerRec.batches[0].Tasks) != 2 {
+		t.Fatalf("unexpected batches: %+v", workerRec.batches)
 	}
-	if !strings.Contains(string(args), "run --batch") {
-		t.Fatalf("args = %q", string(args))
-	}
-	runRecord, _ := data["run"].(map[string]any)
-	result, _ := runRecord["result"].(map[string]any)
-	stdout, _ := result["stdout"].(string)
-	if !strings.Contains(stdout, `"stage": "1-7"`) || !strings.Contains(stdout, `"times": 2`) {
-		t.Fatalf("task config missing stages: %s", stdout)
+	firstParams := workerRec.batches[0].Tasks[0].Params
+	if !strings.Contains(firstParams, `"stage":"1-7"`) || !strings.Contains(firstParams, `"times":2`) {
+		t.Fatalf("first task params missing stage/times: %s", firstParams)
 	}
 }
 
@@ -269,14 +409,8 @@ func testPNG(t *testing.T, width, height int) []byte {
 
 func TestRunDailyFlowUsesSingleOuterRun(t *testing.T) {
 	root := t.TempDir()
-	argsFile := filepath.Join(root, "maa-args.txt")
-	script := filepath.Join(root, "maa")
-	writeTestFile(t, script, "#!/bin/sh\necho \"$@\" > \""+argsFile+"\"\nexit 0\n")
-	if err := os.Chmod(script, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	application, handler := newActionApp(t, paths, script)
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	application, handler, workerRec := newActionAppWithWorker(t, paths)
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/run-daily-flow", `{"taskFlow":[{"id":"recruit","commandId":"recruit","name":"自动公招","enabled":true,"params":{}}]}`)
 	if rec.Code != http.StatusOK {
@@ -293,24 +427,17 @@ func TestRunDailyFlowUsesSingleOuterRun(t *testing.T) {
 	if len(runs[0].TaskResults) == 0 {
 		t.Fatalf("task results = %#v", runs[0].TaskResults)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A flow without taskType still runs as a dynamic task document; passing
-	// the command id straight to maa-cli would only produce a usage error.
-	if !strings.Contains(string(args), "run --batch") {
-		t.Fatalf("maa args = %q", string(args))
-	}
-	if strings.Contains(string(args), "recruit") {
-		t.Fatalf("maa args should not run the command id as a subcommand: %q", string(args))
+	workerRec.mu.Lock()
+	defer workerRec.mu.Unlock()
+	if len(workerRec.batches) != 1 || len(workerRec.batches[0].Tasks) == 0 || workerRec.batches[0].Tasks[0].Type != "Recruit" {
+		t.Fatalf("unexpected worker batches: %+v", workerRec.batches)
 	}
 }
 
 func TestExecuteTrackedOperationMarksStopped(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler := newActionApp(t, paths, "")
 
 	run, replayed, err := handler.executeTrackedOperation(context.Background(), "test_stopped", map[string]any{"source": "test"}, nil, nil, func(ctx context.Context) (any, error) {
 		if runapp.ParentRunID(ctx) == "" {
@@ -331,8 +458,8 @@ func TestExecuteTrackedOperationMarksStopped(t *testing.T) {
 
 func TestClipboardRequiresActivePreview(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler := newActionApp(t, paths, "")
 
 	get := doRequest(t, handler, http.MethodGet, "/clipboard")
 	if get.Code != http.StatusConflict || envelopeErrorCode(t, get) != "WEBRTC_NOT_RUNNING" {
@@ -346,8 +473,8 @@ func TestClipboardRequiresActivePreview(t *testing.T) {
 
 func TestTaskStatusAndCurrentRunShape(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	application, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	application, handler := newActionApp(t, paths, "")
 	application.Logs.AppendLine("stdout", "hello")
 
 	status := doRequest(t, handler, http.MethodGet, "/tasks/status")
@@ -379,12 +506,11 @@ func TestTaskStatusAndCurrentRunShape(t *testing.T) {
 func TestLogFilesReturnsArrayWithNestedFiles(t *testing.T) {
 	root := t.TempDir()
 	paths := config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
-		MaaStateDir:  filepath.Join(root, "state"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
-	writeTestFile(t, filepath.Join(paths.MaaStateDir, "debug", "nested", "asst.log"), "line\n")
-	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	writeTestFile(t, filepath.Join(paths.MaaLogDir(), "nested", "asst.log"), "line\n")
+	_, handler := newActionApp(t, paths, "")
 
 	rec := doRequest(t, handler, http.MethodGet, "/logs/files")
 	if rec.Code != http.StatusOK {
@@ -437,14 +563,8 @@ func TestCachedScreenFrameReusesFrame(t *testing.T) {
 
 func TestRunTaskCommandArgsPath(t *testing.T) {
 	root := t.TempDir()
-	argsFile := filepath.Join(root, "maa-args.txt")
-	script := filepath.Join(root, "maa")
-	writeTestFile(t, script, "#!/bin/sh\necho \"$@\" > \""+argsFile+"\"\nexit 0\n")
-	if err := os.Chmod(script, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, script)
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler, workerRec := newActionAppWithWorker(t, paths)
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/run-task", `{"command":"fight","args":["CE-6","--times","1"],"taskName":"作战","taskType":"combat","waitForCompletion":true}`)
 	if rec.Code != http.StatusOK {
@@ -454,13 +574,12 @@ func TestRunTaskCommandArgsPath(t *testing.T) {
 	if data["state"] != "succeeded" {
 		t.Fatalf("unexpected run: %#v", data)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
+	workerRec.mu.Lock()
+	if len(workerRec.batches) != 1 || workerRec.batches[0].Tasks[0].Type != "Fight" || !strings.Contains(workerRec.batches[0].Tasks[0].Params, `"stage":"CE-6"`) {
+		workerRec.mu.Unlock()
+		t.Fatalf("unexpected batches: %+v", workerRec.batches)
 	}
-	if strings.TrimSpace(string(args)) != "fight CE-6 --times 1" {
-		t.Fatalf("args = %q", string(args))
-	}
+	workerRec.mu.Unlock()
 
 	unknown := doJSONRequest(t, handler, http.MethodPost, "/actions/run-task", `{"command":"rm","args":[]}`)
 	if unknown.Code != http.StatusBadRequest || envelopeErrorCode(t, unknown) != "AGENT_VALIDATION_COMMAND_NOT_ALLOWED" {
@@ -470,41 +589,30 @@ func TestRunTaskCommandArgsPath(t *testing.T) {
 
 func TestStartGameDisabledDoesNotLaunchGame(t *testing.T) {
 	root := t.TempDir()
-	argsFile := filepath.Join(root, "maa-args.txt")
-	script := filepath.Join(root, "maa")
-	writeTestFile(t, script, "#!/bin/sh\necho \"$@\" > \""+argsFile+"\"\nif [ \"$1\" = run ]; then cat \"tasks/$3.json\" 2>/dev/null; fi\nexit 0\n")
-	if err := os.Chmod(script, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, script)
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler, workerRec := newActionAppWithWorker(t, paths)
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/start-game", `{"startGameEnabled":false,"clientType":"Bilibili","address":"10.0.0.2:5555","accountName":"alt","waitForCompletion":true}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
+	workerRec.mu.Lock()
+	defer workerRec.mu.Unlock()
+	if len(workerRec.batches) != 1 || workerRec.batches[0].Address != "10.0.0.2:5555" {
+		t.Fatalf("unexpected batches: %+v", workerRec.batches)
 	}
-	if !strings.HasPrefix(strings.TrimSpace(string(args)), "run --batch ") || !strings.Contains(string(args), "--addr 10.0.0.2:5555") {
-		t.Fatalf("args = %q", string(args))
-	}
-	data := envelopeData(t, rec)
-	runRecord, _ := data["run"].(map[string]any)
-	result, _ := runRecord["result"].(map[string]any)
-	stdout, _ := result["stdout"].(string)
-	for _, want := range []string{`"start_game_enabled": false`, `"account_name": "alt"`, `"client_type": "Bilibili"`} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("task config missing %s: %s", want, stdout)
+	params := workerRec.batches[0].Tasks[0].Params
+	for _, want := range []string{`"start_game_enabled":false`, `"account_name":"alt"`, `"client_type":"Bilibili"`} {
+		if !strings.Contains(params, want) {
+			t.Fatalf("task params missing %s: %s", want, params)
 		}
 	}
 }
 
 func TestStopActionResponseShape(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	application, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	application, handler := newActionApp(t, paths, "")
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/stop", `{}`)
 	if rec.Code != http.StatusOK {
@@ -534,7 +642,7 @@ func TestStopActionResponseShape(t *testing.T) {
 
 func TestSnapshotDataEndpointsUseTypedShape(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
 	if err := os.MkdirAll(paths.DataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +689,7 @@ func TestSnapshotDataEndpointsUseTypedShape(t *testing.T) {
 
 func TestSnapshotDataFallsBackForLegacyDocuments(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
 	if err := os.MkdirAll(paths.DataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -600,36 +708,31 @@ func TestSnapshotDataFallsBackForLegacyDocuments(t *testing.T) {
 
 func TestRecognitionParsesExistingLogWithoutMAA(t *testing.T) {
 	root := t.TempDir()
-	marker := filepath.Join(root, "maa-called")
-	script := filepath.Join(root, "maa")
-	writeTestFile(t, script, "#!/bin/sh\ntouch \""+marker+"\"\nexit 0\n")
-	if err := os.Chmod(script, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	paths := config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
-		MaaDataDir:   filepath.Join(root, "maa-data"),
-		MaaStateDir:  filepath.Join(root, "maa-state"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
-	writeTestFile(t, filepath.Join(paths.MaaDataDir, "resource", "item_index.json"), `{
+	writeTestFile(t, filepath.Join(paths.MaaResourceDir(), "item_index.json"), `{
 		"2001": {"name":"龙门币","icon":"2001.png","classifyType":"MATERIAL","sortId":12},
 		"30011": {"name":"固源岩","icon":"30011.png","classifyType":"MATERIAL","sortId":2}
 	}`)
-	writeTestFile(t, filepath.Join(paths.MaaDataDir, "resource", "gamedata", "excel", "item_table.json"), `{
+	writeTestFile(t, filepath.Join(paths.MaaResourceDir(), "gamedata", "excel", "item_table.json"), `{
 		"items": {"2001": {"iconId":"2001","name":"龙门币"},"30011": {"iconId":"30011"}}
 	}`)
 	logLine := `[2026-10-31 12:00:00.000][INF][Px1][Tx1] Assistant::append_callback | SubTaskExtraInfo {"what":"DepotInfo","class":"asst::DepotRecognitionTask","details":{"done":true,"data":"{\"2001\":12000,\"30011\":5}"}}`
-	writeTestFile(t, filepath.Join(paths.MaaStateDir, "debug", "asst.log"), logLine+"\n")
-	_, handler := newActionApp(t, paths, script)
+	writeTestFile(t, paths.MaaLogPath(), logLine+"\n")
+	_, handler, workerRec := newActionAppWithWorker(t, paths)
 
 	rec := doJSONRequest(t, handler, http.MethodPost, "/actions/depot-recognition", `{}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("recognition started MAA")
+	workerRec.mu.Lock()
+	if len(workerRec.batches) != 0 {
+		workerRec.mu.Unlock()
+		t.Fatal("recognition invoked worker")
 	}
+	workerRec.mu.Unlock()
 	data := envelopeData(t, rec)
 	if data["itemCount"] != float64(2) || data["complete"] != true {
 		t.Fatalf("recognition data is not merged: %#v", data)
@@ -647,8 +750,8 @@ func TestTestConnectionUsesSavedProfile(t *testing.T) {
 	if err := os.Chmod(adbPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	application, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	application, handler := newActionApp(t, paths, "")
 	if err := application.Profiles.Save(appconfig.DefaultProfileName, map[string]any{
 		"connection": map[string]any{"adb_path": adbPath, "address": "10.0.0.2:5555"},
 	}); err != nil {
@@ -682,8 +785,8 @@ func TestDiscoverDevicesUsesSavedProfile(t *testing.T) {
 	if err := os.Chmod(adbPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	application, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	application, handler := newActionApp(t, paths, "")
 	if err := application.Profiles.Save(appconfig.DefaultProfileName, map[string]any{
 		"connection": map[string]any{"adb_path": adbPath, "address": "10.0.0.2:5555"},
 	}); err != nil {
@@ -716,22 +819,8 @@ func TestDiscoverDevicesUsesSavedProfile(t *testing.T) {
 
 func TestStartGameAction(t *testing.T) {
 	root := t.TempDir()
-	script := filepath.Join(root, "maa")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho startup\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MAA_CLI_PATH", script)
-	if err := os.MkdirAll(filepath.Join(root, "maa-config"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	cfg := config.Config{Paths: config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	application, err := app.New(cfg, logger)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = application.Close(t.Context()) })
-	handler := New(application, logger)
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler, _ := newActionAppWithWorker(t, paths)
 
 	req := httptest.NewRequest(http.MethodPost, "/actions/start-game", strings.NewReader(`{"waitForCompletion":true}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -754,14 +843,13 @@ func TestStartGameAction(t *testing.T) {
 func TestTaskStatusCarriesTheNewestSanityReading(t *testing.T) {
 	root := t.TempDir()
 	paths := config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
-		MaaStateDir:  filepath.Join(root, "maa-state"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
-	application, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	application, handler := newActionApp(t, paths, "")
 	_ = application
 
-	logDir := filepath.Join(paths.MaaStateDir, "debug")
+	logDir := paths.MaaLogDir()
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -794,11 +882,10 @@ func TestTaskStatusCarriesTheNewestSanityReading(t *testing.T) {
 func TestTaskStatusOmitsSanityWithoutACallback(t *testing.T) {
 	root := t.TempDir()
 	paths := config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
-		MaaStateDir:  filepath.Join(root, "maa-state"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
-	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	_, handler := newActionApp(t, paths, "")
 
 	status := doRequest(t, handler, http.MethodGet, "/tasks/status")
 	if status.Code != http.StatusOK {
@@ -811,8 +898,8 @@ func TestTaskStatusOmitsSanityWithoutACallback(t *testing.T) {
 
 func TestPreviewKeyeventValidationAndADBExecution(t *testing.T) {
 	root := t.TempDir()
-	paths := config.Paths{DataDir: filepath.Join(root, "data"), MaaConfigDir: filepath.Join(root, "maa-config")}
-	_, handler := newActionApp(t, paths, filepath.Join(root, "missing-maa"))
+	paths := config.Paths{DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache")}
+	_, handler := newActionApp(t, paths, "")
 
 	invalid := doJSONRequest(t, handler, http.MethodPost, "/preview/keyevent", `{"keycode":26}`)
 	if invalid.Code != http.StatusBadRequest || envelopeErrorCode(t, invalid) != "AGENT_VALIDATION_KEYEVENT_INVALID" {

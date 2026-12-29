@@ -93,9 +93,6 @@ func newActivityBannerStore(paths config.Paths, cfg Config, logger *slog.Logger)
 	cacheDir := strings.TrimSpace(cfg.ActivityCacheDir)
 	if cacheDir == "" {
 		base := strings.TrimSpace(paths.CacheDir)
-		if base == "" {
-			base = strings.TrimSpace(paths.MaaCacheDir)
-		}
 		if base != "" {
 			cacheDir = filepath.Join(base, "activity-banners")
 		}

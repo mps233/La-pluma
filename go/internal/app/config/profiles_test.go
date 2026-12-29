@@ -8,22 +8,23 @@ import (
 	"testing"
 )
 
-const existingProfileTOML = `profile_name = "daily"
-
-[connection]
-adb_path = "adb"
-address = "127.0.0.1:5555"
-auto_reconnect = true
-retry_count = 3
-ports = [5555, 16384]
-
-[resource]
-channel = "beta"
-auto_update = false
-
-[instance_options]
-touch_mode = "maatouch"
-`
+const existingProfileJSON = `{
+  "profile_name": "daily",
+  "connection": {
+    "adb_path": "adb",
+    "address": "127.0.0.1:5555",
+    "auto_reconnect": true,
+    "retry_count": 3,
+    "ports": [5555, 16384]
+  },
+  "resource": {
+    "channel": "beta",
+    "auto_update": false
+  },
+  "instance_options": {
+    "touch_mode": "maatouch"
+  }
+}`
 
 func TestValidateProfileName(t *testing.T) {
 	valid := []string{"default", "emulator_2", "A" + strings.Repeat("b", 63)}
@@ -53,8 +54,8 @@ func TestProfilesSaveLoadRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(dir, "daily.toml"),
-		[]byte("profile_name = \"daily\"\n\n[resource]\nchannel = \"beta\"\nauto_update = false\n"),
+		filepath.Join(dir, "daily.json"),
+		[]byte(`{"profile_name":"daily","resource":{"channel":"beta","auto_update":false}}`),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -74,12 +75,12 @@ func TestProfilesSaveLoadRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(profiles.Dir, "daily.toml")
+	path := filepath.Join(profiles.Dir, "daily.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := parseTOML(t, data)
+	raw := parseJSONMap(t, data)
 
 	connection := requireMap(t, raw["connection"], "connection")
 	if connection["adb_path"] != "adb" || connection["address"] != "127.0.0.1:5555" {
@@ -135,7 +136,7 @@ func TestProfilesSaveLoadRoundTrip(t *testing.T) {
 
 func TestMergeConnectionPreservesUnknownSections(t *testing.T) {
 	profiles := Profiles{Dir: t.TempDir()}
-	existing := parseTOML(t, []byte(existingProfileTOML))
+	existing := parseJSONMap(t, []byte(existingProfileJSON))
 
 	merged := profiles.MergeConnection(existing, map[string]any{
 		"connection": map[string]any{
@@ -193,7 +194,7 @@ func TestMergeConnectionPreservesUnknownSections(t *testing.T) {
 
 func TestMergeConnectionMovesTouchMode(t *testing.T) {
 	profiles := Profiles{Dir: t.TempDir()}
-	existing := parseTOML(t, []byte(existingProfileTOML))
+	existing := parseJSONMap(t, []byte(existingProfileJSON))
 
 	merged := profiles.MergeConnection(existing, map[string]any{
 		"connection": map[string]any{
@@ -251,7 +252,7 @@ func TestProfilesLoadFallback(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "broken.toml"), []byte("connection = ["), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "broken.json"), []byte("{invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	broken := Profiles{Dir: dir, Defaults: &defaults}
@@ -271,7 +272,7 @@ func TestProfilesSaveRejectsInvalidName(t *testing.T) {
 	if appErr.StatusCode != 400 {
 		t.Fatalf("status = %d", appErr.StatusCode)
 	}
-	if _, statErr := os.Stat(filepath.Join(profiles.Dir, "default.toml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(profiles.Dir, "default.json")); !os.IsNotExist(statErr) {
 		t.Fatalf("invalid name wrote a profile: %v", statErr)
 	}
 }
@@ -281,8 +282,8 @@ func TestProfilesSaveRejectsMalformedExistingProfile(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "daily.toml")
-	if err := os.WriteFile(path, []byte("connection = ["), 0o600); err != nil {
+	path := filepath.Join(dir, "daily.json")
+	if err := os.WriteFile(path, []byte("{invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	profiles := Profiles{Dir: dir}
@@ -295,7 +296,7 @@ func TestProfilesSaveRejectsMalformedExistingProfile(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	if string(data) != "connection = [" {
+	if string(data) != "{invalid" {
 		t.Fatalf("malformed profile was overwritten: %q", data)
 	}
 }
@@ -312,11 +313,11 @@ func TestProfilesSaveEmptyValue(t *testing.T) {
 	if len(loaded) != 0 {
 		t.Fatalf("empty profile = %#v", loaded)
 	}
-	data, err := os.ReadFile(filepath.Join(profiles.Dir, "default.toml"))
+	data, err := os.ReadFile(filepath.Join(profiles.Dir, "default.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := parseTOML(t, data)
+	raw := parseJSONMap(t, data)
 	if len(raw) != 1 || raw["connection"] == nil {
 		t.Fatalf("empty profile document = %#v", raw)
 	}
@@ -336,12 +337,12 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw := parseTOML(t, mustReadFile(t, filepath.Join(dir, "default.toml")))
+	raw := parseJSONMap(t, mustReadFile(t, filepath.Join(dir, "default.json")))
 	if _, exists := requireMap(t, raw["connection"], "connection")["gpu_ocr"]; exists {
 		t.Fatalf("gpu_ocr should move to static_options")
 	}
 	so := requireMap(t, raw["static_options"], "static_options")
-	if so["gpu_ocr"] != int64(0) || so["cpu_ocr"] != false {
+	if numericValue(so["gpu_ocr"]) != 0 || so["cpu_ocr"] != false {
 		t.Fatalf("static_options = %#v", so)
 	}
 
@@ -364,7 +365,7 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	raw = parseTOML(t, mustReadFile(t, filepath.Join(dir, "default.toml")))
+	raw = parseJSONMap(t, mustReadFile(t, filepath.Join(dir, "default.json")))
 	so = requireMap(t, raw["static_options"], "static_options")
 	if _, exists := so["gpu_ocr"]; exists {
 		t.Fatalf("invalid string gpu_ocr should be stripped: %#v", so)
@@ -383,13 +384,50 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	raw = parseTOML(t, mustReadFile(t, filepath.Join(dir, "default.toml")))
+	raw = parseJSONMap(t, mustReadFile(t, filepath.Join(dir, "default.json")))
 	so = requireMap(t, raw["static_options"], "static_options")
 	if _, exists := so["gpu_ocr"]; exists {
 		t.Fatalf("gpu_ocr should be removed when cleared: %#v", so)
 	}
 	if so["cpu_ocr"] != true {
 		t.Fatalf("cpu_ocr = %#v, want true", so["cpu_ocr"])
+	}
+}
+
+func TestProfilesInstanceOptionsRoundTrip(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "profiles")
+	profiles := Profiles{Dir: dir}
+
+	if err := profiles.Save("default", map[string]any{
+		"connection": map[string]any{
+			"adb_path":              "adb",
+			"address":               "127.0.0.1:16384",
+			"touch_mode":            "maatouch",
+			"deployment_with_pause": true,
+			"adb_lite_enabled":      true,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := parseJSONMap(t, mustReadFile(t, filepath.Join(dir, "default.json")))
+	conn := requireMap(t, raw["connection"], "connection")
+	for _, k := range []string{"touch_mode", "deployment_with_pause", "adb_lite_enabled"} {
+		if _, exists := conn[k]; exists {
+			t.Fatalf("%s should move out of connection into instance_options: %#v", k, conn)
+		}
+	}
+	ioMap := requireMap(t, raw["instance_options"], "instance_options")
+	if ioMap["touch_mode"] != "maatouch" || ioMap["deployment_with_pause"] != true || ioMap["adb_lite_enabled"] != true {
+		t.Fatalf("instance_options = %#v", ioMap)
+	}
+
+	loaded, err := profiles.Load("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded["touch_mode"] != "maatouch" || loaded["deployment_with_pause"] != true || loaded["adb_lite_enabled"] != true {
+		t.Fatalf("loaded instance options = %#v", loaded)
 	}
 }
 

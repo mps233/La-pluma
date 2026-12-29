@@ -31,7 +31,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/infra/assets"
-	"github.com/mps233/la-pluma/go/internal/infra/maa"
+	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/instancelock"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
@@ -45,8 +45,7 @@ type App struct {
 	Execution     *execution.Manager
 	ConfigStore   *configapp.Storage
 	Profiles      *configapp.Profiles
-	CLIConfig     *configapp.CLIConfig
-	MAA           *maa.Runner
+	CLIConfig     *configapp.RuntimeConfig
 	MAAService    *maaapp.Service
 	Logs          *logs.Service
 	Drops         *drops.Service
@@ -101,21 +100,36 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		host = "la-pluma"
 	}
 	execMgr := execution.NewManager(filepath.Join(cfg.Paths.DataDir, "maa-execution.lock"), host, logger)
-	runner := maa.New(cfg.MAAExecutable())
-	if cfg.Paths.MaaStateDir != "" {
-		runner.SetLogPath(asstLogPath(cfg.Paths))
-	}
-	maaSvc := maaapp.NewService(cfg, logger, runner, execMgr, runs)
+	worker := maaworker.NewClient(nil)
+	maaSvc := maaapp.NewService(cfg, logger, worker, execMgr, runs)
 	maaAdapter := maaServiceAdapter{service: maaSvc}
 	logSvc := logs.New(cfg.LogBufferSize)
 	cfgStore := configapp.NewStorage(cfg.Paths)
-	profiles := configapp.NewProfiles(cfg.Paths.MaaConfigDir)
-	cliCfg := configapp.NewCLIConfig(cfg.Paths.MaaConfigDir)
+	profiles := configapp.NewProfiles(cfg.Paths.UserConfigDir())
+	cliCfg := configapp.NewRuntimeConfig(cfg.Paths.UserConfigDir())
+	maaSvc.SetConnectionResolver(func() maaworker.ConnectionParams {
+		profile, _ := profiles.Load(configapp.DefaultProfileName)
+		resolved, _ := configapp.ResolveConnection(profile, nil)
+		connCfg, _ := profile["config"].(string)
+		gpuOCR, _ := profile["gpu_ocr"].(string)
+		deployPause, _ := profile["deployment_with_pause"].(bool)
+		adbLite, _ := profile["adb_lite_enabled"].(bool)
+		return maaworker.ConnectionParams{
+			ADBPath:             resolved.ADBPath,
+			Address:             resolved.Address,
+			Config:              connCfg,
+			TouchMode:           resolved.TouchMode,
+			ClientType:          resolved.ClientType,
+			GPUOCR:              gpuOCR,
+			DeploymentWithPause: deployPause,
+			AdbLiteEnabled:      adbLite,
+		}
+	})
 	dropSvc := drops.NewWithOptions(cfg.Paths, drops.Options{
 		TimeZone: cfg.Tuning.TimeZone,
 		StatsTTL: cfg.Tuning.DropStatsTTL,
 		Materials: func() (map[string]drops.MaterialInfo, error) {
-			return drops.LoadMaterials(filepath.Join(cfg.Paths.MaaDataDir, "resource"))
+			return drops.LoadMaterials(cfg.Paths.MaaResourceDir())
 		},
 	})
 	trainingSvc := training.NewWithOptions(training.Options{Paths: cfg.Paths, Logger: logger, Fetcher: trainingMaterialFetcher{paths: cfg.Paths}})
@@ -123,6 +137,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		Paths: cfg.Paths, Logger: logger, Executor: maaAdapter, DropRecorder: dropsRecorder{service: dropSvc},
 		BattleSampler: newCopilotBattleSampler(cfg.Paths), BattleOCRDisabled: cfg.Tuning.BattleOCRDisabled, BattleInterval: cfg.Tuning.BattleOCRInterval,
 	})
+	maaSvc.SetCopilotURIResolver(copilotSvc.ResolveCopilotURI)
 	activitySvc := activity.NewWithOptions(activity.Options{
 		Paths: cfg.Paths, Logger: logger, ConfigLoader: cfgStore, Executor: maaAdapter,
 		PlanProvider: activityCopilotAdapter{service: copilotSvc}, PlanExecutor: activityCopilotAdapter{service: copilotSvc},
@@ -138,9 +153,17 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		notifSvc.SetConfig(loaded)
 	}
 	updatesSvc := updates.NewWithOptions(updates.Options{
-		Paths: cfg.Paths, Logger: logger, Runner: maaAdapter, MaaCLIPath: cfg.MAAExecutable(),
-		IsDocker:           func() bool { return cfg.Tuning.IsDocker },
-		OnResourcesUpdated: func() { copilotSvc.Resource().ClearCache(); activitySvc.ClearResourceCache() },
+		Paths:       cfg.Paths,
+		Logger:      logger,
+		CoreVersion: maaSvc.CoreVersion,
+		OnCoreUpdated: func(ctx context.Context) {
+			_ = maaSvc.RestartWorker(ctx)
+		},
+		OnResourcesUpdated: func() {
+			_ = maaSvc.RestartWorker(context.Background())
+			copilotSvc.Resource().ClearCache()
+			activitySvc.ClearResourceCache()
+		},
 	})
 	recogSvc := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
 	var masterySvc *mastery.Service
@@ -165,7 +188,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 			masterySvc.SyncFromSkland(context.Background())
 		}
 	})
-	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc}, trainingSvc)
+	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc}, trainingSvc, updatesSvc)
 	sklandSvc.StartAutoSync(context.Background())
 
 	maaSvc.SetLineHandler(func(stream, line string) {
@@ -178,7 +201,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 
 	a := &App{
 		cfg: cfg, logger: logger, Runs: runs, Auth: authSvc, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles, CLIConfig: cliCfg,
-		MAA: runner, MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
+		MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
 		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger}),
 		Notifications: notifSvc, Quotes: quotes.New(cfg.Paths, logger), CustomTools: customtools.New(cfg.Paths, maaAdapter),
 		Recognition: recogSvc, Updates: updatesSvc, AppUpdate: appupdate.New(appupdate.Options{Repo: cfg.Tuning.UpdateRepo}), Mastery: masterySvc, Skland: sklandSvc,
@@ -213,8 +236,10 @@ func (a *App) ConfigureTelegramBot(ctx context.Context, cfg notifications.Config
 func (a *App) Config() config.Config { return a.cfg }
 
 func (a *App) TaskStatus() TaskStatus {
-	if task, ok := a.MAA.Current(); ok && task.Running() {
-		return TaskStatus{IsRunning: true, TaskName: task.Name(), PID: task.PID()}
+	if a.MAAService != nil {
+		if running, name := a.MAAService.TaskRunning(); running {
+			return TaskStatus{IsRunning: true, TaskName: name}
+		}
 	}
 	return TaskStatus{}
 }
@@ -263,7 +288,7 @@ func (a *App) Close(ctx context.Context) error {
 		if a.Skland != nil {
 			a.Skland.StopAutoSync()
 		}
-		if err := a.MAAService.Stop(ctx); err != nil {
+		if err := a.MAAService.Close(ctx); err != nil {
 			first = err
 		}
 		record(a.WebRTC.Stop(ctx))

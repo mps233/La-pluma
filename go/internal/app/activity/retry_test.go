@@ -46,7 +46,7 @@ func TestRunCurrentActivitySetRetriesNextCandidateAfterFormationFailure(t *testi
 	paths := testPaths(t)
 	writeStageActivity(t, paths, stageActivityFixture())
 	writeReadyStageTasks(t, paths)
-	writeJSON(t, filepath.Join(paths.MaaDataDir, "resource", "stages.json"), []any{
+	writeJSON(t, filepath.Join(paths.MaaResourceDir(), "stages.json"), []any{
 		map[string]any{"code": "EA-6", "stageId": "main_06"},
 		map[string]any{"code": "EA-7", "stageId": "main_07"},
 		map[string]any{"code": "EA-EX-8", "stageId": "act_ea_ex08"},

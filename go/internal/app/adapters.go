@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/app/activity"
@@ -35,16 +35,17 @@ import (
 	"github.com/mps233/la-pluma/go/internal/infra/maa/logtail"
 	maaresults "github.com/mps233/la-pluma/go/internal/infra/maa/results"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
 var (
 	hdStagePattern           = regexp.MustCompile(`(?i)^hd-(\d+)$`)
 	foregroundPackagePattern = regexp.MustCompile(`\s([A-Za-z0-9_.]+)/[A-Za-z0-9_.$]+`)
-	masteryVersionPattern    = regexp.MustCompile(`(?i)(?:maa-cli|MaaCore)\s+v?([0-9][0-9A-Za-z.+-]*)`)
 	gamePackages             = map[string]string{"Official": "com.hypergryph.arknights", "Bilibili": "com.hypergryph.arknights.bilibili"}
 )
 
-func asstLogPath(p config.Paths) string { return filepath.Join(p.MaaStateDir, "debug", "asst.log") }
+func asstLogPath(p config.Paths) string { return p.MaaLogPath() }
 
 func convertJSON(src, dst any) error {
 	data, err := json.Marshal(src)
@@ -67,7 +68,10 @@ func (l asstLog) ReadSince(_ context.Context, cp string) string {
 	text, _ := logtail.ReadHeadSince(l.path, cp, 4*1024*1024)
 	return text
 }
-func (l asstLog) Log(ctx context.Context, cp string) string { return l.ReadSince(ctx, cp) }
+func (l asstLog) Log(_ context.Context, cp string) string {
+	text, _ := logtail.ReadMatchingLinesSince(l.path, cp, maaresults.CallbackMarker, 64*1024*1024, 4*1024*1024)
+	return text
+}
 
 type copilotBattleSampler struct{ path string }
 
@@ -93,7 +97,7 @@ func (c schedulerFightCallbacks) Checkpoint(context.Context) string {
 	return logtail.Checkpoint(c.path)
 }
 func (c schedulerFightCallbacks) Summary(_ context.Context, cp string) *scheduler.FightCallbackResult {
-	text, err := logtail.ReadHeadSince(c.path, cp, 16*1024*1024)
+	text, err := logtail.ReadMatchingLinesSince(c.path, cp, maaresults.CallbackMarker, 64*1024*1024, 4*1024*1024)
 	if err != nil || text == "" {
 		return nil
 	}
@@ -102,7 +106,10 @@ func (c schedulerFightCallbacks) Summary(_ context.Context, cp string) *schedule
 	for i, it := range s.Items {
 		items[i] = scheduler.FightDropItem{ItemID: it.ItemID, Name: it.Name, Count: it.Count}
 	}
-	return &scheduler.FightCallbackResult{Stage: s.Stage, SanityUsed: s.SanityUsed, Items: items, Battles: s.Battles}
+	return &scheduler.FightCallbackResult{
+		Stage: s.Stage, SanityUsed: s.SanityUsed, Items: items, Battles: s.Battles,
+		RemainingSanity: s.RemainingSanity, HasRemainingSanity: s.HasRemainingSanity,
+	}
 }
 
 // --- MAA & ADB adapters ---
@@ -145,14 +152,6 @@ func (e maaServiceAdapter) RunCommand(ctx context.Context, cmd string, args []st
 		Input: map[string]any{"command": cmd, "args": args}, Metadata: map[string]any{"taskName": name, "taskType": typ},
 	})
 	return run, err
-}
-
-func (e maaServiceAdapter) RunCommandUntracked(ctx context.Context, cmd string, args []string) (domainrun.DTO, error) {
-	r, err := e.service.QueryCommand(ctx, cmd, args)
-	if err != nil {
-		return domainrun.DTO{}, err
-	}
-	return domainrun.DTO{Result: map[string]any{"stdout": r.Stdout, "stderr": r.Stderr, "exitCode": r.ExitCode}}, nil
 }
 
 func (e maaServiceAdapter) Stop(ctx context.Context) error { return e.service.Stop(ctx) }
@@ -313,6 +312,75 @@ func replaceActivityCode(svc *activity.Service, stage, clientType string) string
 		return stage
 	}
 	return strings.TrimSpace(info.Code) + "-" + m[1]
+}
+
+func newStageCostLookup(paths config.Paths) func(stage string) float64 {
+	var (
+		mu       sync.Mutex
+		loadedAt time.Time
+		costs    map[string]float64
+	)
+	load := func() map[string]float64 {
+		mu.Lock()
+		defer mu.Unlock()
+		if costs != nil && time.Since(loadedAt) < 5*time.Minute {
+			return costs
+		}
+		m := map[string]float64{}
+		candidates := []string{
+			filepath.Join(paths.MaaResourceDir(), "stages.json"),
+			filepath.Join(paths.DataDir, "stages.json"),
+		}
+		record := func(rec map[string]any) {
+			if rec == nil {
+				return
+			}
+			code := strings.ToUpper(strings.TrimSpace(jsval.Text(rec["code"])))
+			if code == "" {
+				return
+			}
+			cost, ok := jsval.FiniteNumber(rec["apCost"])
+			if ok && cost > 0 {
+				m[code] = cost
+			}
+		}
+		for _, p := range candidates {
+			raw, err := jsonstore.Read(p, nil)
+			if err != nil || raw == nil {
+				continue
+			}
+			switch typed := raw.(type) {
+			case []any:
+				for _, entry := range typed {
+					record(jsval.Record(entry))
+				}
+			case map[string]any:
+				for key, entry := range typed {
+					rec := jsval.Record(entry)
+					if rec == nil {
+						continue
+					}
+					if strings.TrimSpace(jsval.Text(rec["code"])) == "" {
+						cost, ok := jsval.FiniteNumber(rec["apCost"])
+						if ok && cost > 0 {
+							m[strings.ToUpper(strings.TrimSpace(key))] = cost
+						}
+						continue
+					}
+					record(rec)
+				}
+			}
+		}
+		costs, loadedAt = m, time.Now()
+		return costs
+	}
+	return func(stage string) float64 {
+		key := strings.ToUpper(strings.TrimSpace(stage))
+		if key == "" {
+			return 0
+		}
+		return load()[key]
+	}
 }
 
 type taskCompletionNotifier struct{ service *notifications.Service }
@@ -495,6 +563,7 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 			}
 		},
 		ResolveStage:       func(stage, ct string) string { return replaceActivityCode(activitySvc, stage, ct) },
+		StageCostLookup:    newStageCostLookup(cfg.Paths),
 		DepotRecognizer:    depotRecognizerAdapter{service: recogSvc},
 		OperBoxRecognizer:  operBoxRecognizerAdapter{service: recogSvc},
 		SmartStagesUpdater: trainingSmartStagesUpdater{service: trainingSvc, afterUpdate: afterSmartUpdate},
@@ -509,35 +578,21 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 
 // --- Mastery adapters ---
 
-type masteryVersionProvider struct{ path string }
+type masteryVersionProvider struct{ updates *updates.Service }
 
 func (v masteryVersionProvider) MAAVersion(ctx context.Context) (string, string, error) {
-	p := strings.TrimSpace(v.path)
-	if p == "" {
-		p = "maa"
+	if v.updates == nil {
+		return "", "", fmt.Errorf("未配置 MaaCore 版本读取器")
 	}
-	out, err := exec.CommandContext(ctx, p, "version").CombinedOutput()
+	info, err := v.updates.GetVersion(ctx)
 	if err != nil {
-		return "", "", fmt.Errorf("maa version: %w: %s", err, strings.TrimSpace(string(out)))
+		return "", "", err
 	}
-	cli, core := "", ""
-	for _, line := range strings.Split(string(out), "\n") {
-		trimmed := strings.TrimSpace(line)
-		lower := strings.ToLower(trimmed)
-		m := masteryVersionPattern.FindStringSubmatch(trimmed)
-		if m == nil {
-			continue
-		}
-		if strings.HasPrefix(lower, "maa-cli") {
-			cli = m[1]
-		} else if strings.HasPrefix(lower, "maacore") {
-			core = m[1]
-		}
+	core := strings.TrimPrefix(strings.TrimSpace(info.Core), "v")
+	if core == "" {
+		return "", "", fmt.Errorf("无法读取 MaaCore 版本")
 	}
-	if cli == "" || core == "" {
-		return cli, core, fmt.Errorf("无法解析 MAA 版本: %s", strings.TrimSpace(string(out)))
-	}
-	return cli, core, nil
+	return "", core, nil
 }
 
 type masteryLogReader struct{ path string }
@@ -557,23 +612,19 @@ func (r masteryLogReader) ReadSince(ctx context.Context, cp *mastery.LogCheckpoi
 	if err := ctx.Err(); err != nil || cp == nil {
 		return "", err
 	}
-	f, err := os.Open(cp.Path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	if _, err := f.Seek(cp.Size, 0); err != nil {
-		return "", err
-	}
 	if maxBytes <= 0 || maxBytes > 4*1024*1024 {
 		maxBytes = 4 * 1024 * 1024
 	}
-	buf := make([]byte, maxBytes)
-	n, err := f.Read(buf)
-	if err != nil && n == 0 {
-		return "", err
+	offset := cp.Size
+	if info, err := os.Stat(cp.Path); err == nil && info.Size() < offset {
+		// Handle asst.log rotation/truncation during a step instead of seeking past EOF.
+		offset = 0
 	}
-	return string(buf[:n]), nil
+	marker := fmt.Sprintf("%s|%d", cp.Path, offset)
+	return logtail.ReadAnyMatchingLinesSince(cp.Path, marker, []string{
+		maaresults.CallbackMarker,
+		"select_training_trainee | oper not found",
+	}, 64*1024*1024, maxBytes)
 }
 
 type masteryExternalExecution struct{ execution *execution.Manager }
@@ -604,7 +655,14 @@ func (p masteryTrainingProbe) TrainingState(ctx context.Context) (mastery.Traini
 	if err != nil || !ok {
 		return mastery.TrainingState{}, false
 	}
-	return mastery.TrainingState{TraineeID: s.TraineeID, TraineeName: s.TraineeName, RemainSecs: s.RemainSecs, SlotState: s.SlotState}, true
+	return mastery.TrainingState{
+		TraineeID:          s.TraineeID,
+		TraineeName:        s.TraineeName,
+		RemainSecs:         s.RemainSecs,
+		SlotState:          s.SlotState,
+		StationedOperators: s.StationedOperators,
+		StationedKnown:     s.StationedKnown,
+	}, true
 }
 
 func (p masteryTrainingProbe) SkillMasteryLevels() map[string]map[string]int {
@@ -706,10 +764,10 @@ func (f masteryMaterialFarmer) SyncMasterySmartStages(materials []mastery.Master
 	return out, nil
 }
 
-func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe masteryTrainingProbe, trainingSvc *training.Service) *mastery.Service {
+func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe masteryTrainingProbe, trainingSvc *training.Service, updatesSvc *updates.Service) *mastery.Service {
 	svc := mastery.NewService(mastery.ServiceOptions{
 		Paths: cfg.Paths, Logger: logger, Executor: execAdapter, SkillMastery: probe,
-		Versions: masteryVersionProvider{path: cfg.MAAExecutable()}, Logs: masteryLogReader{path: asstLogPath(cfg.Paths)},
+		Versions: masteryVersionProvider{updates: updatesSvc}, Logs: masteryLogReader{path: asstLogPath(cfg.Paths)},
 		ExternalExecution: masteryExternalExecution{execution: execMgr}, Notifier: masteryNotifier{notifications: notifSvc},
 		Training: probe, Farmer: masteryMaterialFarmer{service: trainingSvc}, TickInterval: cfg.Tuning.MasteryTick,
 	})

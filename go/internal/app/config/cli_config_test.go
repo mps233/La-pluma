@@ -69,8 +69,8 @@ func TestBuildMaaCliConfigWithChannel(t *testing.T) {
 
 func TestCLIConfigSetAndGet(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "cli.toml")
-	if err := os.WriteFile(path, []byte("[cli]\nchannel = \"Stable\"\n"), 0o600); err != nil {
+	path := filepath.Join(root, "maa-runtime.json")
+	if err := os.WriteFile(path, []byte(`{"cli":{"channel":"Stable"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	config := NewCLIConfig(root)
@@ -94,7 +94,7 @@ func TestCLIConfigSetAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := parseTOML(t, data)
+	raw := parseJSONMap(t, data)
 	if requireMap(t, raw["cli"], "cli")["channel"] != "Stable" {
 		t.Fatalf("cli section = %#v", raw["cli"])
 	}
@@ -130,14 +130,14 @@ func TestCLIConfigRejectsInvalidChannel(t *testing.T) {
 	if !isAppError(err, CodeMaaCoreChannelInvalid) {
 		t.Fatalf("error = %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, "cli.toml")); !os.IsNotExist(statErr) {
-		t.Fatalf("invalid channel wrote cli.toml: %v", statErr)
+	if _, statErr := os.Stat(filepath.Join(root, "maa-runtime.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("invalid channel wrote maa-runtime.json: %v", statErr)
 	}
 }
 
 func TestCLIConfigMalformedFile(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "cli.toml"), []byte("core = ["), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "maa-runtime.json"), []byte("{invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	config := NewCLIConfig(root)
@@ -149,9 +149,8 @@ func TestCLIConfigMalformedFile(t *testing.T) {
 
 func TestCLIConfigResourceSourceRoundTrip(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "cli.toml")
-	// Legacy resource keys should be stripped when writing [resource.source].
-	if err := os.WriteFile(path, []byte("[resource]\nbackend = \"git\"\n[resource.remote]\nurl = \"https://example.com\"\n"), 0o600); err != nil {
+	path := filepath.Join(root, "maa-runtime.json")
+	if err := os.WriteFile(path, []byte(`{"resource":{"backend":"git","remote":{"url":"https://example.com"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := NewCLIConfig(root)
@@ -169,7 +168,7 @@ func TestCLIConfigResourceSourceRoundTrip(t *testing.T) {
 		t.Fatalf("saved = %+v", saved)
 	}
 
-	raw := parseTOML(t, mustReadFile(t, path))
+	raw := parseJSONMap(t, mustReadFile(t, path))
 	res := requireMap(t, raw["resource"], "resource")
 	if _, hasLegacy := res["backend"]; hasLegacy {
 		t.Fatalf("legacy resource.backend should be removed: %#v", res)

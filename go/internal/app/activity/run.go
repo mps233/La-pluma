@@ -357,9 +357,9 @@ func (s *Service) runActivityZonePreparation(ctx context.Context, clientType, zo
 }
 
 func (s *Service) ensureActivityZoneTasks(activityCode, zoneName string) error {
-	configDir := strings.TrimSpace(s.paths.MaaConfigDir)
+	configDir := strings.TrimSpace(s.paths.MaaUserResourceDir())
 	if configDir == "" {
-		return dependencyError("ACTIVITY_CONFIG_UNAVAILABLE", "MAA 配置目录未接入，无法准备活动章节导航。")
+		return dependencyError("ACTIVITY_CONFIG_UNAVAILABLE", "MAA 用户资源目录未接入，无法准备活动章节导航。")
 	}
 	tasksPath := filepath.Join(configDir, "resource", "tasks", "tasks.json")
 	val, _ := jsonstore.Read(tasksPath, map[string]any{})
@@ -403,7 +403,7 @@ func (s *Service) resolvePreparationStage(requestedStage, activityCode string) s
 		return ""
 	}
 	req := strings.ToUpper(strings.TrimSpace(requestedStage))
-	v, _ := readJSONFile(filepath.Join(s.paths.MaaDataDir, "resource", "tasks", "Stages", code+".json"))
+	v, _ := readJSONFile(filepath.Join(s.paths.MaaResourceDir(), "tasks", "Stages", code+".json"))
 	pat := regexp.MustCompile(`(?i)^` + regexp.QuoteMeta(code) + `-\d+$`)
 	var avail []string
 	for k := range jsval.Record(v) {
@@ -706,7 +706,7 @@ func (s *Service) RunCurrentActivityCopilotsWithConnection(ctx context.Context, 
 		if s.currentMapPreparer == nil {
 			return nil, dependencyError("ACTIVITY_CURRENT_MAP_PREPARER_UNAVAILABLE", "当前地图备用资源服务未接入。")
 		}
-		res, err := s.currentMapPreparer.EnsureCurrentMapActivityResource(ctx, strings.TrimSpace(s.paths.MaaConfigDir), derefPtr(act.Code), stageList)
+		res, err := s.currentMapPreparer.EnsureCurrentMapActivityResource(ctx, strings.TrimSpace(s.paths.MaaUserResourceDir()), derefPtr(act.Code), stageList)
 		if err != nil {
 			return nil, err
 		}

@@ -20,12 +20,8 @@ func testPaths(t *testing.T) config.Paths {
 	t.Helper()
 	root := t.TempDir()
 	return config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		CacheDir:     filepath.Join(root, "cache"),
-		MaaDataDir:   filepath.Join(root, "maa"),
-		MaaCacheDir:  filepath.Join(root, "maa-cache"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
-		MaaStateDir:  filepath.Join(root, "maa-state"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
 }
 
@@ -81,12 +77,12 @@ func stageActivityFixture() map[string]any {
 
 func writeStageActivity(t *testing.T, paths config.Paths, value any) {
 	t.Helper()
-	writeJSON(t, filepath.Join(paths.MaaCacheDir, "StageActivityV2.json"), value)
+	writeJSON(t, paths.StageActivityPath(), value)
 }
 
 func writeStagesCatalog(t *testing.T, paths config.Paths) {
 	t.Helper()
-	writeJSON(t, filepath.Join(paths.MaaDataDir, "resource", "stages.json"), []any{
+	writeJSON(t, filepath.Join(paths.MaaResourceDir(), "stages.json"), []any{
 		map[string]any{"code": "EA-6", "stageId": "main_06"},
 		map[string]any{"code": "EA-7", "stageId": "main_07"},
 		map[string]any{"code": "OL-1", "stageId": "main_01"},
@@ -95,7 +91,7 @@ func writeStagesCatalog(t *testing.T, paths config.Paths) {
 
 func writeReadyStageTasks(t *testing.T, paths config.Paths) {
 	t.Helper()
-	writeJSON(t, filepath.Join(paths.MaaDataDir, "resource", "tasks", "Stages", "EA.json"), readyStageTasks())
+	writeJSON(t, filepath.Join(paths.MaaResourceDir(), "tasks", "Stages", "EA.json"), readyStageTasks())
 }
 
 func readyStageTasks() map[string]any {

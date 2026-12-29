@@ -13,9 +13,8 @@ func setupTrainingBenchFixtures(b *testing.B, numOps int) *Service {
 	b.Helper()
 	dir := b.TempDir()
 	paths := config.Paths{
-		DataDir:     filepath.Join(dir, "data"),
-		MaaDataDir:  filepath.Join(dir, "maa"),
-		MaaCacheDir: filepath.Join(dir, "cache"),
+		DataDir:  filepath.Join(dir, "data"),
+		CacheDir: filepath.Join(dir, "cache"),
 	}
 	profs := []string{"GUARD", "SNIPER", "CASTER", "MEDIC", "TANK", "VANGUARD", "SUPPORT", "SPECIAL"}
 	chars := make(map[string]any, numOps)
@@ -54,7 +53,7 @@ func setupTrainingBenchFixtures(b *testing.B, numOps int) *Service {
 			})
 		}
 	}
-	if err := jsonstore.Write(filepath.Join(paths.MaaDataDir, "resource", "battle_data.json"), map[string]any{"chars": chars}, false); err != nil {
+	if err := jsonstore.Write(filepath.Join(paths.MaaResourceDir(), "battle_data.json"), map[string]any{"chars": chars}, false); err != nil {
 		b.Fatal(err)
 	}
 	if err := jsonstore.Write(filepath.Join(paths.DataDir, "operator-materials.json"), map[string]any{"operators": opMats}, false); err != nil {

@@ -77,7 +77,7 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 		recs = append(recs, "模拟器未连接，请检查 ADB 路径与地址")
 	}
 	if versionErr != nil {
-		recs = append(recs, "无法读取 MAA 版本，请检查 MAA CLI 路径")
+		recs = append(recs, "无法读取 MaaCore 版本，请在设置页安装或更新 MaaCore")
 	}
 	preview := h.app.WebRTC.Status()
 	screen := map[string]any{"previewRunning": preview["serverRunning"], "width": preview["width"], "height": preview["height"]}
@@ -133,7 +133,7 @@ func (h *Handler) stopRun(w http.ResponseWriter, r *http.Request) {
 	outcome, err := scope.Stop(ctx, runapp.StopRequest{
 		CancelResult: map[string]any{"canceled": true},
 		StopResult:   map[string]any{"stopped": true},
-		StopProcess:  func(stopCtx context.Context) error { return h.app.MAA.Stop(stopCtx, 3*time.Second) },
+		StopProcess:  func(stopCtx context.Context) error { return h.app.MAAService.Stop(stopCtx) },
 	})
 	if err != nil {
 		writeError(w, err)
@@ -516,10 +516,19 @@ func (h *Handler) clearLogs(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) maaCallbacks(w http.ResponseWriter, r *http.Request) {
 	lines := parseBoundedInt(r.URL.Query().Get("lines"), 2000, 1, 5000)
-	logPath := filepath.Join(h.app.Config().Paths.MaaStateDir, "debug", "asst.log")
+	logPath := h.app.Config().Paths.MaaLogPath()
 	data, err := logtail.ReadTail(logPath, maaCallbackTailBytes)
 	if err != nil {
-		writeError(w, apperrors.WithStatus("AGENT_MAA_LOG_UNAVAILABLE", "无法读取 MAA 日志", http.StatusNotFound, true, map[string]any{"logPath": logPath}))
+		recent := h.app.MAAService.RecentCallbacks(lines)
+		if len(recent) == 0 {
+			writeError(w, apperrors.WithStatus("AGENT_MAA_LOG_UNAVAILABLE", "无法读取 MAA 日志", http.StatusNotFound, true, map[string]any{"logPath": logPath}))
+			return
+		}
+		payload := map[string]any{"content": strings.Join(recent, "\n"), "logPath": logPath, "totalLines": len(recent), "returnedLines": len(recent)}
+		if reading, ok, err := h.app.MAAService.LatestSanity(r.Context()); err == nil && ok {
+			payload["sanity"] = reading
+		}
+		httpx.Success(w, http.StatusOK, payload, "", nil)
 		return
 	}
 	all := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
@@ -557,7 +566,7 @@ func walkLogFiles(dir string) ([]logEntry, int64) {
 }
 
 func (h *Handler) logFiles(w http.ResponseWriter, r *http.Request) {
-	entries, _ := walkLogFiles(filepath.Join(h.app.Config().Paths.MaaStateDir, "debug"))
+	entries, _ := walkLogFiles(h.app.Config().Paths.MaaLogDir())
 	files := make([]map[string]any, 0, len(entries))
 	for _, f := range entries {
 		files = append(files, map[string]any{"name": f.name, "path": f.path, "size": f.size, "modified": f.modTime.UTC().Format(time.RFC3339)})
@@ -567,7 +576,7 @@ func (h *Handler) logFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) readLogFile(w http.ResponseWriter, r *http.Request) {
-	dir := filepath.Join(h.app.Config().Paths.MaaStateDir, "debug")
+	dir := h.app.Config().Paths.MaaLogDir()
 	path := r.PathValue("filePath")
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
@@ -595,7 +604,7 @@ func (h *Handler) cleanupLogs(w http.ResponseWriter, r *http.Request) {
 	if maxMB <= 0 {
 		maxMB = 10
 	}
-	files, total := walkLogFiles(filepath.Join(h.app.Config().Paths.MaaStateDir, "debug"))
+	files, total := walkLogFiles(h.app.Config().Paths.MaaLogDir())
 	sort.Slice(files, func(i, j int) bool { return files[i].modTime.Before(files[j].modTime) })
 	limit, removed, freed := int64(maxMB)*1024*1024, 0, int64(0)
 	for _, f := range files {
@@ -653,7 +662,7 @@ func (h *Handler) saveMaaProfile(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getCLIResourceSource(w http.ResponseWriter, r *http.Request) {
 	cliCfg := h.app.CLIConfig
 	if cliCfg == nil {
-		cliCfg = configapp.NewCLIConfig(h.app.Config().Paths.MaaConfigDir)
+		cliCfg = configapp.NewRuntimeConfig(h.app.Config().Paths.UserConfigDir())
 	}
 	v, err := cliCfg.GetResourceSource()
 	respond(w, v, err)
@@ -667,18 +676,18 @@ func (h *Handler) saveCLIResourceSource(w http.ResponseWriter, r *http.Request) 
 	}
 	cliCfg := h.app.CLIConfig
 	if cliCfg == nil {
-		cliCfg = configapp.NewCLIConfig(h.app.Config().Paths.MaaConfigDir)
+		cliCfg = configapp.NewRuntimeConfig(h.app.Config().Paths.UserConfigDir())
 	}
 	v, err := cliCfg.SetResourceSource(body)
 	respondMsg(w, v, "资源更新来源已保存", err)
 }
 
 func (h *Handler) configDirectory(w http.ResponseWriter, r *http.Request) {
-	httpx.Success(w, http.StatusOK, map[string]any{"path": h.app.Config().Paths.MaaConfigDir}, "", nil)
+	httpx.Success(w, http.StatusOK, map[string]any{"path": h.app.Config().Paths.DataDir}, "", nil)
 }
 
 func (h *Handler) openConfigDirectory(w http.ResponseWriter, r *http.Request) {
-	dir := h.app.Config().Paths.MaaConfigDir
+	dir := h.app.Config().Paths.DataDir
 	command := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		command = "open"

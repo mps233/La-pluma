@@ -12,13 +12,12 @@ import (
 
 func TestAppWiresEveryService(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("MAA_CLI_PATH", filepath.Join(root, "missing-maa"))
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{
 		LogBufferSize: 100,
 		Paths: config.Paths{
-			DataDir:      filepath.Join(root, "data"),
-			MaaConfigDir: filepath.Join(root, "maa-config"),
+			DataDir:  filepath.Join(root, "data"),
+			CacheDir: filepath.Join(root, "cache"),
 		},
 	}
 
@@ -37,7 +36,6 @@ func TestAppWiresEveryService(t *testing.T) {
 		"Execution":     application.Execution,
 		"ConfigStore":   application.ConfigStore,
 		"Profiles":      application.Profiles,
-		"MAA":           application.MAA,
 		"MAAService":    application.MAAService,
 		"Logs":          application.Logs,
 		"Drops":         application.Drops,

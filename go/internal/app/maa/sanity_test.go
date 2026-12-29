@@ -31,10 +31,10 @@ func itoa(value int) string {
 	return string(digits)
 }
 
-// writeAsstLog writes a fake asst.log under the service's MaaStateDir.
+// writeAsstLog writes a fake asst.log under the service's unified MaaLogDir.
 func writeAsstLog(t *testing.T, service *Service, body string) {
 	t.Helper()
-	dir := filepath.Join(service.cfg.Paths.MaaStateDir, "debug")
+	dir := service.cfg.Paths.MaaLogDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +44,7 @@ func writeAsstLog(t *testing.T, service *Service, body string) {
 }
 
 func TestLatestSanityReadsTheNewestCallback(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 	writeAsstLog(t, service, strings.Join([]string{
 		"some startup noise",
 		sanityLine(13, 210, "2026-11-14 18:14:23.436"),
@@ -70,8 +69,7 @@ func TestLatestSanityReadsTheNewestCallback(t *testing.T) {
 }
 
 func TestLatestSanityWithoutAMarkerHasNoReading(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 	writeAsstLog(t, service, strings.Repeat("no callbacks here\n", 100))
 
 	if _, ok, err := service.LatestSanity(context.Background()); err != nil {
@@ -82,8 +80,7 @@ func TestLatestSanityWithoutAMarkerHasNoReading(t *testing.T) {
 }
 
 func TestLatestSanityMissingLogIsAnError(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 	if _, _, err := service.LatestSanity(context.Background()); err == nil {
 		t.Fatal("expected an error for a missing asst.log")
 	}
@@ -92,8 +89,7 @@ func TestLatestSanityMissingLogIsAnError(t *testing.T) {
 // A marker whose line does not parse must not hide an older reading: the scan
 // keeps walking backward to the newest parseable callback.
 func TestLatestSanitySkipsUnparseableNewestMarker(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 	writeAsstLog(t, service, strings.Join([]string{
 		sanityLine(9, 210, "2026-11-14 18:14:00.000"),
 		"Assistant::append_callback | SanityBeforeStage truncated without details",
@@ -114,8 +110,7 @@ func TestLatestSanitySkipsUnparseableNewestMarker(t *testing.T) {
 // The scan is bounded from the end of the file, so a large log with the newest
 // callback near the tail must not be read from the beginning.
 func TestLatestSanityReadsOnlyTheTailWindow(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 
 	var builder strings.Builder
 	// A marker far before the bound proves the window starts at the end.
@@ -142,8 +137,7 @@ func TestLatestSanityReadsOnlyTheTailWindow(t *testing.T) {
 // /tasks/status carries the reading and is polled every 2 s, so an unchanged
 // log must not be re-read: the cache is keyed on size and mtime.
 func TestLatestSanityCachesUntilTheLogChanges(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 	writeAsstLog(t, service, sanityLine(6, 210, "2026-11-14 18:14:37.156"))
 
 	if reading, ok, err := service.LatestSanity(t.Context()); err != nil || !ok || reading.Current != 6 {
@@ -152,10 +146,9 @@ func TestLatestSanityCachesUntilTheLogChanges(t *testing.T) {
 
 	// Rewrite in place without changing the size but with a newer mtime: the cache
 	// must notice through the mtime, not just the size.
-	if err := os.Chtimes(filepath.Join(root, "debug", "asst.log"), time.Now().Add(2*time.Second), time.Now().Add(2*time.Second)); err != nil {
+	if err := os.Chtimes(service.cfg.Paths.MaaLogPath(), time.Now().Add(2*time.Second), time.Now().Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	service.cfg.Paths.MaaStateDir = root
 	if reading, ok, err := service.LatestSanity(t.Context()); err != nil || !ok || reading.Current != 6 {
 		t.Fatalf("second read = %+v ok=%v err=%v", reading, ok, err)
 	}
@@ -171,11 +164,10 @@ func TestLatestSanityCachesUntilTheLogChanges(t *testing.T) {
 // right before rotation and only Infrast/Recruit/Mall/Award/Depot land in the
 // fresh asst.log, LatestSanity must fall back to asst.bak.log.
 func TestLatestSanityFallsBackToBackupLogAfterRotation(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Paths.MaaStateDir = root
+	service, _ := newTestService(t)
 	writeAsstLog(t, service, "Infrast completed\nRecruit completed\nMall completed\n")
 	if err := os.WriteFile(
-		filepath.Join(root, "debug", "asst.bak.log"),
+		filepath.Join(service.cfg.Paths.MaaLogDir(), "asst.bak.log"),
 		[]byte("older noise\n"+sanityLine(10, 210, "2026-12-11 05:04:19.783")+"\n"),
 		0o600,
 	); err != nil {

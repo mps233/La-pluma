@@ -52,10 +52,12 @@ type FightCallbackReader interface {
 }
 
 type FightCallbackResult struct {
-	Stage      string
-	SanityUsed float64
-	Items      []FightDropItem
-	Battles    int
+	Stage              string
+	SanityUsed         float64
+	Items              []FightDropItem
+	Battles            int
+	RemainingSanity    float64
+	HasRemainingSanity bool
 }
 
 type DeviceProbe interface {
@@ -85,6 +87,7 @@ type Options struct {
 	DisableCronSchedule        bool
 	WrapDailyFlow              func(ctx context.Context, scheduleID string, run func(context.Context) DailyFlowResult) DailyFlowResult
 	ResolveStage               func(stage, clientType string) string
+	StageCostLookup            func(stage string) float64
 	DepotRecognizer            DepotRecognizer
 	OperBoxRecognizer          OperBoxRecognizer
 	SmartStagesUpdater         SmartStagesUpdater

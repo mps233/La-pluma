@@ -243,16 +243,16 @@ func TestPreflight(t *testing.T) {
 		t.Fatalf("minimum versions: %+v", preflight)
 	}
 
-	fixture.versions.cli = "0.7.7"
+	fixture.versions.core = "6.20.0"
 	unsupported, err := fixture.service.Preflight(context.Background(), "Official")
 	if err != nil {
 		t.Fatalf("unsupported preflight: %v", err)
 	}
-	if unsupported.Supported || unsupported.Runtime.Reason == nil || !strings.Contains(*unsupported.Runtime.Reason, "0.7.7") {
+	if unsupported.Supported || unsupported.Runtime.Reason == nil || !strings.Contains(*unsupported.Runtime.Reason, "6.20.0") {
 		t.Fatalf("expected version reason: %+v", unsupported)
 	}
 
-	empty := NewDataService(DataOptions{Paths: config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir()}})
+	empty := NewDataService(DataOptions{Paths: config.Paths{DataDir: t.TempDir()}})
 	missing, err := empty.Preflight("Official")
 	if err != nil {
 		t.Fatalf("missing data preflight: %v", err)

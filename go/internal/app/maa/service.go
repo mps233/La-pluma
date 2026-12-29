@@ -1,10 +1,9 @@
 package maa
 
 import (
+	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,28 +19,48 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app/execution"
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
-	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
 	"github.com/mps233/la-pluma/go/internal/infra/maa/results"
+	"github.com/mps233/la-pluma/go/internal/infra/maacore"
+	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
-	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
 const (
-	dynamicTaskDir           = "_lapluma"
 	sanitySearchLimit        = 16 * 1024 * 1024
-	roguelikeProgressMaxRead = 1024 * 1024
+	roguelikeProgressMaxRead = 16 * 1024 * 1024
+	maxRecentCallbackEvents  = 2000
 )
 
 var sanityMarker = []byte("SanityBeforeStage")
 
+// ConnectionResolver resolves the active device connection settings (from Profiles).
+type ConnectionResolver func() maaworker.ConnectionParams
+
+// CopilotURIResolver downloads and normalizes a prts:// or maa:// URI to a local JSON path.
+type CopilotURIResolver func(ctx context.Context, uri, raidMode string) (string, error)
+
 type Service struct {
-	cfg                 config.Config
-	logger              *slog.Logger
-	runner              *infraMaa.Runner
-	execution           *execution.Manager
-	runs                *runapp.Service
-	mu                  sync.Mutex
-	onLine              func(stream, line string)
+	cfg            config.Config
+	logger         *slog.Logger
+	worker         *maaworker.Client
+	execution      *execution.Manager
+	runs           *runapp.Service
+	resolveCon     ConnectionResolver
+	resolveCopilot CopilotURIResolver
+
+	mu     sync.Mutex
+	onLine func(stream, line string)
+
+	// In-memory ring of recent native callback lines emitted by the resident worker.
+	eventMu           sync.Mutex
+	recentCallbacks   []string
+	liveSanity        results.SanityReading
+	liveSanityOK      bool
+	liveRoguelikeLog  strings.Builder
+	liveRoguelikeProg results.RoguelikeProgress
+	liveRoguelikeOK   bool
+
+	// File-stat cache for fallback asst.log scanning (when process restarted).
 	sanityMu            sync.Mutex
 	sanitySize          int64
 	sanityModTime       time.Time
@@ -95,11 +114,36 @@ type StopResult struct {
 	Err     error
 }
 
-func NewService(cfg config.Config, logger *slog.Logger, runner *infraMaa.Runner, execMgr *execution.Manager, runs *runapp.Service) *Service {
+func NewService(cfg config.Config, logger *slog.Logger, worker *maaworker.Client, execMgr *execution.Manager, runs *runapp.Service) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{cfg: cfg, logger: logger, runner: runner, execution: execMgr, runs: runs}
+	if worker == nil {
+		worker = maaworker.NewClient(nil)
+	}
+	return &Service{cfg: cfg, logger: logger, worker: worker, execution: execMgr, runs: runs}
+}
+
+func (s *Service) SetConnectionResolver(fn ConnectionResolver) {
+	s.mu.Lock()
+	s.resolveCon = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) SetCopilotURIResolver(fn CopilotURIResolver) {
+	s.mu.Lock()
+	s.resolveCopilot = fn
+	s.mu.Unlock()
+}
+
+// SetWorker replaces the underlying worker client (used in integration tests).
+func (s *Service) SetWorker(worker *maaworker.Client) {
+	if worker == nil {
+		return
+	}
+	s.mu.Lock()
+	s.worker = worker
+	s.mu.Unlock()
 }
 
 func (s *Service) DefaultAddress() string {
@@ -121,42 +165,177 @@ func (s *Service) lineHandler() func(stream, line string) {
 	return s.onLine
 }
 
-func (s *Service) runProcess(ctx context.Context, runID string, req RunRequest) (infraMaa.Result, error) {
+func (s *Service) connectionParams(addrOverride, clientTypeOverride string) maaworker.ConnectionParams {
+	s.mu.Lock()
+	resolver := s.resolveCon
+	s.mu.Unlock()
+	var conn maaworker.ConnectionParams
+	if resolver != nil {
+		conn = resolver()
+	}
+	if strings.TrimSpace(conn.ADBPath) == "" {
+		conn.ADBPath = s.cfg.Tuning.ADBPath
+	}
+	if strings.TrimSpace(conn.Address) == "" {
+		conn.Address = s.DefaultAddress()
+	}
+	if strings.TrimSpace(conn.ClientType) == "" {
+		conn.ClientType = s.cfg.Tuning.MAAClientType
+	}
+	if strings.TrimSpace(addrOverride) != "" {
+		conn.Address = strings.TrimSpace(addrOverride)
+	}
+	if strings.TrimSpace(clientTypeOverride) != "" {
+		conn.ClientType = strings.TrimSpace(clientTypeOverride)
+	}
+	return conn
+}
+
+func (s *Service) coreInitParams(gpuOCR string) maaworker.CoreInitParams {
+	return maaworker.CoreInitParams{
+		CoreDir:         s.cfg.Paths.MaaCoreDir(),
+		ResourceDir:     s.cfg.Paths.MaaResourceDir(),
+		UserResourceDir: s.cfg.Paths.MaaUserResourceDir(),
+		StateDir:        s.cfg.Paths.MaaStateDir(),
+		GPUOCR:          gpuOCR,
+	}
+}
+
+// CoreVersion queries the native MaaCore version via the resident worker.
+func (s *Service) CoreVersion(ctx context.Context) (string, error) {
+	resp, err := s.worker.Version(ctx, s.coreInitParams(""))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(resp.Version), nil
+}
+
+// RestartWorker recycles the resident worker so updated Core/resources take effect immediately.
+func (s *Service) RestartWorker(ctx context.Context) error {
+	return s.worker.Restart(ctx)
+}
+
+// CachedFrame returns the latest PNG screenshot cached in memory by the resident
+// MaaCore session when a task is actively running (zero extra ADB round-trip).
+func (s *Service) CachedFrame(ctx context.Context) ([]byte, error) {
+	if running, _ := s.TaskRunning(); !running {
+		return nil, maacore.ErrSessionClosed
+	}
+	return s.worker.GetImage(ctx)
+}
+
+// Close shuts down the resident worker cleanly.
+func (s *Service) Close(ctx context.Context) error {
+	_ = s.Stop(ctx)
+	return s.worker.Close(ctx)
+}
+
+// TaskRunning reports whether the worker is actively executing a batch and its name.
+func (s *Service) TaskRunning() (bool, string) {
+	return s.worker.Running(), s.worker.CurrentTaskName()
+}
+
+// RecentCallbacks returns a copy of recent native callback lines emitted by the worker.
+func (s *Service) RecentCallbacks(limit int) []string {
+	s.eventMu.Lock()
+	defer s.eventMu.Unlock()
+	if limit <= 0 || limit > len(s.recentCallbacks) {
+		limit = len(s.recentCallbacks)
+	}
+	start := len(s.recentCallbacks) - limit
+	out := make([]string, limit)
+	copy(out, s.recentCallbacks[start:])
+	return out
+}
+
+func formatCallbackLine(ev maacore.Event) string {
+	raw := strings.TrimSpace(string(ev.Raw))
+	if raw == "" {
+		raw = "{}"
+	}
+	return fmt.Sprintf("%s%s %s", results.CallbackMarker, ev.Type, raw)
+}
+
+func (s *Service) recordNativeEvent(ev maacore.Event, scope *runapp.Scope, req RunRequest) {
+	line := formatCallbackLine(ev)
+	if onLine := s.lineHandler(); onLine != nil {
+		onLine("stdout", line)
+	}
+
+	s.eventMu.Lock()
+	s.recentCallbacks = append(s.recentCallbacks, line)
+	if len(s.recentCallbacks) > maxRecentCallbackEvents {
+		s.recentCallbacks = s.recentCallbacks[len(s.recentCallbacks)-maxRecentCallbackEvents:]
+	}
+	if ev.What == "SanityBeforeStage" || strings.Contains(line, "SanityBeforeStage") {
+		if reading, ok := results.LatestSanityState(line); ok {
+			s.liveSanity = reading
+			s.liveSanityOK = true
+		}
+	}
+	if strings.Contains(ev.TaskChain, "Roguelike") || strings.Contains(ev.TaskChain, "Reclamation") || strings.Contains(ev.What, "BlackFlow") || strings.Contains(ev.What, "Roguelike") {
+		if ev.MessageID == maacore.MsgTaskChainStart {
+			s.liveRoguelikeLog.Reset()
+		}
+		s.liveRoguelikeLog.WriteString(line)
+		s.liveRoguelikeLog.WriteByte('\n')
+		if prog, ok := results.LatestRoguelikeProgress(s.liveRoguelikeLog.String()); ok {
+			s.liveRoguelikeProg = prog
+			s.liveRoguelikeOK = true
+		}
+	}
+	s.eventMu.Unlock()
+
+	if scope != nil && req.Command == "copilot" && detectCopilotRaidStarted(line) {
+		_, _ = scope.Progress(map[string]any{"currentMode": "raid", "currentTask": req.TaskName}, nil)
+	}
+}
+
+func (s *Service) runCompiledBatch(ctx context.Context, runID string, scope *runapp.Scope, req RunRequest, batch compiledBatch) (map[string]any, error) {
 	lease, err := s.execution.Acquire(ctx, execution.Request{
 		Source: req.TaskType, TaskName: stringPtr(req.TaskName), Command: stringPtr(req.Command), RunID: stringPtr(runID),
 	})
 	if err != nil {
-		return infraMaa.Result{}, err
+		return nil, err
 	}
 	defer lease.Release()
-	task, err := s.runner.Exec(ctx, req.Command, req.Args, infraMaa.ExecOptions{
-		TaskName: req.TaskName, Wait: true, Dir: s.cfg.Paths.MaaConfigDir, Env: os.Environ(), OnLine: s.lineHandler(),
+
+	conn := s.connectionParams(batch.Address, batch.ClientType)
+	var logBuf strings.Builder
+	resp, err := s.worker.RunBatch(ctx, maaworker.RunBatchRequest{
+		Core:             s.coreInitParams(conn.GPUOCR),
+		Connection:       conn,
+		Tasks:            batch.Tasks,
+		LoadUserResource: batch.LoadUserResource,
+		TaskName:         req.TaskName,
+	}, func(ev maacore.Event) {
+		line := formatCallbackLine(ev)
+		if logBuf.Len() < 2*1024*1024 {
+			logBuf.WriteString(line)
+			logBuf.WriteByte('\n')
+		}
+		s.recordNativeEvent(ev, scope, req)
 	})
 	if err != nil {
-		return infraMaa.Result{}, err
+		return nil, err
 	}
-	res := task.Wait(ctx)
-	return res, res.Err
-}
-
-func commandResult(r infraMaa.Result) map[string]any {
-	return map[string]any{"exitCode": r.ExitCode, "stdout": r.Stdout, "stderr": r.Stderr}
-}
-
-func copilotRaidArg(args []string) string {
-	for i := 0; i < len(args); i++ {
-		arg := strings.TrimSpace(args[i])
-		var val string
-		if arg == "--raid" && i+1 < len(args) {
-			val = strings.ToLower(strings.TrimSpace(args[i+1]))
-		} else if strings.HasPrefix(arg, "--raid=") {
-			val = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--raid=")))
+	if resp.Failed {
+		msg := strings.TrimSpace(resp.Error)
+		if msg == "" {
+			msg = "MaaCore 任务执行失败"
 		}
-		if val == "raid" || val == "both" || val == "normal" {
-			return val
-		}
+		return nil, apperrors.WithStatus("MAA_COMMAND_FAILED", msg, 500, true, map[string]any{
+			"outcomes": resp.Outcomes,
+			"stdout":   logBuf.String(),
+		})
 	}
-	return "normal"
+	return map[string]any{
+		"exitCode": 0,
+		"stdout":   logBuf.String(),
+		"stderr":   "",
+		"stopped":  resp.Stopped,
+		"outcomes": resp.Outcomes,
+	}, nil
 }
 
 func detectCopilotRaidStarted(logText string) bool {
@@ -164,63 +343,6 @@ func detectCopilotRaidStarted(logText string) bool {
 		return true
 	}
 	return strings.Count(logText, "CopilotListLoadTaskFileSuccess") >= 2
-}
-
-func (s *Service) startCopilotModeTracker(ctx context.Context, scope *runapp.Scope, req RunRequest) func() {
-	if req.Command != "copilot" || scope == nil {
-		return func() {}
-	}
-	raidArg := copilotRaidArg(req.Args)
-	initialMode := "normal"
-	if raidArg == "raid" {
-		initialMode = "raid"
-	}
-	_, _ = scope.Progress(map[string]any{"currentMode": initialMode, "currentTask": req.TaskName}, nil)
-	if raidArg != "both" || strings.TrimSpace(s.cfg.Paths.MaaStateDir) == "" {
-		return func() {}
-	}
-	logPath := filepath.Join(s.cfg.Paths.MaaStateDir, "debug", "asst.log")
-	var startOffset int64
-	if info, err := os.Stat(logPath); err == nil {
-		startOffset = info.Size()
-	}
-	tCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-tCtx.Done():
-				return
-			case <-ticker.C:
-				info, err := os.Stat(logPath)
-				if err != nil {
-					continue
-				}
-				offset := startOffset
-				if info.Size() < offset {
-					offset = 0
-				}
-				if info.Size() <= offset {
-					continue
-				}
-				f, err := os.Open(logPath)
-				if err != nil {
-					continue
-				}
-				buf := make([]byte, min(info.Size()-offset, 2*1024*1024))
-				n, _ := f.ReadAt(buf, offset)
-				_ = f.Close()
-				if n > 0 && detectCopilotRaidStarted(string(buf[:n])) {
-					_, _ = scope.Progress(map[string]any{"currentMode": "raid", "currentTask": req.TaskName}, nil)
-					return
-				}
-			}
-		}
-	}()
-	return func() { cancel(); <-done }
 }
 
 func IsLongTask(taskType, command string) bool {
@@ -241,15 +363,64 @@ func (s *Service) withTaskTimeout(parent context.Context, req RunRequest) (conte
 	return context.WithTimeout(parent, timeout)
 }
 
+func (s *Service) resolveBatchCopilotURIs(ctx context.Context, batch compiledBatch) (compiledBatch, error) {
+	s.mu.Lock()
+	resolver := s.resolveCopilot
+	s.mu.Unlock()
+
+	for i, spec := range batch.Tasks {
+		if spec.Type != "Copilot" && spec.Type != "SSSCopilot" && spec.Type != "ParadoxCopilot" {
+			continue
+		}
+		var params map[string]any
+		if err := json.Unmarshal(spec.Params, &params); err != nil {
+			continue
+		}
+		raidMode, _ := params["_raid_mode"].(string)
+		_, hasRaidMeta := params["_raid_mode"]
+		delete(params, "_raid_mode")
+
+		filename, _ := params["filename"].(string)
+		lower := strings.ToLower(strings.TrimSpace(filename))
+		if strings.HasPrefix(lower, "prts://") || strings.HasPrefix(lower, "maa://") {
+			if resolver == nil {
+				return compiledBatch{}, apperrors.WithStatus("COPILOT_RESOLVER_UNAVAILABLE", "作业 URI 解析服务未初始化", 503, false, map[string]any{"uri": filename})
+			}
+			localPath, err := resolver(ctx, filename, raidMode)
+			if err != nil {
+				return compiledBatch{}, err
+			}
+			params["filename"] = localPath
+			encoded, err := json.Marshal(params)
+			if err != nil {
+				return compiledBatch{}, err
+			}
+			batch.Tasks[i].Params = encoded
+		} else if hasRaidMeta {
+			encoded, err := json.Marshal(params)
+			if err == nil {
+				batch.Tasks[i].Params = encoded
+			}
+		}
+	}
+	return batch, nil
+}
+
 func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool, error) {
-	if strings.TrimSpace(req.Command) == "" {
-		return domainrun.DTO{}, false, apperrors.Validation("MAA_COMMAND_REQUIRED", "MAA 命令不能为空", nil)
+	batch, err := compileCommandRequest(req.Command, req.Args)
+	if err != nil {
+		return domainrun.DTO{}, false, err
 	}
-	if req.Command == "copilot" || req.Command == "ssscopilot" || req.Command == "paradoxcopilot" {
-		infraMaa.InvalidateCopilotCache(s.cfg.Paths.MaaCacheDir, infraMaa.CopilotIDsFromArgs(req.Args))
+	batch, err = s.resolveBatchCopilotURIs(ctx, batch)
+	if err != nil {
+		return domainrun.DTO{}, false, err
 	}
+	return s.executeBatch(ctx, req, batch)
+}
+
+func (s *Service) executeBatch(ctx context.Context, req RunRequest, batch compiledBatch) (domainrun.DTO, bool, error) {
 	if parentRunID := runapp.ParentRunID(ctx); parentRunID != "" {
-		return s.runUnderParent(ctx, parentRunID, req)
+		return s.runUnderParent(ctx, parentRunID, req, batch)
 	}
 	opID := req.OperationID
 	if opID == "" {
@@ -270,13 +441,7 @@ func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool,
 			defer req.OnFinish()
 		}
 		dto, err := scope.Execute(c, func(actionCtx context.Context) (any, error) {
-			stopTracker := s.startCopilotModeTracker(actionCtx, scope, req)
-			defer stopTracker()
-			res, err := s.runProcess(actionCtx, scope.RunID(), req)
-			if err != nil {
-				return nil, err
-			}
-			return commandResult(res), nil
+			return s.runCompiledBatch(actionCtx, scope.RunID(), scope, req, batch)
 		})
 		return dto, false, err
 	}
@@ -295,7 +460,7 @@ func (s *Service) Run(ctx context.Context, req RunRequest) (domainrun.DTO, bool,
 	return run, false, nil
 }
 
-func (s *Service) runUnderParent(ctx context.Context, parentRunID string, req RunRequest) (domainrun.DTO, bool, error) {
+func (s *Service) runUnderParent(ctx context.Context, parentRunID string, req RunRequest, batch compiledBatch) (domainrun.DTO, bool, error) {
 	if req.OnFinish != nil {
 		defer req.OnFinish()
 	}
@@ -320,7 +485,7 @@ func (s *Service) runUnderParent(ctx context.Context, parentRunID string, req Ru
 		}
 		return scope.Progress(nil, append(append([]any{}, parent.TaskResults...), entry))
 	}
-	res, err := s.runProcess(ctx, parentRunID, req)
+	res, err := s.runCompiledBatch(ctx, parentRunID, scope, req, batch)
 	if err != nil {
 		_, _ = appendResult("failed", err)
 		return parent, false, err
@@ -329,7 +494,7 @@ func (s *Service) runUnderParent(ctx context.Context, parentRunID string, req Ru
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
-	updated.Result = commandResult(res)
+	updated.Result = res
 	return updated, false, nil
 }
 
@@ -343,40 +508,27 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 		return domainrun.DTO{}, false, apperrors.Validation("AGENT_VALIDATION_TASK_CONFIG_INVALID", "taskConfig 必须是对象", nil)
 	}
 	taskName, taskType := taskIdentity(cfgMap)
-	var suffix [4]byte
-	_, _ = rand.Read(suffix[:])
-	taskID := fmt.Sprintf("task_%d_%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
 	content, err := buildTaskFile(cfgMap)
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
-	dir := filepath.Join(s.cfg.Paths.MaaConfigDir, "tasks", dynamicTaskDir)
-	if err := jsonstore.EnsureDir(dir); err != nil {
-		return domainrun.DTO{}, false, apperrors.WithStatus("MAA_TASK_FILE_FAILED", "无法创建动态任务目录", 500, false, map[string]any{"error": err.Error()})
-	}
-	taskPath := filepath.Join(dir, taskID+".json")
-	if err := jsonstore.Write(taskPath, content, true); err != nil {
-		return domainrun.DTO{}, false, apperrors.WithStatus("MAA_TASK_FILE_FAILED", "无法写入动态任务文件", 500, false, map[string]any{"error": err.Error()})
-	}
-	var once sync.Once
-	cleanup := func() { once.Do(func() { _ = os.Remove(taskPath) }) }
 	addr := strings.TrimSpace(options.Address)
 	if addr == "" {
-		addr = s.DefaultAddress()
+		if rawAddr, ok := cfgMap["address"].(string); ok && strings.TrimSpace(rawAddr) != "" {
+			addr = strings.TrimSpace(rawAddr)
+		} else {
+			addr = s.DefaultAddress()
+		}
 	}
-	args := []string{"--batch", filepath.ToSlash(filepath.Join(dynamicTaskDir, taskID)), "--addr", addr}
-	if options.UserResource {
-		args = append(args, "--user-resource")
+	batch, err := compileTaskFile(content, addr, options.UserResource)
+	if err != nil {
+		return domainrun.DTO{}, false, err
 	}
-	run, replayed, err := s.Run(ctx, RunRequest{
-		OperationID: "run_task", Command: "run", Args: args, TaskName: taskName, TaskType: taskType,
+	return s.executeBatch(ctx, RunRequest{
+		OperationID: "run_task", Command: "run", TaskName: taskName, TaskType: taskType,
 		LongTask: taskConfigHasLongTask(cfgMap), Wait: wait, Input: input,
-		Metadata: map[string]any{"taskName": taskName, "taskType": taskType}, IdempotencyKey: idempotencyKey, OnFinish: cleanup,
-	})
-	if err != nil || replayed {
-		cleanup()
-	}
-	return run, replayed, err
+		Metadata: map[string]any{"taskName": taskName, "taskType": taskType}, IdempotencyKey: idempotencyKey,
+	}, batch)
 }
 
 func (s *Service) StartGame(ctx context.Context, wait bool, idempotencyKey *string) (domainrun.DTO, bool, error) {
@@ -391,49 +543,39 @@ func (s *Service) StartGameWithOptions(ctx context.Context, o StartGameOptions) 
 	if addr == "" {
 		addr = s.DefaultAddress()
 	}
-	if o.StartGameEnabled {
-		args := []string{ct, "--addr", addr}
-		if acct != "" {
-			args = append(args, "--account-name", acct)
-		}
-		return s.Run(ctx, RunRequest{
-			OperationID: "start_game", Command: "startup", Args: args, TaskName: "启动游戏", TaskType: "StartUp", Wait: o.Wait,
-			Input:          map[string]any{"action": "start-game", "clientType": ct, "address": addr, "accountName": acct, "startGameEnabled": true},
-			Metadata:       map[string]any{"taskName": "启动游戏", "taskType": "agent"},
-			IdempotencyKey: o.IdempotencyKey,
-		})
-	}
-	params := map[string]any{"start_game_enabled": false}
+	params := map[string]any{"client_type": ct, "start_game_enabled": o.StartGameEnabled}
 	if acct != "" {
 		params["account_name"] = acct
 	}
-	return s.RunTaskWithOptions(ctx, map[string]any{"name": "启动游戏", "type": "StartUp", "client_type": ct, "params": params}, o.Wait, o.IdempotencyKey, RunTaskOptions{Address: addr})
-}
-
-func (s *Service) QueryCommand(ctx context.Context, command string, args []string) (infraMaa.Result, error) {
-	task, err := s.runner.Exec(ctx, command, args, infraMaa.ExecOptions{Wait: true, Dir: s.cfg.Paths.MaaConfigDir, Env: os.Environ(), OnLine: s.lineHandler()})
-	if err != nil {
-		return infraMaa.Result{}, err
+	rawParams, _ := json.Marshal(params)
+	batch := compiledBatch{
+		Tasks:      []maacore.TaskSpec{{Type: "StartUp", Params: rawParams}},
+		Address:    addr,
+		ClientType: ct,
 	}
-	res := task.Wait(ctx)
-	return res, res.Err
+	return s.executeBatch(ctx, RunRequest{
+		OperationID: "start_game", Command: "startup", TaskName: "启动游戏", TaskType: "StartUp", Wait: o.Wait,
+		Input:          map[string]any{"action": "start-game", "clientType": ct, "address": addr, "accountName": acct, "startGameEnabled": o.StartGameEnabled},
+		Metadata:       map[string]any{"taskName": "启动游戏", "taskType": "agent"},
+		IdempotencyKey: o.IdempotencyKey,
+	}, batch)
 }
 
 func (s *Service) StopCurrent(ctx context.Context) StopResult {
 	current, hasRun := s.runs.Current()
-	task, hasTask := s.runner.Current()
-	running, activeRun := hasTask && task != nil && task.Running(), hasRun && !current.State.Terminal()
+	running := s.worker.Running()
+	activeRun := hasRun && !current.State.Terminal()
 	if scope, ok := s.runs.Scope(current.RunID); ok && activeRun {
 		if _, err := scope.Stop(ctx, runapp.StopRequest{
 			StopResult: map[string]any{"stopped": true},
 			StopProcess: func(stopCtx context.Context) error {
-				return s.runner.Stop(stopCtx, 3*time.Second)
+				return s.worker.Stop(stopCtx, 5*time.Second)
 			},
 			AbortOnProcessError: true, Force: true,
 		}); err != nil {
 			return StopResult{Message: "终止失败: " + err.Error(), Err: err}
 		}
-	} else if err := s.runner.Stop(ctx, 3*time.Second); err != nil {
+	} else if err := s.worker.Stop(ctx, 5*time.Second); err != nil {
 		return StopResult{Message: "终止失败: " + err.Error(), Err: err}
 	}
 	if running || activeRun {
@@ -445,7 +587,15 @@ func (s *Service) StopCurrent(ctx context.Context) StopResult {
 func (s *Service) Stop(ctx context.Context) error { return s.StopCurrent(ctx).Err }
 
 func (s *Service) LatestSanity(_ context.Context) (results.SanityReading, bool, error) {
-	debugDir := filepath.Join(s.cfg.Paths.MaaStateDir, "debug")
+	s.eventMu.Lock()
+	if s.liveSanityOK {
+		r := s.liveSanity
+		s.eventMu.Unlock()
+		return r, true, nil
+	}
+	s.eventMu.Unlock()
+
+	debugDir := s.cfg.Paths.MaaLogDir()
 	primaryPath := filepath.Join(debugDir, "asst.log")
 	backupPath := filepath.Join(debugDir, "asst.bak.log")
 
@@ -533,7 +683,15 @@ func scanLatestSanity(file *os.File, size int64) (results.SanityReading, bool, e
 }
 
 func (s *Service) LatestRoguelikeProgress(_ context.Context) (results.RoguelikeProgress, bool, error) {
-	debugDir := filepath.Join(s.cfg.Paths.MaaStateDir, "debug")
+	s.eventMu.Lock()
+	if s.liveRoguelikeOK {
+		p := s.liveRoguelikeProg
+		s.eventMu.Unlock()
+		return p, true, nil
+	}
+	s.eventMu.Unlock()
+
+	debugDir := s.cfg.Paths.MaaLogDir()
 	primaryPath := filepath.Join(debugDir, "asst.log")
 	backupPath := filepath.Join(debugDir, "asst.bak.log")
 
@@ -560,19 +718,21 @@ func (s *Service) LatestRoguelikeProgress(_ context.Context) (results.RoguelikeP
 	}
 	s.roguelikeMu.Unlock()
 
-	progress, ok, err := scanLatestRoguelikeProgress(f, size)
+	primaryLines, hasPrimaryStart, err := extractRoguelikeCallbackLines(f, size)
 	if err != nil {
 		return results.RoguelikeProgress{}, false, err
 	}
-	if !ok && bakSize > 0 {
+	combined := primaryLines
+	if !hasPrimaryStart && bakSize > 0 {
 		if bf, bErr := os.Open(backupPath); bErr == nil {
-			bProgress, bOK, bScanErr := scanLatestRoguelikeProgress(bf, bakSize)
+			bakLines, _, bScanErr := extractRoguelikeCallbackLines(bf, bakSize)
 			_ = bf.Close()
-			if bScanErr == nil && bOK {
-				progress, ok = bProgress, true
+			if bScanErr == nil && bakLines != "" {
+				combined = bakLines + primaryLines
 			}
 		}
 	}
+	progress, ok := results.LatestRoguelikeProgress(combined)
 
 	s.roguelikeMu.Lock()
 	s.roguelikeSize, s.roguelikeModTime = size, mtime
@@ -582,33 +742,44 @@ func (s *Service) LatestRoguelikeProgress(_ context.Context) (results.RoguelikeP
 	return progress, ok, nil
 }
 
-func scanLatestRoguelikeProgress(file *os.File, size int64) (results.RoguelikeProgress, bool, error) {
+func extractRoguelikeCallbackLines(file *os.File, size int64) (string, bool, error) {
 	if size <= 0 {
-		return results.RoguelikeProgress{}, false, nil
+		return "", false, nil
 	}
 	window := size
 	if window > roguelikeProgressMaxRead {
 		window = roguelikeProgressMaxRead
 	}
-	buf, offset, read := make([]byte, window), size-window, int64(0)
-	for read < window {
-		n, err := file.ReadAt(buf[read:], offset+read)
-		read += int64(n)
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			return results.RoguelikeProgress{}, false, err
+	offset := size - window
+	sr := io.NewSectionReader(file, offset, window)
+	scanner := bufio.NewScanner(sr)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	var filtered strings.Builder
+	hasTaskChainStart := false
+	firstLine := true
+	for scanner.Scan() {
+		line := scanner.Text()
+		if firstLine && offset > 0 {
+			firstLine = false
+			continue
 		}
-	}
-	buf = buf[:read]
-	if offset > 0 {
-		if nl := bytes.IndexByte(buf, '\n'); nl >= 0 && nl+1 < len(buf) {
-			buf = buf[nl+1:]
+		firstLine = false
+		if !strings.Contains(line, results.CallbackMarker) {
+			continue
 		}
+		if !strings.Contains(line, "Roguelike") && !strings.Contains(line, "Reclamation") && !strings.Contains(line, "BlackFlow") {
+			continue
+		}
+		if strings.Contains(line, "TaskChainStart") {
+			hasTaskChainStart = true
+		}
+		filtered.WriteString(line)
+		filtered.WriteByte('\n')
 	}
-	progress, ok := results.LatestRoguelikeProgress(string(buf))
-	return progress, ok, nil
+	if err := scanner.Err(); err != nil {
+		return "", false, err
+	}
+	return filtered.String(), hasTaskChainStart, nil
 }
 
 func buildTaskFile(input map[string]any) (map[string]any, error) {
@@ -646,6 +817,13 @@ func buildTaskFile(input map[string]any) (map[string]any, error) {
 		}
 		norm = append(norm, entry)
 	}
+	if needsLeadingStartUp(norm) {
+		norm = append([]any{map[string]any{
+			"name":   "启动游戏",
+			"type":   "StartUp",
+			"params": map[string]any{"start_game_enabled": true},
+		}}, norm...)
+	}
 	out := map[string]any{"tasks": norm}
 	for _, k := range []string{"client_type", "clientType"} {
 		if ct, ok := input[k].(string); ok && ct != "" {
@@ -654,6 +832,27 @@ func buildTaskFile(input map[string]any) (map[string]any, error) {
 		}
 	}
 	return out, nil
+}
+
+func needsLeadingStartUp(tasks []any) bool {
+	if len(tasks) == 0 {
+		return false
+	}
+	hasLongGameTask := false
+	for _, item := range tasks {
+		rec, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		typ, _ := rec["type"].(string)
+		if strings.EqualFold(strings.TrimSpace(typ), "StartUp") {
+			return false
+		}
+		if IsLongTask(typ, "") {
+			hasLongGameTask = true
+		}
+	}
+	return hasLongGameTask
 }
 
 func taskConfigHasLongTask(input map[string]any) bool {
@@ -695,41 +894,38 @@ func taskIdentity(input map[string]any) (string, string) {
 		}
 	}
 	name, _ := src["name"].(string)
+	if topName != "" {
+		name = topName
+	}
 	typ, _ := src["type"].(string)
-	if strings.TrimSpace(topName) != "" {
-		name = strings.TrimSpace(topName)
+	if name == "" {
+		name = typ
 	}
 	if name == "" {
-		name = "MAA 任务"
+		name = "自定义任务"
 	}
 	if typ == "" {
-		typ = "Custom"
+		typ = "custom"
 	}
 	return name, typ
 }
 
-func stringPtr(v string) *string {
-	if v == "" {
-		return nil
+func asAnyArray(v any) ([]any, bool) {
+	if v == nil {
+		return nil, false
 	}
-	return &v
+	if arr, ok := v.([]any); ok {
+		return arr, true
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Slice {
+		return nil, false
+	}
+	out := make([]any, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		out[i] = rv.Index(i).Interface()
+	}
+	return out, true
 }
 
-func asAnyArray(value any) ([]any, bool) {
-	if value == nil {
-		return nil, false
-	}
-	if typed, ok := value.([]any); ok {
-		return typed, true
-	}
-	if k := reflect.ValueOf(value).Kind(); k != reflect.Slice && k != reflect.Array {
-		return nil, false
-	}
-	data, err := json.Marshal(value)
-	if err != nil {
-		return nil, false
-	}
-	var res []any
-	err = json.Unmarshal(data, &res)
-	return res, err == nil
-}
+func stringPtr(s string) *string { return &s }

@@ -12,8 +12,8 @@ import (
 
 func TestSyncOperBoxFromSklandMergesCatalog(t *testing.T) {
 	dataDir := t.TempDir()
-	maaDir := t.TempDir()
-	paths := config.Paths{DataDir: dataDir, MaaDataDir: maaDir}
+	paths := config.Paths{DataDir: dataDir}
+	maaDir := paths.MaaDir()
 
 	if err := jsonstore.Write(filepath.Join(maaDir, "resource", "battle_data.json"), map[string]any{
 		"chars": map[string]any{
@@ -59,8 +59,8 @@ func TestSyncOperBoxFromSklandMergesCatalog(t *testing.T) {
 
 func TestSyncDepotFromSklandPreservesNonOverlappingItems(t *testing.T) {
 	dataDir := t.TempDir()
-	maaDir := t.TempDir()
-	paths := config.Paths{DataDir: dataDir, MaaDataDir: maaDir}
+	paths := config.Paths{DataDir: dataDir}
+	maaDir := paths.MaaDir()
 
 	if err := jsonstore.Write(filepath.Join(maaDir, "resource", "item_index.json"), map[string]any{
 		"30013": map[string]any{"name": "固源岩组", "classifyType": "MATERIAL", "sortId": 10},

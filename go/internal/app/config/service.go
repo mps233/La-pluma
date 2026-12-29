@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,8 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/pelletier/go-toml/v2"
 
 	platformconfig "github.com/mps233/la-pluma/go/internal/config"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
@@ -172,8 +171,8 @@ type Profiles struct {
 	Defaults *ConnectionDefaults
 }
 
-func NewProfiles(maaConfigDir string) *Profiles {
-	return &Profiles{Dir: filepath.Join(maaConfigDir, "profiles")}
+func NewProfiles(userConfigDir string) *Profiles {
+	return &Profiles{Dir: filepath.Join(userConfigDir, "profiles")}
 }
 
 func (p *Profiles) pathFor(name string) (string, error) {
@@ -182,7 +181,7 @@ func (p *Profiles) pathFor(name string) (string, error) {
 		return "", err
 	}
 	dir := filepath.Clean(p.Dir)
-	path := filepath.Join(dir, norm+".toml")
+	path := filepath.Join(dir, norm+".json")
 	if filepath.Dir(path) != dir {
 		return "", apperrors.WithStatus(CodeProfileIDInvalid, "连接配置名称不合法", http.StatusBadRequest, false, map[string]any{"profileId": name})
 	}
@@ -221,7 +220,7 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 		return fallback(), nil
 	}
 	var profile map[string]any
-	if toml.Unmarshal(data, &profile) != nil {
+	if json.Unmarshal(data, &profile) != nil {
 		return fallback(), nil
 	}
 	if profile == nil {
@@ -242,6 +241,12 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 	if ioMap, ok := profile["instance_options"].(map[string]any); ok {
 		if v, has := ioMap["touch_mode"]; has && jsval.Truthy(v) {
 			res["touch_mode"] = v
+		}
+		if v, has := ioMap["deployment_with_pause"]; has {
+			res["deployment_with_pause"] = v
+		}
+		if v, has := ioMap["adb_lite_enabled"]; has {
+			res["adb_lite_enabled"] = v
 		}
 	}
 	if soMap, ok := profile["static_options"].(map[string]any); ok {
@@ -264,7 +269,7 @@ func (p *Profiles) Save(name string, value map[string]any) error {
 	}
 	existing := map[string]any{}
 	if data, err := os.ReadFile(path); err == nil {
-		if err := toml.Unmarshal(data, &existing); err != nil {
+		if err := json.Unmarshal(data, &existing); err != nil {
 			return saveErr(err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -274,11 +279,7 @@ func (p *Profiles) Save(name string, value map[string]any) error {
 	if err != nil {
 		return saveErr(err)
 	}
-	encoded, err := toml.Marshal(merged)
-	if err != nil {
-		return saveErr(err)
-	}
-	if err := jsonstore.WriteRaw(path, encoded); err != nil {
+	if err := jsonstore.Write(path, merged, true); err != nil {
 		return saveErr(err)
 	}
 	return nil
@@ -318,8 +319,8 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 			mergedConn[k] = v
 		}
 	}
-	var autoReconnect, touchMode, gpuOCR any
-	var hasAuto, hasTouch, hasGpuOCR bool
+	var autoReconnect, touchMode, gpuOCR, deployPause, adbLite any
+	var hasAuto, hasTouch, hasGpuOCR, hasDeployPause, hasAdbLite bool
 	explicitConfig := false
 	for k, v := range updates {
 		if v == nil {
@@ -330,6 +331,10 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 			autoReconnect, hasAuto = v, true
 		case "touch_mode":
 			touchMode, hasTouch = v, true
+		case "deployment_with_pause":
+			deployPause, hasDeployPause = v, true
+		case "adb_lite_enabled":
+			adbLite, hasAdbLite = v, true
 		case "gpu_ocr":
 			gpuOCR, hasGpuOCR = v, true
 		case "config":
@@ -347,7 +352,10 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	res := cloneMap(profile)
 	res["connection"] = mergedConn
 	setSection := func(section, key string, val any) {
-		sec, _ := profile[section].(map[string]any)
+		sec, ok := res[section].(map[string]any)
+		if !ok {
+			sec, _ = profile[section].(map[string]any)
+		}
 		cp := cloneMap(sec)
 		cp[key] = val
 		res[section] = cp
@@ -357,6 +365,12 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	}
 	if hasTouch {
 		setSection("instance_options", "touch_mode", touchMode)
+	}
+	if hasDeployPause {
+		setSection("instance_options", "deployment_with_pause", jsval.Truthy(deployPause))
+	}
+	if hasAdbLite {
+		setSection("instance_options", "adb_lite_enabled", jsval.Truthy(adbLite))
 	}
 	if hasGpuOCR {
 		sec, _ := profile["static_options"].(map[string]any)
@@ -390,13 +404,18 @@ func parseNonNegativeGPUOCR(v any) (int64, bool) {
 	return n, true
 }
 
-// --- CLI Config ---
+// --- Runtime Config (Core Channel & Resource Source in maa-runtime.json) ---
 
-type CLIConfig struct {
+type RuntimeConfig struct {
 	Dir string
 }
 
-func NewCLIConfig(maaConfigDir string) *CLIConfig { return &CLIConfig{Dir: maaConfigDir} }
+// CLIConfig is kept as a type alias for callers transitioning to RuntimeConfig.
+type CLIConfig = RuntimeConfig
+
+func NewRuntimeConfig(userConfigDir string) *RuntimeConfig { return &RuntimeConfig{Dir: userConfigDir} }
+
+func NewCLIConfig(userConfigDir string) *RuntimeConfig { return NewRuntimeConfig(userConfigDir) }
 
 func NormalizeMaaCoreChannel(channel any) (string, error) {
 	disp := "undefined"
@@ -422,19 +441,19 @@ func BuildMaaCliConfigWithChannel(cfg map[string]any, channel any) (map[string]a
 	return res, nil
 }
 
-func (c *CLIConfig) path() string { return filepath.Join(c.Dir, "cli.toml") }
+func (c *RuntimeConfig) path() string { return filepath.Join(c.Dir, "maa-runtime.json") }
 
-func (c *CLIConfig) read() (map[string]any, error) {
+func (c *RuntimeConfig) read() (map[string]any, error) {
 	data, err := os.ReadFile(c.path())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return map[string]any{}, nil
 		}
-		return nil, apperrors.WithStatus(CodeCLIConfigReadFailed, "读取 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+		return nil, apperrors.WithStatus(CodeCLIConfigReadFailed, "读取 MAA 运行时配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	var cfg map[string]any
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return nil, apperrors.WithStatus(CodeCLIConfigReadFailed, "读取 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, apperrors.WithStatus(CodeCLIConfigReadFailed, "读取 MAA 运行时配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	if cfg == nil {
 		cfg = map[string]any{}
@@ -442,7 +461,7 @@ func (c *CLIConfig) read() (map[string]any, error) {
 	return cfg, nil
 }
 
-func (c *CLIConfig) GetCoreChannel() (string, error) {
+func (c *RuntimeConfig) GetCoreChannel() (string, error) {
 	cfg, err := c.read()
 	if err != nil {
 		return "", err
@@ -455,7 +474,7 @@ func (c *CLIConfig) GetCoreChannel() (string, error) {
 	return "Stable", nil
 }
 
-func (c *CLIConfig) SetCoreChannel(channel any) (string, error) {
+func (c *RuntimeConfig) SetCoreChannel(channel any) (string, error) {
 	norm, err := NormalizeMaaCoreChannel(channel)
 	if err != nil {
 		return "", err
@@ -468,17 +487,54 @@ func (c *CLIConfig) SetCoreChannel(channel any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encoded, err := toml.Marshal(updated)
-	if err == nil {
-		err = jsonstore.WriteRaw(c.path(), encoded)
-	}
-	if err != nil {
-		return "", apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	if err := jsonstore.Write(c.path(), updated, true); err != nil {
+		return "", apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA 运行时配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	return norm, nil
 }
 
-// --- Resource Source (Git / MirrorChyan CDK in cli.toml) ---
+// RawResourceSource holds the unmasked resource source settings for the updater.
+type RawResourceSource struct {
+	Type          string
+	CDK           string
+	CheckInterval int
+	GitURL        string
+	GitBranch     string
+}
+
+func (c *RuntimeConfig) GetRawResourceSource() (RawResourceSource, error) {
+	cfg, err := c.read()
+	if err != nil {
+		return RawResourceSource{}, err
+	}
+	out := RawResourceSource{Type: "git", CheckInterval: 600}
+	resSec, ok := cfg["resource"].(map[string]any)
+	if !ok {
+		return out, nil
+	}
+	srcSec, ok := resSec["source"].(map[string]any)
+	if !ok {
+		return out, nil
+	}
+	if t, ok := srcSec["type"].(string); ok && strings.EqualFold(strings.TrimSpace(t), "mirrorchyan") {
+		out.Type = "mirrorchyan"
+	}
+	if rawCDK, ok := srcSec["cdk"].(string); ok {
+		out.CDK = strings.TrimSpace(rawCDK)
+	}
+	if iv, ok := jsval.Integer(srcSec["check_interval"]); ok && iv >= 0 {
+		out.CheckInterval = iv
+	}
+	if u, ok := srcSec["url"].(string); ok {
+		out.GitURL = strings.TrimSpace(u)
+	}
+	if br, ok := srcSec["branch"].(string); ok {
+		out.GitBranch = strings.TrimSpace(br)
+	}
+	return out, nil
+}
+
+// --- Resource Source (Git / MirrorChyan CDK in maa-runtime.json) ---
 
 type ResourceSourceConfig struct {
 	Type          string `json:"type"`
@@ -614,12 +670,8 @@ func (c *CLIConfig) SetResourceSource(upd ResourceSourceUpdate) (ResourceSourceC
 	}
 	updated["resource"] = resSec
 
-	encoded, err := toml.Marshal(updated)
-	if err == nil {
-		err = jsonstore.WriteRaw(c.path(), encoded)
-	}
-	if err != nil {
-		return ResourceSourceConfig{}, apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA CLI 配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
+	if err := jsonstore.Write(c.path(), updated, true); err != nil {
+		return ResourceSourceConfig{}, apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA 运行时配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
 	}
 	return c.GetResourceSource()
 }

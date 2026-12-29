@@ -139,7 +139,7 @@ func NewWithOptions(o Options) *Service {
 	}
 	saPath := o.StageActivityPath
 	if saPath == "" {
-		saPath = filepath.Join(o.Paths.MaaCacheDir, "StageActivityV2.json")
+		saPath = o.Paths.StageActivityPath()
 	}
 	res := NewResourceIndexWithNow(o.Paths, now)
 	s := &Service{
@@ -893,7 +893,7 @@ func NewResourceIndexWithNow(paths config.Paths, now func() time.Time) *Resource
 	if now == nil {
 		now = time.Now
 	}
-	return &ResourceIndex{resourceDir: filepath.Join(paths.MaaDataDir, "resource"), now: now}
+	return &ResourceIndex{resourceDir: paths.MaaResourceDir(), now: now}
 }
 
 func (r *ResourceIndex) ResourceDir() string { return r.resourceDir }

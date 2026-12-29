@@ -49,7 +49,7 @@ func substitutionPlan() Plan {
 
 func TestResolveSetSubstitutionsReplacesIncompatibleCopilot(t *testing.T) {
 	paths := testPaths(t)
-	writeJSON(t, filepath.Join(paths.MaaDataDir, "resource", "stages.json"), []any{
+	writeJSON(t, filepath.Join(paths.MaaResourceDir(), "stages.json"), []any{
 		map[string]any{"code": "EA-EX-8", "stageId": "act_ea_ex08"},
 	})
 	candidateContent := `{"stage_name":"act_ea_ex08","doc":{"title":"测试活动 - EA-EX-8 - 兼容作业"},"opers":[{"name":"甲"}]}`
@@ -82,7 +82,7 @@ func TestResolveSetSubstitutionsReplacesIncompatibleCopilot(t *testing.T) {
 
 func TestResolveSetSubstitutionsSkipsWhenNoCandidate(t *testing.T) {
 	paths := testPaths(t)
-	writeJSON(t, filepath.Join(paths.MaaDataDir, "resource", "stages.json"), []any{
+	writeJSON(t, filepath.Join(paths.MaaResourceDir(), "stages.json"), []any{
 		map[string]any{"code": "EA-EX-8", "stageId": "act_ea_ex08"},
 	})
 	service := substitutionTestService(t, paths, []any{})

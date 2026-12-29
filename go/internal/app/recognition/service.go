@@ -151,7 +151,7 @@ func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	defaultLogPath := filepath.Join(o.Paths.MaaStateDir, "debug", "asst.log")
+	defaultLogPath := o.Paths.MaaLogPath()
 	exec := o.Executor
 	if exec == nil {
 		exec = NewLogExecutor(o.LogReader, defaultLogPath)
@@ -369,8 +369,9 @@ type itemDatabase struct {
 }
 
 func (s *Service) loadItemDatabase() *itemDatabase {
-	idx, err1 := jsonstore.Read(filepath.Join(s.paths.MaaDataDir, "resource", "item_index.json"), map[string]any{})
-	tbl, err2 := jsonstore.Read(filepath.Join(s.paths.MaaDataDir, "resource", "gamedata", "excel", "item_table.json"), map[string]any{})
+	resDir := s.paths.MaaResourceDir()
+	idx, err1 := jsonstore.Read(filepath.Join(resDir, "item_index.json"), map[string]any{})
+	tbl, err2 := jsonstore.Read(filepath.Join(resDir, "gamedata", "excel", "item_table.json"), map[string]any{})
 	if err1 != nil || err2 != nil {
 		return nil
 	}
@@ -418,7 +419,7 @@ func nonEmptyString(v any) (string, bool) {
 }
 
 func (s *Service) GetAllOperators() ([]OperatorSummary, error) {
-	path := filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json")
+	path := filepath.Join(s.paths.MaaResourceDir(), "battle_data.json")
 	value, err := jsonstore.Read(path, nil)
 	if err != nil {
 		return nil, apperrors.WithStatus("AGENT_OPERATOR_CATALOG_UNAVAILABLE", "加载所有干员失败: "+err.Error(), http.StatusInternalServerError, false, map[string]any{"path": path})

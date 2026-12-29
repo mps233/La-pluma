@@ -86,7 +86,7 @@ func TestAdversarialClosedChipStageNeverPrunesOperator(t *testing.T) {
 	// Monday 2026-11-09: PR-D (Guard/Specialist) is CLOSED (open days: Sun=0, Tue=2, Wed=3, Sat=6).
 	currentNow := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return currentNow },
 	})
@@ -146,7 +146,7 @@ func TestAdversarialClosedChipStageNeverPrunesOperator(t *testing.T) {
 func TestAdversarialCraftableDualChipsConsistentAndAutoSwitch(t *testing.T) {
 	// Tuesday 2026-11-10: PR-D is OPEN.
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) },
 	})
@@ -352,7 +352,7 @@ func TestAdversarialAlreadyElite2AutoPruned(t *testing.T) {
 
 func TestAdversarialAllModeSharedDepotNoFalsePrune(t *testing.T) {
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) },
 	})
@@ -516,7 +516,7 @@ func TestAdversarialConcurrentQueueAndStageUpdates(t *testing.T) {
 
 func TestSynthesisTreeCraftableAnnotationAndMasteryFarmingMerge(t *testing.T) {
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) }, // Tuesday: PR-D open
 	})
@@ -617,7 +617,7 @@ func TestAdversarialStagesJSONDerivationNonFarmableAndSkillBooks(t *testing.T) {
 	// Monday 2026-11-09: CA-5 (Skill Books) is CLOSED (open Sun/Tue/Thu/Sat).
 	currentNow := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return currentNow },
 	})
@@ -723,7 +723,7 @@ func TestAdversarialActiveSideStoryPriorityAndExpiry(t *testing.T) {
 	// Inside SSReopen window (2026/12/16 04:00 ~ 2026/12/26 03:59:59 UTC+8), after expired DS window.
 	currentNow := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC) // 2026-12-26 00:00+08:00
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return currentNow },
 	})
@@ -743,7 +743,7 @@ func TestAdversarialActiveSideStoryPriorityAndExpiry(t *testing.T) {
 			"dropInfos": []any{map[string]any{"itemId": "31093", "dropType": "NORMAL_DROP"}},
 		},
 	})
-	writeJSON(t, filepath.Join(service.paths.MaaCacheDir, "StageActivityV2.json"), map[string]any{
+	writeJSON(t, service.paths.StageActivityPath(), map[string]any{
 		"Official": map[string]any{
 			"sideStoryStage": map[string]any{
 				"SSReopen": map[string]any{
@@ -818,7 +818,7 @@ func TestAdversarialActiveSideStoryPriorityAndExpiry(t *testing.T) {
 
 func TestAdversarialMasterySmartStagesIsolatedFromEliteStages(t *testing.T) {
 	service := NewWithOptions(Options{
-		Paths:  config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir(), MaaCacheDir: t.TempDir()},
+		Paths:  config.Paths{DataDir: t.TempDir(), CacheDir: t.TempDir()},
 		Logger: testLogger(),
 		Now:    func() time.Time { return time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) }, // Tuesday
 	})

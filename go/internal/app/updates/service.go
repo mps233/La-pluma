@@ -1,15 +1,11 @@
 package updates
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,7 +13,7 @@ import (
 
 	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/config"
-	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
+	"github.com/mps233/la-pluma/go/internal/infra/maaupdate"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
@@ -34,50 +30,60 @@ const (
 	ResourceStatusCurrent    = "current"
 )
 
-type CommandRunner interface {
-	RunCommand(ctx context.Context, command string, args []string, taskName, taskType string, wait bool) (domainrun.DTO, error)
-}
-type UntrackedRunner interface {
-	RunCommandUntracked(ctx context.Context, command string, args []string) (domainrun.DTO, error)
-}
-type SystemRunner interface {
-	Run(ctx context.Context, name string, args ...string) (stdout, stderr string, err error)
-}
-type OSRunner struct{}
-
-func (OSRunner) Run(ctx context.Context, name string, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	var out, errBuf bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errBuf
-	err := cmd.Run()
-	return out.String(), errBuf.String(), err
-}
-
 type Options struct {
 	Paths              config.Paths
 	Logger             *slog.Logger
-	Runner             CommandRunner
-	SystemRunner       SystemRunner
-	MaaCLIPath         string
-	Platform           func() string
-	IsDocker           func() bool
+	Installer          *maaupdate.Installer
+	CoreVersion        func(ctx context.Context) (string, error)
 	Now                func() time.Time
+	OnCoreUpdated      func(ctx context.Context)
 	OnResourcesUpdated func()
+
+	// Optional overrides for tests or custom mirrors.
+	GOOS            string
+	GOARCH          string
+	GitHubAPIBase   string
+	MirrorChyanBase string
+	ResourceArchive string
+	ActivityURL     string
+	DisableGitCLI   bool
+}
+
+type UpdateProgress struct {
+	Active          bool   `json:"active"`
+	Kind            string `json:"kind,omitempty"`
+	Phase           string `json:"phase,omitempty"`
+	BytesDownloaded int64  `json:"bytesDownloaded,omitempty"`
+	TotalBytes      int64  `json:"totalBytes,omitempty"`
+	Percent         int    `json:"percent,omitempty"`
+	Message         string `json:"message,omitempty"`
 }
 
 type Service struct {
-	paths        config.Paths
-	logger       *slog.Logger
-	runner       CommandRunner
-	system       SystemRunner
-	maaCLIPath   string
-	platform     func() string
-	isDocker     func() bool
-	now          func() time.Time
-	onUpdated    func()
+	paths           config.Paths
+	logger          *slog.Logger
+	installer       *maaupdate.Installer
+	coreVersion     func(ctx context.Context) (string, error)
+	now             func() time.Time
+	onCoreUpdated   func(ctx context.Context)
+	onResUpdated    func()
+	goos            string
+	goarch          string
+	githubAPIBase   string
+	mirrorChyanBase string
+	resourceArchive string
+	activityURL     string
+	disableGitCLI   bool
+
 	updateMu     sync.Mutex
 	activeUpdate *resourceUpdateCall
-	pathMu       sync.RWMutex
+	opActive     bool
+	opKind       string
+
+	progressMu    sync.RWMutex
+	progress      UpdateProgress
+	progressToken uint64
+	activeCancel  context.CancelFunc
 }
 
 type resourceUpdateCall struct {
@@ -90,45 +96,28 @@ func NewWithOptions(o Options) *Service {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	if o.SystemRunner == nil {
-		o.SystemRunner = OSRunner{}
-	}
-	if o.MaaCLIPath == "" {
-		o.MaaCLIPath = "maa"
-	}
-	if o.Platform == nil {
-		o.Platform = func() string {
-			if runtime.GOOS == "windows" {
-				return "win32"
-			}
-			return runtime.GOOS
-		}
-	}
-	if o.IsDocker == nil {
-		o.IsDocker = func() bool { return config.DefaultTuning().IsDocker }
+	if o.Installer == nil {
+		o.Installer = maaupdate.NewInstaller(nil)
 	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
 	return &Service{
-		paths: o.Paths, logger: o.Logger, runner: o.Runner, system: o.SystemRunner,
-		maaCLIPath: o.MaaCLIPath, platform: o.Platform, isDocker: o.IsDocker, now: o.Now, onUpdated: o.OnResourcesUpdated,
+		paths:           o.Paths,
+		logger:          o.Logger,
+		installer:       o.Installer,
+		coreVersion:     o.CoreVersion,
+		now:             o.Now,
+		onCoreUpdated:   o.OnCoreUpdated,
+		onResUpdated:    o.OnResourcesUpdated,
+		goos:            o.GOOS,
+		goarch:          o.GOARCH,
+		githubAPIBase:   o.GitHubAPIBase,
+		mirrorChyanBase: o.MirrorChyanBase,
+		resourceArchive: o.ResourceArchive,
+		activityURL:     o.ActivityURL,
+		disableGitCLI:   o.DisableGitCLI,
 	}
-}
-
-func (s *Service) SetMAACLIPath(path string) {
-	if path = strings.TrimSpace(path); path == "" {
-		path = "maa"
-	}
-	s.pathMu.Lock()
-	s.maaCLIPath = path
-	s.pathMu.Unlock()
-}
-
-func (s *Service) getMAACLIPath() string {
-	s.pathMu.RLock()
-	defer s.pathMu.RUnlock()
-	return s.maaCLIPath
 }
 
 type ActionOutcome struct {
@@ -136,11 +125,13 @@ type ActionOutcome struct {
 	Message string
 	DryRun  bool
 }
+
 type MaaVersionInfo struct {
-	Raw  string `json:"raw"`
-	CLI  string `json:"cli"`
-	Core string `json:"core"`
+	Raw      string           `json:"raw"`
+	Core     string           `json:"core"`
+	Resource *MaaResourceInfo `json:"resource,omitempty"`
 }
+
 type MaaResourceInfo struct {
 	LastUpdated *string `json:"lastUpdated"`
 	ModifiedAt  *string `json:"modifiedAt"`
@@ -150,33 +141,37 @@ type MaaResourceInfo struct {
 	Activity    any     `json:"activity"`
 	Gacha       any     `json:"gacha"`
 }
+
 type HotUpdatePlan struct {
-	Action  string `json:"action"`
-	Command string `json:"command"`
+	Action string `json:"action"`
+	Source string `json:"source"`
 }
+
 type ResourceUpdateResult struct {
 	Output   string          `json:"output"`
 	Resource MaaResourceInfo `json:"resource"`
 	Plan     HotUpdatePlan   `json:"plan"`
+	Skipped  bool            `json:"skipped,omitempty"`
 	Message  string          `json:"-"`
 }
+
 type CoreUpdateStep struct {
-	Action        string   `json:"action"`
-	TargetChannel string   `json:"targetChannel"`
-	Command       string   `json:"command"`
-	Args          []string `json:"args"`
+	Action        string `json:"action"`
+	TargetChannel string `json:"targetChannel"`
 }
+
 type UpdateCorePlan struct {
 	Action            string           `json:"action"`
 	Steps             []CoreUpdateStep `json:"steps"`
 	ResourcesIncluded bool             `json:"resourcesIncluded"`
 }
+
 type RuntimeInfo struct {
 	Raw      string `json:"raw"`
-	CLI      string `json:"cli"`
 	Core     string `json:"core"`
 	Resource any    `json:"resource"`
 }
+
 type UpdateCoreResult struct {
 	Plan             UpdateCorePlan `json:"plan"`
 	Channel          *string        `json:"channel"`
@@ -185,34 +180,83 @@ type UpdateCoreResult struct {
 	Runtime          RuntimeInfo    `json:"runtime"`
 	Message          string         `json:"-"`
 }
-type UpdateCLIPlan struct {
-	Action              string  `json:"action"`
-	Command             *string `json:"command"`
-	Platform            string  `json:"platform"`
-	SelfUpdateAvailable bool    `json:"selfUpdateAvailable"`
-}
-type UpdateCLIResult struct {
-	Output  string        `json:"output"`
-	Plan    UpdateCLIPlan `json:"plan"`
-	Message string        `json:"-"`
-}
+
 type AutoUpdateConfig struct {
-	Enabled    bool
-	Time       string
-	UpdateCore bool
-	UpdateCLI  bool
+	Enabled         bool
+	Time            string
+	UpdateCore      bool
+	UpdateResources bool
 }
 
 func PlanHotUpdateResources() HotUpdatePlan {
-	return HotUpdatePlan{Action: "hot-update-resources", Command: "hot-update"}
+	return HotUpdatePlan{Action: "hot-update-resources", Source: "native"}
 }
 
 func PlanUpdateCore(version string) UpdateCorePlan {
-	step := CoreUpdateStep{Action: "update-core", TargetChannel: "current", Command: "update", Args: []string{}}
-	if version == "beta" || version == "stable" {
-		step = CoreUpdateStep{Action: "update-core", TargetChannel: version, Command: "install", Args: []string{version, "--force"}}
+	ch := "current"
+	if version == "beta" || version == "stable" || version == "alpha" {
+		ch = version
 	}
-	return UpdateCorePlan{Action: "update-core-and-resources", Steps: []CoreUpdateStep{step}, ResourcesIncluded: true}
+	return UpdateCorePlan{
+		Action:            "update-core-and-resources",
+		Steps:             []CoreUpdateStep{{Action: "update-core", TargetChannel: ch}},
+		ResourcesIncluded: true,
+	}
+}
+
+func (s *Service) GetUpdateProgress() UpdateProgress {
+	s.progressMu.RLock()
+	defer s.progressMu.RUnlock()
+	return s.progress
+}
+
+func (s *Service) CancelUpdate() bool {
+	s.progressMu.Lock()
+	cancel := s.activeCancel
+	s.progressMu.Unlock()
+	if cancel != nil {
+		cancel()
+		return true
+	}
+	return false
+}
+
+func (s *Service) beginProgress(ctx context.Context, kind string) (context.Context, uint64, func()) {
+	opCtx, cancel := context.WithCancel(ctx)
+	s.progressMu.Lock()
+	s.progressToken++
+	token := s.progressToken
+	s.activeCancel = cancel
+	s.progress = UpdateProgress{Active: true, Kind: kind, Phase: "starting"}
+	s.progressMu.Unlock()
+	done := func() {
+		cancel()
+		s.progressMu.Lock()
+		if s.progressToken == token {
+			s.activeCancel = nil
+			s.progress.Active = false
+		}
+		s.progressMu.Unlock()
+	}
+	return opCtx, token, done
+}
+
+func (s *Service) reportProgressFor(token uint64, keepActive bool) func(maaupdate.Progress) {
+	return func(p maaupdate.Progress) {
+		s.progressMu.Lock()
+		if s.progressToken == token {
+			s.progress = UpdateProgress{
+				Active:          keepActive || p.Phase != "done",
+				Kind:            p.Kind,
+				Phase:           p.Phase,
+				BytesDownloaded: p.BytesDownloaded,
+				TotalBytes:      p.TotalBytes,
+				Percent:         p.Percent,
+				Message:         p.Message,
+			}
+		}
+		s.progressMu.Unlock()
+	}
 }
 
 func (s *Service) UpdateCoreAction(ctx context.Context, version string, dryRun bool) (ActionOutcome, error) {
@@ -220,15 +264,6 @@ func (s *Service) UpdateCoreAction(ctx context.Context, version string, dryRun b
 		return ActionOutcome{Data: map[string]any{"plan": PlanUpdateCore(version)}, Message: DryRunMessage, DryRun: true}, nil
 	}
 	res, err := s.UpdateCore(ctx, version)
-	return ActionOutcome{Data: res, Message: res.Message}, err
-}
-
-func (s *Service) UpdateCLIAction(ctx context.Context, dryRun bool) (ActionOutcome, error) {
-	if dryRun {
-		plan, err := s.PlanUpdateCLI(ctx)
-		return ActionOutcome{Data: map[string]any{"plan": plan}, Message: DryRunMessage, DryRun: true}, err
-	}
-	res, err := s.UpdateCLI(ctx)
 	return ActionOutcome{Data: res, Message: res.Message}, err
 }
 
@@ -240,29 +275,31 @@ func (s *Service) HotUpdateResourcesAction(ctx context.Context, dryRun bool) (Ac
 	return ActionOutcome{Data: res, Message: res.Message}, err
 }
 
-func (s *Service) runQuery(ctx context.Context, command string, args ...string) (domainrun.DTO, error) {
-	if r, ok := s.runner.(UntrackedRunner); ok {
-		return r.RunCommandUntracked(ctx, command, args)
-	}
-	return s.runMAA(ctx, command, args, "", "")
-}
-
 func (s *Service) GetVersion(ctx context.Context) (MaaVersionInfo, error) {
-	run, err := s.runQuery(ctx, "version")
-	if err != nil {
-		return MaaVersionInfo{}, err
-	}
-	trimmed := strings.TrimSpace(commandStream(run, "stdout"))
-	info := MaaVersionInfo{Raw: trimmed}
-	for _, line := range strings.Split(trimmed, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "maa-cli") {
-			info.CLI = strings.TrimSpace(strings.TrimPrefix(line, "maa-cli"))
-		} else if strings.HasPrefix(line, "MaaCore") {
-			info.Core = strings.TrimSpace(strings.TrimPrefix(line, "MaaCore"))
+	var coreVer string
+	if s.coreVersion != nil {
+		if v, err := s.coreVersion(ctx); err == nil && strings.TrimSpace(v) != "" {
+			coreVer = strings.TrimSpace(v)
 		}
 	}
-	return info, nil
+	if coreVer == "" {
+		if meta, ok := maaupdate.ReadCoreMeta(s.paths.MaaCoreDir()); ok {
+			coreVer = strings.TrimSpace(meta.Version)
+		}
+	}
+	var resPtr *MaaResourceInfo
+	if res, err := s.GetResourceInfo(ctx); err == nil {
+		resCopy := res
+		resPtr = &resCopy
+	}
+	if coreVer == "" && resPtr == nil {
+		return MaaVersionInfo{}, apperrors.WithStatus("MAA_CORE_NOT_FOUND", "MaaCore 尚未安装，请在设置中点击更新 MaaCore", 503, false, nil)
+	}
+	raw := ""
+	if coreVer != "" {
+		raw = "MaaCore " + coreVer
+	}
+	return MaaVersionInfo{Raw: raw, Core: coreVer, Resource: resPtr}, nil
 }
 
 func BuildResourceInfo(versionData any, modifiedAt *time.Time, now time.Time) MaaResourceInfo {
@@ -298,13 +335,9 @@ func BuildResourceInfo(versionData any, modifiedAt *time.Time, now time.Time) Ma
 	}
 }
 
-func (s *Service) GetResourceInfo(ctx context.Context) (MaaResourceInfo, error) {
-	run, err := s.runQuery(ctx, "dir", "resource")
-	if err != nil {
-		return MaaResourceInfo{}, err
-	}
-	dir := strings.TrimSpace(commandStream(run, "stdout"))
-	if dir == "" {
+func (s *Service) GetResourceInfo(_ context.Context) (MaaResourceInfo, error) {
+	dir := s.paths.MaaResourceDir()
+	if strings.TrimSpace(dir) == "" {
 		return MaaResourceInfo{}, fmt.Errorf("无法读取 MAA 资源目录")
 	}
 	path := filepath.Join(dir, "version.json")
@@ -324,45 +357,113 @@ func (s *Service) GetResourceInfo(ctx context.Context) (MaaResourceInfo, error) 
 	return BuildResourceInfo(data, &mtime, s.now()), nil
 }
 
+func (s *Service) runtimeConfig() *configapp.RuntimeConfig {
+	return configapp.NewRuntimeConfig(s.paths.UserConfigDir())
+}
+
+func (s *Service) resolveTargetChannel(version string) string {
+	v := strings.ToLower(strings.TrimSpace(version))
+	if v == "beta" || v == "stable" || v == "alpha" {
+		return v
+	}
+	if ch, err := s.runtimeConfig().GetCoreChannel(); err == nil && strings.TrimSpace(ch) != "" {
+		return strings.ToLower(ch)
+	}
+	return "stable"
+}
+
 func (s *Service) UpdateCore(ctx context.Context, version string) (UpdateCoreResult, error) {
 	plan := PlanUpdateCore(version)
-	step := plan.Steps[0]
-	run, err := s.runMAA(ctx, step.Command, step.Args, "更新 MaaCore 与资源", "core-update")
+	targetChannel := s.resolveTargetChannel(version)
+
+	s.updateMu.Lock()
+	if s.opActive {
+		kind := s.opKind
+		s.updateMu.Unlock()
+		return UpdateCoreResult{}, apperrors.WithStatus("AGENT_MAA_UPDATE_BUSY", "已有更新任务正在进行，请稍候", 409, true, map[string]any{"activeKind": kind})
+	}
+	s.opActive = true
+	s.opKind = "core"
+	s.updateMu.Unlock()
+	defer func() {
+		s.updateMu.Lock()
+		s.opActive = false
+		s.opKind = ""
+		s.updateMu.Unlock()
+	}()
+
+	opCtx, token, done := s.beginProgress(ctx, "core")
+	defer done()
+
+	coreRes, err := s.installer.InstallOrUpdateCore(opCtx, maaupdate.CoreUpdateOptions{
+		CoreDir:       s.paths.MaaCoreDir(),
+		ResourceDir:   s.paths.MaaResourceDir(),
+		CacheDir:      s.paths.CacheDir,
+		Channel:       targetChannel,
+		GOOS:          s.goos,
+		GOARCH:        s.goarch,
+		GitHubAPIBase: s.githubAPIBase,
+		ActivityURL:   s.activityURL,
+		OnProgress:    s.reportProgressFor(token, true),
+	})
 	if err != nil {
 		details := map[string]any{"failedStep": "core", "coreUpdated": false}
 		if version != "" {
 			details["version"] = version
 		}
+		if opCtx.Err() == context.Canceled && ctx.Err() == nil {
+			return UpdateCoreResult{}, apperrors.WithStatus("AGENT_MAA_UPDATE_CANCELED", "MaaCore 更新已取消", 499, true, details)
+		}
 		return UpdateCoreResult{}, apperrors.WithStatus("AGENT_MAA_UPDATE_CORE_FAILED", "MaaCore 更新失败: "+errorMessage(err), 500, true, details)
 	}
+
 	channel, persisted := s.persistChannel(version)
+
+	// Always sync latest MaaResource after updating MaaCore (release zips bundle an older snapshot).
+	if _, resErr := s.syncResources(opCtx, true, s.reportProgressFor(token, true)); resErr != nil {
+		if s.onCoreUpdated != nil {
+			s.onCoreUpdated(ctx)
+		}
+		if s.onResUpdated != nil {
+			s.onResUpdated()
+		}
+		return UpdateCoreResult{}, s.resourceSyncError(ctx, version, resErr)
+	}
+	if s.onCoreUpdated != nil {
+		s.onCoreUpdated(ctx)
+	}
+	if s.onResUpdated != nil {
+		s.onResUpdated()
+	}
+
 	resource, err := s.GetResourceInfo(ctx)
 	if err != nil {
 		return UpdateCoreResult{}, s.resourceSyncError(ctx, version, err)
 	}
+
 	verInfo, err := s.GetVersion(ctx)
 	if err != nil {
-		return UpdateCoreResult{}, s.resourceSyncError(ctx, version, err)
+		verInfo = MaaVersionInfo{Raw: "MaaCore " + coreRes.Version, Core: coreRes.Version}
 	}
 	msg := coreUpdateDefaultMessage
-	if version != "" {
+	if version != "" && version != "current" {
 		msg = fmt.Sprintf("已切换到 %s 渠道并同步最新资源", version)
 	}
 	return UpdateCoreResult{
 		Plan: plan, Channel: channel, ChannelPersisted: persisted,
-		Steps:   map[string]any{"core": map[string]any{"success": true, "output": commandOutput(run)}, "resources": map[string]any{"success": true, "resource": resource}},
-		Runtime: RuntimeInfo{Raw: verInfo.Raw, CLI: verInfo.CLI, Core: verInfo.Core, Resource: resource},
+		Steps:   map[string]any{"core": map[string]any{"success": true, "output": coreRes.Output}, "resources": map[string]any{"success": true, "resource": resource}},
+		Runtime: RuntimeInfo{Raw: verInfo.Raw, Core: verInfo.Core, Resource: resource},
 		Message: msg,
 	}, nil
 }
 
 func (s *Service) persistChannel(version string) (*string, bool) {
-	cfg := configapp.NewCLIConfig(s.paths.MaaConfigDir)
+	cfg := s.runtimeConfig()
 	var (
 		ch  string
 		err error
 	)
-	if version == "beta" || version == "stable" {
+	if version == "beta" || version == "stable" || version == "alpha" {
 		ch, err = cfg.SetCoreChannel(version)
 	} else {
 		ch, err = cfg.GetCoreChannel()
@@ -385,7 +486,7 @@ func (s *Service) resourceSyncError(ctx context.Context, version string, cause e
 		if res, err := s.GetResourceInfo(ctx); err == nil {
 			resVal = res
 		}
-		rt = RuntimeInfo{Raw: ver.Raw, CLI: ver.CLI, Core: ver.Core, Resource: resVal}
+		rt = RuntimeInfo{Raw: ver.Raw, Core: ver.Core, Resource: resVal}
 	}
 	details["runtime"] = rt
 	return apperrors.WithStatus("AGENT_MAA_UPDATE_RESOURCE_FAILED", "MaaCore 已更新，但资源同步失败: "+errorMessage(cause), 500, true, details)
@@ -402,218 +503,171 @@ func (s *Service) HotUpdateResources(ctx context.Context) (ResourceUpdateResult,
 			return ResourceUpdateResult{}, ctx.Err()
 		}
 	}
+	if s.opActive {
+		kind := s.opKind
+		s.updateMu.Unlock()
+		return ResourceUpdateResult{}, apperrors.WithStatus("AGENT_MAA_UPDATE_BUSY", "已有更新任务正在进行，请稍候", 409, true, map[string]any{"activeKind": kind})
+	}
 	call := &resourceUpdateCall{done: make(chan struct{})}
 	s.activeUpdate = call
+	s.opActive = true
+	s.opKind = "resources"
 	s.updateMu.Unlock()
 
-	call.result, call.err = s.executeHotUpdate(ctx)
+	call.result, call.err = s.executeHotUpdate(ctx, true)
 	s.updateMu.Lock()
 	if s.activeUpdate == call {
 		s.activeUpdate = nil
 	}
+	s.opActive = false
+	s.opKind = ""
 	s.updateMu.Unlock()
 	close(call.done)
 	return call.result, call.err
 }
 
-func (s *Service) executeHotUpdate(ctx context.Context) (ResourceUpdateResult, error) {
+func (s *Service) syncResources(ctx context.Context, force bool, onProgress func(maaupdate.Progress)) (maaupdate.ResourceUpdateResult, error) {
+	rawSrc, _ := s.runtimeConfig().GetRawResourceSource()
+	channel := s.resolveTargetChannel("current")
+	return s.installer.UpdateResources(ctx, maaupdate.ResourceUpdateOptions{
+		ResourceDir:     s.paths.MaaResourceDir(),
+		CacheDir:        s.paths.CacheDir,
+		SourceType:      rawSrc.Type,
+		CDK:             rawSrc.CDK,
+		CheckInterval:   rawSrc.CheckInterval,
+		Force:           force,
+		GitURL:          rawSrc.GitURL,
+		GitBranch:       rawSrc.GitBranch,
+		MirrorChyanBase: s.mirrorChyanBase,
+		ResourceArchive: s.resourceArchive,
+		ActivityURL:     s.activityURL,
+		GOOS:            s.goos,
+		GOARCH:          s.goarch,
+		Channel:         channel,
+		DisableGitCLI:   s.disableGitCLI,
+		OnProgress:      onProgress,
+	})
+}
+
+func (s *Service) executeHotUpdate(ctx context.Context, force bool) (ResourceUpdateResult, error) {
 	plan := PlanHotUpdateResources()
 	resErr := func(err error) error {
 		return apperrors.WithStatus("AGENT_MAA_RESOURCE_UPDATE_FAILED", "资源同步失败: "+errorMessage(err), 500, true, map[string]any{"failedStep": "resources"})
 	}
-	run, err := s.runMAA(ctx, "hot-update", []string{}, "同步 MAA 资源", "resource-update")
+
+	opCtx, token, done := s.beginProgress(ctx, "resources")
+	defer done()
+
+	rawSrc, _ := s.runtimeConfig().GetRawResourceSource()
+	plan.Source = rawSrc.Type
+
+	out, err := s.syncResources(opCtx, force, s.reportProgressFor(token, false))
 	if err != nil {
+		if opCtx.Err() == context.Canceled && ctx.Err() == nil {
+			return ResourceUpdateResult{Plan: plan}, apperrors.WithStatus("AGENT_MAA_UPDATE_CANCELED", "资源同步已取消", 499, true, map[string]any{"failedStep": "resources"})
+		}
 		return ResourceUpdateResult{Plan: plan}, resErr(err)
 	}
-	output := commandOutput(run)
-	if s.onUpdated != nil {
-		s.onUpdated()
+	if !out.Skipped {
+		if s.onCoreUpdated != nil {
+			s.onCoreUpdated(ctx)
+		}
+		if s.onResUpdated != nil {
+			s.onResUpdated()
+		}
 	}
 	res, err := s.GetResourceInfo(ctx)
 	if err != nil {
-		return ResourceUpdateResult{Output: output, Plan: plan}, resErr(err)
+		return ResourceUpdateResult{Output: out.Output, Plan: plan, Skipped: out.Skipped}, resErr(err)
 	}
-	return ResourceUpdateResult{Output: output, Resource: res, Plan: plan, Message: HotUpdateSuccessMessage}, nil
-}
-
-func (s *Service) PlanUpdateCLI(ctx context.Context) (UpdateCLIPlan, error) {
-	plan, _, err := s.planUpdateCLI(ctx)
-	return plan, err
-}
-
-func (s *Service) planUpdateCLI(ctx context.Context) (UpdateCLIPlan, bool, error) {
-	platform, docker, cliPath := s.platform(), s.isDocker(), s.getMAACLIPath()
-	selfAvail := false
-	if s.runner != nil {
-		_, err := s.runQuery(ctx, "self", "--help")
-		selfAvail = err == nil
-	}
-	cmd := ""
-	if platform == "darwin" && !docker {
-		cmd = "brew upgrade maa-cli"
-	} else if selfAvail {
-		cmd = cliPath + " self update"
-	}
-	plan := UpdateCLIPlan{Action: "update-cli", Platform: platform, SelfUpdateAvailable: selfAvail}
-	if cmd == "" {
-		return plan, docker, apperrors.WithStatus("AGENT_MAA_CLI_UPDATE_UNSUPPORTED", "当前 maa-cli 构建没有 self 子命令，无法自动更新；请使用安装方式对应的包管理器升级", 409, false,
-			map[string]any{"platform": platform, "cliPath": cliPath, "selfUpdateAvailable": selfAvail})
-	}
-	plan.Command = &cmd
-	return plan, docker, nil
-}
-
-func (s *Service) execCLIPlan(ctx context.Context, plan UpdateCLIPlan) (string, error) {
-	if plan.Command != nil && *plan.Command == "brew upgrade maa-cli" {
-		stdout, stderr, err := s.system.Run(ctx, "brew", "upgrade", "maa-cli")
-		return firstNonEmpty(strings.TrimSpace(stdout), strings.TrimSpace(stderr)), err
-	}
-	run, err := s.runMAA(ctx, "self", []string{"update"}, "更新 MAA CLI", "cli-update")
-	return commandOutput(run), err
-}
-
-func (s *Service) UpdateCLI(ctx context.Context) (UpdateCLIResult, error) {
-	plan, docker, err := s.planUpdateCLI(ctx)
-	if err != nil {
-		return UpdateCLIResult{Plan: plan}, err
-	}
-	output, err := s.execCLIPlan(ctx, plan)
-	if err != nil {
-		return UpdateCLIResult{Plan: plan}, cliUpdateError(err, plan)
-	}
-	msg := "MAA CLI 更新完成"
-	if docker {
-		msg += "（Docker 环境）"
-	}
-	return UpdateCLIResult{Output: output, Plan: plan, Message: msg}, nil
+	return ResourceUpdateResult{Output: out.Output, Resource: res, Plan: plan, Skipped: out.Skipped, Message: HotUpdateSuccessMessage}, nil
 }
 
 func ParseAutoUpdateConfig(cfg map[string]any) AutoUpdateConfig {
+	updateCore := jsval.Truthy(cfg["updateCore"])
+	updateRes := jsval.Truthy(cfg["updateResources"])
+	// Default resource sync on when updateResources wasn't explicitly set and updateCore is off.
+	if _, has := cfg["updateResources"]; !has {
+		updateRes = updateCore
+	}
 	return AutoUpdateConfig{
-		Enabled: jsval.Truthy(cfg["enabled"]), Time: jsval.Text(cfg["time"]),
-		UpdateCore: jsval.Truthy(cfg["updateCore"]), UpdateCLI: jsval.Truthy(cfg["updateCli"]),
+		Enabled:         jsval.Truthy(cfg["enabled"]),
+		Time:            jsval.Text(cfg["time"]),
+		UpdateCore:      updateCore,
+		UpdateResources: updateRes,
 	}
 }
+
+var autoUpdateTransientRetryDelay = 3 * time.Second
 
 func (s *Service) RunAutoUpdate(ctx context.Context, cfg map[string]any) error {
 	parsed := ParseAutoUpdateConfig(cfg)
 	if parsed.UpdateCore {
-		if _, err := s.runMAA(ctx, "update", []string{}, "自动更新 MAA", "auto-update"); err != nil {
-			return err
-		}
-	}
-	if parsed.UpdateCLI {
-		plan, docker, err := s.planUpdateCLI(ctx)
-		if err != nil {
-			if appErr, ok := apperrors.As(err); ok && appErr.Code == "AGENT_MAA_CLI_UPDATE_UNSUPPORTED" {
-				return nil
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			if attempt > 0 {
+				timer := time.NewTimer(time.Duration(attempt) * autoUpdateTransientRetryDelay)
+				select {
+				case <-timer.C:
+				case <-ctx.Done():
+					timer.Stop()
+					return err
+				}
 			}
-			return err
+			_, err = s.UpdateCore(ctx, "current")
+			if err == nil || ctx.Err() != nil {
+				break
+			}
 		}
-		if plan.Platform != "darwin" && plan.Platform != "linux" && plan.Platform != "win32" {
+		return err
+	}
+	if parsed.UpdateResources {
+		s.updateMu.Lock()
+		if s.opActive {
+			s.updateMu.Unlock()
 			return nil
 		}
-		if _, err := s.execCLIPlan(ctx, plan); err != nil && !docker {
-			return cliUpdateError(err, plan)
-		}
+		s.opActive = true
+		s.opKind = "resources"
+		s.updateMu.Unlock()
+		defer func() {
+			s.updateMu.Lock()
+			s.opActive = false
+			s.opKind = ""
+			s.updateMu.Unlock()
+		}()
+		_, err := s.executeHotUpdate(ctx, false)
+		return err
 	}
 	return nil
 }
 
-func cliUpdateError(cause error, plan UpdateCLIPlan) error {
-	details := map[string]any{"platform": plan.Platform}
-	if plan.Command != nil {
-		details["command"] = *plan.Command
-	}
-	return apperrors.WithStatus("AGENT_MAA_CLI_UPDATE_FAILED", "MAA CLI 更新失败: "+errorMessage(cause), 500, true, details)
-}
-
-func (s *Service) runMAA(ctx context.Context, command string, args []string, taskName, taskType string) (domainrun.DTO, error) {
-	if s.runner == nil {
-		return domainrun.DTO{}, apperrors.WithStatus("MAA_CLI_NOT_FOUND", "MAA CLI 未配置", 503, false, nil)
-	}
-	if args == nil {
-		args = []string{}
-	}
-	return s.runner.RunCommand(ctx, command, args, taskName, taskType, true)
-}
-
-func commandOutput(run domainrun.DTO) string {
-	return firstNonEmpty(commandStream(run, "stdout"), commandStream(run, "stderr"))
-}
-
-func commandStream(run domainrun.DTO, key string) string {
-	rec, _ := run.Result.(map[string]any)
-	v, _ := rec[key].(string)
-	return strings.TrimSpace(v)
-}
-
 func parseResourceTimestamp(value string) (time.Time, bool) {
-	norm := strings.Replace(value, " ", "T", 1)
-	if strings.HasSuffix(norm, ".000") {
-		norm = strings.TrimSuffix(norm, ".000") + "Z"
+	if value == "" {
+		return time.Time{}, false
 	}
-	for _, c := range []struct {
-		layout string
-		loc    *time.Location
-	}{
-		{time.RFC3339Nano, time.UTC}, {"2006-01-02T15:04:05", time.Local},
-		{"2006-01-02T15:04:05.999999999", time.Local}, {timefmt.DateLayout, time.UTC},
-	} {
-		if t, err := time.ParseInLocation(c.layout, norm, c.loc); err == nil {
-			return t, true
+	if normalized := strings.Replace(value, " ", "T", 1); normalized != "" {
+		if t, err := time.Parse("2006-01-02T15:04:05", normalized); err == nil {
+			return t.UTC(), true
 		}
+		if t, err := time.Parse(time.RFC3339, normalized); err == nil {
+			return t.UTC(), true
+		}
+	}
+	if ms, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return time.UnixMilli(ms).UTC(), true
 	}
 	return time.Time{}, false
 }
 
-func coalesceValue(v any) any {
-	switch t := v.(type) {
-	case nil:
-		return nil
-	case bool:
-		if !t {
-			return nil
-		}
-	case string:
-		if t == "" {
-			return nil
-		}
-	case float64:
-		if t == 0 {
-			return nil
-		}
-	case int:
-		if t == 0 {
-			return nil
-		}
-	case int64:
-		if t == 0 {
-			return nil
-		}
-	case json.Number:
-		if n, err := strconv.ParseFloat(t.String(), 64); err == nil && n == 0 {
-			return nil
-		}
-	}
-	return v
-}
+func coalesceValue(v any) any { return v }
 
 func errorMessage(err error) string {
-	if appErr, ok := apperrors.As(err); ok {
-		return appErr.Message
-	}
 	if err == nil {
 		return ""
 	}
-	return err.Error()
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
+	if appErr, ok := apperrors.As(err); ok {
+		return appErr.Message
 	}
-	return ""
+	return err.Error()
 }

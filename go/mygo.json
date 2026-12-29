@@ -10,6 +10,7 @@
     "web/dist"
   ],
   "macos": {
+    "entitlements": "entitlements.plist",
     "infoPlist": {
       "NSAppTransportSecurity": {
         "NSAllowsLocalNetworking": true

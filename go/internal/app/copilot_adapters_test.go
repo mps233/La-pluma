@@ -3,23 +3,22 @@ package app
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/mps233/la-pluma/go/internal/config"
 )
 
 func TestCopilotBattleSamplerReadsOnlyNewLogLines(t *testing.T) {
-	stateDir := t.TempDir()
-	logDir := filepath.Join(stateDir, "debug")
+	paths := config.Paths{DataDir: t.TempDir()}
+	logDir := paths.MaaLogDir()
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	logPath := filepath.Join(logDir, "asst.log")
+	logPath := paths.MaaLogPath()
 	if err := os.WriteFile(logPath, []byte("[TRC] Kills: 99 / 100\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sampler := newCopilotBattleSampler(config.Paths{MaaStateDir: stateDir})
+	sampler := newCopilotBattleSampler(paths)
 	checkpoint := sampler.Checkpoint(context.Background())
 	if checkpoint == "" {
 		t.Fatal("checkpoint must record the existing log size")

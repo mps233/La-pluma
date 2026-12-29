@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	defaultStepTimeout    = 300 * time.Second
+	defaultStepTimeout    = 900 * time.Second
 	defaultLogMaxBytes    = 2 * 1024 * 1024
 	callbackMarker        = "Assistant::append_callback | "
 	defaultTickInterval   = 60 * time.Second
@@ -314,10 +314,10 @@ func (s *RunService) CheckRuntimeSupport(ctx context.Context) RuntimeSupport {
 	if err != nil {
 		return fail("无法读取 MAA 版本：" + errorMessage(err))
 	}
-	ok := CompareVersions(ParseVersion(cli), ParseVersion(minimumCLIVersion)) >= 0 && CompareVersions(ParseVersion(core), ParseVersion(minimumCoreVersion)) >= 0
+	ok := CompareVersions(ParseVersion(core), ParseVersion(minimumCoreVersion)) >= 0
 	var reason *string
 	if !ok {
-		msg := fmt.Sprintf("需要 maa-cli %s+ / MaaCore %s+，当前为 %s / %s", minimumCLIVersion, minimumCoreVersion, nonEmptyStr(cli, "未知"), nonEmptyStr(core, "未知"))
+		msg := fmt.Sprintf("需要 MaaCore %s+，当前为 %s", minimumCoreVersion, nonEmptyStr(core, "未知"))
 		reason = &msg
 	}
 	return RuntimeSupport{Supported: ok, CLI: cli, Core: core, MinimumCLI: minimumCLIVersion, MinimumCore: minimumCoreVersion, Reason: reason}
@@ -447,6 +447,10 @@ func (s *RunService) ExecuteStep(ctx context.Context, item MasteryQueueItem, cli
 	}
 	parsed := ExtractResultDetail(logText, item)
 	outcome := StepOutcome{ResultDetail: parsed.ResultDetail, Result: parsed.Result, SkillMastery: parsed.SkillMastery, LogCheckpointPresent: parsed.LogCheckpointPresent}
+	if outcome.ResultDetail == "RecognitionFailed" && strings.Contains(logText, "select_training_trainee | oper not found") {
+		msg := "训练室选人未找到目标干员（该干员可能正在基建值班，被设施标签遮挡导致 MAA 无法识别；撤下基建后重试）"
+		outcome.Message = &msg
+	}
 	if dto.RunID != "" {
 		id := dto.RunID
 		outcome.RunID = &id
@@ -456,7 +460,7 @@ func (s *RunService) ExecuteStep(ctx context.Context, item MasteryQueueItem, cli
 		_ = s.executor.Stop(sCtx)
 		sCancel()
 		msg := "专精步骤超时，已停止 MAA 任务"
-		if parsed.LogCheckpointPresent {
+		if parsed.LogCheckpointPresent && isMasterySuccessDetail(parsed.ResultDetail) {
 			outcome.Message = &msg
 			return outcome, nil
 		}
@@ -464,20 +468,30 @@ func (s *RunService) ExecuteStep(ctx context.Context, item MasteryQueueItem, cli
 	}
 	if runErr != nil {
 		msg := errorMessage(runErr)
-		if parsed.LogCheckpointPresent {
+		var st interface{ Stopped() bool }
+		canceledOrStopped := (errors.As(runErr, &st) && st.Stopped()) || errors.Is(ctx.Err(), context.Canceled)
+		if parsed.LogCheckpointPresent && (!canceledOrStopped || isMasterySuccessDetail(parsed.ResultDetail)) {
 			outcome.Message = &msg
 			return outcome, nil
 		}
 		if appErr, ok := apperrors.As(runErr); ok && appErr.Code == "MAA_EXECUTION_BUSY" {
 			return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_EXECUTION_BUSY", "MAA 正在被其他任务使用，稍后重试", http.StatusConflict, true, map[string]any{"itemId": item.ID})
 		}
-		var st interface{ Stopped() bool }
-		if (errors.As(runErr, &st) && st.Stopped()) || errors.Is(ctx.Err(), context.Canceled) {
+		if canceledOrStopped {
 			return StepOutcome{}, apperrors.WithStatus("AGENT_MASTERY_STOPPED", "专精步骤已停止，结果需要复核", http.StatusConflict, true, map[string]any{"itemId": item.ID, "runId": dto.RunID})
 		}
 		return StepOutcome{}, runErr
 	}
 	return outcome, nil
+}
+
+func isMasterySuccessDetail(detail string) bool {
+	switch detail {
+	case "AlreadySatisfied", "Completed", "PrerequisiteTraining":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *RunService) Stop(ctx context.Context) error {
@@ -757,17 +771,35 @@ func (s *SchedulerService) syncExternalState(ctx context.Context) bool {
 	if s.training != nil {
 		if status, err := s.queue.Status(); err == nil {
 			hasBusyBlocked := false
+			hasBaseWatch := false
 			for _, it := range status.Items {
-				if it.Enabled && it.Phase == PhaseBlocked && it.Blocked != nil && it.Blocked.Code == "AGENT_MASTERY_TRAINING_ROOM_BUSY" {
+				if !it.Enabled || it.Blocked == nil {
+					continue
+				}
+				if it.Phase == PhaseBlocked && it.Blocked.Code == "AGENT_MASTERY_TRAINING_ROOM_BUSY" {
 					hasBusyBlocked = true
-					break
+				}
+				if (it.Phase == PhaseBlocked && (it.Blocked.Code == "AGENT_MASTERY_BASE_STATIONED" || it.Blocked.Code == "AGENT_MASTERY_OPERATOR_NOT_FOUND")) ||
+					(it.Phase == PhaseFailed && it.Blocked.Code == "AGENT_MASTERY_RECOGNITION_FAILED") {
+					hasBaseWatch = true
 				}
 			}
-			if hasBusyBlocked {
-				if st, ok := s.training.TrainingState(ctx); ok && (st.TraineeID == "" || st.RemainSecs <= 0 || st.SlotState == 2) {
-					if recovered, recErr := s.queue.RecoverTrainingRoomBusy(); recErr == nil && recovered > 0 {
-						changed = true
-						s.logger.Info("训练室已空闲，已自动恢复因训练室占用受阻的专精目标", "recovered", recovered)
+			if hasBusyBlocked || hasBaseWatch {
+				if st, ok := s.training.TrainingState(ctx); ok {
+					if hasBusyBlocked && !isTrainingSlotActive(st) {
+						if recovered, recErr := s.queue.RecoverTrainingRoomBusy(); recErr == nil && recovered > 0 {
+							changed = true
+							s.logger.Info("训练室已空闲，已自动恢复因训练室占用受阻的专精目标", "recovered", recovered)
+						}
+					}
+					if hasBaseWatch && st.StationedKnown {
+						if recovered, recErr := s.queue.RecoverBaseStationed(func(operatorID string) (string, bool) {
+							fac, stationed := st.StationedOperators[operatorID]
+							return fac, stationed
+						}); recErr == nil && recovered > 0 {
+							changed = true
+							s.logger.Info("目标干员已离开基建值班，已自动恢复受阻的专精目标", "recovered", recovered)
+						}
 					}
 				}
 			}
@@ -814,6 +846,14 @@ func (s *SchedulerService) syncExternalState(ctx context.Context) bool {
 	return changed
 }
 
+// isTrainingSlotActive reports whether Skland's training room currently has an
+// active in-progress mastery session. In Skland's building payload, slotState=2
+// denotes a built/normal facility slot (always 2 for a Lv.3 training room), so
+// active vs finished is determined strictly by TraineeID != "" && RemainSecs > 0.
+func isTrainingSlotActive(st TrainingState) bool {
+	return st.TraineeID != "" && st.RemainSecs > 0
+}
+
 func trainingProbeDeferDuration(remainSecs int) time.Duration {
 	if remainSecs <= 0 {
 		return 0
@@ -858,22 +898,25 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 		_, err = s.queue.AdvanceCampaign()
 		return err
 	}
+	var trainingState TrainingState
+	trainingStateOK := false
 	if s.training != nil && nextProbeReached(item, s.now()) {
 		if st, ok := s.training.TrainingState(ctx); ok {
+			trainingState, trainingStateOK = st, true
 			switch item.Phase {
 			case PhaseTraining:
 				if st.TraineeID != "" && st.TraineeID != item.OperatorID {
 					_, err = s.queue.MarkTrainingInterrupted(item.ID, "训练室正在训练其他干员："+nonEmptyStr(st.TraineeName, st.TraineeID))
 					return err
 				}
-				if st.TraineeID == item.OperatorID && st.RemainSecs > 0 && st.SlotState != 2 {
+				if st.TraineeID == item.OperatorID && st.RemainSecs > 0 {
 					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
 					return err
 				}
 			case PhaseQueued:
 				// Avoid launching the game and burning TrainingRoomBusy strikes
 				// while another (or this) operator is actively training.
-				if st.TraineeID != "" && st.RemainSecs > 0 && st.SlotState != 2 {
+				if isTrainingSlotActive(st) {
 					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
 					return err
 				}
@@ -887,25 +930,46 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// When auto-farming is enabled and depot data is available, skip launching the
-	// game for a queued item whose next mastery step is clearly short on materials;
-	// keep farming stages synced and immediately advance to the next ready item.
-	if settings.AutoFarmMaterials && s.farmer != nil && s.data != nil {
+	// Preflight queued items before launching the game:
+	//   1) If Skland reports the target operator is stationed in a base facility
+	//      (other than the training room trainee slot), park the item until
+	//      they rotate out instead of failing OCR against the facility banner.
+	//   2) If auto-farming is enabled and depot data shows materials are short,
+	//      sync farming stages and park until materials arrive.
+	checkAutoFarm := settings.AutoFarmMaterials && s.farmer != nil && s.data != nil
+	checkBaseStationed := trainingStateOK && trainingState.StationedKnown
+	if checkAutoFarm || checkBaseStationed {
 		for range max(len(status.Items), 1) {
 			if item == nil || item.Phase != PhaseQueued || item.SkipAutoFarmPreflight {
 				break
 			}
-			eval := s.data.EvaluateItemMaterials(*item)
-			if !eval.Known || !eval.HasDepot || eval.NextStepReady {
+			parked := false
+			parkMsg := ""
+			if checkBaseStationed {
+				if facility, stationed := trainingState.StationedOperators[item.OperatorID]; stationed {
+					parkMsg = formatBaseStationedMessage(facility)
+					if _, parkErr := s.queue.ParkForBaseStationed(item.ID, facility); parkErr != nil {
+						return parkErr
+					}
+					parked = true
+				}
+			}
+			if !parked && checkAutoFarm {
+				eval := s.data.EvaluateItemMaterials(*item)
+				if eval.Known && eval.HasDepot && !eval.NextStepReady {
+					farmRes := s.syncAutoFarm()
+					parkMsg = formatAutoFarmParkMessage(farmRes)
+					if _, parkErr := s.queue.ParkForAutoFarm(item.ID, eval.DepotTimestamp, parkMsg); parkErr != nil {
+						return parkErr
+					}
+					parked = true
+				}
+			}
+			if !parked {
 				break
 			}
-			farmRes := s.syncAutoFarm()
-			msg := formatAutoFarmParkMessage(farmRes)
-			if _, parkErr := s.queue.ParkForAutoFarm(item.ID, eval.DepotTimestamp, msg); parkErr != nil {
-				return parkErr
-			}
 			if settings.OnItemBlocked == "pause" {
-				return s.queue.MarkCampaignBlocked(msg)
+				return s.queue.MarkCampaignBlocked(parkMsg)
 			}
 			adv, advErr := s.queue.AdvanceCampaign()
 			if advErr != nil {
@@ -920,9 +984,13 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 				return nil
 			}
 			if s.training != nil {
-				if st, ok := s.training.TrainingState(ctx); ok && item.Phase == PhaseQueued && st.TraineeID != "" && st.RemainSecs > 0 && st.SlotState != 2 {
-					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
-					return err
+				if st, ok := s.training.TrainingState(ctx); ok {
+					trainingState, trainingStateOK = st, true
+					checkBaseStationed = st.StationedKnown
+					if item.Phase == PhaseQueued && isTrainingSlotActive(st) {
+						_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
+						return err
+					}
 				}
 			}
 		}
@@ -956,6 +1024,17 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 			updated = annotated
 		}
 	} else {
+		if (updated.Phase == PhaseBlocked || updated.Phase == PhaseFailed) && updated.Blocked != nil &&
+			(updated.Blocked.Code == "AGENT_MASTERY_OPERATOR_NOT_FOUND" || updated.Blocked.Code == "AGENT_MASTERY_RECOGNITION_FAILED") &&
+			s.training != nil {
+			if st, ok := s.training.TrainingState(ctx); ok && st.StationedKnown {
+				if facility, stationed := st.StationedOperators[updated.OperatorID]; stationed {
+					if annotated, annErr := s.queue.AnnotateBaseStationed(updated.ID, facility); annErr == nil {
+						updated = annotated
+					}
+				}
+			}
+		}
 		s.syncAutoFarm()
 	}
 	if updated.Phase == PhaseCompleted && settings.NotifyOnComplete {

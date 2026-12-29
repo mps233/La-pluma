@@ -13,10 +13,9 @@ import (
 )
 
 func TestStageIDsByCodeMergesMaaAndGameDataCatalogs(t *testing.T) {
-	root := t.TempDir()
-	maaDataDir := filepath.Join(root, "maa")
-	dataDir := filepath.Join(root, "data")
-	writeJSONFile(t, filepath.Join(maaDataDir, "resource", "stages.json"), []any{
+	dataDir := filepath.Join(t.TempDir(), "data")
+	paths := config.Paths{DataDir: dataDir}
+	writeJSONFile(t, filepath.Join(paths.MaaResourceDir(), "stages.json"), []any{
 		map[string]any{"code": "GT-1", "stageId": "a001_01_perm", "apCost": 9},
 		map[string]any{"code": "1-7", "stageId": "main_01-07", "apCost": 6},
 	})
@@ -28,7 +27,7 @@ func TestStageIDsByCodeMergesMaaAndGameDataCatalogs(t *testing.T) {
 		"HD-7":    map[string]any{"id": "act_test_hd07", "code": "HD-7", "name": "旧日余音"},
 		"15-1":    map[string]any{"id": "st_15-01", "code": "15-1", "name": "过去与现在的终点"},
 	})
-	index := NewResourceIndex(config.Paths{DataDir: dataDir, MaaDataDir: maaDataDir})
+	index := NewResourceIndex(paths)
 
 	// MAA lists GT-1 with its permanent marker; PRTS indexes the base id. The
 	// generated catalog repeats the base id, so it must be deduplicated.
@@ -55,11 +54,11 @@ func TestStageIDsByCodeMergesMaaAndGameDataCatalogs(t *testing.T) {
 }
 
 func TestStageIDsByCodeWorksWithoutGameDataCatalog(t *testing.T) {
-	maaDataDir := t.TempDir()
-	writeJSONFile(t, filepath.Join(maaDataDir, "resource", "stages.json"), []any{
+	paths := config.Paths{DataDir: t.TempDir()}
+	writeJSONFile(t, filepath.Join(paths.MaaResourceDir(), "stages.json"), []any{
 		map[string]any{"code": "CE-6", "stageId": "wk_melee_6"},
 	})
-	index := NewResourceIndex(config.Paths{DataDir: t.TempDir(), MaaDataDir: maaDataDir})
+	index := NewResourceIndex(paths)
 	if ids := index.StageIDsByCode("CE-6"); len(ids) != 1 || ids[0] != "wk_melee_6" {
 		t.Fatalf("CE-6 ids = %#v", ids)
 	}

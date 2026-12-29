@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -26,6 +25,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app"
 	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 	"github.com/mps233/la-pluma/go/internal/transport/bootstrap"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
@@ -47,6 +47,13 @@ func desktopHost() string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == maaworker.WorkerFlag {
+		if err := maaworker.RunStdio(context.Background()); err != nil {
+			fmt.Fprintln(os.Stderr, "maa-worker:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	mygo.App.SetName("La Pluma")
 	mygo.Bind(DesktopBridge{})
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -163,8 +170,6 @@ func startDesktop() {
 	if bundled := appversion.Normalize(mygo.App.Version()); bundled != "" {
 		appversion.Version = bundled
 	}
-	applySavedMAAExecutable()
-	resolveDesktopMAA()
 	logOutput := io.Writer(os.Stderr)
 	if logsDir, err := mygo.App.Path(mygo.PathLogs); err == nil {
 		if w, err := newRotatingFileWriter(filepath.Join(logsDir, "la-pluma.log"), 10<<20, 3); err == nil {
@@ -210,7 +215,7 @@ func startDesktop() {
 	host := desktopHost()
 	cfg := config.Config{
 		Host: host, Port: desktopPort, BasePath: "/", Token: token, LogBufferSize: 5000,
-		MAACLIPath: strings.TrimSpace(os.Getenv("MAA_CLI_PATH")), Tuning: config.LoadTuning(os.Getenv), Paths: paths,
+		Tuning: config.LoadTuning(os.Getenv), Paths: paths,
 	}
 	application, err := app.New(cfg, logger)
 	if err != nil {
@@ -345,7 +350,7 @@ func resolveClientDist(candidate string) string {
 type DesktopBridge struct{}
 
 func (DesktopBridge) ChooseExecutable(kind string) (string, error) {
-	titles := map[string]string{"adb": "选择 ADB 可执行文件", "maa": "选择 MAA CLI 可执行文件"}
+	titles := map[string]string{"adb": "选择 ADB 可执行文件"}
 	title := titles[kind]
 	if title == "" {
 		title = "选择可执行文件"
@@ -366,18 +371,6 @@ func (DesktopBridge) SetExecutable(kind, path string) error {
 		return errors.New("桌面服务尚未就绪")
 	}
 	switch kind {
-	case "maa":
-		s := loadDesktopSettings()
-		s.MAAExecutable = path
-		if err := saveDesktopSettings(s); err != nil {
-			return err
-		}
-		activeDesktop.app.MAA.SetPath(path)
-		if activeDesktop.app.Updates != nil {
-			activeDesktop.app.Updates.SetMAACLIPath(path)
-		}
-		_ = os.Setenv("MAA_CLI_PATH", path)
-		return nil
 	case "adb":
 		profile, err := activeDesktop.app.Profiles.Load(configapp.DefaultProfileName)
 		if err != nil {
@@ -536,8 +529,7 @@ func (r *desktopRuntime) stopAllTasks(ctx context.Context) {
 }
 
 type desktopSettings struct {
-	MAAExecutable string `json:"maaExecutable,omitempty"`
-	AccessToken   string `json:"accessToken,omitempty"`
+	AccessToken string `json:"accessToken,omitempty"`
 }
 
 func desktopSettingsPath() (string, error) {
@@ -565,36 +557,4 @@ func saveDesktopSettings(s desktopSettings) error {
 		return err
 	}
 	return jsonstore.Write(p, s, true)
-}
-
-func applySavedMAAExecutable() {
-	if strings.TrimSpace(os.Getenv("MAA_CLI_PATH")) != "" {
-		return
-	}
-	if p := strings.TrimSpace(loadDesktopSettings().MAAExecutable); p != "" && fileExists(p) {
-		_ = os.Setenv("MAA_CLI_PATH", p)
-	}
-}
-
-func resolveDesktopMAA() {
-	if strings.TrimSpace(os.Getenv("MAA_CLI_PATH")) != "" {
-		return
-	}
-	if p, err := exec.LookPath("maa"); err == nil && p != "" {
-		_ = os.Setenv("MAA_CLI_PATH", p)
-		return
-	}
-	home, _ := os.UserHomeDir()
-	cands := []string{"/usr/local/bin/maa", "/usr/bin/maa", filepath.Join(home, ".local", "bin", "maa")}
-	if runtime.GOOS == "darwin" {
-		cands = []string{"/opt/homebrew/bin/maa", "/usr/local/bin/maa", filepath.Join(home, ".local", "bin", "maa")}
-	} else if runtime.GOOS == "windows" {
-		cands = []string{filepath.Join(home, ".local", "bin", "maa.exe"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "maa", "maa.exe")}
-	}
-	for _, c := range cands {
-		if c != "" && fileExists(c) {
-			_ = os.Setenv("MAA_CLI_PATH", c)
-			return
-		}
-	}
 }

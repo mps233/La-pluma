@@ -132,8 +132,8 @@ func TestHandlerServesAssets(t *testing.T) {
 }
 
 func TestHandlerUsesPathsResourceRoot(t *testing.T) {
-	maaDataDir := t.TempDir()
-	root := filepath.Join(maaDataDir, "resource")
+	paths := config.Paths{DataDir: t.TempDir()}
+	root := paths.MaaResourceDir()
 	if err := os.MkdirAll(filepath.Join(root, "template", "items"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestHandlerUsesPathsResourceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := assets.NewService(config.Paths{MaaDataDir: maaDataDir}, assets.Config{Logger: discardLogger()})
+	service := assets.NewService(paths, assets.Config{Logger: discardLogger()})
 	handler := http.StripPrefix("/api/maa-assets", New(service, discardLogger()))
 	recorder := getAsset(t, handler, "/api/maa-assets/item/30012", nil)
 	if recorder.Code != http.StatusOK {

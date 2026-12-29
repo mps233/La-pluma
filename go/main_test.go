@@ -41,10 +41,9 @@ func TestRotatingFileWriterKeepsLogBounded(t *testing.T) {
 
 func TestStopAllTasksIsSafeWhenIdle(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("MAA_CLI_PATH", filepath.Join(root, "missing-maa"))
 	cfg := config.Config{Paths: config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaConfigDir: filepath.Join(root, "maa-config"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}}
 	application, err := app.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

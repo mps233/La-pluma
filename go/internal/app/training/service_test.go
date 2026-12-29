@@ -30,9 +30,8 @@ func newTestService(t *testing.T) *Service {
 	t.Helper()
 	return NewWithOptions(Options{
 		Paths: config.Paths{
-			DataDir:     t.TempDir(),
-			MaaDataDir:  t.TempDir(),
-			MaaCacheDir: t.TempDir(),
+			DataDir:  t.TempDir(),
+			CacheDir: t.TempDir(),
 		},
 		Logger: testLogger(),
 		Now:    fixedNow,
@@ -47,7 +46,7 @@ func writeJSON(t *testing.T, path string, value any) {
 }
 
 func fixtureResourceDir(t *testing.T, service *Service) string {
-	return filepath.Join(service.paths.MaaDataDir, "resource")
+	return service.paths.MaaResourceDir()
 }
 
 func writeTrainingFixtures(t *testing.T, service *Service) {
@@ -777,7 +776,7 @@ func TestApplyPlanCreatesFightTask(t *testing.T) {
 func TestResourceCollectionOpenAllStages(t *testing.T) {
 	service := newTestService(t)
 	writeTrainingFixtures(t, service)
-	writeJSON(t, filepath.Join(service.paths.MaaCacheDir, "StageActivityV2.json"), map[string]any{
+	writeJSON(t, service.paths.StageActivityPath(), map[string]any{
 		"Official": map[string]any{
 			"resourceCollection": map[string]any{
 				"IsResourceCollection": true,

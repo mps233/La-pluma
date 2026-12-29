@@ -285,6 +285,11 @@ func (h *Handler) screenFrame(w http.ResponseWriter, r *http.Request) {
 	frame, err := h.cachedScreenFrame(conn.ADBPath+"\x00"+conn.Address, func() ([]byte, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
+		if h.app.MAAService != nil {
+			if cached, cacheErr := h.app.MAAService.CachedFrame(ctx); cacheErr == nil && len(cached) > 0 {
+				return cached, nil
+			}
+		}
 		return h.app.WebRTC.ScreenshotWithConnection(ctx, conn.ADBPath, conn.Address)
 	})
 	if err != nil {
@@ -689,20 +694,21 @@ func (h *Handler) updateCore(w http.ResponseWriter, r *http.Request) {
 		})
 }
 
-func (h *Handler) updateCLI(w http.ResponseWriter, r *http.Request) {
-	dryRun, _ := decodeBody(r)["dryRun"].(bool)
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
-	out, err := h.app.Updates.UpdateCLIAction(ctx, dryRun)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	httpx.Success(w, http.StatusOK, out.Data, out.Message, map[string]any{"dryRun": out.DryRun})
-}
-
 func (h *Handler) hotUpdateResources(w http.ResponseWriter, r *http.Request) {
 	dryRun, _ := decodeBody(r)["dryRun"].(bool)
 	h.runUpdateAction(w, r, "hot_update_resources", "同步 MAA 资源", "资源更新完成", 15*time.Minute,
 		map[string]any{"action": "hot-update"}, dryRun, h.app.Updates.HotUpdateResourcesAction)
+}
+
+func (h *Handler) updateProgress(w http.ResponseWriter, _ *http.Request) {
+	httpx.Success(w, http.StatusOK, h.app.Updates.GetUpdateProgress(), "", nil)
+}
+
+func (h *Handler) cancelUpdate(w http.ResponseWriter, _ *http.Request) {
+	canceled := h.app.Updates.CancelUpdate()
+	msg := "当前没有进行中的更新"
+	if canceled {
+		msg = "已发送取消更新请求"
+	}
+	httpx.Success(w, http.StatusOK, map[string]any{"canceled": canceled}, msg, nil)
 }

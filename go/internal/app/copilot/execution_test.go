@@ -125,12 +125,13 @@ type executionFixture struct {
 func newExecutionFixture(t *testing.T, executor Executor, lease LeaseRunner) *executionFixture {
 	t.Helper()
 	server, _ := newPRTSFixture(t)
-	maaDir := t.TempDir()
-	writeJSONFile(t, filepath.Join(maaDir, "resource", "tasks", "tasks.json"), map[string]any{
+	dataDir := t.TempDir()
+	paths := config.Paths{DataDir: dataDir, CacheDir: filepath.Join(dataDir, "cache")}
+	maaDir := paths.MaaDir()
+	configDir := paths.MaaUserResourceDir()
+	writeJSONFile(t, filepath.Join(paths.MaaResourceDir(), "tasks", "tasks.json"), map[string]any{
 		"BattleStart": map[string]any{"next": []any{"Stop"}},
 	})
-	configDir := t.TempDir()
-	dataDir := t.TempDir()
 	prts := NewPRTSClient(PRTSClientOptions{
 		BaseURL:       server.URL,
 		StageStatsURL: "-",
@@ -138,11 +139,7 @@ func newExecutionFixture(t *testing.T, executor Executor, lease LeaseRunner) *ex
 		Sleep:         func(context.Context, time.Duration) error { return nil },
 	})
 	service := NewWithOptions(ServiceOptions{
-		Paths: config.Paths{
-			DataDir:      dataDir,
-			MaaDataDir:   maaDir,
-			MaaConfigDir: configDir,
-		},
+		Paths:       paths,
 		PRTS:        prts,
 		Now:         func() time.Time { return time.UnixMilli(1700000000000).UTC() },
 		Executor:    executor,
@@ -237,21 +234,14 @@ func TestExecutePlanNativeDelegation(t *testing.T) {
 		t.Fatal(err)
 	}
 	executor.mu.Lock()
-	if len(executor.commandCalls) != 1 || len(executor.taskConfigs) != 0 {
+	if len(executor.commandCalls) != 0 || len(executor.taskConfigs) != 1 {
 		t.Fatalf("command calls = %#v, task configs = %#v", executor.commandCalls, executor.taskConfigs)
 	}
-	call := executor.commandCalls[0]
 	executor.mu.Unlock()
-	if call.command != "copilot" || strings.Join(call.args, " ") != "prts://s1 --batch" {
-		t.Fatalf("native call = %#v", call)
+	if lease.runs != 1 {
+		t.Fatalf("dynamic path must run under executor lease, runs = %d", lease.runs)
 	}
-	if call.taskName != "原生命令测试集" || call.taskType != "copilot" || !call.wait {
-		t.Fatalf("native task identity = %#v", call)
-	}
-	if lease.runs != 0 {
-		t.Fatalf("native path must not wrap the executor lease, runs = %d", lease.runs)
-	}
-	if result.Data["source"] != "native" {
+	if result.Data["source"] != "dynamic" {
 		t.Fatalf("data source = %#v", result.Data["source"])
 	}
 	if len(result.Results) != 2 || !result.Results[0].Success || !result.Results[1].Success {
@@ -310,13 +300,13 @@ func TestExecutePlanDynamicTask(t *testing.T) {
 	if firstItem["stage_name"] != "T-1" || firstItem["is_raid"] != false {
 		t.Fatalf("first list item = %#v", firstItem)
 	}
-	if firstItem["filename"] != filepath.Join(fixture.configDir, "copilot-plans", "1", "0-10-normal-1.json") {
+	if firstItem["filename"] != filepath.Join(fixture.maaDir, "copilot-plans", "1", "0-10-normal-1.json") {
 		t.Fatalf("first filename = %#v", firstItem["filename"])
 	}
 	if !jsonstore.Exists(firstItem["filename"].(string)) {
 		t.Fatalf("repeat file missing at %s", firstItem["filename"])
 	}
-	if repeat := jsval.Record(firstList[1]); repeat["filename"] != filepath.Join(fixture.configDir, "copilot-plans", "1", "0-10-normal-2.json") {
+	if repeat := jsval.Record(firstList[1]); repeat["filename"] != filepath.Join(fixture.maaDir, "copilot-plans", "1", "0-10-normal-2.json") {
 		t.Fatalf("second repeat = %#v", repeat)
 	}
 
@@ -825,7 +815,7 @@ func TestExecutePlanEmitsLiveCopilotStage(t *testing.T) {
 	plan := dynamicExecutionPlan()
 	plan.Items[1].PresetFormation = false
 	plan.Entries[1].PresetFormation = false
-	filename := filepath.Join(fixture.configDir, "copilot-plans", "1", "1-11-normal-1.json")
+	filename := filepath.Join(fixture.maaDir, "copilot-plans", "1", "1-11-normal-1.json")
 	fixture.service.battleSampler = &fakeBattleSampler{
 		logText: `{"details":{"file_name":"` + filename + `"},"what":"CopilotListLoadTaskFileSuccess"}`,
 	}

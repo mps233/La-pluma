@@ -51,6 +51,9 @@ func TestSimpleActionsCarryRecruitCallbackDetail(t *testing.T) {
 	if !strings.Contains(action.Message, "开始 1 次招募") || !strings.Contains(action.Message, "最高 5 星组合") {
 		t.Fatalf("message = %q", action.Message)
 	}
+	if len(result.Summary.Summaries) != 1 || result.Summary.Summaries[0].RecruitCount == nil || *result.Summary.Summaries[0].RecruitCount != 1 || len(result.Summary.Summaries[0].Recruits) != 1 {
+		t.Fatalf("expected backfilled recruit summary, got %+v", result.Summary.Summaries)
+	}
 }
 
 func TestSimpleActionsCarryInfrastCallbackDetail(t *testing.T) {
@@ -85,6 +88,9 @@ func TestSimpleActionsCarryInfrastCallbackDetail(t *testing.T) {
 	}
 	if !strings.Contains(action.Message, "已收取产物") {
 		t.Fatalf("message = %q", action.Message)
+	}
+	if len(result.Summary.Summaries) != 1 || result.Summary.Summaries[0].Infrast != "Mfg" {
+		t.Fatalf("expected backfilled infrast summary, got %+v", result.Summary.Summaries)
 	}
 }
 

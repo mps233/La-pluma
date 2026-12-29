@@ -26,10 +26,8 @@ func tempPaths(t *testing.T) config.Paths {
 	t.Helper()
 	root := t.TempDir()
 	return config.Paths{
-		DataDir:      filepath.Join(root, "data"),
-		MaaDataDir:   filepath.Join(root, "maa"),
-		MaaStateDir:  filepath.Join(root, "state"),
-		MaaConfigDir: filepath.Join(root, "config"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
 }
 
@@ -45,12 +43,12 @@ func writeFixture(t *testing.T, path, content string) {
 
 func writeDepotResource(t *testing.T, paths config.Paths) {
 	t.Helper()
-	writeFixture(t, filepath.Join(paths.MaaDataDir, "resource", "item_index.json"), `{
+	writeFixture(t, filepath.Join(paths.MaaResourceDir(), "item_index.json"), `{
 		"2001": {"name":"龙门币","icon":"2001.png","classifyType":"MATERIAL","sortId":12},
 		"30011": {"name":"固源岩","icon":"30011.png","classifyType":"MATERIAL","sortId":2},
 		"30012": {"icon":"30012.png","classifyType":"MATERIAL","sortId":3}
 	}`)
-	writeFixture(t, filepath.Join(paths.MaaDataDir, "resource", "gamedata", "excel", "item_table.json"), `{
+	writeFixture(t, filepath.Join(paths.MaaResourceDir(), "gamedata", "excel", "item_table.json"), `{
 		"items": {
 			"2001": {"iconId":"2001","name":"龙门币","classifyType":"MATERIAL","sortId":12},
 			"30011": {"iconId":"30011"},
@@ -301,7 +299,7 @@ func TestRecognizeDepotErrors(t *testing.T) {
 		service := New(Options{Paths: paths, Logger: discardLogger()})
 		_, err := service.RecognizeDepot(context.Background())
 		appErr := requireAgentError(t, err, "AGENT_DEPOT_LOG_UNAVAILABLE", 500, true)
-		if appErr.Details["logPath"] != filepath.Join(paths.MaaStateDir, "debug", "asst.log") {
+		if appErr.Details["logPath"] != paths.MaaLogPath() {
 			t.Fatalf("details = %#v", appErr.Details)
 		}
 	})
@@ -520,7 +518,7 @@ func TestInjectedLogReaderAndExecutor(t *testing.T) {
 
 func TestGetAllOperators(t *testing.T) {
 	paths := tempPaths(t)
-	writeFixture(t, filepath.Join(paths.MaaDataDir, "resource", "battle_data.json"), `{
+	writeFixture(t, filepath.Join(paths.MaaResourceDir(), "battle_data.json"), `{
 		"chars": {
 			"char_291_gladii": {"name":"Z","rarity":6,"profession":"PIONEER","position":"MELEE"},
 			"char_002_amiya": {"name":"阿米娅","rarity":5,"profession":"CASTER","position":"RANGED"},

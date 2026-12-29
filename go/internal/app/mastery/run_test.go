@@ -211,7 +211,7 @@ func TestExecuteStep(t *testing.T) {
 		t.Fatalf("already completed error: %v", err)
 	}
 
-	fixture.versions.cli = "0.7.7"
+	fixture.versions.core = "6.20.0"
 	_, err = fixture.service.Run.ExecuteStep(context.Background(), item, "Official", StepOptions{})
 	if appErr, ok := asAppError(err); !ok || appErr.Code != "AGENT_MASTERY_UNSUPPORTED_VERSION" || appErr.StatusCode != 409 || !appErr.Retryable {
 		t.Fatalf("unsupported version error: %v", err)
@@ -249,6 +249,44 @@ func TestExecuteStepErrorMapping(t *testing.T) {
 	}
 	if timeoutFixture.executor.stopCount() != 1 {
 		t.Fatalf("timeout should stop the executor once, got %d", timeoutFixture.executor.stopCount())
+	}
+
+	// Timeout mid-synthesis can cause MAA's destructor to emit a cancellation-induced
+	// ResourceInsufficient callback; ExecuteStep must still report STEP_TIMEOUT rather
+	// than falsely blocking the item as ResourceInsufficient.
+	timeoutCancelCallbackFixture := newTestFixture(t, func(ctx context.Context, taskConfig map[string]any) (domainrun.DTO, error) {
+		<-ctx.Done()
+		return domainrun.DTO{RunID: "run-timeout-cancel"}, ctx.Err()
+	})
+	timeoutCancelCallbackFixture.service.Run.stepTimeout = 20 * time.Millisecond
+	timeoutCancelCallbackFixture.service.Run.logs = &fakeLogReader{
+		content: `Assistant::append_callback | SubTaskExtraInfo {"what":"OperProgressDetail","details":{"name":"测试干员","result":"Failed","result_detail":"ResourceInsufficient"}}`,
+	}
+	timeoutCancelAdded := addDefaultItem(t, timeoutCancelCallbackFixture.service, "char_test", 1, 3, 0)
+	_, err = timeoutCancelCallbackFixture.service.Run.ExecuteStep(context.Background(), timeoutCancelAdded.Items[0], "Official", StepOptions{})
+	if appErr, ok := asAppError(err); !ok || appErr.Code != "AGENT_MASTERY_STEP_TIMEOUT" {
+		t.Fatalf("timeout with cancellation ResourceInsufficient must map to AGENT_MASTERY_STEP_TIMEOUT, got: %v", err)
+	}
+
+	// Conversely, if MAA already emitted Completed before timing out during CloseDown,
+	// preserve the positive outcome.
+	timeoutAfterCompletedFixture := newTestFixture(t, func(ctx context.Context, taskConfig map[string]any) (domainrun.DTO, error) {
+		<-ctx.Done()
+		return domainrun.DTO{RunID: "run-timeout-completed"}, ctx.Err()
+	})
+	timeoutAfterCompletedFixture.service.Run.stepTimeout = 20 * time.Millisecond
+	timeoutAfterCompletedFixture.service.Run.logs = &fakeLogReader{content: completedCallback}
+	timeoutCompletedAdded := addDefaultItem(t, timeoutAfterCompletedFixture.service, "char_test", 1, 3, 0)
+	outcome, err := timeoutAfterCompletedFixture.service.Run.ExecuteStep(context.Background(), timeoutCompletedAdded.Items[0], "Official", StepOptions{})
+	if err != nil {
+		t.Fatalf("timeout after Completed should preserve outcome, got err: %v", err)
+	}
+	if outcome.ResultDetail != "Completed" {
+		t.Fatalf("expected Completed outcome, got %+v", outcome)
+	}
+
+	if defaultStepTimeout < 15*time.Minute {
+		t.Fatalf("expected defaultStepTimeout >= 15m for multi-tier MaterialSynthesis, got %v", defaultStepTimeout)
 	}
 }
 

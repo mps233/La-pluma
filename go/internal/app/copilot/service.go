@@ -652,7 +652,7 @@ type ResourceIndex struct {
 }
 
 func NewResourceIndex(paths config.Paths) *ResourceIndex {
-	r := &ResourceIndex{resourceDir: filepath.Join(paths.MaaDataDir, "resource"), gameDataDir: paths.DataDir, now: time.Now}
+	r := &ResourceIndex{resourceDir: paths.MaaResourceDir(), gameDataDir: paths.DataDir, now: time.Now}
 	r.ClearCache()
 	return r
 }

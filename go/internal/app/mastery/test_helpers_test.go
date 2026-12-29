@@ -234,15 +234,15 @@ func newTestFixture(t *testing.T, handler func(ctx context.Context, taskConfig m
 	t.Helper()
 	root := t.TempDir()
 	paths := config.Paths{
-		DataDir:    filepath.Join(root, "data"),
-		MaaDataDir: filepath.Join(root, "maa"),
+		DataDir:  filepath.Join(root, "data"),
+		CacheDir: filepath.Join(root, "cache"),
 	}
 	writeFixtureFile(t, filepath.Join(paths.DataDir, "operator-mastery.json"), masteryFixture)
 	writeFixtureFile(t, filepath.Join(paths.DataDir, "operbox.json"), operBoxFixture)
 	writeFixtureFile(t, filepath.Join(paths.DataDir, "depot.json"), depotFixture)
-	writeFixtureFile(t, filepath.Join(paths.MaaDataDir, "resource", "battle_data.json"), battleDataFixture)
-	writeFixtureFile(t, filepath.Join(paths.MaaDataDir, "resource", "item_index.json"), itemIndexFixture)
-	writeFixtureFile(t, filepath.Join(paths.MaaDataDir, "resource", "gamedata", "excel", "item_table.json"), itemTableFixture)
+	writeFixtureFile(t, filepath.Join(paths.MaaResourceDir(), "battle_data.json"), battleDataFixture)
+	writeFixtureFile(t, filepath.Join(paths.MaaResourceDir(), "item_index.json"), itemIndexFixture)
+	writeFixtureFile(t, filepath.Join(paths.MaaResourceDir(), "gamedata", "excel", "item_table.json"), itemTableFixture)
 
 	clock := newFakeClock()
 	executor := &fakeExecutor{handler: handler}

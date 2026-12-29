@@ -833,17 +833,29 @@ func (s *Service) runSpec(ctx context.Context, spec CommandSpec, task map[string
 	if s.executor == nil {
 		return "", "", apperrors.New("SCHEDULER_EXECUTOR_MISSING", "任务执行器未配置")
 	}
-	var res domainrun.DTO
-	var err error
 	if spec.TaskConfig != nil {
 		if _, ok := spec.TaskConfig["address"]; !ok {
 			if addr := s.connectionDefaults().Address; addr != "" {
 				spec.TaskConfig["address"] = addr
 			}
 		}
-		res, err = s.executor.RunTask(ctx, spec.TaskConfig, true)
-	} else {
-		res, err = s.executor.RunCommand(ctx, spec.Command, spec.Args, taskName(task), stringField(task, "taskType"), true)
+	}
+	var res domainrun.DTO
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			if s.stopRequested(ctx) || !s.delay(ctx, time.Duration(attempt)*transientRetryDelay) {
+				break
+			}
+		}
+		if spec.TaskConfig != nil {
+			res, err = s.executor.RunTask(ctx, spec.TaskConfig, true)
+		} else {
+			res, err = s.executor.RunCommand(ctx, spec.Command, spec.Args, taskName(task), stringField(task, "taskType"), true)
+		}
+		if err == nil || !apperrors.IsTransientMAAUpdateFailure(err) || s.stopRequested(ctx) {
+			break
+		}
 	}
 	if err != nil {
 		out, errOut := errorOutput(err)
@@ -905,37 +917,31 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 		checkpoint = s.options.TaskCallbacks.Checkpoint(ctx)
 	}
 	stdout, _, runErr := s.runSpec(ctx, spec, task)
-	if runErr != nil && apperrors.IsTransientMAAUpdateFailure(runErr) && ctx.Err() == nil {
-		select {
-		case <-time.After(transientRetryDelay):
-			stdout, _, runErr = s.runSpec(ctx, spec, task)
-		case <-ctx.Done():
-		}
-	}
 	if runErr != nil {
 		if s.stopRequested(ctx) {
 			return true
 		}
 		e.recordError(name, runErr)
 		action := makeAction("failed", failMsg(runErr))
-		s.applySimpleTaskCallbacks(ctx, &action, kind, params, checkpoint, false)
+		s.applySimpleTaskCallbacks(ctx, e, &action, kind, params, checkpoint, false, false)
 		e.actions = append(e.actions, action)
 		return false
 	}
-	s.recordSummary(e, name, stdout)
+	sm := s.recordSummary(e, name, stdout)
 	okMsg := map[string]string{
 		"award": "领取奖励流程已完成", "recruit": "自动公招流程已完成",
 		"infrast": fmt.Sprintf("基建流程已完成，按配置处理 %d 类设施", len(stringList(params["facility"]))),
 		"mall":    "信用收支流程已完成",
 	}[kind]
 	action := makeAction("success", okMsg)
-	s.applySimpleTaskCallbacks(ctx, &action, kind, params, checkpoint, true)
+	s.applySimpleTaskCallbacks(ctx, e, &action, kind, params, checkpoint, true, sm == nil)
 	e.successCount++
 	e.actions = append(e.actions, action)
-	return !s.delay(ctx, 2*time.Second)
+	const warmStepDelay = 300 * time.Millisecond
+	return !s.delay(ctx, warmStepDelay)
 }
 
-func (s *Service) applySimpleTaskCallbacks(ctx context.Context, action *TaskActionResult, kind string, params map[string]any, checkpoint string, overrideMsg bool) {
+func (s *Service) applySimpleTaskCallbacks(ctx context.Context, e *flowExecution, action *TaskActionResult, kind string, params map[string]any, checkpoint string, overrideMsg, backfillSummary bool) {
 	if s.options.TaskCallbacks == nil || checkpoint == "" {
 		return
 	}
@@ -978,6 +984,25 @@ func (s *Service) applySimpleTaskCallbacks(ctx context.Context, action *TaskActi
 			default:
 				action.Message = "自动公招流程已完成"
 			}
+		}
+		if backfillSummary && e != nil && (sm.HighestLevel > 0 || len(sm.PreservedTags) > 0 || sm.StartedCount > 0 || sm.RefreshCount > 0) {
+			ts := TaskSummary{Task: action.Task}
+			if sm.StartedCount > 0 {
+				v := sm.StartedCount
+				ts.RecruitCount = &v
+			}
+			if sm.RefreshCount > 0 {
+				v := sm.RefreshCount
+				ts.RefreshCount = &v
+			}
+			if sm.HighestLevel > 0 || len(sm.PreservedTags) > 0 {
+				tags := any(sm.PreservedTags)
+				if len(sm.PreservedTags) == 0 {
+					tags = nil
+				}
+				ts.Recruits = []RecruitSummary{{Stars: sm.HighestLevel, Tags: tags}}
+			}
+			e.summaries = append(e.summaries, ts)
 		}
 	case "infrast":
 		sm := maaresults.SummarizeInfrastCallbacks(logText)
@@ -1022,6 +1047,12 @@ func (s *Service) applySimpleTaskCallbacks(ctx context.Context, action *TaskActi
 			} else {
 				action.Message = "基建流程已完成"
 			}
+		}
+		if backfillSummary && e != nil && len(sm.ObservedFacilities) > 0 {
+			e.summaries = append(e.summaries, TaskSummary{
+				Task:    action.Task,
+				Infrast: strings.Join(sm.ObservedFacilities, ", "),
+			})
 		}
 	case "mall":
 		sm := maaresults.SummarizeMallCallbacks(logText)
@@ -1123,6 +1154,10 @@ func (s *Service) executeStartup(ctx context.Context, e *flowExecution, task map
 				return true, false
 			}
 			lastErr = runErr
+			if attempt >= 1 && apperrors.IsTransientMAAUpdateFailure(runErr) {
+				// runSpec already retried transient maa-cli network failures; avoid multiplying retries beyond 2 outer rounds.
+				break
+			}
 		}
 	}
 	if lastErr == nil {
@@ -1186,9 +1221,9 @@ func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map
 	}
 	e.successCount++
 	s.recordSummary(e, name, stdout)
-	d := 2 * time.Second
+	d := 300 * time.Millisecond
 	if commandID == "closedown" {
-		d = 3 * time.Second
+		d = 500 * time.Millisecond
 	}
 	return !s.delay(ctx, d)
 }
@@ -1234,33 +1269,51 @@ func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[s
 		if spec.TaskConfig != nil {
 			stage = configuredFightStage(task)
 		}
-		stopped, _ := s.runFightAttempt(ctx, e, task, spec, name, stage)
+		stopped, _, _, _ := s.runFightAttempt(ctx, e, task, spec, name, stage)
 		if stopped {
 			return true
 		}
 		e.countFightActions(start)
-		return !s.delay(ctx, 2*time.Second)
+		const warmStepDelay = 300 * time.Millisecond
+		return !s.delay(ctx, warmStepDelay)
 	}
 	entries := parseStageEntries(spec.Args[0])
 	if len(entries) == 0 {
-		stopped, _ := s.runFightAttempt(ctx, e, task, spec, name, "")
+		stopped, _, _, _ := s.runFightAttempt(ctx, e, task, spec, name, "")
 		if stopped {
 			return true
 		}
 		e.countFightActions(start)
-		return !s.delay(ctx, 2*time.Second)
+		const warmStepDelay = 300 * time.Millisecond
+		return !s.delay(ctx, warmStepDelay)
 	}
 
+	allowsRefill := fightAllowsSanityRefill(task)
 	sanityDepleted, stopped := false, false
+	var remainingSanity float64
+	hasRemainingSanity := false
 	for i, entry := range entries {
 		if s.stopRequested(ctx) {
 			stopped = true
 			break
 		}
 		display := fmt.Sprintf("%s (%s)", name, entry.Stage)
+		if !allowsRefill && hasRemainingSanity && s.options.StageCostLookup != nil && !annihilationPattern.MatchString(entry.Stage) {
+			if cost := s.options.StageCostLookup(entry.Stage); cost > 0 && remainingSanity < cost {
+				e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, fmt.Sprintf("剩余理智不足（当前 %.0f，需要 %.0f）", remainingSanity, cost)))
+				continue
+			}
+		}
 		if sanityDepleted {
-			e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, "理智已耗尽"))
-			continue
+			affordableCheaperStage := !allowsRefill && hasRemainingSanity && s.options.StageCostLookup != nil &&
+				!annihilationPattern.MatchString(entry.Stage) && func() bool {
+				cost := s.options.StageCostLookup(entry.Stage)
+				return cost > 0 && remainingSanity >= cost
+			}()
+			if !affordableCheaperStage {
+				e.addFightAction(buildFightAction(display, entry.Stage, nil, "", nil, "理智已耗尽"))
+				continue
+			}
 		}
 		if s.options.StageOpenChecker != nil {
 			if open, reason := s.options.StageOpenChecker.IsStageOpen(entry.Stage, s.connectionDefaults().ClientType); !open {
@@ -1293,14 +1346,19 @@ func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[s
 		stageSpec := spec
 		stageSpec.Args = args
 		var depleted bool
-		stopped, depleted = s.runFightAttempt(ctx, e, task, stageSpec, display, entry.Stage)
+		var rem float64
+		var hasRem bool
+		stopped, depleted, rem, hasRem = s.runFightAttempt(ctx, e, task, stageSpec, display, entry.Stage)
 		if stopped {
 			break
+		}
+		if hasRem {
+			remainingSanity, hasRemainingSanity = rem, true
 		}
 		if depleted {
 			sanityDepleted = true
 		}
-		if i < len(entries)-1 && !s.delay(ctx, 2*time.Second) {
+		if i < len(entries)-1 && !s.delay(ctx, 300*time.Millisecond) {
 			stopped = true
 			break
 		}
@@ -1309,31 +1367,49 @@ func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[s
 	if stopped {
 		return true
 	}
-	return !s.delay(ctx, 2*time.Second)
+	const warmStepDelay = 300 * time.Millisecond
+	return !s.delay(ctx, warmStepDelay)
 }
 
-func (s *Service) runFightAttempt(ctx context.Context, e *flowExecution, task map[string]any, spec CommandSpec, displayName, stage string) (stopped, depleted bool) {
+func fightAllowsSanityRefill(task map[string]any) bool {
+	params := taskParams(task)
+	for _, k := range []string{"medicine", "expiringMedicine", "medicineExpireDays", "medicine_expire_days", "stone"} {
+		if n, ok := numberField(params, k); ok && n > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) runFightAttempt(ctx context.Context, e *flowExecution, task map[string]any, spec CommandSpec, displayName, stage string) (stopped, depleted bool, remainingSanity float64, hasRemainingSanity bool) {
 	checkpoint := ""
 	if s.options.FightCallbacks != nil {
 		checkpoint = s.options.FightCallbacks.Checkpoint(ctx)
 	}
 	stdout, stderr, runErr := s.runSpec(ctx, spec, task)
 	if s.stopRequested(ctx) {
-		return true, false
+		return true, false, 0, false
+	}
+	var cbRes *FightCallbackResult
+	if checkpoint != "" && s.options.FightCallbacks != nil {
+		cbRes = s.options.FightCallbacks.Summary(ctx, checkpoint)
+	}
+	if cbRes != nil && cbRes.HasRemainingSanity {
+		remainingSanity, hasRemainingSanity = cbRes.RemainingSanity, true
 	}
 	if runErr != nil {
 		action := buildFightAction(displayName, stage, nil, stdout+stderr, runErr, "")
 		e.addFightAction(action)
-		return false, action.SanityDepleted
+		return false, action.SanityDepleted, remainingSanity, hasRemainingSanity
 	}
 	e.reports = append(e.reports, GetFightReportResults(task, stage, stdout, stderr)...)
 	summary := s.recordSummary(e, displayName, stdout)
-	summary = s.mergeFightCallbacks(e, ctx, checkpoint, displayName, summary)
+	summary = s.mergeFightCallbacks(e, displayName, summary, cbRes)
 	s.recordDrops(summary, e.scheduleID)
 	s.recordSmartStageProgress(stage, summary)
 	action := buildFightAction(displayName, stage, summary, stdout+stderr, nil, "")
 	e.addFightAction(action)
-	return false, action.SanityDepleted
+	return false, action.SanityDepleted, remainingSanity, hasRemainingSanity
 }
 
 func (s *Service) recordSmartStageProgress(stage string, summary *TaskSummary) {
@@ -1368,11 +1444,7 @@ func (s *Service) recordSummary(e *flowExecution, name, stdout string) *TaskSumm
 	return sm
 }
 
-func (s *Service) mergeFightCallbacks(e *flowExecution, ctx context.Context, checkpoint, name string, summary *TaskSummary) *TaskSummary {
-	if checkpoint == "" || s.options.FightCallbacks == nil {
-		return summary
-	}
-	res := s.options.FightCallbacks.Summary(ctx, checkpoint)
+func (s *Service) mergeFightCallbacks(e *flowExecution, name string, summary *TaskSummary, res *FightCallbackResult) *TaskSummary {
 	if res == nil {
 		return summary
 	}

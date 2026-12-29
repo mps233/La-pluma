@@ -7,7 +7,6 @@ require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v1.0.0-beta.16
 	github.com/gorilla/websocket v1.5.3
-	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6

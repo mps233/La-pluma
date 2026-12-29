@@ -94,8 +94,9 @@ func writeHTTPJSON(t *testing.T, w http.ResponseWriter, value any) {
 
 func writeMaaResource(t *testing.T) string {
 	t.Helper()
-	maaDataDir := t.TempDir()
-	resourceDir := filepath.Join(maaDataDir, "resource")
+	dataDir := t.TempDir()
+	paths := config.Paths{DataDir: dataDir}
+	resourceDir := paths.MaaResourceDir()
 	tileDir := filepath.Join(resourceDir, "Arknights-Tile-Pos")
 	writeJSONFile(t, filepath.Join(tileDir, "act_test_01-main.json"), map[string]any{"code": "T-1"})
 	writeJSONFile(t, filepath.Join(tileDir, "act_test_02-main.json"), map[string]any{"code": "T-2"})
@@ -103,10 +104,10 @@ func writeMaaResource(t *testing.T) string {
 		map[string]any{"code": "T-1", "stageId": "act_test_01", "apCost": 9},
 		map[string]any{"code": "T-2", "stageId": "act_test_02", "apCost": 12},
 	})
-	return maaDataDir
+	return dataDir
 }
 
-func newFixtureService(t *testing.T, server *httptest.Server, maaDataDir string, now func() time.Time) *Service {
+func newFixtureService(t *testing.T, server *httptest.Server, dataDir string, now func() time.Time) *Service {
 	t.Helper()
 	prts := NewPRTSClient(PRTSClientOptions{
 		BaseURL:       server.URL,
@@ -115,7 +116,7 @@ func newFixtureService(t *testing.T, server *httptest.Server, maaDataDir string,
 		Sleep:         func(context.Context, time.Duration) error { return nil },
 	})
 	return NewWithOptions(ServiceOptions{
-		Paths:   config.Paths{DataDir: t.TempDir(), MaaDataDir: maaDataDir},
+		Paths:   config.Paths{DataDir: dataDir},
 		PRTS:    prts,
 		Now:     now,
 		PlanTTL: 30 * time.Minute,
@@ -257,12 +258,12 @@ func TestPlanJSONFieldNamesAndNullAPCost(t *testing.T) {
 }
 
 func TestStageCodeMapSupportsObjectStagesJSON(t *testing.T) {
-	maaDataDir := t.TempDir()
-	resourceDir := filepath.Join(maaDataDir, "resource")
+	paths := config.Paths{DataDir: t.TempDir()}
+	resourceDir := paths.MaaResourceDir()
 	writeJSONFile(t, filepath.Join(resourceDir, "stages.json"), map[string]any{
 		"one": map[string]any{"stageId": "act_obj", "code": "OB-1", "apCost": 7},
 	})
-	index := NewResourceIndex(config.Paths{MaaDataDir: maaDataDir})
+	index := NewResourceIndex(paths)
 	codes := index.StageCodeMap(context.Background(), []string{"act_obj"}, nil)
 	info, ok := codes["act_obj"]
 	if !ok || info.Code != "OB-1" || info.APCost != 7 {
@@ -275,13 +276,13 @@ func TestStageCodeMapSupportsObjectStagesJSON(t *testing.T) {
 }
 
 func TestResourceStageCodeStatsFallback(t *testing.T) {
-	maaDataDir := t.TempDir()
-	resourceDir := filepath.Join(maaDataDir, "resource")
+	paths := config.Paths{DataDir: t.TempDir()}
+	resourceDir := paths.MaaResourceDir()
 	// Metadata gives the code, stages.json has no AP cost.
 	tileDir := filepath.Join(resourceDir, "Arknights-Tile-Pos")
 	writeJSONFile(t, filepath.Join(tileDir, "act_stat-1.json"), map[string]any{"code": "ST-1"})
 	writeJSONFile(t, filepath.Join(resourceDir, "stages.json"), []any{})
-	index := NewResourceIndex(config.Paths{MaaDataDir: maaDataDir})
+	index := NewResourceIndex(paths)
 	stats := func(context.Context) ([]any, error) {
 		return []any{map[string]any{"stageId": "act_stat", "code": "ST-1", "apCost": 15}}, nil
 	}
@@ -309,12 +310,12 @@ func TestBuildPlanUncachedDoesNotUseCache(t *testing.T) {
 }
 
 func TestHasStageTileDetectsStaleResource(t *testing.T) {
-	maaDataDir := t.TempDir()
-	tileDir := filepath.Join(maaDataDir, "resource", "Arknights-Tile-Pos")
+	paths := config.Paths{DataDir: t.TempDir()}
+	tileDir := filepath.Join(paths.MaaResourceDir(), "Arknights-Tile-Pos")
 	writeJSONFile(t, filepath.Join(tileDir, "act_ex01-activities-act_ex01.json"), map[string]any{"code": "EX-1"})
-	hotTileDir := filepath.Join(maaDataDir, "MaaResource", "resource", "Arknights-Tile-Pos")
+	hotTileDir := filepath.Join(paths.MaaDir(), "MaaResource", "resource", "Arknights-Tile-Pos")
 	writeJSONFile(t, filepath.Join(hotTileDir, "act_ex03-activities-act_ex03.json"), map[string]any{"code": "EX-3"})
-	index := NewResourceIndex(config.Paths{MaaDataDir: maaDataDir})
+	index := NewResourceIndex(paths)
 	if !index.HasStageTile("act_ex01") {
 		t.Fatal("base resource tile metadata must be found")
 	}
@@ -324,7 +325,7 @@ func TestHasStageTileDetectsStaleResource(t *testing.T) {
 	if index.HasStageTile("act_ex02") {
 		t.Fatal("missing tile metadata must be reported")
 	}
-	missing := NewResourceIndex(config.Paths{MaaDataDir: t.TempDir()})
+	missing := NewResourceIndex(config.Paths{DataDir: t.TempDir()})
 	if !missing.HasStageTile("act_ex01") {
 		t.Fatal("a missing tile directory must not block execution")
 	}

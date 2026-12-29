@@ -292,7 +292,7 @@ func (s *DataService) loadDepot() (*depotFile, error) {
 }
 
 func (s *DataService) loadBattleData() map[string]*BattleRecord {
-	val, err := jsonstore.Read(filepath.Join(s.paths.MaaDataDir, "resource", "battle_data.json"), map[string]any{})
+	val, err := jsonstore.Read(filepath.Join(s.paths.MaaResourceDir(), "battle_data.json"), map[string]any{})
 	chars := jsval.Record(jsval.Record(val)["chars"])
 	if err != nil || chars == nil {
 		return map[string]*BattleRecord{}
@@ -309,7 +309,7 @@ func (s *DataService) loadMaterialDatabase() *MaterialDatabase {
 	if s.materialOverride != nil {
 		return s.materialOverride
 	}
-	dir := filepath.Join(s.paths.MaaDataDir, "resource")
+	dir := s.paths.MaaResourceDir()
 	idxVal, err := jsonstore.Read(filepath.Join(dir, "item_index.json"), map[string]any{})
 	db := &MaterialDatabase{Items: map[string]MaterialItem{}, Recipes: map[string]map[string]float64{}}
 	index := jsval.Record(idxVal)

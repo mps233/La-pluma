@@ -587,7 +587,7 @@ func TestNoDuplicateJSValHelpers(t *testing.T) {
 	}
 }
 
-// TestMAARunnerConstructionStaysInAppComposition keeps infra/maa.Runner
+// TestMAARunnerConstructionStaysInAppComposition keeps maaworker/maacore
 // owned by internal/app/maa (and wired in internal/app/app.go) so callers
 // cannot bypass the single MAA execution lease.
 func TestMAARunnerConstructionStaysInAppComposition(t *testing.T) {
@@ -614,15 +614,16 @@ func TestMAARunnerConstructionStaysInAppComposition(t *testing.T) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if strings.HasPrefix(rel, "internal/infra/maa/") || allowed[rel] {
+		if strings.HasPrefix(rel, "internal/infra/maa/") || strings.HasPrefix(rel, "internal/infra/maacore/") || strings.HasPrefix(rel, "internal/infra/maaworker/") || allowed[rel] {
 			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(data), "NewRunner(") || strings.Contains(string(data), "infraMaa.Runner") || strings.Contains(string(data), "*maa.Runner") {
-			t.Errorf("%s references infra/maa.Runner directly; execute MAA through internal/app/maa", rel)
+		src := string(data)
+		if strings.Contains(src, "maaworker.NewClient(") || strings.Contains(src, "maacore.Open(") {
+			t.Errorf("%s constructs maaworker/maacore directly; execute MAA through internal/app/maa", rel)
 		}
 		return nil
 	})

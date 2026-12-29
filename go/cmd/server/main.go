@@ -14,11 +14,21 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/maacore"
+	"github.com/mps233/la-pluma/go/internal/infra/maaupdate"
+	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 	"github.com/mps233/la-pluma/go/internal/transport/bootstrap"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == maaworker.WorkerFlag {
+		if err := maaworker.RunStdio(context.Background()); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
@@ -26,6 +36,29 @@ func main() {
 	if err != nil {
 		logger.Error("config", "error", err)
 		os.Exit(1)
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "--install-core" {
+		if _, err := maacore.FindLibrary(cfg.Paths.MaaCoreDir()); err == nil {
+			logger.Info("MaaCore already installed", "core_dir", cfg.Paths.MaaCoreDir())
+			return
+		}
+		logger.Info("installing MaaCore and resources", "core_dir", cfg.Paths.MaaCoreDir())
+		inst := maaupdate.NewInstaller(nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer cancel()
+		res, err := inst.InstallOrUpdateCore(ctx, maaupdate.CoreUpdateOptions{
+			CoreDir:     cfg.Paths.MaaCoreDir(),
+			ResourceDir: cfg.Paths.MaaResourceDir(),
+			CacheDir:    cfg.Paths.CacheDir,
+			Channel:     "stable",
+		})
+		if err != nil {
+			logger.Error("MaaCore install failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("MaaCore installed", "version", res.Version, "asset", res.Asset)
+		return
 	}
 	if cfg.Paths.ClientDist != "" {
 		if _, statErr := os.Stat(cfg.Paths.ClientDist); statErr != nil {

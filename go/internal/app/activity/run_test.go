@@ -111,7 +111,7 @@ func runOptions(t *testing.T, paths config.Paths, executor Executor, lease Lease
 	return Options{
 		Paths:         paths,
 		Now:           func() time.Time { return testNow() },
-		ResourceDir:   staticResourceDir{dir: filepath.Join(paths.MaaDataDir, "resource")},
+		ResourceDir:   staticResourceDir{dir: paths.MaaResourceDir()},
 		Executor:      executor,
 		LeaseRunner:   lease,
 		PlanExecutor:  planExecutor,
@@ -381,7 +381,7 @@ func TestRunCurrentActivitySetUsesZoneChapterForEXStage(t *testing.T) {
 		t.Fatalf("tasks = %#v", executor.userTaskCalls[0]["tasks"])
 	}
 
-	value, err := readJSONFile(filepath.Join(paths.MaaConfigDir, "resource", "tasks", "tasks.json"))
+	value, err := readJSONFile(filepath.Join(paths.MaaUserResourceDir(), "resource", "tasks", "tasks.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

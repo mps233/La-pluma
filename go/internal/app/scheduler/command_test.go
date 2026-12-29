@@ -98,3 +98,39 @@ func TestBuildScheduledTaskCommandSwitchTheme(t *testing.T) {
 		t.Fatalf("themes = %#v", params["themes"])
 	}
 }
+
+func TestBuildScheduledTaskCommandOmitsZeroExpiringMedicine(t *testing.T) {
+	specZero, err := BuildScheduledTaskCommand(map[string]any{
+		"id":        "fight-zero",
+		"commandId": "fight",
+		"enabled":   true,
+		"params":    map[string]any{"stage": "PR-B-2", "medicine": 0, "expiringMedicine": 0, "stone": 0},
+	}, ConnectionDefaults{})
+	if err != nil {
+		t.Fatalf("build zero: %v", err)
+	}
+	for _, arg := range specZero.Args {
+		if arg == "--expiring-medicine" {
+			t.Fatalf("zero expiringMedicine should be omitted, got args=%v", specZero.Args)
+		}
+	}
+
+	specPositive, err := BuildScheduledTaskCommand(map[string]any{
+		"id":        "fight-pos",
+		"commandId": "fight",
+		"enabled":   true,
+		"params":    map[string]any{"stage": "PR-B-2", "expiringMedicine": 2},
+	}, ConnectionDefaults{})
+	if err != nil {
+		t.Fatalf("build positive: %v", err)
+	}
+	found := false
+	for i := 0; i+1 < len(specPositive.Args); i++ {
+		if specPositive.Args[i] == "--expiring-medicine" && specPositive.Args[i+1] == "2" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("positive expiringMedicine should be preserved, got args=%v", specPositive.Args)
+	}
+}

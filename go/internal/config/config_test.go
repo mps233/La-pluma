@@ -46,9 +46,6 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogBufferSize != 5000 {
 		t.Fatalf("unexpected log buffer default: %d", cfg.LogBufferSize)
 	}
-	if cfg.MAAExecutable() != "maa" {
-		t.Fatalf("unexpected MAA executable default: %s", cfg.MAAExecutable())
-	}
 	if cfg.Paths.DataDir != filepath.Join("/repo", "server", "data") {
 		t.Fatalf("unexpected data dir: %s", cfg.Paths.DataDir)
 	}
@@ -94,7 +91,7 @@ func TestLoadLogBufferSize(t *testing.T) {
 }
 
 func TestPathsDataFiles(t *testing.T) {
-	paths := Paths{DataDir: "/data"}
+	paths := Paths{DataDir: "/data", CacheDir: "/data/cache"}
 	if got := paths.OperBoxPath(); got != filepath.Join("/data", "operbox.json") {
 		t.Fatalf("OperBoxPath = %s", got)
 	}
@@ -107,61 +104,41 @@ func TestPathsDataFiles(t *testing.T) {
 	if got := paths.UserConfigPath("notification.json"); got != filepath.Join("/data", "user-configs", "notification.json") {
 		t.Fatalf("UserConfigPath = %s", got)
 	}
-}
-
-func TestLoadMaaCLIPath(t *testing.T) {
-	cfg, err := Load(func(key string) string {
-		if key == "MAA_CLI_PATH" {
-			return "/custom/maa"
-		}
-		return ""
-	}, "darwin", "/Users/test", "/repo")
-	if err != nil || cfg.MAAExecutable() != "/custom/maa" {
-		t.Fatalf("maa path = %q, err = %v", cfg.MAAExecutable(), err)
+	if got := paths.MaaCoreDir(); got != filepath.Join("/data", "maa", "core") {
+		t.Fatalf("MaaCoreDir = %s", got)
 	}
-
-	cfg, err = Load(func(key string) string {
-		if key == "DOCKER_ENV" {
-			return "1"
-		}
-		return ""
-	}, "linux", "/root", "/app")
-	if err != nil || cfg.MAAExecutable() != "/usr/local/bin/maa" {
-		t.Fatalf("docker maa path = %q, err = %v", cfg.MAAExecutable(), err)
+	if got := paths.MaaResourceDir(); got != filepath.Join("/data", "maa", "resource") {
+		t.Fatalf("MaaResourceDir = %s", got)
+	}
+	if got := paths.MaaUserResourceDir(); got != filepath.Join("/data", "maa", "user-resource") {
+		t.Fatalf("MaaUserResourceDir = %s", got)
+	}
+	if got := paths.MaaStateDir(); got != filepath.Join("/data", "maa", "state") {
+		t.Fatalf("MaaStateDir = %s", got)
+	}
+	if got := paths.MaaLogPath(); got != filepath.Join("/data", "maa", "state", "debug", "asst.log") {
+		t.Fatalf("MaaLogPath = %s", got)
+	}
+	if got := paths.StageActivityPath(); got != filepath.Join("/data", "cache", "StageActivityV2.json") {
+		t.Fatalf("StageActivityPath = %s", got)
 	}
 }
 
-func TestResolveMaaPathsPerOS(t *testing.T) {
-	t.Setenv("MAA_DATA_DIR", "")
-	env := map[string]string{}
+func TestResolveUnifiedPathsAcrossOS(t *testing.T) {
+	env := map[string]string{"LA_PLUMA_DATA_DIR": "/shared/data"}
 	resolve := func(key string) string { return env[key] }
 
-	darwin := ResolvePaths(resolve, "darwin", "/Users/test", "/repo")
-	if darwin.MaaConfigDir != filepath.Join("/Users/test", "Library", "Application Support", "com.loong.maa", "config") {
-		t.Fatalf("unexpected darwin config dir: %s", darwin.MaaConfigDir)
-	}
-
-	windows := ResolvePaths(func(key string) string {
-		switch key {
-		case "APPDATA":
-			return `C:\Users\test\AppData\Roaming`
-		case "LOCALAPPDATA":
-			return `C:\Users\test\AppData\Local`
+	for _, osName := range []string{"darwin", "windows", "linux"} {
+		p := ResolvePaths(resolve, osName, "/home/test", "/repo")
+		if p.MaaCoreDir() != filepath.Join("/shared/data", "maa", "core") {
+			t.Fatalf("%s MaaCoreDir = %s", osName, p.MaaCoreDir())
 		}
-		return ""
-	}, "windows", `C:\Users\test`, `C:\repo`)
-	if windows.MaaConfigDir != filepath.Join(`C:\Users\test\AppData\Roaming`, "loong", "maa", "config") {
-		t.Fatalf("unexpected windows config dir: %s", windows.MaaConfigDir)
-	}
-
-	linux := ResolvePaths(func(key string) string {
-		if key == "XDG_CONFIG_HOME" {
-			return "/home/test/.config"
+		if p.MaaResourceDir() != filepath.Join("/shared/data", "maa", "resource") {
+			t.Fatalf("%s MaaResourceDir = %s", osName, p.MaaResourceDir())
 		}
-		return ""
-	}, "linux", "/home/test", "/repo")
-	if linux.MaaConfigDir != "/home/test/.config/maa" {
-		t.Fatalf("unexpected linux config dir: %s", linux.MaaConfigDir)
+		if p.MaaStateDir() != filepath.Join("/shared/data", "maa", "state") {
+			t.Fatalf("%s MaaStateDir = %s", osName, p.MaaStateDir())
+		}
 	}
 }
 

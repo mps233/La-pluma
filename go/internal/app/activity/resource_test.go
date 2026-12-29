@@ -2,7 +2,6 @@ package activity
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
 
@@ -32,7 +31,7 @@ func TestResourceDirPrefersStaticResourceWithoutMAACommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(paths.MaaDataDir, "resource"); dir != want {
+	if want := paths.MaaResourceDir(); dir != want {
 		t.Fatalf("dir = %q, want %q", dir, want)
 	}
 	if len(executor.commandArgs) != 0 {

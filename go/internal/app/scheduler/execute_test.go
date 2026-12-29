@@ -303,6 +303,53 @@ func TestRecruitRetriesTransientMAAUpdateFailure(t *testing.T) {
 	}
 }
 
+func TestStartupWithoutGameLaunchRetriesTransientMAAUpdateFailure(t *testing.T) {
+	previousDelay := transientRetryDelay
+	transientRetryDelay = 10 * time.Millisecond
+	defer func() { transientRetryDelay = previousDelay }()
+
+	networkErr := apperrors.WithStatus("MAA_COMMAND_FAILED", "MAA 检查资源更新时网络失败，请稍后重试", 500, true, map[string]any{
+		"stderr": "Error: Failed to install MaaCore\nCaused by:\n    0: Network error: Failed to fetch version manifest\n    1: io: unexpected end of file\n",
+	})
+	executor := &fakeExecutor{taskErrorSequence: []error{networkErr, networkErr, nil}}
+	service := newTestService(executor, Options{})
+	defer service.Close()
+
+	flow := []any{
+		map[string]any{
+			"id": "startup-1", "name": "启动游戏", "enabled": true,
+			"commandId": "startup", "params": map[string]any{"startGameEnabled": false},
+		},
+	}
+	result := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "startup-retry", TaskFlow: flow})
+	if !result.Success || result.Summary.FailedCount != 0 || result.Summary.SuccessCount != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	attempts := 0
+	for _, call := range executor.callsSnapshot() {
+		if call.Kind == "task" {
+			attempts++
+		}
+	}
+	if attempts != 3 {
+		t.Fatalf("startup attempts = %d, want 3", attempts)
+	}
+}
+
+func TestClosedEventStageIsMarkedSkippedInsteadOfFailed(t *testing.T) {
+	action := buildFightAction(
+		"理智作战 (HD-7)",
+		"HD-7",
+		nil,
+		"",
+		apperrors.WithStatus("MAA_COMMAND_FAILED", "关卡未开放或不在当前 MAA 资源中", 500, false, map[string]any{"failureKind": "stage_not_open"}),
+		"",
+	)
+	if action.Status != "skipped" {
+		t.Fatalf("action = %+v, want skipped", action)
+	}
+}
+
 func TestResumeFromSkipsCompletedTasks(t *testing.T) {
 	executor := &fakeExecutor{}
 	service := newTestService(executor, Options{})
@@ -532,5 +579,61 @@ func TestLastExecutionSummaryPersistsAcrossRestarts(t *testing.T) {
 	summary, ok := status.LastResult.(*ExecutionSummary)
 	if !ok || summary == nil || summary.SuccessCount != 1 || len(summary.TaskResults) != 1 {
 		t.Fatalf("restarted summary = %#v", status.LastResult)
+	}
+}
+
+type sequenceFightCallbacks struct {
+	results []*FightCallbackResult
+	idx     int
+}
+
+func (f *sequenceFightCallbacks) Checkpoint(context.Context) string { return "cp" }
+func (f *sequenceFightCallbacks) Summary(context.Context, string) *FightCallbackResult {
+	if f.idx >= len(f.results) {
+		return nil
+	}
+	r := f.results[f.idx]
+	f.idx++
+	return r
+}
+
+func TestExecuteFightSkipsUnaffordableStageAndRunsCheaperStage(t *testing.T) {
+	executor := &fakeExecutor{}
+	cb := &sequenceFightCallbacks{
+		results: []*FightCallbackResult{
+			{Stage: "PR-B-2", Battles: 2, SanityUsed: 72, RemainingSanity: 33, HasRemainingSanity: true},
+			{Stage: "PR-D-1", Battles: 1, SanityUsed: 18, RemainingSanity: 15, HasRemainingSanity: true},
+		},
+	}
+	stageCosts := map[string]float64{"PR-B-2": 36, "PR-D-2": 36, "PR-D-1": 18, "PR-B-1": 18}
+	service := newTestService(executor, Options{
+		FightCallbacks:  cb,
+		StageCostLookup: func(stage string) float64 { return stageCosts[stage] },
+	})
+	defer service.Close()
+
+	flow := []any{
+		map[string]any{
+			"id": "fight-1", "name": "理智作战", "enabled": true, "commandId": "fight",
+			"params": map[string]any{
+				"stages":   []any{map[string]any{"stage": "PR-B-2", "times": "10"}, map[string]any{"stage": "PR-D-2", "times": "58"}, map[string]any{"stage": "PR-D-1", "times": "4"}, map[string]any{"stage": "PR-B-1", "times": "10"}},
+				"medicine": 0, "stone": 0,
+			},
+		},
+	}
+	res := service.StartDailyFlow(context.Background(), DailyFlowRequest{ScheduleID: "smart-sanity", TaskFlow: flow})
+	if !res.Success || res.Summary == nil {
+		t.Fatalf("result = %+v", res)
+	}
+	calls := executor.callsSnapshot()
+	if len(calls) != 2 || calls[0].Args[0] != "PR-B-2" || calls[1].Args[0] != "PR-D-1" {
+		t.Fatalf("expected only PR-B-2 and PR-D-1 to run (skipping unaffordable PR-D-2 and PR-B-1), got %+v", calls)
+	}
+	if len(res.Summary.Actions) != 4 {
+		t.Fatalf("actions = %+v", res.Summary.Actions)
+	}
+	if res.Summary.Actions[0].Status != "success" || res.Summary.Actions[1].Status != "skipped" ||
+		res.Summary.Actions[2].Status != "success" || res.Summary.Actions[3].Status != "skipped" {
+		t.Fatalf("action statuses = %+v", res.Summary.Actions)
 	}
 }

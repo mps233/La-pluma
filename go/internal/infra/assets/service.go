@@ -74,7 +74,7 @@ func NewService(paths config.Paths, cfg Config) *Service {
 	}
 	resourceDir := cfg.ResourceDir
 	if resourceDir == "" {
-		resourceDir = filepath.Join(paths.MaaDataDir, "resource")
+		resourceDir = paths.MaaResourceDir()
 	}
 	loader := cfg.LoadItemAssetMap
 	useDefault := loader == nil
@@ -84,9 +84,6 @@ func NewService(paths config.Paths, cfg Config) *Service {
 	webpCacheDir := strings.TrimSpace(cfg.WebPCacheDir)
 	if webpCacheDir == "" {
 		base := strings.TrimSpace(paths.CacheDir)
-		if base == "" {
-			base = strings.TrimSpace(paths.MaaCacheDir)
-		}
 		if base != "" {
 			webpCacheDir = filepath.Join(base, "webp")
 		}

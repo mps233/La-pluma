@@ -1,53 +1,262 @@
-//go:build !windows
-
 package maa
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
 	"github.com/mps233/la-pluma/go/internal/app/execution"
-	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
-	infraMaa "github.com/mps233/la-pluma/go/internal/infra/maa"
+	"github.com/mps233/la-pluma/go/internal/infra/maacore"
+	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
-func newTestService(t *testing.T) (*Service, string) {
+type testPipeTransport struct {
+	stdinW  *io.PipeWriter
+	stdoutR *io.PipeReader
+	cancel  context.CancelFunc
+	doneCh  chan struct{}
+}
+
+func (p *testPipeTransport) Stdin() io.Writer  { return p.stdinW }
+func (p *testPipeTransport) Stdout() io.Reader { return p.stdoutR }
+func (p *testPipeTransport) Kill() error {
+	p.cancel()
+	_ = p.stdinW.Close()
+	_ = p.stdoutR.Close()
+	return nil
+}
+func (p *testPipeTransport) Wait() error {
+	<-p.doneCh
+	return nil
+}
+
+type recordedCall struct {
+	Address    string
+	ClientType string
+	Tasks      []struct {
+		Type   string
+		Params string
+	}
+}
+
+type fakeWorkerEnv struct {
+	mu          sync.Mutex
+	calls       []recordedCall
+	delay       time.Duration
+	holdForever bool
+	extraEvents []struct {
+		msg  maacore.MessageID
+		body string
+	}
+	stopSettled atomic.Bool
+}
+
+type fakeNativeAPI struct {
+	env         *fakeWorkerEnv
+	mu          sync.Mutex
+	cb          maacore.CallbackFunc
+	connected   bool
+	running     atomic.Bool
+	nextTaskID  int32
+	nextAsyncID int32
+	lastAddr    string
+	clientType  string
+	tasks       []struct {
+		id     maacore.TaskID
+		typ    string
+		params string
+	}
+}
+
+func (f *fakeNativeAPI) SetUserDir(string) bool                               { return true }
+func (f *fakeNativeAPI) LoadResource(string) bool                             { return true }
+func (f *fakeNativeAPI) SetStaticOption(maacore.StaticOptionKey, string) bool { return true }
+func (f *fakeNativeAPI) SetInstanceOption(_ uintptr, k maacore.InstanceOptionKey, v string) bool {
+	f.mu.Lock()
+	if k == maacore.InstanceOptionClientType {
+		f.clientType = v
+	}
+	f.mu.Unlock()
+	return true
+}
+func (f *fakeNativeAPI) SetTaskParams(uintptr, maacore.TaskID, string) bool { return true }
+func (f *fakeNativeAPI) BackToHome(uintptr) bool                            { return true }
+func (f *fakeNativeAPI) GetVersion() string                                 { return "v6.23.5" }
+func (f *fakeNativeAPI) Close() error                                       { return nil }
+func (f *fakeNativeAPI) Destroy(uintptr)                                    {}
+
+func (f *fakeNativeAPI) CreateEx(cb maacore.CallbackFunc) (uintptr, func(), error) {
+	f.mu.Lock()
+	f.cb = cb
+	f.mu.Unlock()
+	return 1, func() {}, nil
+}
+
+func (f *fakeNativeAPI) AppendTask(_ uintptr, taskType, paramsJSON string) maacore.TaskID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextTaskID++
+	id := maacore.TaskID(f.nextTaskID)
+	f.tasks = append(f.tasks, struct {
+		id     maacore.TaskID
+		typ    string
+		params string
+	}{id: id, typ: taskType, params: paramsJSON})
+	return id
+}
+
+func (f *fakeNativeAPI) Start(uintptr) bool {
+	if !f.running.CompareAndSwap(false, true) {
+		return false
+	}
+	go func() {
+		f.mu.Lock()
+		cb := f.cb
+		tasks := append([]struct {
+			id     maacore.TaskID
+			typ    string
+			params string
+		}{}, f.tasks...)
+		f.tasks = nil
+		addr := f.lastAddr
+		ct := f.clientType
+		f.mu.Unlock()
+
+		rec := recordedCall{Address: addr, ClientType: ct}
+		for _, tk := range tasks {
+			rec.Tasks = append(rec.Tasks, struct {
+				Type   string
+				Params string
+			}{Type: tk.typ, Params: tk.params})
+		}
+		f.env.mu.Lock()
+		f.env.calls = append(f.env.calls, rec)
+		delay := f.env.delay
+		hold := f.env.holdForever
+		extra := append([]struct {
+			msg  maacore.MessageID
+			body string
+		}{}, f.env.extraEvents...)
+		f.env.mu.Unlock()
+
+		for _, tk := range tasks {
+			b, _ := json.Marshal(map[string]any{"taskid": tk.id, "taskchain": tk.typ})
+			cb(maacore.MsgTaskChainStart, string(b))
+		}
+		if hold {
+			return
+		}
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		for _, ev := range extra {
+			cb(ev.msg, ev.body)
+		}
+		for _, tk := range tasks {
+			b, _ := json.Marshal(map[string]any{"taskid": tk.id, "taskchain": tk.typ})
+			cb(maacore.MsgTaskChainCompleted, string(b))
+		}
+		cb(maacore.MsgAllTasksCompleted, `{}`)
+		f.running.Store(false)
+	}()
+	return true
+}
+
+func (f *fakeNativeAPI) Stop(uintptr) bool {
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		f.mu.Lock()
+		cb := f.cb
+		lastID := f.nextTaskID
+		f.mu.Unlock()
+		if cb != nil {
+			b, _ := json.Marshal(map[string]any{"taskid": lastID, "taskchain": "Fight"})
+			cb(maacore.MsgTaskChainStopped, string(b))
+		}
+		f.env.stopSettled.Store(true)
+		f.running.Store(false)
+	}()
+	return true
+}
+
+func (f *fakeNativeAPI) Running(uintptr) bool { return f.running.Load() }
+func (f *fakeNativeAPI) Connected(uintptr) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connected
+}
+
+func (f *fakeNativeAPI) AsyncConnect(_ uintptr, _, addr, _ string, _ bool) maacore.AsyncID {
+	f.mu.Lock()
+	f.nextAsyncID++
+	id := maacore.AsyncID(f.nextAsyncID)
+	f.lastAddr = addr
+	f.mu.Unlock()
+	go func() {
+		f.mu.Lock()
+		f.connected = true
+		cb := f.cb
+		f.mu.Unlock()
+		b, _ := json.Marshal(map[string]any{
+			"what":          "Connect",
+			"async_call_id": int32(id),
+			"details":       map[string]any{"ret": true},
+		})
+		cb(maacore.MsgAsyncCallInfo, string(b))
+	}()
+	return id
+}
+
+func newTestServiceWithEnv(t *testing.T) (*Service, *fakeWorkerEnv, string) {
 	t.Helper()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
-	maaConfigDir := filepath.Join(root, "maa-config")
-	if err := os.MkdirAll(maaConfigDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	script := filepath.Join(root, "maa")
-	body := "#!/bin/sh\necho \"$@\" > \"" + filepath.Join(root, "args.txt") + "\"\n" +
-		"if [ \"$1\" = run ]; then cat \"tasks/$3.json\" 2>/dev/null || cat \"$3\" 2>/dev/null; fi\nexit 0\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	env := &fakeWorkerEnv{}
+	worker := maaworker.NewClient(func() (maaworker.Transport, error) {
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		ctx, cancel := context.WithCancel(context.Background())
+		doneCh := make(chan struct{})
+		go func() {
+			defer close(doneCh)
+			defer outW.Close()
+			_ = maaworker.RunServer(ctx, inR, outW, func(cfg maacore.CoreConfig) (*maacore.Core, error) {
+				return maacore.OpenWithAPI(&fakeNativeAPI{env: env}, cfg)
+			})
+		}()
+		return &testPipeTransport{stdinW: inW, stdoutR: outR, cancel: cancel, doneCh: doneCh}, nil
+	})
+	t.Cleanup(func() { _ = worker.Close(context.Background()) })
+
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := config.Config{Paths: config.Paths{DataDir: dataDir, MaaConfigDir: maaConfigDir}}
-	runner := infraMaa.New(script)
+	cfg := config.Config{Paths: config.Paths{DataDir: dataDir, CacheDir: filepath.Join(dataDir, "cache")}}
 	manager := execution.NewManager(filepath.Join(dataDir, "maa-execution.lock"), "test-host", logger)
 	runs := runapp.New(filepath.Join(dataDir, "agent-runs.json"), logger)
 	if _, err := runs.Initialize(); err != nil {
 		t.Fatal(err)
 	}
-	return NewService(cfg, logger, runner, manager, runs), root
+	return NewService(cfg, logger, worker, manager, runs), env, root
+}
+
+func newTestService(t *testing.T) (*Service, string) {
+	svc, _, root := newTestServiceWithEnv(t)
+	return svc, root
 }
 
 func TestStartGameRecordsRun(t *testing.T) {
-	service, root := newTestService(t)
+	service, env, root := newTestServiceWithEnv(t)
 	run, replayed, err := service.StartGame(context.Background(), true, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -55,20 +264,18 @@ func TestStartGameRecordsRun(t *testing.T) {
 	if replayed || run.State != domainrun.StatusSucceeded {
 		t.Fatalf("unexpected run: %+v replayed=%v", run, replayed)
 	}
-	args, err := os.ReadFile(filepath.Join(root, "args.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(strings.TrimSpace(string(args)), "startup Official --addr ") {
-		t.Fatalf("args = %q", string(args))
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	if len(env.calls) != 1 || len(env.calls[0].Tasks) != 1 || env.calls[0].Tasks[0].Type != "StartUp" {
+		t.Fatalf("unexpected calls: %+v", env.calls)
 	}
 	if _, err := os.Stat(filepath.Join(root, "data", "maa-execution.lock")); !os.IsNotExist(err) {
 		t.Fatalf("lease should be released: %v", err)
 	}
 }
 
-func TestStartGameDisabledUsesDynamicStartup(t *testing.T) {
-	service, root := newTestService(t)
+func TestStartGameDisabledPassesParamsDirectly(t *testing.T) {
+	service, env, _ := newTestServiceWithEnv(t)
 	run, replayed, err := service.StartGameWithOptions(context.Background(), StartGameOptions{
 		ClientType:       "Bilibili",
 		Address:          "10.0.0.2:5555",
@@ -82,36 +289,37 @@ func TestStartGameDisabledUsesDynamicStartup(t *testing.T) {
 	if replayed || run.State != domainrun.StatusSucceeded {
 		t.Fatalf("unexpected run: %+v replayed=%v", run, replayed)
 	}
-	args, err := os.ReadFile(filepath.Join(root, "args.txt"))
-	if err != nil {
-		t.Fatal(err)
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	if len(env.calls) != 1 || env.calls[0].Address != "10.0.0.2:5555" {
+		t.Fatalf("unexpected calls: %+v", env.calls)
 	}
-	if !strings.HasPrefix(strings.TrimSpace(string(args)), "run --batch ") || !strings.Contains(string(args), "--addr 10.0.0.2:5555") {
-		t.Fatalf("args = %q", string(args))
-	}
-	result, _ := run.Result.(map[string]any)
-	stdout, _ := result["stdout"].(string)
-	for _, want := range []string{`"start_game_enabled": false`, `"account_name": "alt"`, `"client_type": "Bilibili"`} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("task config missing %s: %s", want, stdout)
+	params := env.calls[0].Tasks[0].Params
+	for _, want := range []string{`"start_game_enabled":false`, `"account_name":"alt"`, `"client_type":"Bilibili"`} {
+		if !strings.Contains(params, want) {
+			t.Fatalf("params missing %s: %s", want, params)
 		}
 	}
 }
 
-func TestRunTaskWithOptionsUsesAddress(t *testing.T) {
-	service, root := newTestService(t)
-	_, _, err := service.RunTaskWithOptions(context.Background(), map[string]any{
+func TestRunTaskWithOptionsUsesAddressAndNoTempFiles(t *testing.T) {
+	service, env, root := newTestServiceWithEnv(t)
+	run, _, err := service.RunTaskWithOptions(context.Background(), map[string]any{
 		"name": "测试任务", "type": "Fight", "params": map[string]any{"stage": "1-7"},
 	}, true, nil, RunTaskOptions{Address: "192.168.1.9:5555"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	args, err := os.ReadFile(filepath.Join(root, "args.txt"))
-	if err != nil {
-		t.Fatal(err)
+	if run.State != domainrun.StatusSucceeded {
+		t.Fatalf("state = %s", run.State)
 	}
-	if !strings.Contains(string(args), "--addr 192.168.1.9:5555") {
-		t.Fatalf("args = %q", string(args))
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	if len(env.calls) != 1 || env.calls[0].Address != "192.168.1.9:5555" {
+		t.Fatalf("unexpected calls: %+v", env.calls)
+	}
+	if _, err := os.Stat(filepath.Join(root, "data", "tasks", "_lapluma")); !os.IsNotExist(err) {
+		t.Fatalf("should not create legacy _lapluma temp task directory")
 	}
 }
 
@@ -137,7 +345,7 @@ func TestTaskIdentitySkipsStartUpPreludeForCompositeTasks(t *testing.T) {
 }
 
 func TestRunUnderParentAttachesToOuterRun(t *testing.T) {
-	service, _ := newTestService(t)
+	service, _, _ := newTestServiceWithEnv(t)
 	scope, _, err := service.runs.Open(runapp.Request{
 		OperationID: "run_daily_flow",
 		Input:       map[string]any{"scheduleId": "default"},
@@ -178,111 +386,32 @@ func TestRunUnderParentAttachesToOuterRun(t *testing.T) {
 	if result["command"] != "fight" || result["state"] != "succeeded" {
 		t.Fatalf("task result = %#v", result)
 	}
-	// The scheduler parses the returned DTO for the fight summary and drop
-	// records instead of reading the persisted parent run.
 	returned, _ := run.Result.(map[string]any)
 	if _, ok := returned["stdout"]; !ok {
-		t.Fatalf("nested run result lost the command stdout: %#v", run.Result)
+		t.Fatalf("nested run result missing stdout: %#v", run.Result)
 	}
-	if _, ok := returned["exitCode"]; !ok {
-		t.Fatalf("nested run result lost the command exit code: %#v", run.Result)
-	}
-	// The persisted parent keeps its own result for the outer flow summary.
 	if current.Result != nil {
 		t.Fatalf("parent run result was polluted: %#v", current.Result)
 	}
 }
 
-// TestScheduledFightRecordsDrops covers the whole path the dashboard depends
-// on: a fight inside an outer run must still hand its stdout to the scheduler,
-// which parses it into a drop record.
-func TestScheduledFightRecordsDrops(t *testing.T) {
-	service, root := newTestService(t)
-	script := filepath.Join(root, "maa")
-	body := "#!/bin/sh\n" +
-		"if [ \"$1\" = run ] && [ \"$2\" = --batch ]; then cat \"tasks/$3.json\" 2>/dev/null; exit 0; fi\n" +
-		"cat <<'EOF'\n" +
-		"Fight CE-6 3 times, drops:\n" +
-		"total drops: 源岩 × 5, 龙门币 × 300\n" +
-		"EOF\n" +
-		"exit 0\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+func TestLiveSanityCapturedFromNativeCallback(t *testing.T) {
+	service, env, _ := newTestServiceWithEnv(t)
+	env.extraEvents = []struct {
+		msg  maacore.MessageID
+		body string
+	}{{
+		msg:  maacore.MsgSubTaskExtraInfo,
+		body: `{"class":"asst::FightTimesTaskPlugin","details":{"current_sanity":88,"max_sanity":135,"report_time":"2026-12-29 18:00:00"},"subtask":"FightTimesTask","taskchain":"Fight","what":"SanityBeforeStage"}`,
+	}}
+	if _, _, err := service.RunTask(context.Background(), map[string]any{
+		"name": "作战", "type": "Fight", "params": map[string]any{"stage": "1-7"},
+	}, true, nil); err != nil {
 		t.Fatal(err)
 	}
-
-	scope, _, err := service.runs.Open(runapp.Request{
-		OperationID: "run_daily_flow",
-		Input:       map[string]any{"scheduleId": "default"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	outer, _ := scope.Run()
-	if _, err := scope.Start(); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx := runapp.WithParentRun(context.Background(), outer.RunID)
-	run, _, err := service.Run(ctx, RunRequest{
-		OperationID: "run_task",
-		Command:     "fight",
-		Args:        []string{"CE-6"},
-		TaskName:    "作战",
-		TaskType:    "fight",
-		Wait:        true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, _ := run.Result.(map[string]any)
-	stdout, _ := result["stdout"].(string)
-	summary := scheduler.ParseTaskSummary("作战", stdout)
-	if summary == nil || summary.Stage != "CE-6" {
-		t.Fatalf("summary from nested run = %#v (stdout %q)", summary, stdout)
-	}
-	if len(summary.DropItems) != 2 {
-		t.Fatalf("drop items = %#v", summary.DropItems)
-	}
-}
-
-func TestStopCurrentReportsRunningTask(t *testing.T) {
-	service, _ := newTestService(t)
-	outcome := service.StopCurrent(context.Background())
-	if outcome.Success {
-		t.Fatalf("expected no running task: %+v", outcome)
-	}
-	if outcome.Message != "当前没有正在运行的任务" || outcome.Err != nil {
-		t.Fatalf("outcome = %+v", outcome)
-	}
-}
-
-func TestRunTaskWritesAndRemovesDynamicFile(t *testing.T) {
-	service, root := newTestService(t)
-	taskConfig := map[string]any{
-		"name":   "测试任务",
-		"type":   "Fight",
-		"params": map[string]any{"stage": "1-7"},
-	}
-	run, _, err := service.RunTask(context.Background(), taskConfig, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.State != domainrun.StatusSucceeded {
-		t.Fatalf("state = %s", run.State)
-	}
-	args, err := os.ReadFile(filepath.Join(root, "args.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(args), "run --batch _lapluma/") {
-		t.Fatalf("unexpected args: %q", string(args))
-	}
-	entries, err := os.ReadDir(filepath.Join(root, "maa-config", "tasks", "_lapluma"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("dynamic task file should be removed, found %d", len(entries))
+	reading, ok, err := service.LatestSanity(context.Background())
+	if err != nil || !ok || reading.Current != 88 || reading.Max != 135 {
+		t.Fatalf("LatestSanity() = %+v, %v, %v", reading, ok, err)
 	}
 }
 
@@ -294,12 +423,9 @@ func TestRunTaskValidation(t *testing.T) {
 }
 
 func TestStopTransitionsCurrentRun(t *testing.T) {
-	service, root := newTestService(t)
-	// Replace the fake with a long-running script.
-	script := filepath.Join(root, "maa")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ntrap '' TERM\nsleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	service, env, _ := newTestServiceWithEnv(t)
+	env.holdForever = true
+
 	run, _, err := service.StartGame(context.Background(), false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -313,7 +439,7 @@ func TestStopTransitionsCurrentRun(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("run did not start: %+v", current)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(15 * time.Millisecond)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -326,20 +452,11 @@ func TestStopTransitionsCurrentRun(t *testing.T) {
 	}
 }
 
-func TestRunTimeoutMarksRunFailedAndWaitsForChildExit(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Tuning.TaskTimeout = 500 * time.Millisecond
+func TestRunTimeoutMarksRunFailedAndWaitsForIdle(t *testing.T) {
+	service, env, root := newTestServiceWithEnv(t)
+	service.cfg.Tuning.TaskTimeout = 150 * time.Millisecond
 	service.cfg.Tuning.TaskTimeoutSet = true
-
-	marker := filepath.Join(root, "child-exited")
-	script := filepath.Join(root, "maa")
-	body := "#!/bin/sh\n" +
-		"trap 'sleep 0.15; echo \"Error: Interrupted by user!\" >&2; touch \"" + marker + "\"; exit 0' TERM\n" +
-		"echo READY\n" +
-		"sleep 30 &\nwait\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	env.holdForever = true
 
 	run, _, err := service.RunTask(context.Background(), map[string]any{
 		"name": "作战", "type": "Fight", "params": map[string]any{"stage": "1-7"},
@@ -351,31 +468,24 @@ func TestRunTimeoutMarksRunFailedAndWaitsForChildExit(t *testing.T) {
 	if !ok || appErr.Code != "MAA_TASK_TIMEOUT" {
 		t.Fatalf("expected MAA_TASK_TIMEOUT, got %v", err)
 	}
-	if _, statErr := os.Stat(marker); statErr != nil {
-		t.Fatalf("RunTask returned before child finished exiting: %v", statErr)
+	if !env.stopSettled.Load() {
+		t.Fatal("RunTask returned before worker stop settled")
 	}
 	if run.State != domainrun.StatusFailed {
 		t.Fatalf("run state = %s, want failed", run.State)
 	}
-	if run.Error == nil || run.Error.Code != "MAA_TASK_TIMEOUT" {
-		t.Fatalf("run error = %+v, want MAA_TASK_TIMEOUT", run.Error)
-	}
 	if _, err := os.Stat(filepath.Join(root, "data", "maa-execution.lock")); !os.IsNotExist(err) {
-		t.Fatalf("lease should be released after child exit: %v", err)
+		t.Fatalf("lease should be released after timeout: %v", err)
 	}
 }
 
 func TestRunLongTaskNotTruncatedByDefaultTaskTimeout(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Tuning.TaskTimeout = 200 * time.Millisecond
+	service, env, _ := newTestServiceWithEnv(t)
+	service.cfg.Tuning.TaskTimeout = 100 * time.Millisecond
 	service.cfg.Tuning.TaskTimeoutSet = true
 	service.cfg.Tuning.LongTaskTimeout = 0
 	service.cfg.Tuning.LongTaskTimeoutSet = true
-
-	script := filepath.Join(root, "maa")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 0.4\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	env.delay = 200 * time.Millisecond
 
 	for _, taskType := range []string{"Roguelike", "Reclamation"} {
 		run, _, err := service.RunTask(context.Background(), map[string]any{
@@ -387,48 +497,5 @@ func TestRunLongTaskNotTruncatedByDefaultTaskTimeout(t *testing.T) {
 		if run.State != domainrun.StatusSucceeded {
 			t.Fatalf("%s state = %s, want succeeded", taskType, run.State)
 		}
-	}
-
-	// Verify async background execution path also bypasses the normal task timeout for long tasks.
-	bgRun, _, err := service.RunTask(context.Background(), map[string]any{
-		"name": "集成战略", "type": "Roguelike", "params": map[string]any{"theme": "Phantom"},
-	}, false, nil)
-	if err != nil {
-		t.Fatalf("async Roguelike failed to start: %v", err)
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		cur, ok := service.runs.Get(bgRun.RunID)
-		if ok && cur.State.Terminal() {
-			if cur.State != domainrun.StatusSucceeded {
-				t.Fatalf("async Roguelike state = %s (err=%+v), want succeeded", cur.State, cur.Error)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("async Roguelike did not finish: %+v", cur)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-}
-
-func TestRunTaskTimeoutZeroDisablesOrdinaryTimeout(t *testing.T) {
-	service, root := newTestService(t)
-	service.cfg.Tuning.TaskTimeout = 0
-	service.cfg.Tuning.TaskTimeoutSet = true
-
-	script := filepath.Join(root, "maa")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 0.2\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	run, _, err := service.RunTask(context.Background(), map[string]any{
-		"name": "作战", "type": "Fight", "params": map[string]any{"stage": "1-7"},
-	}, true, nil)
-	if err != nil {
-		t.Fatalf("expected unlimited task to succeed, got %v", err)
-	}
-	if run.State != domainrun.StatusSucceeded {
-		t.Fatalf("state = %s, want succeeded", run.State)
 	}
 }

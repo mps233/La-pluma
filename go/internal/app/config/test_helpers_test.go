@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
-	"github.com/pelletier/go-toml/v2"
 )
 
 func requireError(t *testing.T, err error) *apperrors.Error {
@@ -30,10 +29,10 @@ func requireMap(t *testing.T, value any, label string) map[string]any {
 	return record
 }
 
-func parseTOML(t *testing.T, data []byte) map[string]any {
+func parseJSONMap(t *testing.T, data []byte) map[string]any {
 	t.Helper()
 	var parsed map[string]any
-	if err := toml.Unmarshal(data, &parsed); err != nil {
+	if err := json.Unmarshal(data, &parsed); err != nil {
 		t.Fatal(err)
 	}
 	return parsed

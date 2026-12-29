@@ -143,7 +143,7 @@ func TestSearchCopilotRouteUsesGameDataCatalog(t *testing.T) {
 	writeTestFile(t, filepath.Join(dataDir, "stages.json"), `{"TL-EX-8":{"id":"act_test_ex08","code":"TL-EX-8"}}`)
 	server, _ := newSearchPRTSFixture(t)
 	application.Copilot = copilot.NewWithOptions(copilot.ServiceOptions{
-		Paths: config.Paths{DataDir: dataDir, MaaDataDir: t.TempDir()},
+		Paths: config.Paths{DataDir: dataDir},
 		PRTS:  newSearchPRTSClient(t, server),
 	})
 
@@ -166,7 +166,7 @@ func TestSearchCopilotRouteReturnsNotFoundForUnknownStage(t *testing.T) {
 	application, handler := newTestHandler(t)
 	server, _ := newSearchPRTSFixture(t)
 	application.Copilot = copilot.NewWithOptions(copilot.ServiceOptions{
-		Paths: config.Paths{DataDir: t.TempDir(), MaaDataDir: t.TempDir()},
+		Paths: config.Paths{DataDir: t.TempDir()},
 		PRTS:  newSearchPRTSClient(t, server),
 	})
 
