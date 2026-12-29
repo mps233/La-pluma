@@ -73,11 +73,10 @@ docker build -f go/Dockerfile -t la-pluma-go .
 docker run --rm -p 3055:3000 -p 3478:3478/udp \
   -e LA_PLUMA_WEBRTC_TURN_PUBLIC_IP=<host-lan-ip> \
   -v "$PWD/la-pluma-data:/app/data" \
-  -v "$HOME/.config/maa:/root/.config/maa" \
   la-pluma-go
 ```
 
-The image installs MAA CLI/ADB, runs `maa install --force` if MaaCore is missing,
+The image installs ADB and runtime libraries, runs `/app/la-pluma --install-core` if MaaCore is missing,
 and serves the React PWA from the same Go process.
 
 ## Verify

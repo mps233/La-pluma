@@ -16,13 +16,13 @@
   <a href="https://github.com/mps233/La-pluma/actions/workflows/docker-publish.yml"><img alt="Docker Build and Push" src="https://github.com/mps233/La-pluma/actions/workflows/docker-publish.yml/badge.svg"></a>
   <a href="https://go.dev/"><img alt="Go 1.27+" src="https://img.shields.io/badge/Go-1.27%2B-00ADD8"></a>
   <a href="https://react.dev/"><img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB"></a>
-  <a href="https://github.com/MaaAssistantArknights/maa-cli"><img alt="MAA CLI" src="https://img.shields.io/badge/MAA-CLI-111111"></a>
+  <a href="https://github.com/MaaAssistantArknights/MaaAssistantArknights"><img alt="MaaCore" src="https://img.shields.io/badge/MaaCore-Native-111111"></a>
   <a href="https://awesomemygo.dev/apps/la-pluma"><img alt="Listed on Awesome MyGo" src="https://awesomemygo.dev/badge.svg"></a>
 </p>
 
 ## 简介
 
-La Pluma 是一个自托管的《明日方舟》自动化控制台，提供 macOS 桌面客户端、响应式 Web / PWA 以及原生 iOS 客户端。它把 `maa` CLI、ADB 与 Pion WebRTC 实时预览收进同一个界面：编排日常任务流、执行作业与肉鸽、管理干员精英化与自动技能专精、设置定时运行，并在桌面端或手机上实时查看与操作模拟器画面。配置、运行记录、掉落数据和干员数据全部留在运行服务的主机上。
+La Pluma 是一个自托管的《明日方舟》自动化控制台，提供 macOS 桌面客户端、响应式 Web / PWA 以及原生 iOS 客户端。它通过纯 Go 直连原生 `MaaCore`（常驻 Worker 热复用会话与资源，无需安装 `maa-cli`），把自动化执行、ADB 与 Pion WebRTC 实时预览收进同一个界面：编排日常任务流、执行作业与肉鸽、管理干员精英化与自动技能专精、设置定时运行，并在桌面端或手机上实时查看与操作模拟器画面。配置、运行记录、掉落数据和干员数据全部留在运行服务的主机上。
 
 除界面外，`/api/agent` 以语义化的 manifest 与 OpenAPI 暴露同一批能力，脚本和 AI Agent 可以查询动作、读取状态、预演计划并跟踪任务到终态。
 
@@ -129,7 +129,7 @@ La Pluma 是一个自托管的《明日方舟》自动化控制台，提供 macO
 
 - **Go 1.27+** — 构建后端与 MyGo 桌面外壳。
 - **Node.js 22.12+** — 仅用于 React 客户端的构建与测试；运行中的服务端不依赖 Node。
-- **maa CLI 与 MaaCore** — 安装 CLI 后执行一次 `maa install`。macOS：`brew install MaaAssistantArknights/tap/maa-cli`。
+- **MaaCore** — 无需安装 `maa-cli`；首次启动后可在 **配置 → 组件更新** 中一键下载安装 MaaCore 与游戏资源（Docker 容器首次启动会自动执行 `--install-core`）。
 - **ADB** — 系统安装或模拟器自带均可；请在 **配置 → 连接** 中指向实际路径，默认值是 macOS Homebrew 的位置。
 - **运行环境** — macOS、Linux 或 Docker。
 
@@ -166,8 +166,6 @@ docker run -d \
   --name la-pluma \
   -p 3055:3000 \
   -v /path/to/data:/app/data \
-  -v /path/to/maa-config:/root/.config/maa \
-  -v /path/to/maa-data:/root/.local/share/maa \
   -e ADB_PATH=/usr/bin/adb \
   -e ADB_ADDRESS=192.168.1.10:5555 \
   miaona/la-pluma:latest
@@ -196,8 +194,6 @@ docker run -d \
 | `LA_PLUMA_HTTPS_KEY_PATH` | 私钥；与证书链同时设置 | 空，HTTP |
 | `ADB_PATH` | ADB 可执行文件 | 平台默认（macOS 为 `/opt/homebrew/bin/adb`，其它为 `adb`） |
 | `ADB_ADDRESS` | 默认 ADB 设备地址 | `127.0.0.1:16384` |
-| `MAA_CLI_PATH` | `maa` 可执行文件 | `maa`；Docker 使用 `/usr/local/bin/maa` |
-| `MAA_CONFIG_DIR` | MAA profiles 与任务文件 | 平台 MAA 配置目录 |
 | `LA_PLUMA_WEBRTC_TURN_PORT` | 内嵌 TURN/STUN UDP 端口 | `3478` |
 | `LA_PLUMA_WEBRTC_TURN_PUBLIC_IP` | 向浏览器通告的中继地址 | 自动检测局域网 IPv4 |
 | `LA_PLUMA_WEBRTC_TURN_USERNAME` / `..._PASSWORD` | TURN 凭据 | `la-pluma` / 自动生成 |
@@ -208,7 +204,7 @@ docker run -d \
 | 变量 | 用途 | 默认 |
 | --- | --- | --- |
 | `LA_PLUMA_CACHE_DIR` | 资源与转换缓存根目录 | 平台缓存目录 |
-| `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | MaaCore 数据、状态与缓存目录 | 平台 MAA 目录 |
+| `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | 覆盖 MaaCore 数据、状态与缓存目录 | 统一位于 `<LA_PLUMA_DATA_DIR>/maa/` |
 | `MAA_CLIENT_TYPE` | 新连接的默认客户端类型 | `Official` |
 | `LA_PLUMA_SCRCPY_SERVER_PATH` | scrcpy-server jar 路径 | 内置 `go/resources/scrcpy-server` |
 | `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy 服务端协议版本 | `5.2` |
@@ -315,7 +311,8 @@ MIT 许可证。
 
 ## 致谢
 
-- [MAA (MaaAssistantArknights)](https://github.com/MaaAssistantArknights/MaaAssistantArknights) — 自动化引擎。
-- [maa-cli](https://github.com/MaaAssistantArknights/maa-cli) — La Pluma 驱动的命令行接口。
+- [MAA (MaaAssistantArknights)](https://github.com/MaaAssistantArknights/MaaAssistantArknights) — 自动化引擎（`MaaCore` 与 `MaaResource`）。
+- [purego](https://github.com/ebitengine/purego) — 零 CGO 跨平台动态库调用支持，用于 Go 直接加载 `MaaCore`。
+- [La-pluma-next](https://github.com/dongwlin/La-pluma-next) — 启发了 La Pluma 移除 `maa-cli`、转向直连 `MaaCore` 的架构演进方向。
 - [Pion WebRTC](https://github.com/pion/webrtc) — 浏览器预览传输；设备画面由 scrcpy 提供。
 - [PenguinStats](https://penguin-stats.io/) 与 [PRTS](https://prts.maa.plus/) — 掉落数据与作业。

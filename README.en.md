@@ -16,13 +16,13 @@
   <a href="https://github.com/mps233/La-pluma/actions/workflows/docker-publish.yml"><img alt="Docker Build and Push" src="https://github.com/mps233/La-pluma/actions/workflows/docker-publish.yml/badge.svg"></a>
   <a href="https://go.dev/"><img alt="Go 1.27+" src="https://img.shields.io/badge/Go-1.27%2B-00ADD8"></a>
   <a href="https://react.dev/"><img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB"></a>
-  <a href="https://github.com/MaaAssistantArknights/maa-cli"><img alt="MAA CLI" src="https://img.shields.io/badge/MAA-CLI-111111"></a>
+  <a href="https://github.com/MaaAssistantArknights/MaaAssistantArknights"><img alt="MaaCore" src="https://img.shields.io/badge/MaaCore-Native-111111"></a>
   <a href="https://awesomemygo.dev/apps/la-pluma"><img alt="Listed on Awesome MyGo" src="https://awesomemygo.dev/badge.svg"></a>
 </p>
 
 ## Overview
 
-La Pluma is a self-hosted automation console for Arknights with a macOS desktop shell, a responsive Web / PWA client, and a native SwiftUI iOS app. It puts the `maa` CLI, ADB and a Pion WebRTC live preview behind one interface: compose a daily task flow, run copilot plans and roguelike runs, manage elite promotion and automatic skill mastery queues, schedule routines, and watch or control the emulator from desktop or mobile. Configuration, run history, drop records and operator data stay on the machine that runs the server.
+La Pluma is a self-hosted automation console for Arknights with a macOS desktop shell, a responsive Web / PWA client, and a native SwiftUI iOS app. It loads `MaaCore` directly from pure Go (via a warm resident worker process with no `maa-cli` dependency) alongside ADB and a Pion WebRTC live preview: compose a daily task flow, run copilot plans and roguelike runs, manage elite promotion and automatic skill mastery queues, schedule routines, and watch or control the emulator from desktop or mobile. Configuration, run history, drop records and operator data stay on the machine that runs the server.
 
 Beyond the UI, `/api/agent` exposes the same capabilities as a semantic manifest and OpenAPI surface, so scripts and AI agents can discover actions, read status, dry-run a plan and follow a run to its terminal state.
 
@@ -129,7 +129,7 @@ The project is named after La Pluma, the five-star Guard in Arknights.
 
 - **Go 1.27+** — builds the backend and the MyGo desktop shell.
 - **Node.js 22.12+** — only for the React client build and tests; the running server does not use Node.
-- **maa CLI with MaaCore** — install the CLI, then run `maa install` once. On macOS: `brew install MaaAssistantArknights/tap/maa-cli`.
+- **MaaCore** — no `maa-cli` needed; install or update MaaCore and game resources directly from **Config → Updates** (Docker containers automatically run `--install-core` on first start).
 - **ADB** — a system install or the copy bundled with your emulator. Point **Config → Connection** at it; the default path is the macOS Homebrew location.
 - **Host** — macOS, Linux or Docker.
 
@@ -166,8 +166,6 @@ docker run -d \
   --name la-pluma \
   -p 3055:3000 \
   -v /path/to/data:/app/data \
-  -v /path/to/maa-config:/root/.config/maa \
-  -v /path/to/maa-data:/root/.local/share/maa \
   -e ADB_PATH=/usr/bin/adb \
   -e ADB_ADDRESS=192.168.1.10:5555 \
   miaona/la-pluma:latest
@@ -196,8 +194,6 @@ Key environment variables:
 | `LA_PLUMA_HTTPS_KEY_PATH` | Private key; set together with the chain | empty, HTTP |
 | `ADB_PATH` | ADB executable | platform default (`/opt/homebrew/bin/adb` on macOS, `adb` elsewhere) |
 | `ADB_ADDRESS` | Default ADB device address | `127.0.0.1:16384` |
-| `MAA_CLI_PATH` | `maa` executable | `maa`; Docker uses `/usr/local/bin/maa` |
-| `MAA_CONFIG_DIR` | MAA profiles and task files | platform MAA config directory |
 | `LA_PLUMA_WEBRTC_TURN_PORT` | Embedded TURN/STUN UDP port | `3478` |
 | `LA_PLUMA_WEBRTC_TURN_PUBLIC_IP` | Relay address advertised to browsers | detected LAN IPv4 |
 | `LA_PLUMA_WEBRTC_TURN_USERNAME` / `..._PASSWORD` | TURN credentials | `la-pluma` / generated |
@@ -208,7 +204,7 @@ Advanced and integration variables:
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `LA_PLUMA_CACHE_DIR` | Cache root for assets and conversions | platform cache directory |
-| `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | MAA Core data, state and cache roots | platform MAA directories |
+| `MAA_DATA_DIR` / `MAA_STATE_DIR` / `MAA_CACHE_DIR` | Override MaaCore data, state and cache roots | unified under `<LA_PLUMA_DATA_DIR>/maa/` |
 | `MAA_CLIENT_TYPE` | Default client type for new connections | `Official` |
 | `LA_PLUMA_SCRCPY_SERVER_PATH` | scrcpy-server jar path | bundled `go/resources/scrcpy-server` |
 | `LA_PLUMA_SCRCPY_SERVER_VERSION` | scrcpy server protocol version | `5.2` |
@@ -315,7 +311,8 @@ MIT License.
 
 ## Acknowledgements
 
-- [MAA (MaaAssistantArknights)](https://github.com/MaaAssistantArknights/MaaAssistantArknights) — the automation engine.
-- [maa-cli](https://github.com/MaaAssistantArknights/maa-cli) — the command-line interface La Pluma drives.
+- [MAA (MaaAssistantArknights)](https://github.com/MaaAssistantArknights/MaaAssistantArknights) — the automation engine (`MaaCore` and `MaaResource`).
+- [purego](https://github.com/ebitengine/purego) — CGO-free native dynamic library bindings used to load `MaaCore` directly from Go.
+- [La-pluma-next](https://github.com/dongwlin/La-pluma-next) — inspired La Pluma's move away from `maa-cli` toward direct `MaaCore` integration.
 - [Pion WebRTC](https://github.com/pion/webrtc) — browser preview transport; scrcpy provides the device stream.
 - [PenguinStats](https://penguin-stats.io/) and [PRTS](https://prts.maa.plus/) — drop data and copilot plans.
