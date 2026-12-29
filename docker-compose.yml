@@ -10,12 +10,8 @@ services:
     
     container_name: la-pluma
     volumes:
-      # 持久化用户配置和数据
+      # 统一持久化数据目录（用户配置、MaaCore 动态库、游戏资源、日志等均在此目录下）
       - /vol1/1000/la-pluma/data:/app/data
-      # 持久化 MAA 配置目录（任务、profiles 等）
-      - /vol1/1000/la-pluma/config:/root/.config/maa
-      # 持久化 MAA 数据目录（MaaCore、资源文件等）
-      - /vol1/1000/la-pluma/maacore:/root/.local/share/maa
       # 可选：HTTPS 证书目录，只读挂载
       # - /path/to/certs:/app/certs:ro
     environment:

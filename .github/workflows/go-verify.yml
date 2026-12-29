@@ -80,8 +80,12 @@ jobs:
           go test -race \
             ./internal/app/agentrun \
             ./internal/app/maa \
+            ./internal/app/updates \
             ./internal/app \
             ./internal/app/scheduler \
+            ./internal/infra/maacore \
+            ./internal/infra/maaworker \
+            ./internal/infra/maaupdate \
             ./internal/transport/agentapi
 
   client-verify:

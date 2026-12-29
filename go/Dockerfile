@@ -25,32 +25,14 @@ ENV PORT=3000 \
     LA_PLUMA_BASE_PATH=${VITE_BASE_PATH} \
     LA_PLUMA_CLIENT_DIST=/app/client/dist \
     LA_PLUMA_DATA_DIR=/app/data \
-    MAA_CLI_PATH=/usr/local/bin/maa \
     ADB_PATH=/usr/bin/adb \
     LA_PLUMA_SCRCPY_SERVER_PATH=/app/resources/scrcpy-server
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-      ca-certificates curl wget unzip android-tools-adb libatomic1 && \
-    rm -rf /var/lib/apt/lists/*
-
-ARG MAA_CLI_VERSION=0.7.9
-ARG TARGETARCH=amd64
-# buildx builds both platforms on one runner, so the stage that downloads the
-# target binary can run under the other architecture. The checksum still
-# verifies the pinned asset; execute it only when the stage matches its target.
-RUN mkdir -p /opt/maa-cli/bin && \
-    arch="x86_64"; checksum="b3853ed6b0266c7dc4e2c487d6794f06daa59aaf483e43ae11acad99552c49f0"; \
-    if [ "$TARGETARCH" = "arm64" ]; then arch="aarch64"; checksum="7323f88937474a6d3d345d4b85364ce02eeef02b7cf48eb99bce598f951443d0"; fi; \
-    wget -q --tries=5 --retry-connrefused --timeout=60 -O /tmp/maa-cli.tar.gz \
-      "https://github.com/MaaAssistantArknights/maa-cli/releases/download/v${MAA_CLI_VERSION}/maa_cli-v${MAA_CLI_VERSION}-${arch}-unknown-linux-gnu.tar.gz" && \
-    echo "${checksum}  /tmp/maa-cli.tar.gz" | sha256sum -c - && \
-    tar -xzf /tmp/maa-cli.tar.gz -C /opt/maa-cli/bin maa && \
-    rm /tmp/maa-cli.tar.gz && \
-    ln -s /opt/maa-cli/bin/maa /usr/local/bin/maa && \
-    test -x /opt/maa-cli/bin/maa && \
-    if [ "$TARGETARCH" = "$(dpkg --print-architecture)" ]; then maa --version; fi && \
-    mkdir -p /root/.config/maa /app/data /app/client
+      ca-certificates curl git android-tools-adb libatomic1 libgomp1 && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /app/data /app/client
 
 COPY --from=backend /out/la-pluma /app/la-pluma
 COPY --from=frontend /app/client/dist /app/client/dist

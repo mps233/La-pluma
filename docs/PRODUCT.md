@@ -1,6 +1,6 @@
 # La Pluma Product Principles
 
-La Pluma is a cross-platform control surface for **MAA CLI** (Arknights automation), built with:
+La Pluma is a cross-platform control surface for **MaaCore** (Arknights automation), built with:
 - **Go 1.27+ backend & MyGo macOS desktop shell** (`go/`) — single binary serving APIs, WebSocket/WebRTC scrcpy preview, task orchestration, and macOS tray/update experience.
 - **React 19 / TypeScript / Vite Web & Mobile PWA** (`client/`) — unified responsive shell (desktop sidebar + mobile floating Liquid Glass dock).
 - **SwiftUI iOS client & `LaPlumaCore` Swift package** (`ios/`) — native companion experience sharing the same backend contract.

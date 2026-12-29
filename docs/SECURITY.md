@@ -7,7 +7,7 @@ La Pluma is a **public repository** whose runtime controls real game accounts, A
 Unless the user **explicitly** requests the specific action in the current turn, never:
 1. Trigger real combat, start automation runs, or consume in-game sanity, medicine, or originium.
 2. Send external notifications (webhook, email, PushPlus, Bark, etc.).
-3. Update MAA Core, MAA CLI, or game resources on the host.
+3. Update MaaCore or game resources on the host.
 4. Delete or overwrite user configuration files under `data/`.
 5. Run network data-generation or scraping scripts that mutate repository data files.
 6. Commit, push, force-push, or modify `.github/` workflows (`.github/` publishes public Docker images and releases).
