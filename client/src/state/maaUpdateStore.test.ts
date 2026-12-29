@@ -8,14 +8,14 @@ describe('maaUpdateStore', () => {
 
   it('starts one running operation with its own token', () => {
     const first = useMaaUpdateStore.getState().begin('core', '下载 MaaCore')
-    const second = useMaaUpdateStore.getState().begin('cli', '替换 CLI')
+    const second = useMaaUpdateStore.getState().begin('resources', '拉取资源')
 
     expect(second).toBeGreaterThan(first)
     expect(useMaaUpdateStore.getState().operation).toMatchObject({
       token: second,
-      kind: 'cli',
+      kind: 'resources',
       state: 'running',
-      detail: '替换 CLI',
+      detail: '拉取资源',
       message: '',
     })
   })
@@ -41,6 +41,18 @@ describe('maaUpdateStore', () => {
 
     useMaaUpdateStore.getState().finish(second, 'error', '新请求失败')
     expect(useMaaUpdateStore.getState().operation?.message).toBe('新请求失败')
+  })
+
+  it('updates live progress only for the active running token', () => {
+    const token = useMaaUpdateStore.getState().begin('core', '下载 MaaCore')
+    useMaaUpdateStore.getState().update(token, { detail: '正在下载 MaaCore · 42%', percent: 42, phase: 'downloading' })
+    expect(useMaaUpdateStore.getState().operation).toMatchObject({
+      detail: '正在下载 MaaCore · 42%',
+      percent: 42,
+      phase: 'downloading',
+    })
+    useMaaUpdateStore.getState().update(token + 1, { percent: 99 })
+    expect(useMaaUpdateStore.getState().operation?.percent).toBe(42)
   })
 
   it('only clears the operation its token names', () => {

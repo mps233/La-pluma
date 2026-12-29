@@ -12,12 +12,15 @@ import { MAA_UPDATE_LABELS, type MaaUpdateKind, type MaaUpdateOperation } from '
 import { formatDurationMs } from '@/utils/format'
 
 const ACTIVITY_ID = 'la-pluma-maa-update'
-const PATTERNS: Record<MaaUpdateKind, DotMatrixPatternName> = { core: 'rain', cli: 'scan', resources: 'wave' }
-const CTX_LABELS: Record<MaaUpdateKind, string> = { core: 'MaaCore', cli: 'MAA CLI', resources: '资源' }
+const PATTERNS: Record<MaaUpdateKind, DotMatrixPatternName> = { core: 'rain', resources: 'wave' }
+const CTX_LABELS: Record<MaaUpdateKind, string> = { core: 'MaaCore', resources: '资源' }
 
 function phaseOf(op: MaaUpdateOperation): { title: string; displayTitle: string; detail: string; compact: string; color: string; pattern: DotMatrixPatternName } {
   const name = MAA_UPDATE_LABELS[op.kind]
-  if (op.state === 'running') return { title: `${name} 更新中`, displayTitle: '正在更新', detail: op.detail, compact: '', color: islandAccent.blue, pattern: PATTERNS[op.kind] }
+  if (op.state === 'running') {
+    const pct = typeof op.percent === 'number' && op.percent > 0 && op.percent < 100 ? `${op.percent}%` : ''
+    return { title: `${name} 更新中`, displayTitle: pct ? `正在更新 ${pct}` : '正在更新', detail: op.detail, compact: pct, color: islandAccent.blue, pattern: PATTERNS[op.kind] }
+  }
   if (op.state === 'success') return { title: `${name} 已更新`, displayTitle: '更新完成', detail: op.message || '更新完成', compact: '完成', color: islandAccent.green, pattern: 'check' }
   return { title: `${name} 更新失败`, displayTitle: '更新失败', detail: op.message || '请稍后重试', compact: '失败', color: islandAccent.red, pattern: 'cross' }
 }

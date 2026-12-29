@@ -92,23 +92,23 @@ describe('MaaUpdateIsland', () => {
   })
 
   it('reports a running update with its own id and label', async () => {
-    const token = useMaaUpdateStore.getState().begin('cli', '替换 CLI 可执行文件')
+    const token = useMaaUpdateStore.getState().begin('resources', '拉取最新资源文件')
     mount()
 
     expect(mocks.start).toHaveBeenCalledOnce()
     expect(mocks.start.mock.calls[0]?.[0]).toMatchObject({
       id: 'la-pluma-maa-update',
       priority: 2,
-      label: 'MAA CLI 更新中：替换 CLI 可执行文件',
+      label: '资源文件 更新中：拉取最新资源文件',
     })
 
     await act(async () => {
-      useMaaUpdateStore.getState().finish(token, 'success', 'MAA CLI 已更新到 0.7.8')
+      useMaaUpdateStore.getState().finish(token, 'success', '资源文件已同步')
     })
 
     await waitFor(() => {
       const last = mocks.update.mock.calls.at(-1)?.[1]
-      expect(last?.label).toBe('MAA CLI 已更新：MAA CLI 已更新到 0.7.8')
+      expect(last?.label).toBe('资源文件 已更新：资源文件已同步')
     })
   })
 

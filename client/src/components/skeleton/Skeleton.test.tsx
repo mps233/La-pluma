@@ -57,7 +57,6 @@ describe('card-aligned skeleton system', () => {
       { element: <DropRecordsSkeleton />, selector: '.drop-records-panels-grid' },
       { element: <ConfigVersionSkeleton variant="core" />, selector: '.skel-surface' },
       { element: <ConfigVersionSkeleton variant="resource" />, selector: '.skel-surface' },
-      { element: <ConfigVersionSkeleton variant="cli" />, selector: '.skel-surface' },
       { element: <DesktopAppInfoSkeleton />, selector: '.surface-soft' },
     ]
 

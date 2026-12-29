@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bell, FolderOpen, HardDrive, PlayCircle, ShieldCheck } from '@/icons'
+import { Bell, FolderOpen, HardDrive, PlayCircle } from '@/icons'
 import { Button, Card, CardContent, CardHeader, Switch } from './common'
 import { DesktopAppInfoSkeleton, SkeletonGate } from '@/components/skeleton'
 import { SpringCard, SpringPresence } from '@/components/motion'
@@ -23,7 +23,7 @@ export default function DesktopSettings() {
   const [autostart, setAutostart] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
-  const [selected, setSelected] = useState<{ kind: 'adb' | 'maa'; path: string } | null>(null)
+  const [selected, setSelected] = useState<{ kind: 'adb'; path: string } | null>(null)
 
   useEffect(() => {
     if (!isDesktopRuntime()) return
@@ -42,7 +42,7 @@ export default function DesktopSettings() {
     try { await action() } catch (e) { setMessage(e instanceof Error ? e.message : `${label}失败`) } finally { setBusy(null) }
   }
 
-  const choose = (kind: 'adb' | 'maa') => run(`选择 ${kind.toUpperCase()} 路径`, async () => {
+  const choose = (kind: 'adb') => run(`选择 ${kind.toUpperCase()} 路径`, async () => {
     const path = await desktopBridge.chooseExecutable(kind)
     if (!path) return
     await desktopBridge.setExecutable(kind, path)
@@ -64,7 +64,6 @@ export default function DesktopSettings() {
           <Button variant="outline" onClick={() => run('打开数据目录', async () => { await desktopBridge.openDataDir() })} disabled={busy !== null} icon={<FolderOpen size={16} aria-hidden="true" />}>打开数据目录</Button>
           <Button variant="outline" onClick={() => run('打开日志目录', async () => { await desktopBridge.openLogs() })} disabled={busy !== null} icon={<HardDrive size={16} aria-hidden="true" />}>打开日志目录</Button>
           <Button variant="outline" onClick={() => choose('adb')} disabled={busy !== null} icon={<PlayCircle size={16} aria-hidden="true" />}>选择 ADB</Button>
-          <Button variant="outline" onClick={() => choose('maa')} disabled={busy !== null} icon={<ShieldCheck size={16} aria-hidden="true" />}>选择 MAA CLI</Button>
           <Button variant="ghost" onClick={() => run('测试通知', async () => { await desktopBridge.notify('La Pluma', '桌面通知已启用'); setMessage('已发送桌面通知') })} disabled={busy !== null} icon={<Bell size={16} aria-hidden="true" />}>测试通知</Button>
         </div>
         <SpringPresence show={Boolean(selected)} preset="collapse">

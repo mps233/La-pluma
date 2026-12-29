@@ -150,7 +150,7 @@ self.addEventListener('activate', (event) => {
 export const createWebManifest = (basePath: string): Partial<ManifestOptions> => ({
   name: 'La Pluma - MAA WebUI',
   short_name: 'La Pluma',
-  description: 'MAA CLI 的现代化 Web 界面',
+  description: 'MaaCore 的现代化 Web 界面',
   lang: 'zh-CN',
   theme_color: '#101318',
   background_color: '#101318',

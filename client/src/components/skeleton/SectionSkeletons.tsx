@@ -152,11 +152,11 @@ export function DropRecordsSkeleton() {
 }
 
 export interface ConfigVersionSkeletonProps {
-  variant?: 'core' | 'resource' | 'cli'
+  variant?: 'core' | 'resource'
 }
 
 export function ConfigVersionSkeleton({ variant = 'core' }: ConfigVersionSkeletonProps) {
-  const titleWidth = variant === 'resource' ? '6.5rem' : variant === 'cli' ? '5rem' : '5.75rem'
+  const titleWidth = variant === 'resource' ? '6.5rem' : '5.75rem'
   return (
     <div className="flex flex-col gap-2.5 py-1" aria-hidden="true">
       <div className="flex items-center justify-between gap-2">

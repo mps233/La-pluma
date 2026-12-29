@@ -43,8 +43,11 @@ export type TaskConfigInput = TaskConfig | string
 export interface WebrtcStatusData { installed?: boolean; serverRunning?: boolean; signalingUrl?: string; deviceId?: string; devices?: string[]; serverVersion?: string | null; [key: string]: unknown }
 export interface WebrtcSnapshotData { deviceId: string; image: string; mediaType: string; size?: number; capturedAt?: string }
 export interface MaaVersionData {
-  cli: string; core: string; raw: string
+  cli?: string; core: string; raw: string
   resource?: { lastUpdated: string | null; modifiedAt: string | null; ageDays: number | null; status: 'current' | 'stale' | 'unknown'; message: string; activity?: unknown; gacha?: unknown }
+}
+export interface MaaUpdateProgressData {
+  active: boolean; kind?: string; phase?: string; bytesDownloaded?: number; totalBytes?: number; percent?: number; message?: string
 }
 export interface MaaSanityReadingData { current: number; max: number; reportAt: string }
 export interface RoguelikeSettlementData {
@@ -367,8 +370,9 @@ export const maaApi = {
     post<ScheduleExecutionResultData>(`/agent/schedules/${scheduleId}/execute`, { taskFlow, waitForCompletion }),
 
   updateMaaCore: (version?: string) => postBumpIcons('/agent/actions/update-core', version ? { version } : undefined),
-  updateMaaCli: () => postBumpIcons('/agent/actions/update-cli'),
   hotUpdateResources: () => postBumpIcons('/agent/actions/hot-update-resources'),
+  getUpdateProgress: () => get<MaaUpdateProgressData>('/agent/updates/progress'),
+  cancelUpdate: () => post('/agent/actions/cancel-update'),
   setupAutoUpdate: (config: AutoUpdateConfig) => post('/agent/actions/configure-auto-update', config),
 
   parseDepotData: () => post<DepotDataDetailed>('/agent/actions/depot-recognition'),

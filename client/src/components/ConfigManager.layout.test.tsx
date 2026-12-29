@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
   saveUserConfig: vi.fn(),
   setupAutoUpdate: vi.fn(),
   updateMaaCore: vi.fn(),
-  updateMaaCli: vi.fn(),
   hotUpdateResources: vi.fn(),
   setMessage: vi.fn(),
 }))
@@ -65,7 +64,6 @@ vi.mock('../services/api', () => ({
     saveUserConfig: mocks.saveUserConfig,
     setupAutoUpdate: mocks.setupAutoUpdate,
     updateMaaCore: mocks.updateMaaCore,
-    updateMaaCli: mocks.updateMaaCli,
     hotUpdateResources: mocks.hotUpdateResources,
     getErrorMessage: (result: { message?: string; error?: string }) => result.message || result.error || '未知错误',
   },
@@ -118,18 +116,17 @@ describe('ConfigManager layout surfaces', () => {
     mocks.saveResourceSource.mockReset().mockResolvedValue({ success: true, data: { type: 'mirrorchyan', hasCdk: true, cdkMasked: 'abcd****wxyz', checkInterval: 600 } })
     mocks.getVersion.mockReset().mockResolvedValue({
       success: true,
-      data: { cli: '0.7.3', core: 'v5.0.0', raw: 'v5.0.0' },
+      data: { core: 'v5.0.0', raw: 'MaaCore v5.0.0' },
     })
     mocks.loadUserConfig.mockReset().mockResolvedValue({
       success: true,
-      data: { enabled: false, time: '04:00', updateCore: true, updateCli: true },
+      data: { enabled: false, time: '04:00', updateCore: true, updateResources: true },
     })
     mocks.openConfigDir.mockReset().mockResolvedValue({ success: true })
     mocks.saveConfig.mockReset().mockResolvedValue({ success: true })
     mocks.saveUserConfig.mockReset().mockResolvedValue({ success: true })
     mocks.setupAutoUpdate.mockReset().mockResolvedValue({ success: true })
     mocks.updateMaaCore.mockReset().mockResolvedValue({ success: true })
-    mocks.updateMaaCli.mockReset().mockResolvedValue({ success: true })
     mocks.hotUpdateResources.mockReset().mockResolvedValue({ success: true })
     mocks.setMessage.mockReset()
   })
@@ -261,7 +258,7 @@ describe('ConfigManager layout surfaces', () => {
   it('keeps auto-update edits local until the user explicitly saves them', async () => {
     mocks.loadUserConfig.mockResolvedValue({
       success: true,
-      data: { enabled: true, time: '04:00', updateCore: true, updateCli: false },
+      data: { enabled: true, time: '04:00', updateCore: true, updateResources: false },
     })
 
     const { container } = render(<ConfigManager />)
@@ -286,7 +283,7 @@ describe('ConfigManager layout surfaces', () => {
     await user.click(saveButton)
     await flush()
 
-    const expectedConfig = { enabled: true, time: '05:30', updateCore: true, updateCli: false }
+    const expectedConfig = { enabled: true, time: '05:30', updateCore: true, updateResources: false }
     expect(mocks.saveUserConfig).toHaveBeenCalledWith('auto-update', expectedConfig)
     expect(mocks.setupAutoUpdate).toHaveBeenCalledWith(expectedConfig)
     expect(mocks.saveUserConfig.mock.invocationCallOrder[0]!).toBeLessThan(mocks.setupAutoUpdate.mock.invocationCallOrder[0]!)
@@ -311,7 +308,7 @@ describe('ConfigManager layout surfaces', () => {
   it('keeps an auto-update draft editable when persistence fails', async () => {
     mocks.loadUserConfig.mockResolvedValue({
       success: true,
-      data: { enabled: true, time: '04:00', updateCore: true, updateCli: true },
+      data: { enabled: true, time: '04:00', updateCore: true, updateResources: true },
     })
     mocks.saveUserConfig.mockResolvedValue({ success: false, message: '配置目录不可写' })
 
@@ -338,7 +335,7 @@ describe('ConfigManager layout surfaces', () => {
     const pendingSave = deferred<{ success: boolean }>()
     mocks.loadUserConfig.mockResolvedValue({
       success: true,
-      data: { enabled: true, time: '04:00', updateCore: true, updateCli: true },
+      data: { enabled: true, time: '04:00', updateCore: true, updateResources: true },
     })
     mocks.saveUserConfig.mockReturnValueOnce(pendingSave.promise)
 
@@ -359,7 +356,7 @@ describe('ConfigManager layout surfaces', () => {
     await act(async () => pendingSave.resolve({ success: true }))
     await flush()
 
-    expect(mocks.setupAutoUpdate).toHaveBeenCalledWith({ enabled: true, time: '05:30', updateCore: true, updateCli: true })
+    expect(mocks.setupAutoUpdate).toHaveBeenCalledWith({ enabled: true, time: '05:30', updateCore: true, updateResources: true })
     expect(timeInput.value).toBe('06:45')
     expect(localStorage.getItem('autoUpdateConfig')).toContain('06:45')
     expect(container.textContent).toContain('当前更改尚未保存')
@@ -398,17 +395,17 @@ describe('ConfigManager layout surfaces', () => {
     await openSection('组件更新')
 
     const coreButton = screen.getByRole('button', { name: '更新 MaaCore' }) as HTMLButtonElement
-    const cliButton = screen.getByRole('button', { name: '更新 MAA CLI' }) as HTMLButtonElement
+    const resourcesButton = screen.getByRole('button', { name: '仅同步游戏资源' }) as HTMLButtonElement
     await user.click(coreButton)
-    await user.click(cliButton)
+    await user.click(resourcesButton)
 
     expect(mocks.updateMaaCore).toHaveBeenCalledOnce()
-    expect(mocks.updateMaaCli).not.toHaveBeenCalled()
-    expect(cliButton.disabled).toBe(true)
+    expect(mocks.hotUpdateResources).not.toHaveBeenCalled()
+    expect(resourcesButton.disabled).toBe(true)
 
     await act(async () => pendingCoreUpdate.resolve({ success: true, message: '已更新' }))
     await flush()
-    expect(cliButton.disabled).toBe(false)
+    expect(resourcesButton.disabled).toBe(false)
   })
 
   it('keeps the resource retry action at a 44px touch target', async () => {
@@ -434,7 +431,7 @@ describe('ConfigManager layout surfaces', () => {
   it('does not report success when the scheduler rejects an enabled setting', async () => {
     mocks.loadUserConfig.mockResolvedValue({
       success: true,
-      data: { enabled: true, time: '04:00', updateCore: true, updateCli: true },
+      data: { enabled: true, time: '04:00', updateCore: true, updateResources: true },
     })
     mocks.setupAutoUpdate.mockResolvedValue({
       success: true,

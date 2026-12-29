@@ -6,7 +6,7 @@ import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Check
 import { ConfigVersionSkeleton, SkeletonGate } from '@/components/skeleton'
 import { SpringCard, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
-import { useStatusStore } from '@/state'
+import { useMaaUpdateStore, useStatusStore } from '@/state'
 import { startMaaUpdate } from '../hooks/useMaaUpdateIsland'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import DesktopSettings from './DesktopSettings'
@@ -26,7 +26,7 @@ const getErrorDetails = (result: { error?: string; errorInfo?: { details?: unkno
 }
 
 interface MaaVersionInfo {
-  cli: string
+  cli?: string
   core: string
   raw: string
   resource?: { lastUpdated: string | null; modifiedAt: string | null; ageDays: number | null; status: 'current' | 'stale' | 'unknown'; message: string }
@@ -51,9 +51,11 @@ const DEFAULT_CONNECTION: MaaConnectionConfig = {
   touch_mode: '',
   gpu_ocr: '',
   auto_reconnect: true,
+  deployment_with_pause: false,
+  adb_lite_enabled: false,
 }
 
-const DEFAULT_AUTO_UPDATE: AutoUpdateConfig = { enabled: false, time: '04:00', updateCore: true, updateCli: true }
+const DEFAULT_AUTO_UPDATE: AutoUpdateConfig = { enabled: false, time: '04:00', updateCore: true, updateResources: true }
 const CONFIG_SECTION_IDS = ['connection', 'updates', 'system'] as const
 type ConfigSectionId = typeof CONFIG_SECTION_IDS[number]
 
@@ -111,7 +113,7 @@ const normalizeAutoUpdateConfig = (value: unknown): AutoUpdateConfig | null => {
     enabled: typeof c.enabled === 'boolean' ? c.enabled : DEFAULT_AUTO_UPDATE.enabled,
     time: typeof c.time === 'string' ? c.time : DEFAULT_AUTO_UPDATE.time,
     updateCore: typeof c.updateCore === 'boolean' ? c.updateCore : DEFAULT_AUTO_UPDATE.updateCore,
-    updateCli: typeof c.updateCli === 'boolean' ? c.updateCli : DEFAULT_AUTO_UPDATE.updateCli,
+    updateResources: typeof c.updateResources === 'boolean' ? c.updateResources : DEFAULT_AUTO_UPDATE.updateResources,
   }
 }
 
@@ -133,6 +135,7 @@ function FeedbackBanner({ feedback }: { feedback: SettingsFeedback }) {
 
 export default function ConfigManager() {
   const setStatusMessage = useStatusStore(s => s.setMessage)
+  const updateOperation = useMaaUpdateStore(s => s.operation)
   const [configType, setConfigType] = useState<ConfigSectionId>(() => {
     const querySection = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null
     return normalizeConfigSection(querySection ?? localStorage.getItem('laPlumaConfigSection'))
@@ -142,7 +145,7 @@ export default function ConfigManager() {
   const [configDirStatus, setConfigDirStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [configDirError, setConfigDirError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [updating, setUpdating] = useState<UpdateStatus>({ core: false, cli: false })
+  const [updating, setUpdating] = useState<UpdateStatus>({ core: false })
   const [hotUpdating, setHotUpdating] = useState(false)
   const [autoUpdate, setAutoUpdate] = useState<AutoUpdateConfig>(() => {
     try {
@@ -483,7 +486,7 @@ export default function ConfigManager() {
   }
 
   const runUpdate = async (opts: {
-    kind: 'core' | 'cli' | 'resources'
+    kind: 'core' | 'resources'
     startMsg: string
     islandLabel: string
     request: () => ReturnType<typeof maaApi.updateMaaCore>
@@ -494,7 +497,7 @@ export default function ConfigManager() {
   }) => {
     if (updateInFlightRef.current) return
     updateInFlightRef.current = true
-    const setBusy = (v: boolean) => opts.kind === 'resources' ? setHotUpdating(v) : setUpdating(c => ({ ...c, [opts.kind]: v }))
+    const setBusy = (v: boolean) => opts.kind === 'resources' ? setHotUpdating(v) : setUpdating({ core: v })
     setBusy(true)
     if (opts.recordFeedback) setUpdateFeedback(null)
     setStatusMessage(opts.startMsg)
@@ -561,21 +564,26 @@ export default function ConfigManager() {
     forceResourceRetry: true,
   })
 
-  const handleUpdateCli = () => void runUpdate({
-    kind: 'cli',
-    startMsg: '正在更新 MAA CLI...',
-    islandLabel: '替换 CLI 可执行文件',
-    request: () => maaApi.updateMaaCli(),
-    successMsg: () => 'MAA CLI 更新成功',
-    errorPrefix: '更新失败: ',
-  })
+  const [cancelingUpdate, setCancelingUpdate] = useState(false)
+  const handleCancelUpdate = async () => {
+    if (cancelingUpdate || typeof maaApi.cancelUpdate !== 'function') return
+    setCancelingUpdate(true)
+    try {
+      const res = await maaApi.cancelUpdate()
+      setStatusMessage(res.success ? (res.message || '已请求取消更新') : maaApi.getErrorMessage(res))
+    } catch (e) {
+      setStatusMessage(`取消失败: ${(e as Error).message}`, 'error')
+    } finally {
+      setCancelingUpdate(false)
+    }
+  }
 
-  const updateBusy = updating.core || updating.cli || hotUpdating
+  const updateBusy = updating.core || hotUpdating || updateOperation?.state === 'running'
   const coreIsBeta = isBetaCore(versionInfo?.core)
 
   const configSections = [
     { id: 'connection', name: '连接配置', description: 'ADB、模拟器与目录', icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" /> },
-    { id: 'updates', name: '组件更新', description: 'MaaCore、CLI 与自动更新', icon: <Download className="h-4 w-4" aria-hidden="true" /> },
+    { id: 'updates', name: '组件更新', description: 'MaaCore、资源与自动更新', icon: <Download className="h-4 w-4" aria-hidden="true" /> },
     { id: 'system', name: '系统与安全', description: '账号安全、桌面与托管配置', icon: <LockKeyhole className="h-4 w-4" aria-hidden="true" /> },
   ] satisfies Array<ConfigSection & { description: string }>
 
@@ -664,6 +672,20 @@ export default function ConfigManager() {
                     <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
                       <div className="text-sm font-medium text-primary">自动重连</div>
                       <Switch label="启用自动重连" checked={configData.auto_reconnect !== false} onChange={v => updateConnectionConfig(c => ({ ...c, auto_reconnect: v }))} />
+                    </div>
+                    <div className="flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-primary">部署干员时自动暂停</div>
+                        <p className="mt-0.5 text-xs text-tertiary">抄作业与肉鸽部署干员时触发暂停，降低卡顿漏操作风险</p>
+                      </div>
+                      <Switch label="启用部署干员时自动暂停" checked={configData.deployment_with_pause === true} onChange={v => updateConnectionConfig(c => ({ ...c, deployment_with_pause: v }))} />
+                    </div>
+                    <div className="flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-primary">启用 AdbLite 控制器</div>
+                        <p className="mt-0.5 text-xs text-tertiary">使用 MaaCore 内置轻量 ADB 通道（如遇兼容问题请关闭）</p>
+                      </div>
+                      <Switch label="启用 AdbLite 控制器" checked={configData.adb_lite_enabled === true} onChange={v => updateConnectionConfig(c => ({ ...c, adb_lite_enabled: v }))} />
                     </div>
                   </div>
                 </div>
@@ -786,7 +808,7 @@ export default function ConfigManager() {
                     <Input type="text" label="更新时间" value={autoUpdate.time} onChange={v => handleAutoUpdateChange('time', v)} placeholder="HH:MM" className="max-w-48" />
                     <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2">
                       <Checkbox checked={autoUpdate.updateCore} onChange={v => handleAutoUpdateChange('updateCore', v)} label="更新 MaaCore" />
-                      <Checkbox checked={autoUpdate.updateCli} onChange={v => handleAutoUpdateChange('updateCli', v)} label="更新 MAA CLI" />
+                      <Checkbox checked={autoUpdate.updateResources} onChange={v => handleAutoUpdateChange('updateResources', v)} label="同步游戏资源" />
                     </div>
                   </div>
                 </SpringPresence>
@@ -848,7 +870,7 @@ export default function ConfigManager() {
                     </div>
                   </SpringCard>
 
-                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
+                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)] md:col-span-full">
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MaaCore</h3>
                       <SkeletonGate
@@ -891,28 +913,34 @@ export default function ConfigManager() {
                         <p className="mt-2 text-xs leading-5 text-[var(--app-warning-text)]">{versionInfo.resource.message}</p>
                       )}
                     </SpringPresence>
+                    <SpringPresence show={Boolean(updateBusy && updateOperation?.state === 'running')} preset="collapse">
+                      {updateBusy && updateOperation?.state === 'running' && (
+                        <div className="mt-3 space-y-1.5" role="status" aria-live="polite">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="min-w-0 truncate text-secondary">{updateOperation.detail}</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={cancelingUpdate}
+                              onClick={() => void handleCancelUpdate()}
+                            >
+                              {cancelingUpdate ? '取消中' : '取消更新'}
+                            </Button>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)]">
+                            <div
+                              className="h-full rounded-[var(--app-radius-pill)] bg-[var(--app-accent)] transition-[width] duration-300 motion-reduce:transition-none"
+                              style={{ width: `${Math.max(6, Math.min(100, updateOperation.percent ?? 15))}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </SpringPresence>
                     <div className="config-update-actions mt-auto grid gap-2 pt-4">
                       <Button onClick={handleUpdateCore} disabled={updateBusy} loading={updating.core} loadingText="更新中" variant="primary" className="w-full" icon={<Download size={16} aria-hidden="true" />}>更新 MaaCore</Button>
                       <Button type="button" onClick={handleToggleCoreVersion} disabled={updateBusy} variant="secondary" className="w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>{coreIsBeta ? '切换正式版' : '切换测试版'}</Button>
                       <Button onClick={handleHotUpdate} disabled={updateBusy} loading={hotUpdating} loadingText="同步中" variant="outline" className="col-span-full w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>仅同步游戏资源</Button>
-                    </div>
-                  </SpringCard>
-
-                  <SpringCard as="section" className="surface-soft flex min-w-0 flex-col rounded-[var(--app-radius-lg)] p-[var(--app-space-panel)]">
-                    <div className="flex min-h-7 flex-wrap items-center gap-2">
-                      <h3 className="text-base font-semibold text-primary">MAA CLI</h3>
-                      <SkeletonGate
-                        loading={!versionInfo}
-                        className="inline-flex min-h-5 items-center"
-                        skeleton={<ConfigVersionSkeleton variant="cli" />}
-                        label="正在读取 MAA CLI 版本"
-                      >
-                        {versionInfo ? <span className="min-w-[3.5rem] text-sm tabular-nums brand-text">{versionInfo.cli}</span> : null}
-                      </SkeletonGate>
-                      <span className="status-success rounded-[var(--app-radius-pill)] px-2 py-1 text-xs">正式版</span>
-                    </div>
-                    <div className="mt-auto pt-4">
-                      <Button onClick={handleUpdateCli} disabled={updateBusy} loading={updating.cli} loadingText="更新中" variant="primary" fullWidth icon={<Download size={16} aria-hidden="true" />}>更新 MAA CLI</Button>
                     </div>
                   </SpringCard>
 
@@ -970,7 +998,7 @@ export default function ConfigManager() {
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}
-                        hint="写入服务端 cli.toml 的 [resource.source]，热更新资源与 MaaCore 更新时自动生效"
+                        hint="写入服务端 maa-runtime.json，热更新资源与 MaaCore 更新时自动生效"
                       />
                     )}
 

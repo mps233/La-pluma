@@ -35,6 +35,14 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
     setActiveTab('automation')
   }
 
+  const openCoreUpdates = () => {
+    try {
+      localStorage.setItem('laPlumaConfigSection', 'updates')
+    } catch { /* ignore storage errors */ }
+    onClose()
+    setActiveTab('config')
+  }
+
   const openInstallPrompt = () => {
     onClose()
     requestPwaInstall()
@@ -51,6 +59,14 @@ export default function OnboardingDialog({ isOpen, onClose }: OnboardingDialogPr
           actionLabel: '填写令牌',
           onAction: openTokenDialog,
         }]),
+    {
+      id: 'maacore',
+      icon: <Download className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />,
+      title: '安装或同步 MaaCore',
+      description: '在「配置 → 组件更新」一键下载 MaaCore 与游戏资源。',
+      actionLabel: '前往组件更新',
+      onAction: openCoreUpdates,
+    },
     {
       id: 'automation',
       icon: <Bot className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />,

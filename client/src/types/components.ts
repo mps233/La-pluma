@@ -80,12 +80,12 @@ interface CopilotSearchEntry { id: string; uri: string; views: number; hotScore:
 export interface CopilotSearchResult { stage: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 export interface ParadoxSearchResult { operator: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 
-export interface MaaConnectionConfig { adb_path: string; address: string; config?: string; client_type?: string; preset?: string; touch_mode?: string; gpu_ocr?: string; auto_reconnect?: boolean }
+export interface MaaConnectionConfig { adb_path: string; address: string; config?: string; client_type?: string; preset?: string; touch_mode?: string; gpu_ocr?: string; auto_reconnect?: boolean; deployment_with_pause?: boolean; adb_lite_enabled?: boolean }
 export interface ResourceSourceConfig { type: 'git' | 'mirrorchyan'; hasCdk: boolean; cdkMasked?: string; checkInterval?: number }
 export interface ResourceSourceUpdate { type: 'git' | 'mirrorchyan'; cdk?: string; checkInterval?: number }
-export interface AutoUpdateConfig { enabled: boolean; time: string; updateCore: boolean; updateCli: boolean }
+export interface AutoUpdateConfig { enabled: boolean; time: string; updateCore: boolean; updateResources: boolean }
 export interface ConfigSection { id: 'connection' | 'updates' | 'system'; name: string; icon: ReactNode }
-export interface UpdateStatus { core: boolean; cli: boolean }
+export interface UpdateStatus { core: boolean }
 
 export interface LogEntry {
   time: string; level: 'ERROR' | 'WARN' | 'INFO' | 'DEBUG'; message: string; rawMessage?: string

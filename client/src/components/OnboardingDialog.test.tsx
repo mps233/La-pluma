@@ -65,14 +65,15 @@ describe('OnboardingDialog', () => {
     vi.restoreAllMocks()
   })
 
-  it('lists the three onboarding steps on web', () => {
+  it('lists the four onboarding steps on web', () => {
     renderDialog()
 
     expect(document.body.textContent).toContain('新手引导')
     expect(document.body.textContent).toContain('填写访问令牌')
+    expect(document.body.textContent).toContain('安装或同步 MaaCore')
     expect(document.body.textContent).toContain('创建第一个自动化任务')
     expect(document.body.textContent).toContain('安装为应用')
-    expect(within(screen.getByRole('dialog')).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(screen.getByRole('dialog')).getAllByRole('listitem')).toHaveLength(4)
   })
 
   it('skips the token step on desktop', () => {
@@ -80,9 +81,10 @@ describe('OnboardingDialog', () => {
     renderDialog()
 
     expect(document.body.textContent).not.toContain('填写访问令牌')
+    expect(document.body.textContent).toContain('安装或同步 MaaCore')
     expect(document.body.textContent).toContain('创建第一个自动化任务')
     expect(document.body.textContent).toContain('使用桌面端')
-    expect(within(screen.getByRole('dialog')).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(screen.getByRole('dialog')).getAllByRole('listitem')).toHaveLength(3)
   })
 
   it('opens the token dialog, automation workspace, and install prompt from their steps', async () => {
