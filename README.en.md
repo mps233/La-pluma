@@ -71,7 +71,7 @@ The project is named after La Pluma, the five-star Guard in Arknights.
 
 - **Operator box** — run MAA OperBox recognition and keep owned/all counts, collection rate, elite, level and potential. Filter by ownership, rarity, class, elite and potential; Amiya's three forms count as one owned operator.
 - **Depot** — run Depot recognition, see totals and category summaries, and browse the full inventory with icons and quantities.
-- **Training plans** — build an elite-promotion and skill-mastery queue, inspect material gaps, synthesis trees and activity-aware farming plans (prioritizing open event stages and pruning closed stages), and apply open stages to the daily flow as smart stages.
+- **Training plans** — build an elite-promotion and skill-mastery queue (deducting shared depot stock sequentially across queued operators), inspect material gaps, synthesis trees and activity-aware farming plans (prioritizing open event stages and pruning closed stages), and automatically sync smart stages to the daily flow when the queue changes.
 - **Drop records** — 3, 7, 14 or 30 day windows with total and average sanity, battle count, medicine, originium, top materials and per-stage details.
 - **Material data** — refresh the local material, formula and operator-material JSON from the public ArknightsGameData repository when game data changes; training plans read MaaResource item data separately.
 
@@ -184,7 +184,7 @@ Key environment variables:
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `PORT` | HTTP port | `3000` |
-| `LA_PLUMA_MAX_REALTIME_LOGS` | Realtime log buffer size (100–1000000) | `5000` |
+| `LA_PLUMA_MAX_REALTIME_LOGS` | Realtime log in-memory buffer size (100–1000000; latest 1000 entries persist across restarts) | `5000` |
 | `LA_PLUMA_HOST` | Listen address (headless; the desktop app also honors it, default `127.0.0.1` — set `0.0.0.0` for LAN access) | `0.0.0.0` headless / `127.0.0.1` desktop |
 | `LA_PLUMA_DATA_DIR` | Config, run store and MAA task files | `<working-dir>/server/data` |
 | `LA_PLUMA_CLIENT_DIST` | Built React client | `<working-dir>/client/dist` |

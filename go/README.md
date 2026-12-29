@@ -16,10 +16,9 @@ under `internal/contract/testdata`.
 - Device preview/control: Pion WebRTC + scrcpy protocol, including touch, scroll,
   key/text and clipboard; an embedded Pion TURN/STUN server is advertised over
   signaling. The external preview service is not used by this backend.
-- MAA: start-game, dynamic run-task, scheduler task flows, fight, activity
-  copilot, depot/OperBox recognition, operator mastery, MAA update actions.
+- MAA: direct pure-Go `MaaCore` FFI (`internal/infra/maacore`) via a warm resident worker (`internal/infra/maaworker`) and native `MaaCore`/resource updater (`internal/infra/maaupdate`, no `maa-cli` dependency); supports start-game, dynamic run-task, scheduler task flows, fight, activity copilot, depot/OperBox recognition, and operator mastery.
 - Data: config/profile storage, training, copilot, activity, drops, assets,
-  quotes, notifications/Telegram, debug logs, generated game data tools. The
+  quotes, notifications/Telegram, persisted realtime & debug logs, generated game data tools. The
   data directory is guarded by a cross-process lock (`la-pluma.instance.lock`);
   a second instance fails with `LA_PLUMA_INSTANCE_LOCKED` instead of racing on
   the single-process Agent run store.
