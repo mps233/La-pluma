@@ -97,6 +97,7 @@ type Service struct {
 	nameMu        sync.RWMutex
 	materialNames map[string]string
 	opMatCache    jsonstore.FileCache[map[string]*operatorMaterialData]
+	opModCache    jsonstore.FileCache[map[string]*operatorModuleCatalogData]
 	allOpsCache   jsonstore.FileCache[[]baseOperator]
 	matDBCache    jsonstore.FileCache[*materialDatabase]
 	operBoxCache  jsonstore.FileCache[operBoxData]
@@ -711,9 +712,20 @@ func (s *Service) buildPlanFromNeeds(
 
 	farmable, farmableOrder := map[string]float64{}, []string{}
 	unknownMissing := false
+	preWarnings := []string{}
 	for _, id := range needOrder {
 		if database.Materials[id] == nil {
 			unknownMissing = true
+			needed := materialNeeds[id]
+			switch id {
+			case "mod_unlock_token":
+				preWarnings = append(preWarnings, fmt.Sprintf("缺少 %.0f 个模组数据块，请通过每周任务、采购中心或活动获取", math.Ceil(needed)))
+			case "mod_update_token_1":
+				preWarnings = append(preWarnings, fmt.Sprintf("缺少 %.0f 个数据增补条，请通过保全派驻或活动获取", math.Ceil(needed)))
+			case "mod_update_token_2":
+				preWarnings = append(preWarnings, fmt.Sprintf("缺少 %.0f 个数据增补仪，请通过保全派驻或活动获取", math.Ceil(needed)))
+			}
+			continue
 		}
 		if !s.expandMaterialTreeVisited(id, materialNeeds[id], remainingDepot, database, farmable, &farmableOrder, map[string]bool{}) {
 			unknownMissing = true
@@ -730,12 +742,21 @@ func (s *Service) buildPlanFromNeeds(
 	_, weekday := gameDay(s.now(), clientType)
 	activeDrops := s.loadActiveActivityDrops(clientType, s.now())
 	hierarchy := make([]MaterialHierarchyNode, 0, len(farmableOrder))
-	stages, stageIndex, warnings := make([]TrainingStage, 0, len(farmableOrder)), map[string]int{}, []string{}
+	stages, stageIndex, warnings := make([]TrainingStage, 0, len(farmableOrder)), map[string]int{}, append([]string{}, preWarnings...)
 
 	for _, id := range farmableOrder {
 		needed, mat := farmable[id], database.Materials[id]
 		if mat == nil {
-			warnings = append(warnings, fmt.Sprintf("材料 %s 在数据库中不存在", id))
+			switch id {
+			case "mod_unlock_token":
+				warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个模组数据块，请通过每周任务、采购中心或活动获取", math.Ceil(needed)))
+			case "mod_update_token_1":
+				warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个数据增补条，请通过保全派驻或活动获取", math.Ceil(needed)))
+			case "mod_update_token_2":
+				warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个数据增补仪，请通过保全派驻或活动获取", math.Ceil(needed)))
+			default:
+				warnings = append(warnings, fmt.Sprintf("材料 %s 在数据库中不存在", id))
+			}
 			continue
 		}
 		hierarchy = append(hierarchy, MaterialHierarchyNode{
@@ -766,6 +787,12 @@ func (s *Service) buildPlanFromNeeds(
 				switch {
 				case id == "32001" || mat.Name == "芯片助剂":
 					warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个芯片助剂，请在采购中心使用采购凭证兑换", math.Ceil(needed)))
+				case id == "mod_unlock_token" || mat.Name == "模组数据块":
+					warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个模组数据块，请通过每周任务、采购中心或活动获取", math.Ceil(needed)))
+				case id == "mod_update_token_1" || mat.Name == "数据增补条":
+					warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个数据增补条，请通过保全派驻或活动获取", math.Ceil(needed)))
+				case id == "mod_update_token_2" || mat.Name == "数据增补仪":
+					warnings = append(warnings, fmt.Sprintf("缺少 %.0f 个数据增补仪，请通过保全派驻或活动获取", math.Ceil(needed)))
 				case mat.ActivityOnly:
 					warnings = append(warnings, fmt.Sprintf("材料 %s 仅在限时活动关掉落（当前无对应开放活动），暂无法加入常驻刷取", mat.Name))
 				default:
@@ -929,12 +956,14 @@ func (s *Service) ApplyPlanToTasksWithOptions(plan TrainingPlan, settings map[st
 	if curParams == nil {
 		curParams = map[string]any{}
 	}
-	var pinned, existingEliteSmart, existingMasterySmart, normal []any
+	var pinned, existingEliteSmart, existingMasterySmart, existingModuleSmart, normal []any
 	for _, raw := range jsval.Array(curParams["stages"]) {
 		r := jsval.Record(raw)
 		switch {
 		case r != nil && jsval.Truthy(r["pinned"]):
 			pinned = append(pinned, raw)
+		case isModuleSmartStage(r):
+			existingModuleSmart = append(existingModuleSmart, raw)
 		case isMasterySmartStage(r):
 			existingMasterySmart = append(existingMasterySmart, raw)
 		case isEliteSmartStage(r):
@@ -949,7 +978,7 @@ func (s *Service) ApplyPlanToTasksWithOptions(plan TrainingPlan, settings map[st
 	}
 	var smart []any
 	if merge {
-		existingSmart := append(append([]any{}, existingEliteSmart...), existingMasterySmart...)
+		existingSmart := append(append(append([]any{}, existingEliteSmart...), existingMasterySmart...), existingModuleSmart...)
 		smart = make([]any, 0, len(existingSmart)+len(applicable))
 		byStage := make(map[string]int, len(existingSmart))
 		for _, raw := range existingSmart {
@@ -979,7 +1008,7 @@ func (s *Service) ApplyPlanToTasksWithOptions(plan TrainingPlan, settings map[st
 			}
 		}
 	} else {
-		smart = make([]any, 0, len(applicable)+len(existingMasterySmart)+1)
+		smart = make([]any, 0, len(applicable)+len(existingMasterySmart)+len(existingModuleSmart)+1)
 		for _, st := range applicable {
 			times := stageTimes(st)
 			smart = append(smart, map[string]any{"stage": st.Stage, "times": jsval.StringOrNullish(times), "smart": true, "trainingOperators": opNames})
@@ -993,6 +1022,7 @@ func (s *Service) ApplyPlanToTasksWithOptions(plan TrainingPlan, settings map[st
 			smart = append(smart, map[string]any{"stage": fallbackStage, "times": jsval.StringOrNullish(fbTimes), "smart": true, "trainingOperators": opNames})
 		}
 		smart = append(smart, existingMasterySmart...)
+		smart = append(smart, existingModuleSmart...)
 	}
 	newStages := append(append(append([]any{}, pinned...), smart...), normal...)
 	nextParams := maps.Clone(curParams)
@@ -1163,12 +1193,14 @@ func (s *Service) SyncMasterySmartStages(materials []MaterialRequirement, labels
 	if curParams == nil {
 		curParams = map[string]any{}
 	}
-	var pinned, eliteSmart, existingMasterySmart, normal []any
+	var pinned, eliteSmart, existingMasterySmart, moduleSmart, normal []any
 	for _, raw := range jsval.Array(curParams["stages"]) {
 		r := jsval.Record(raw)
 		switch {
 		case r != nil && jsval.Truthy(r["pinned"]):
 			pinned = append(pinned, raw)
+		case isModuleSmartStage(r):
+			moduleSmart = append(moduleSmart, raw)
 		case isMasterySmartStage(r):
 			existingMasterySmart = append(existingMasterySmart, raw)
 		case isEliteSmartStage(r):
@@ -1198,10 +1230,11 @@ func (s *Service) SyncMasterySmartStages(materials []MaterialRequirement, labels
 		}
 		masterySmart = append(masterySmart, entry)
 	}
-	newStages := make([]any, 0, len(pinned)+len(eliteSmart)+len(masterySmart)+len(normal))
+	newStages := make([]any, 0, len(pinned)+len(eliteSmart)+len(masterySmart)+len(moduleSmart)+len(normal))
 	newStages = append(newStages, pinned...)
 	newStages = append(newStages, eliteSmart...)
 	newStages = append(newStages, masterySmart...)
+	newStages = append(newStages, moduleSmart...)
 	newStages = append(newStages, normal...)
 	nextParams := maps.Clone(curParams)
 	nextParams["stages"] = newStages
@@ -1214,6 +1247,14 @@ func (s *Service) SyncMasterySmartStages(materials []MaterialRequirement, labels
 }
 
 func (s *Service) UpdateSmartTrainingStages() error {
+	eliteErr := s.updateEliteSmartTrainingStages()
+	if modErr := s.RefreshModuleSmartStages(); modErr != nil && eliteErr == nil {
+		return modErr
+	}
+	return eliteErr
+}
+
+func (s *Service) updateEliteSmartTrainingStages() error {
 	cfg, err := s.loadAutomationConfig()
 	if err != nil {
 		return err
@@ -1434,8 +1475,12 @@ func isMasterySmartStage(r map[string]any) bool {
 	return r != nil && jsval.Truthy(r["smart"]) && strings.EqualFold(strings.TrimSpace(jsval.Text(r["smartSource"])), "mastery")
 }
 
+func isModuleSmartStage(r map[string]any) bool {
+	return r != nil && jsval.Truthy(r["smart"]) && strings.EqualFold(strings.TrimSpace(jsval.Text(r["smartSource"])), "module")
+}
+
 func isEliteSmartStage(r map[string]any) bool {
-	return r != nil && jsval.Truthy(r["smart"]) && !isMasterySmartStage(r)
+	return r != nil && jsval.Truthy(r["smart"]) && !isMasterySmartStage(r) && !isModuleSmartStage(r)
 }
 
 func countSmartStages(cfg map[string]any) int {
@@ -1742,10 +1787,12 @@ type baseOperator struct {
 }
 
 type operBoxOperator struct {
-	ID, Name                        string
-	Rarity, Elite, Level, Potential *float64
-	Profession                      *string
-	Own                             bool
+	ID, Name                               string
+	Rarity, Elite, Level, Potential, Favor *float64
+	Profession                             *string
+	DefaultEquipID                         string
+	Equips                                 []operBoxEquip
+	Own                                    bool
 }
 
 type operBoxCatalogOperator struct {
@@ -1903,9 +1950,29 @@ func parseOperBoxOps(arr []any) []operBoxOperator {
 		op := operBoxOperator{
 			ID: id, Name: jsval.Text(e["name"]), Own: e["own"] == true,
 			Rarity: optFloat(e["rarity"]), Elite: optFloat(e["elite"]), Level: optFloat(e["level"]), Potential: optFloat(e["potential"]),
+			Favor:          optFloat(e["favor"]),
+			DefaultEquipID: strings.TrimSpace(jsval.Text(e["defaultEquipId"])),
 		}
 		if p, ok := e["profession"].(string); ok {
 			op.Profession = &p
+		}
+		for _, eqRaw := range jsval.Array(e["equips"]) {
+			eq := jsval.Record(eqRaw)
+			if eq == nil {
+				continue
+			}
+			eqID := strings.TrimSpace(jsval.Text(eq["id"]))
+			if eqID == "" {
+				continue
+			}
+			lvl, _ := jsval.FiniteNumber(eq["level"])
+			op.Equips = append(op.Equips, operBoxEquip{
+				ID:       eqID,
+				Name:     jsval.Text(eq["name"]),
+				TypeIcon: jsval.Text(eq["typeIcon"]),
+				Level:    int(lvl),
+				Locked:   jsval.Truthy(eq["locked"]),
+			})
 		}
 		out = append(out, op)
 	}

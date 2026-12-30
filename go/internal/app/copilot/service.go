@@ -455,6 +455,24 @@ func (c *PRTSClient) QueryCopilots(ctx context.Context, keyword string, page, li
 	return c.queryDataArray(ctx, http.MethodGet, ep, nil)
 }
 
+func (c *PRTSClient) QueryCopilotsWithDocument(ctx context.Context, levelKeyword, document string, page, limit int, orderBy string) ([]any, error) {
+	q := url.Values{}
+	if kw := strings.TrimSpace(levelKeyword); kw != "" {
+		q.Set("level_keyword", kw)
+	}
+	if doc := strings.TrimSpace(document); doc != "" {
+		q.Set("document", doc)
+	}
+	q.Set("page", strconv.Itoa(max(page, 1)))
+	q.Set("limit", strconv.Itoa(max(limit, 1)))
+	if ob := strings.TrimSpace(orderBy); ob != "" {
+		q.Set("order_by", ob)
+	}
+	q.Set("desc", "true")
+	ep := fmt.Sprintf("%s/copilot/query?%s", c.BaseURL(), q.Encode())
+	return c.queryDataArray(ctx, http.MethodGet, ep, nil)
+}
+
 func (c *PRTSClient) QuerySets(ctx context.Context, keyword string, page, limit int) ([]any, error) {
 	return c.queryDataArray(ctx, http.MethodPost, c.BaseURL()+"/set/query", map[string]any{"keyword": keyword, "page": page, "limit": limit})
 }

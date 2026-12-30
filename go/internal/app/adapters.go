@@ -491,7 +491,7 @@ func (f trainingMaterialFetcher) FetchOperatorMaterials(ctx context.Context) (tr
 	}
 	return training.FetchMaterialsResponse{Success: true, Scripts: []training.FetchMaterialScriptResult{{
 		Script: "gamedata-seed", OK: true,
-		Stdout: fmt.Sprintf("stages=%d paradox=%d operators=%d mastery=%d/%d", res.StageCount, res.ParadoxOperatorCount, res.OperatorMaterialsCount, res.MasteryOperatorCount, res.MasterySkillCount),
+		Stdout: fmt.Sprintf("stages=%d paradox=%d operators=%d mastery=%d/%d modules=%d/%d", res.StageCount, res.ParadoxOperatorCount, res.OperatorMaterialsCount, res.MasteryOperatorCount, res.MasterySkillCount, res.ModuleOperatorCount, res.ModuleCount),
 	}}}, nil
 }
 
@@ -544,7 +544,7 @@ func (w trackedFlowWrapper) WrapDailyFlow(ctx context.Context, scheduleID string
 	return res
 }
 
-func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, execSvc *maaapp.Service, dropSvc *drops.Service, trainingSvc *training.Service, activitySvc *activity.Service, recogSvc *recognition.Service, notifSvc *notifications.Service, cfgSrc scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles, afterSmartUpdate func()) *scheduler.Service {
+func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, execSvc *maaapp.Service, dropSvc *drops.Service, trainingSvc *training.Service, copilotSvc *copilot.Service, activitySvc *activity.Service, recogSvc *recognition.Service, notifSvc *notifications.Service, cfgSrc scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles, afterSmartUpdate func()) *scheduler.Service {
 	resolveDefaults := func() scheduler.ConnectionDefaults {
 		profile, _ := profiles.Load(configapp.DefaultProfileName)
 		r, _ := configapp.ResolveConnection(profile, nil)
@@ -567,6 +567,9 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 		DepotRecognizer:    depotRecognizerAdapter{service: recogSvc},
 		OperBoxRecognizer:  operBoxRecognizerAdapter{service: recogSvc},
 		SmartStagesUpdater: trainingSmartStagesUpdater{service: trainingSvc, afterUpdate: afterSmartUpdate},
+		ModuleMissionRunner: moduleMissionRunner{
+			paths: cfg.Paths, logger: logger, training: trainingSvc, copilot: copilotSvc, maa: execSvc,
+		},
 		DeviceProbe:        adbDeviceProbe{},
 		FightCallbacks:     schedulerFightCallbacks{path: logPath},
 		TaskCallbacks:      asstLog{path: logPath},

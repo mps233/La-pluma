@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/app/copilot"
+	"github.com/mps233/la-pluma/go/internal/app/training"
 	"github.com/mps233/la-pluma/go/internal/config"
 )
 
@@ -176,5 +177,19 @@ func TestSearchCopilotRouteReturnsNotFoundForUnknownStage(t *testing.T) {
 	}
 	if code := envelopeErrorCode(t, rec); code != "AGENT_COPILOT_NOT_FOUND" {
 		t.Fatalf("code = %q", code)
+	}
+}
+
+func TestInferModuleMissionLoopTimes(t *testing.T) {
+	if got := inferModuleMissionLoopTimes([]training.ModuleMissionState{
+		{Desc: "完成5次战斗；必须编入非助战德克萨斯并上场"},
+		{Desc: "3星通关插曲喧闹法则CB-3"},
+	}); got != 5 {
+		t.Fatalf("loopTimes = %d, want 5", got)
+	}
+	if got := inferModuleMissionLoopTimes([]training.ModuleMissionState{
+		{Desc: "由非助战结城理累计造成30歼灭数"},
+	}); got != 1 {
+		t.Fatalf("loopTimes = %d, want 1", got)
 	}
 }

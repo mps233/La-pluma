@@ -24,18 +24,18 @@ func TestSeedFixtureAndIdempotence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requests.Load() != 6 {
-		t.Fatalf("requests = %d, want 6", requests.Load())
+	if requests.Load() != 7 {
+		t.Fatalf("requests = %d, want 7", requests.Load())
 	}
-	if result.StageCount != 1 || result.ParadoxOperatorCount != 1 || result.OperatorMaterialsCount != 1 || result.MasteryOperatorCount != 1 || result.MasterySkillCount != 1 {
+	if result.StageCount != 1 || result.ParadoxOperatorCount != 1 || result.OperatorMaterialsCount != 1 || result.MasteryOperatorCount != 1 || result.MasterySkillCount != 1 || result.ModuleOperatorCount != 1 || result.ModuleCount != 1 {
 		t.Fatalf("result = %#v", result)
 	}
-	if len(result.Paths) != 4 {
+	if len(result.Paths) != 5 {
 		t.Fatalf("paths = %#v", result.Paths)
 	}
 
 	first := map[string][]byte{}
-	for _, name := range []string{StagesFileName, ParadoxOperatorsFileName, OperatorMaterialsFileName, OperatorMasteryFileName} {
+	for _, name := range []string{StagesFileName, ParadoxOperatorsFileName, OperatorMaterialsFileName, OperatorMasteryFileName, OperatorModulesFileName} {
 		path := filepath.Join(outDir, name)
 		data := readFileBytes(t, path)
 		if len(data) == 0 {
@@ -47,8 +47,8 @@ func TestSeedFixtureAndIdempotence(t *testing.T) {
 	if _, err := Seed(context.Background(), client, outDir); err != nil {
 		t.Fatal(err)
 	}
-	if requests.Load() != 12 {
-		t.Fatalf("requests after second seed = %d, want 12", requests.Load())
+	if requests.Load() != 14 {
+		t.Fatalf("requests after second seed = %d, want 14", requests.Load())
 	}
 	for name, original := range first {
 		if current := readFileBytes(t, filepath.Join(outDir, name)); string(current) != string(original) {
@@ -84,6 +84,12 @@ func TestSeedFixtureAndIdempotence(t *testing.T) {
 	masteryMetadata := mustRecord(t, mastery["metadata"], "mastery metadata")
 	if masteryMetadata["totalOperators"] != json.Number("1") || masteryMetadata["totalSkills"] != json.Number("1") {
 		t.Fatalf("mastery metadata = %#v", masteryMetadata)
+	}
+
+	modules := mustRecord(t, decodeFile(t, filepath.Join(outDir, OperatorModulesFileName)), "modules")
+	moduleMetadata := mustRecord(t, modules["metadata"], "module metadata")
+	if moduleMetadata["totalOperators"] != json.Number("1") || moduleMetadata["totalModules"] != json.Number("1") {
+		t.Fatalf("module metadata = %#v", moduleMetadata)
 	}
 }
 
@@ -215,6 +221,42 @@ func seedFixture() map[string]any {
 		"/excel/skill_table.json": map[string]any{
 			"sk_a": map[string]any{
 				"levels": []any{map[string]any{"name": "技能A", "iconId": "icon_a"}},
+			},
+		},
+		"/excel/uniequip_table.json": map[string]any{
+			"equipDict": map[string]any{
+				"uniequip_001_ok": map[string]any{
+					"uniEquipId":   "uniequip_001_ok",
+					"uniEquipName": "默认证章",
+					"type":         "INITIAL",
+					"charId":       "char_ok",
+				},
+				"uniequip_002_ok": map[string]any{
+					"uniEquipId":        "uniequip_002_ok",
+					"uniEquipName":      "黑冕",
+					"type":              "ADVANCED",
+					"typeIcon":          "cas-x",
+					"typeName1":         "CAS",
+					"typeName2":         "X",
+					"charId":            "char_ok",
+					"charEquipOrder":    json.Number("1"),
+					"unlockEvolvePhase": "PHASE_2",
+					"unlockLevel":       json.Number("50"),
+					"hasUnlockMission":  true,
+					"missionList":       []any{"m1"},
+					"itemCost": map[string]any{
+						"1": []any{
+							map[string]any{"id": "4001", "count": json.Number("40000")},
+							map[string]any{"id": "30012", "count": json.Number("3")},
+						},
+					},
+				},
+			},
+			"missionList": map[string]any{
+				"m1": map[string]any{
+					"desc":        "3星通关 0-1",
+					"jumpStageId": "main_00-01#f#",
+				},
 			},
 		},
 	}

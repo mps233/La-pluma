@@ -615,6 +615,21 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 
 	e := newFlowExecution(scheduleID)
 	stopped := false
+	hasFightStep := false
+	for idx := startIndex; idx < len(enabled); idx++ {
+		if taskCommandID(enabled[idx]) == "fight" {
+			hasFightStep = true
+			break
+		}
+	}
+	moduleMissionsRan := false
+	runAutoModuleMissions := func(stepIdx int) bool {
+		if moduleMissionsRan || e.startupFailed || s.options.ModuleMissionRunner == nil {
+			return false
+		}
+		moduleMissionsRan = true
+		return s.executeAutoModuleMissions(runCtx, e, defaults, stepIdx, totalSteps, startMillis)
+	}
 	for i := startIndex; i < len(enabled); i++ {
 		task := enabled[i]
 		if s.stopRequested(runCtx) {
@@ -651,8 +666,18 @@ func (s *Service) StartDailyFlow(ctx context.Context, req DailyFlowRequest) Dail
 			taskStopped, failed = s.executeStartup(runCtx, e, task, defaults)
 			if failed {
 				e.startupFailed = true
+			} else if !taskStopped && !hasFightStep {
+				e.finalizeActive("", s.nowISO())
+				s.publishLiveSummary(e, startMillis)
+				if runAutoModuleMissions(i) {
+					taskStopped = true
+				}
 			}
 		case "fight":
+			if runAutoModuleMissions(i) {
+				taskStopped = true
+				break
+			}
 			taskStopped = s.executeFight(runCtx, e, task, defaults)
 		default:
 			taskStopped = s.executeGeneric(runCtx, e, task, defaults, cmdID)
@@ -1578,6 +1603,39 @@ func uniqueNonEmpty(vals []string) []string {
 		}
 	}
 	return out
+}
+
+func (s *Service) executeAutoModuleMissions(ctx context.Context, e *flowExecution, defaults ConnectionDefaults, stepIdx, totalSteps int, startMillis int64) bool {
+	if s.options.ModuleMissionRunner == nil {
+		return false
+	}
+	outcomes, stopped := s.options.ModuleMissionRunner.RunPendingModuleMissions(ctx, defaults)
+	if len(outcomes) == 0 {
+		return stopped || s.stopRequested(ctx)
+	}
+	for _, out := range outcomes {
+		name := firstNonEmptyString(out.TaskName, "模组解锁任务")
+		action := TaskActionResult{
+			Task:    name,
+			Action:  "module_mission",
+			Status:  firstNonEmptyString(out.Status, "success"),
+			Message: out.Message,
+			Stage:   out.Stage,
+			Times:   float64(out.Times),
+		}
+		e.actions = append(e.actions, action)
+		switch action.Status {
+		case "success":
+			e.successCount++
+		case "failed":
+			e.recordError(name, fmt.Errorf("%s", firstNonEmptyString(out.Error, out.Message, "模组解锁任务执行失败")))
+		default:
+			e.skippedCount++
+		}
+	}
+	s.publishLiveSummary(e, startMillis)
+	s.emitProgress(stepIdx+1, totalSteps, "模组解锁任务", "module-mission", "模组解锁任务处理完成", e.taskResults)
+	return stopped || s.stopRequested(ctx)
 }
 
 func stringListParam(params map[string]any, key string) []string {

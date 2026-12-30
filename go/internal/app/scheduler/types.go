@@ -31,6 +31,17 @@ type SmartStagesUpdater interface{ UpdateSmartTrainingStages() error }
 type SmartStageProgressRecorder interface {
 	RecordSmartStageProgress(stage string, completedRuns int) error
 }
+type ModuleMissionRunOutcome struct {
+	TaskName string
+	Stage    string
+	Times    int
+	Status   string // "success" | "failed" | "skipped"
+	Message  string
+	Error    string
+}
+type ModuleMissionRunner interface {
+	RunPendingModuleMissions(ctx context.Context, defaults ConnectionDefaults) ([]ModuleMissionRunOutcome, bool)
+}
 type DepotRecognizer interface {
 	RecognizeDepot(ctx context.Context) error
 }
@@ -91,6 +102,7 @@ type Options struct {
 	DepotRecognizer            DepotRecognizer
 	OperBoxRecognizer          OperBoxRecognizer
 	SmartStagesUpdater         SmartStagesUpdater
+	ModuleMissionRunner        ModuleMissionRunner
 	CompletionNotifier         func(ctx context.Context, scheduleID string, summary *ExecutionSummary) error
 	DeviceProbe                DeviceProbe
 	FightCallbacks             FightCallbackReader

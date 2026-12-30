@@ -119,6 +119,64 @@ func (h *Handler) fetchTrainingMaterials(w http.ResponseWriter, r *http.Request)
 	respondMsg(w, res, "养成材料数据已更新", err)
 }
 
+func (h *Handler) moduleOperators(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	filters := training.ModuleOperatorFilters{
+		Profession:  q.Get("profession"),
+		Status:      firstNonEmpty(q.Get("status"), "upgradable"),
+		ModuleState: firstNonEmpty(q.Get("moduleState"), "all"),
+		Search:      q.Get("search"),
+		Rarity:      parsePositiveIntPtr(q.Get("rarity")),
+	}
+	v, err := h.app.Training.GetModuleOperators(filters)
+	respond(w, v, err)
+}
+
+func (h *Handler) moduleQueue(w http.ResponseWriter, r *http.Request) {
+	v, err := h.app.Training.GetModuleQueue()
+	respond(w, v, err)
+}
+
+func (h *Handler) addModuleQueue(w http.ResponseWriter, r *http.Request) {
+	var body training.AddModuleQueueRequest
+	if json.NewDecoder(r.Body).Decode(&body) != nil || strings.TrimSpace(body.OperatorID) == "" || strings.TrimSpace(body.ModuleID) == "" {
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_MODULE_REQUIRED", "缺少 operatorId 或 moduleId 参数", nil))
+		return
+	}
+	v, err := h.app.Training.AddToModuleQueue(body)
+	respondMsg(w, v, "已添加到模组队列", err)
+}
+
+func (h *Handler) updateModuleQueueItem(w http.ResponseWriter, r *http.Request) {
+	var body training.UpdateModuleQueueItemRequest
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_MODULE_TARGET", "目标等级参数无效", nil))
+		return
+	}
+	v, err := h.app.Training.UpdateModuleQueueTarget(r.PathValue("id"), body.TargetLevel)
+	respondMsg(w, v, "模组目标已更新", err)
+}
+
+func (h *Handler) removeModuleQueue(w http.ResponseWriter, r *http.Request) {
+	v, err := h.app.Training.RemoveFromModuleQueue(r.PathValue("id"))
+	respondMsg(w, v, "已从模组队列中移除", err)
+}
+
+func (h *Handler) reorderModuleQueue(w http.ResponseWriter, r *http.Request) {
+	var body training.ReorderModuleQueueRequest
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.IDs == nil {
+		writeError(w, apperrors.Validation("AGENT_VALIDATION_MODULE_IDS_REQUIRED", "ids 必须是数组", nil))
+		return
+	}
+	v, err := h.app.Training.ReorderModuleQueue(body.IDs)
+	respondMsg(w, v, "模组队列顺序已更新", err)
+}
+
+func (h *Handler) updateModuleSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := h.app.Training.UpdateModuleSettings(decodeBody(r))
+	respondMsg(w, settings, "设置已更新", err)
+}
+
 func (h *Handler) masteryPreflight(w http.ResponseWriter, r *http.Request) {
 	conn, err := h.resolveRequestConnectionFor(r, nil)
 	if err != nil {

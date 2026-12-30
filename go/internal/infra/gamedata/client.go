@@ -26,6 +26,7 @@ const (
 	MaterialFormulasFileName  = "material-formulas.json"
 	OperatorMaterialsFileName = "operator-materials.json"
 	OperatorMasteryFileName   = "operator-mastery.json"
+	OperatorModulesFileName   = "operator-modules.json"
 	defaultTimeout            = 60 * time.Second
 )
 
@@ -123,6 +124,8 @@ type SeedResult struct {
 	OperatorMaterialsCount int
 	MasteryOperatorCount   int
 	MasterySkillCount      int
+	ModuleOperatorCount    int
+	ModuleCount            int
 }
 
 func Seed(ctx context.Context, client *Client, outDir string) (SeedResult, error) {
@@ -132,7 +135,7 @@ func Seed(ctx context.Context, client *Client, outDir string) (SeedResult, error
 	if strings.TrimSpace(outDir) == "" {
 		return SeedResult{}, apperrors.WithStatus("GAMEDATA_OUTPUT_REQUIRED", "必须指定输出目录", http.StatusBadRequest, false, nil)
 	}
-	tables, err := client.fetchTables(ctx, "stage_table.json", "zone_table.json", "handbook_info_table.json", "character_table.json", "item_table.json", "skill_table.json")
+	tables, err := client.fetchTables(ctx, "stage_table.json", "zone_table.json", "handbook_info_table.json", "character_table.json", "item_table.json", "skill_table.json", "uniequip_table.json")
 	if err != nil {
 		return SeedResult{}, err
 	}
@@ -148,14 +151,16 @@ func Seed(ctx context.Context, client *Client, outDir string) (SeedResult, error
 	paradox := ParseParadoxOperators(tables["handbook_info_table.json"], chars)
 	opMats := BuildOperatorMaterialsFile(chars, items, now)
 	mastery := BuildMasteryFile(chars, tables["skill_table.json"], items, now)
+	modules := BuildModuleFile(chars, tables["uniequip_table.json"], items, tables["stage_table.json"], now)
 
 	paths := []string{
 		filepath.Join(outDir, StagesFileName),
 		filepath.Join(outDir, ParadoxOperatorsFileName),
 		filepath.Join(outDir, OperatorMaterialsFileName),
 		filepath.Join(outDir, OperatorMasteryFileName),
+		filepath.Join(outDir, OperatorModulesFileName),
 	}
-	for i, val := range []any{stages, paradox, opMats, mastery} {
+	for i, val := range []any{stages, paradox, opMats, mastery, modules} {
 		if err := writeGenerated(paths[i], val); err != nil {
 			return SeedResult{}, err
 		}
@@ -163,6 +168,7 @@ func Seed(ctx context.Context, client *Client, outDir string) (SeedResult, error
 	return SeedResult{
 		Paths: paths, StageCount: len(stages), ParadoxOperatorCount: len(paradox),
 		OperatorMaterialsCount: len(opMats.Operators), MasteryOperatorCount: len(mastery.Operators), MasterySkillCount: mastery.Metadata.TotalSkills,
+		ModuleOperatorCount: len(modules.Operators), ModuleCount: modules.Metadata.TotalModules,
 	}, nil
 }
 
