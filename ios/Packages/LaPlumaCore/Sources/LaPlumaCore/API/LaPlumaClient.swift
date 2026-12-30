@@ -188,11 +188,12 @@ public actor LaPlumaClient {
         async let deviceTask: DeviceStats? = try? requestJSON(method: "GET", path: "/api/agent/device-stats")
         async let openStagesTask: OpenTodayStages? = try? requestJSON(method: "GET", path: "/api/agent/stages/open-today")
         async let trainingTask: TrainingQueueResponse? = try? requestJSON(method: "GET", path: "/api/agent/training/queue")
+        async let moduleTask: ModuleQueueResponse? = try? requestJSON(method: "GET", path: "/api/agent/training/modules/queue")
         async let dropsTask: TodayDropsResponse? = try? requestJSON(method: "GET", path: "/api/agent/drops/today")
 
         // Ensure at least auth/connectivity is valid by checking runs/current directly if everything failed.
-        let (skland, activity, exec, run, mastery, device, openStages, training, drops) = await (
-            sklandTask, activityTask, execTask, runTask, masteryTask, deviceTask, openStagesTask, trainingTask, dropsTask
+        let (skland, activity, exec, run, mastery, device, openStages, training, modules, drops) = await (
+            sklandTask, activityTask, execTask, runTask, masteryTask, deviceTask, openStagesTask, trainingTask, moduleTask, dropsTask
         )
 
         if skland == nil && activity == nil && exec == nil && run == nil {
@@ -208,6 +209,7 @@ public actor LaPlumaClient {
             deviceStats: device,
             openStages: openStages?.open ?? [],
             trainingQueue: training?.queue ?? [],
+            moduleQueue: modules?.queue ?? [],
             todayDrops: drops?.records ?? [],
             updatedAt: .now
         )

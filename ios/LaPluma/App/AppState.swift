@@ -25,6 +25,7 @@ final class AppState {
     var pendingMoreDestination: MoreDestination?
     var pendingCombatActivityPrefill = false
     var pendingConfigSection: String?
+    var pendingTrainingMode: String?
     var showSklandBindSheet = false
 
     var isBootstrapping = true
@@ -449,6 +450,13 @@ final class AppState {
     func openMore(_ destination: MoreDestination) {
         activeMoreDestination = destination
         selectedTab = .more
+    }
+
+    func openTraining(mode: String? = nil) {
+        if let mode {
+            pendingTrainingMode = mode
+        }
+        openMore(.training)
     }
 
     func showToast(_ message: String, isError: Bool = false) {

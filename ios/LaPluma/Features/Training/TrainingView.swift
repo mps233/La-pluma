@@ -184,6 +184,7 @@ struct TrainingView: View {
         }
         #endif
         .task {
+            consumePendingTrainingMode()
             #if os(macOS)
             eliteVisibleCount = 72
             masteryVisibleCount = 48
@@ -205,6 +206,9 @@ struct TrainingView: View {
                     }
                 }
             }
+        }
+        .onChange(of: appState.pendingTrainingMode) { _, _ in
+            consumePendingTrainingMode()
         }
         .task(id: eliteStatusFilter) {
             #if os(macOS)
@@ -2548,6 +2552,17 @@ struct TrainingView: View {
     }
 
     // MARK: - Data Loading & Actions
+
+    private func consumePendingTrainingMode() {
+        guard let pending = appState.pendingTrainingMode else { return }
+        appState.pendingTrainingMode = nil
+        switch pending {
+        case "elite": mode = .elite
+        case "mastery": mode = .mastery
+        case "module": mode = .module
+        default: break
+        }
+    }
 
     private func loadAll() async {
         await withTaskGroup(of: Void.self) { group in

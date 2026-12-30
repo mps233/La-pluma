@@ -18,12 +18,15 @@ const apiMocks = vi.hoisted(() => ({
   executeScheduleNow: vi.fn(),
   getActivityCopilotCandidates: vi.fn(),
   getTrainingQueue: vi.fn(),
+  getMasteryStatus: vi.fn(),
+  getModuleQueue: vi.fn(),
   getTodayDrops: vi.fn(),
   getOpenTodayStages: vi.fn(),
 }))
 const uiMocks = vi.hoisted(() => ({
   setActiveTab: vi.fn(),
   setStatisticsTab: vi.fn(),
+  setTrainingMode: vi.fn(),
   setCombatCopilotPrefill: vi.fn(),
 }))
 const renderSpies = vi.hoisted(() => ({
@@ -44,6 +47,8 @@ vi.mock('../services/api', () => ({
     getErrorMessage: (result?: { message?: string; error?: string }) => result?.message || result?.error || '未知错误',
   },
   getTrainingQueue: apiMocks.getTrainingQueue,
+  getMasteryStatus: apiMocks.getMasteryStatus,
+  getModuleQueue: apiMocks.getModuleQueue,
   getTodayDrops: apiMocks.getTodayDrops,
   getOpenTodayStages: apiMocks.getOpenTodayStages,
   getItemIconUrl: (iconId: string) => `/api/maa-assets/items/${iconId}.png`,
@@ -72,10 +77,12 @@ vi.mock('@/state', async (importOriginal) => ({
   useUIStore: (selector: (state: {
     setActiveTab: () => void
     setStatisticsTab: () => void
+    setTrainingMode: () => void
     setCombatCopilotPrefill: () => void
   }) => unknown) => selector({
     setActiveTab: uiMocks.setActiveTab,
     setStatisticsTab: uiMocks.setStatisticsTab,
+    setTrainingMode: uiMocks.setTrainingMode,
     setCombatCopilotPrefill: uiMocks.setCombatCopilotPrefill,
   }),
 }))
@@ -249,11 +256,14 @@ describe('Dashboard connectivity state', () => {
     apiMocks.getActivity.mockResolvedValue({ success: true, data: { available: true, name: '测试活动' } })
     apiMocks.getScheduleExecutionStatus.mockResolvedValue({ success: true, data: { isRunning: false } })
     apiMocks.getTrainingQueue.mockResolvedValue({ success: true, data: { queue: [] } })
+    apiMocks.getMasteryStatus.mockResolvedValue({ success: true, data: { campaign: { status: 'idle' }, items: [] } })
+    apiMocks.getModuleQueue.mockResolvedValue({ success: true, data: { queue: [] } })
     apiMocks.getTodayDrops.mockResolvedValue({ success: true, data: [] })
     apiMocks.getOpenTodayStages.mockResolvedValue({ success: true, data: { open: [], closed: [] } })
     apiMocks.getActivityCopilotCandidates.mockResolvedValue({ success: true, data: { matchingSet: null, matchingSets: [], reason: '没有可用作业集' } })
     uiMocks.setActiveTab.mockReset()
     uiMocks.setStatisticsTab.mockReset()
+    uiMocks.setTrainingMode.mockReset()
     uiMocks.setCombatCopilotPrefill.mockReset()
     useDashboardStore.getState().reset()
     useMasteryStore.getState().reset()
@@ -940,6 +950,88 @@ describe('Dashboard onboarding', () => {
     expect(dropImg?.getAttribute('src')).toBe('/api/maa-assets/items/MTL_SL_RMA7012.png')
     expect(dropTile?.getAttribute('title')).toBe('凝胶×3')
     expect(dropTile?.textContent).toBe('×3')
+  })
+
+  it('renders elite, pending mastery, and module tracks in training summary and deep-links to each mode', async () => {
+    window.localStorage.setItem('onboarding-seen-at', '1')
+    apiMocks.getTrainingQueue.mockResolvedValue({
+      success: true,
+      data: {
+        queue: [
+          { operatorId: 'char_002_amiya', operator: { id: 'char_002_amiya', name: '阿米娅' } },
+        ],
+      },
+    })
+    apiMocks.getMasteryStatus.mockResolvedValue({
+      success: true,
+      data: {
+        campaign: { status: 'running' },
+        activeItem: {
+          id: 'm-active',
+          operatorId: 'char_474_glady',
+          operatorName: '歌蕾蒂娅',
+          skillIndex: 3,
+          confirmedLevel: 2,
+          targetLevel: 3,
+          phase: 'training',
+        },
+        items: [
+          {
+            id: 'm-done',
+            operatorId: 'char_4064_mlynar',
+            operatorName: '玛恩纳',
+            skillIndex: 3,
+            confirmedLevel: 3,
+            targetLevel: 3,
+            phase: 'completed',
+          },
+          {
+            id: 'm-active',
+            operatorId: 'char_474_glady',
+            operatorName: '歌蕾蒂娅',
+            skillIndex: 3,
+            confirmedLevel: 2,
+            targetLevel: 3,
+            phase: 'training',
+          },
+        ],
+      },
+    })
+    apiMocks.getModuleQueue.mockResolvedValue({
+      success: true,
+      data: {
+        queue: [
+          {
+            id: 'mod-1',
+            operatorId: 'char_102_texas',
+            currentLevel: 0,
+            targetLevel: 3,
+            progress: 100,
+            isComplete: true,
+            operator: { id: 'char_102_texas', name: '德克萨斯' },
+            module: { typeName2: 'Y', typeLabel: 'Y模组' },
+          },
+        ],
+      },
+    })
+
+    await renderDashboard()
+
+    expect(view.container.textContent).toContain('3 项')
+    expect(view.container.textContent).toContain('阿米娅')
+    expect(view.container.textContent).toContain('歌蕾蒂娅')
+    expect(view.container.textContent).toContain('S3')
+    expect(view.container.textContent).not.toContain('玛恩纳')
+    expect(view.container.textContent).toContain('德克萨斯')
+    expect(view.container.textContent).toContain('Y')
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '模组 1 项' }))
+    expect(uiMocks.setTrainingMode).toHaveBeenCalledWith('module')
+    expect(uiMocks.setActiveTab).toHaveBeenCalledWith('training')
+
+    await user.click(screen.getByRole('button', { name: '专精 1 项' }))
+    expect(uiMocks.setTrainingMode).toHaveBeenCalledWith('mastery')
   })
 
   it('prefers a newer MAA sanity reading over a stale Skland snapshot', async () => {

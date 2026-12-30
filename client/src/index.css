@@ -558,13 +558,38 @@ svg.w-4.h-4, svg.w-3.h-3, svg.w-5.h-5 { flex-shrink: 0 !important; }
   .dashboard-summary-detail { margin-top: 0.35rem; overflow: hidden; color: var(--app-text-muted); font-size: var(--app-font-caption); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .dashboard-stage-list { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.625rem; }
   .dashboard-stage-chip { display: inline-flex; min-height: 1.5rem; align-items: center; gap: 0.375rem; border-radius: var(--app-radius-md); padding: 0.25rem 0.5rem; background: var(--app-surface-muted); color: var(--app-text-muted); box-shadow: none; font-size: var(--app-font-caption); font-weight: 600; line-height: 1.2; }
-  .dashboard-training-list { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 0.625rem; width: 100%; min-width: 0; overflow: hidden; }
-  .dashboard-training-list.is-overflowing { -webkit-mask-image: linear-gradient(to right, var(--la-black) 0%, var(--la-black) calc(100% - 2.75rem), transparent 100%); mask-image: linear-gradient(to right, var(--la-black) 0%, var(--la-black) calc(100% - 2.75rem), transparent 100%); }
-  .dashboard-training-tile { display: flex; width: 3.25rem; flex: none; flex-direction: column; align-items: center; gap: 0.25rem; }
-  .dashboard-training-avatar-wrap { position: relative; display: flex; width: 3rem; height: 3rem; align-items: center; justify-content: center; overflow: hidden; border-radius: 0.75rem; background: color-mix(in srgb, var(--app-surface-muted) 90%, transparent); box-shadow: inset 0 0 0 1px var(--app-border); }
-  .dashboard-summary-avatar { width: 100%; height: 100%; object-fit: cover; }
-  .dashboard-training-avatar-fallback { color: var(--app-text-muted); font-size: 0.9375rem; font-weight: 700; }
-  .dashboard-training-name { width: 100%; overflow: hidden; color: var(--app-text); font-size: 0.6875rem; font-weight: 600; line-height: 1.25; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+  .dashboard-training-list { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.625rem; width: 100%; min-width: 0; overflow: hidden; }
+  .dashboard-training-list.is-overflowing { -webkit-mask-image: linear-gradient(to right, var(--la-black) 0%, var(--la-black) calc(100% - 2.5rem), transparent 100%); mask-image: linear-gradient(to right, var(--la-black) 0%, var(--la-black) calc(100% - 2.5rem), transparent 100%); }
+  .dashboard-training-tracks { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; justify-content: space-between; padding: 0.375rem 0.625rem; }
+  .dashboard-training-track { --track-tone: var(--app-accent); --track-tone-text: var(--app-accent-strong); position: relative; display: flex; flex: 1 1 0; min-height: 2.375rem; width: 100%; align-items: center; gap: 0.625rem; border: 0; border-radius: var(--app-radius-sm); padding: 0.25rem 0.5rem; background: transparent; color: var(--app-text); text-align: left; cursor: pointer; transition: background-color var(--app-duration-fast) var(--app-ease-standard); }
+  .dashboard-training-track.is-mastery { --track-tone: var(--app-mastery); --track-tone-text: var(--app-mastery-text); }
+  .dashboard-training-track.is-module { --track-tone: var(--app-info); --track-tone-text: var(--app-info-text); }
+  .dashboard-training-track + .dashboard-training-track::before { content: ""; position: absolute; top: 0; right: 0.5rem; left: 0.5rem; height: 1px; background: color-mix(in srgb, var(--app-border) 58%, transparent); pointer-events: none; }
+  @media (hover: hover) {
+    .dashboard-training-track:hover { background: color-mix(in srgb, var(--app-surface-muted) 80%, transparent); }
+  }
+  .dashboard-training-track:focus-visible { outline: 2px solid var(--app-focus-ring-soft); outline-offset: -2px; }
+  .dashboard-training-track-meta { display: inline-flex; width: 5.125rem; flex: none; align-items: center; gap: 0.375rem; }
+  .dashboard-training-track-dot { width: 0.4375rem; height: 0.4375rem; flex: none; border-radius: var(--app-radius-pill); background: var(--track-tone); }
+  .dashboard-training-track.is-empty .dashboard-training-track-dot { opacity: 0.32; }
+  .dashboard-training-track.is-live .dashboard-training-track-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--track-tone) 26%, transparent); animation: pulse 1.6s ease-in-out infinite; }
+  .dashboard-training-track-label { color: var(--app-text); font-size: var(--app-font-caption); font-weight: 600; line-height: 1.25; white-space: nowrap; }
+  .dashboard-training-track.is-empty .dashboard-training-track-label { color: var(--app-text-soft); }
+  .dashboard-training-track-count { margin-left: auto; color: var(--track-tone-text); font-size: var(--app-font-caption); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .dashboard-training-track.is-empty .dashboard-training-track-count { color: var(--app-text-soft); }
+  .dashboard-training-track-divider { width: 1px; height: 1rem; flex: none; background: color-mix(in srgb, var(--app-border) 78%, transparent); }
+  .dashboard-training-track-strip { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; overflow: hidden; }
+  .dashboard-training-track-empty { color: var(--app-text-soft); font-size: var(--app-font-caption); line-height: 1.25; white-space: nowrap; }
+  .dashboard-training-chip { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; }
+  .dashboard-training-chip-avatar-wrap { position: relative; display: flex; width: 1.875rem; height: 1.875rem; flex: none; align-items: center; justify-content: center; border-radius: var(--app-radius-xs); background: color-mix(in srgb, var(--app-surface-muted) 90%, transparent); box-shadow: inset 0 0 0 1px var(--app-border); }
+  .dashboard-training-chip.is-active .dashboard-training-chip-avatar-wrap { box-shadow: 0 0 0 1.5px var(--track-tone); }
+  .dashboard-training-chip.is-ready .dashboard-training-chip-avatar-wrap { box-shadow: 0 0 0 1.5px var(--app-success); }
+  .dashboard-summary-avatar { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+  .dashboard-training-chip-fallback { color: var(--app-text-muted); font-size: 0.6875rem; font-weight: 700; }
+  .dashboard-training-chip-badge { position: absolute; right: -0.1875rem; bottom: -0.125rem; border-radius: var(--app-radius-xs); padding: 0 0.25rem; background: color-mix(in srgb, var(--la-navy-950) 84%, transparent); color: var(--la-white); font-size: 0.5625rem; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .dashboard-training-chip-badge.is-active { color: var(--track-tone); }
+  .dashboard-training-name { max-width: 4.5rem; overflow: hidden; color: var(--app-text-muted); font-size: var(--app-font-caption); font-weight: 500; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+  .dashboard-training-chip.is-active .dashboard-training-name { color: var(--app-text); font-weight: 600; }
   .dashboard-stage-chip.is-open { background: color-mix(in srgb, var(--app-accent) 11%, var(--app-surface-solid)); color: var(--app-accent-strong); box-shadow: none; }
   .dashboard-stage-chip.is-accent { background: color-mix(in srgb, var(--app-surface-muted) 82%, transparent); color: var(--app-text); box-shadow: none; }
   .dashboard-stage-chip.is-empty { color: var(--app-text-soft); }

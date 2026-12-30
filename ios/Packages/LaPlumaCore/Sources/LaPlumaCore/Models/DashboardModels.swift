@@ -948,6 +948,7 @@ public struct DashboardSnapshot: Sendable, Equatable {
     public var deviceStats: DeviceStats?
     public var openStages: [OpenStageItem]
     public var trainingQueue: [TrainingQueueItemSummary]
+    public var moduleQueue: [ModuleQueueItem]
     public var todayDrops: [DropRecordSummary]
     public var updatedAt: Date
 
@@ -960,6 +961,7 @@ public struct DashboardSnapshot: Sendable, Equatable {
         deviceStats: DeviceStats? = nil,
         openStages: [OpenStageItem] = [],
         trainingQueue: [TrainingQueueItemSummary] = [],
+        moduleQueue: [ModuleQueueItem] = [],
         todayDrops: [DropRecordSummary] = [],
         updatedAt: Date = .now
     ) {
@@ -971,6 +973,7 @@ public struct DashboardSnapshot: Sendable, Equatable {
         self.deviceStats = deviceStats
         self.openStages = openStages
         self.trainingQueue = trainingQueue
+        self.moduleQueue = moduleQueue
         self.todayDrops = todayDrops
         self.updatedAt = updatedAt
     }
@@ -986,6 +989,7 @@ public struct DashboardSnapshot: Sendable, Equatable {
             && lhs.deviceStats == rhs.deviceStats
             && lhs.openStages == rhs.openStages
             && lhs.trainingQueue == rhs.trainingQueue
+            && lhs.moduleQueue == rhs.moduleQueue
             && lhs.todayDrops == rhs.todayDrops
     }
 }

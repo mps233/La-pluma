@@ -836,6 +836,11 @@ struct LaPlumaCoreTests {
         #expect(queue.plan?.stages?.first?.resolvedTimes == 8)
         #expect(queue.plan?.synthesisTree?.count == 1)
 
+        let snapA = DashboardSnapshot(moduleQueue: queue.queue)
+        let snapB = DashboardSnapshot(moduleQueue: [])
+        #expect(snapA != snapB)
+        #expect(snapA.moduleQueue.count == 1)
+
         let missionJSON = """
         {
           "operatorId": "char_102_texas",

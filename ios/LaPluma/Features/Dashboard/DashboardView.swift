@@ -750,58 +750,318 @@ struct DashboardView: View {
         #endif
     }
 
+    private struct TrainingSummaryEntry: Identifiable {
+        let id: String
+        let operatorID: String?
+        let name: String
+        let badge: String?
+        let isActive: Bool
+        let isReady: Bool
+        let tooltip: String
+    }
+
+    private struct TrainingSummaryTrack: Identifiable {
+        let id: String
+        let modeKey: String
+        let label: String
+        let tint: Color
+        let isLive: Bool
+        let items: [TrainingSummaryEntry]
+    }
+
+    private static func moduleBadgeShortLabel(_ module: OperatorModuleInfo) -> String {
+        if let t2 = module.typeName2?.trimmingCharacters(in: .whitespacesAndNewlines), !t2.isEmpty {
+            return t2
+        }
+        let cleaned = module.typeLabel
+            .replacingOccurrences(of: "模组", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "模" : cleaned
+    }
+
+    private var trainingSummaryTracks: [TrainingSummaryTrack] {
+        let eliteEntries: [TrainingSummaryEntry] = appState.snapshot.trainingQueue.map { item in
+            TrainingSummaryEntry(
+                id: "elite-\(item.id)",
+                operatorID: item.resolvedOperatorID,
+                name: item.resolvedName,
+                badge: nil,
+                isActive: false,
+                isReady: false,
+                tooltip: "\(item.resolvedName) · 精英化目标"
+            )
+        }
+
+        let activeMasteryID = appState.snapshot.mastery?.activeItem?.id
+        let activePhases: Set<String> = ["training", "running", "starting", "verifying", "executing"]
+        let pendingMastery = (appState.snapshot.mastery?.items ?? [])
+            .filter { $0.phase != "completed" }
+        let sortedMastery = pendingMastery.sorted { lhs, rhs in
+            let lActive = activePhases.contains(lhs.phase) || lhs.id == activeMasteryID
+            let rActive = activePhases.contains(rhs.phase) || rhs.id == activeMasteryID
+            if lActive != rActive { return lActive }
+            return false
+        }
+        let masteryEntries: [TrainingSummaryEntry] = sortedMastery.map { item in
+            let active = activePhases.contains(item.phase) || item.id == activeMasteryID
+            return TrainingSummaryEntry(
+                id: "mastery-\(item.id)",
+                operatorID: item.operatorId,
+                name: item.operatorName,
+                badge: "S\(item.skillIndex)",
+                isActive: active,
+                isReady: false,
+                tooltip: "\(item.operatorName) · 技能 \(item.skillIndex) (M\(item.confirmedLevel)→M\(item.targetLevel)\(active ? " · 训练中" : ""))"
+            )
+        }
+
+        let moduleEntries: [TrainingSummaryEntry] = appState.snapshot.moduleQueue.map { item in
+            let badge = Self.moduleBadgeShortLabel(item.module)
+            let pct = Int(item.progress.rounded())
+            return TrainingSummaryEntry(
+                id: "module-\(item.id)",
+                operatorID: item.operatorId,
+                name: item.displayName,
+                badge: badge,
+                isActive: false,
+                isReady: item.isComplete,
+                tooltip: "\(item.displayName) · \(item.module.typeLabel) (Lv.\(item.currentLevel)→Lv.\(item.targetLevel) · \(pct)%)"
+            )
+        }
+
+        let masteryColor = Color.laPlumaMasteryAccent(colorScheme)
+        let moduleColor: Color = colorScheme == .dark
+            ? Color(red: 0.65, green: 0.56, blue: 1.0)
+            : Color(red: 0.39, green: 0.31, blue: 0.85)
+
+        return [
+            TrainingSummaryTrack(
+                id: "elite",
+                modeKey: "elite",
+                label: "精英化",
+                tint: .accentColor,
+                isLive: false,
+                items: eliteEntries
+            ),
+            TrainingSummaryTrack(
+                id: "mastery",
+                modeKey: "mastery",
+                label: "专精",
+                tint: masteryColor,
+                isLive: appState.isMasteryRunning || masteryEntries.contains(where: \.isActive),
+                items: masteryEntries
+            ),
+            TrainingSummaryTrack(
+                id: "module",
+                modeKey: "module",
+                label: "模组",
+                tint: moduleColor,
+                isLive: false,
+                items: moduleEntries
+            ),
+        ]
+    }
+
     private var trainingSummaryCard: some View {
-        summaryCard(
-            title: "养成摘要",
-            icon: PrtsGlyph.target.assetName,
-            tint: .accentColor,
-            count: appState.snapshot.trainingQueue.count,
-            unit: "培养目标",
-            onTap: { appState.openMore(.training) }
-        ) {
-            if appState.snapshot.trainingQueue.isEmpty {
-                Text("暂无目标")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                GeometryReader { geo in
-                    let totalContentWidth = CGFloat(appState.snapshot.trainingQueue.count) * 54 - 10
-                    let overflows = totalContentWidth > geo.size.width + 2
-                    HStack(spacing: 10) {
-                        ForEach(appState.snapshot.trainingQueue) { item in
-                            VStack(spacing: 4) {
-                                operatorAvatar(item.resolvedOperatorID, fallback: item.resolvedName)
-                                Text(item.resolvedName)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 44)
-                        }
+        let tracks = trainingSummaryTracks
+        let totalCount = tracks.reduce(0) { $0 + $1.items.count }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                LaPlumaGlyphView(.target, size: 16)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28, height: 28)
+                    .background(Color.accentColor.opacity(0.14), in: Circle())
+                Text("养成摘要")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                if totalCount > 0 {
+                    Text("\(totalCount) 项")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.laPlumaTertiaryFill, in: Capsule())
+                }
+                Spacer()
+                Button {
+                    appState.openTraining()
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("打开养成")
+                            .font(.caption.weight(.medium))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
                     }
-                    .frame(width: geo.size.width, height: 62, alignment: .leading)
-                    .clipped()
-                    .mask {
-                        if overflows {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .black, location: 0),
-                                    .init(color: .black, location: 0.84),
-                                    .init(color: .clear, location: 1),
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        } else {
-                            Color.black
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if totalCount == 0 {
+                Button {
+                    appState.openTraining()
+                } label: {
+                    VStack {
+                        Spacer(minLength: 4)
+                        HStack(spacing: 8) {
+                            Text("0")
+                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.accentColor)
+                            Text("暂无养成目标，前往添加精英化、专精或模组")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
+                        if idx > 0 {
+                            Rectangle()
+                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05))
+                                .frame(height: 1)
+                                .padding(.horizontal, 4)
+                        }
+                        TrainingSummaryTrackRow(
+                            label: track.label,
+                            count: track.items.count,
+                            tint: track.tint,
+                            isLive: track.isLive,
+                            onTap: { appState.openTraining(mode: track.modeKey) }
+                        ) {
+                            if track.items.isEmpty {
+                                Text("暂无目标")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                trainingTrackOperatorStrip(track.items, tint: track.tint)
+                            }
+                        }
+                        #if os(macOS)
+                        .frame(maxHeight: .infinity)
+                        #endif
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 62)
-                .clipped()
+                #if os(macOS)
+                .frame(maxHeight: .infinity)
+                #endif
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
+            radius: 12,
+            y: 5
+        )
+    }
+
+    @ViewBuilder
+    private func trainingTrackOperatorStrip(_ entries: [TrainingSummaryEntry], tint: Color) -> some View {
+        GeometryReader { geo in
+            let estimatedWidth = entries.reduce(CGFloat(0)) { acc, entry in
+                acc + 30 + 5 + CGFloat(min(entry.name.count, 6)) * 11.5 + 12
+            }
+            let overflows = estimatedWidth > geo.size.width + 2
+
+            HStack(spacing: 10) {
+                ForEach(entries) { entry in
+                    HStack(spacing: 5) {
+                        compactTrackAvatar(entry, tint: tint)
+                        Text(entry.name)
+                            .font(.system(size: 11.5, weight: entry.isActive ? .semibold : .medium))
+                            .foregroundStyle(entry.isActive ? .primary : .secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    #if os(macOS)
+                    .help(entry.tooltip)
+                    #endif
+                }
+            }
+            .frame(width: geo.size.width, height: 32, alignment: .leading)
+            .clipped()
+            .mask {
+                if overflows {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.84),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                } else {
+                    Color.black
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 32)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func compactTrackAvatar(_ entry: TrainingSummaryEntry, tint: Color) -> some View {
+        let ringColor: Color? = entry.isActive ? tint : (entry.isReady ? .green : nil)
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let id = entry.operatorID,
+                   let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
+                    AsyncImage(url: url) { phase in
+                        if let img = phase.image {
+                            img.resizable().scaledToFill()
+                        } else {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.laPlumaTertiaryFill)
+                                .overlay(Text(String(entry.name.prefix(1))).font(.system(size: 10, weight: .bold)))
+                        }
+                    }
+                } else {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.laPlumaTertiaryFill)
+                        .overlay(Text(String(entry.name.prefix(1))).font(.system(size: 10, weight: .bold)))
+                }
+            }
+            .frame(width: 28, height: 28)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                if let ringColor {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(ringColor, lineWidth: 1.5)
+                }
+            }
+
+            if let badge = entry.badge, !badge.isEmpty {
+                Text(badge)
+                    .font(.system(size: 7.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(entry.isActive ? tint : .white)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 0.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                            .fill(Color.black.opacity(0.82))
+                    )
+                    .offset(x: 2, y: 1.5)
+            }
+        }
+        .frame(width: 30, height: 30)
     }
 
     #if os(macOS)
@@ -1221,28 +1481,6 @@ struct DashboardView: View {
         }
     }
 
-    @ViewBuilder
-    private func operatorAvatar(_ id: String?, fallback: String) -> some View {
-        if let id, let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
-            AsyncImage(url: url) { phase in
-                if let img = phase.image {
-                    img.resizable().scaledToFill()
-                } else {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.laPlumaTertiaryFill)
-                        .overlay(Text(String(fallback.prefix(1))).font(.caption.bold()))
-                }
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        } else {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.laPlumaTertiaryFill)
-                .frame(width: 44, height: 44)
-                .overlay { Text(String(fallback.prefix(1))).font(.caption.bold()) }
-        }
-    }
-
     private func formatDropBadgeCount(_ count: Int) -> String {
         if count >= 10_000 {
             let wan = Double(count) / 10_000.0
@@ -1304,5 +1542,72 @@ struct DashboardView: View {
             }
             .frame(width: 40, height: 40)
             .accessibilityLabel("\(drop.name) 数量 \(drop.count)")
+    }
+}
+
+private struct TrainingSummaryTrackRow<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let label: String
+    let count: Int
+    let tint: Color
+    let isLive: Bool
+    let onTap: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(alignment: .center, spacing: 10) {
+                HStack(spacing: 6) {
+                    ZStack {
+                        if isLive {
+                            Circle()
+                                .fill(tint.opacity(0.26))
+                                .frame(width: 11, height: 11)
+                        }
+                        Circle()
+                            .fill(count > 0 ? tint : Color.secondary.opacity(0.32))
+                            .frame(width: 6, height: 6)
+                    }
+                    .frame(width: 11, height: 11)
+
+                    Text(label)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(count > 0 ? .primary : .tertiary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 2)
+
+                    Text(verbatim: "\(count)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(count > 0 ? AnyShapeStyle(tint) : AnyShapeStyle(.tertiary))
+                }
+                .frame(width: 78)
+
+                Rectangle()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07))
+                    .frame(width: 1, height: 16)
+
+                content()
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04) : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if os(macOS)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+        #endif
     }
 }

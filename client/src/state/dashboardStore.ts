@@ -22,8 +22,26 @@ interface ScheduleSummary {
   isRunning: boolean; currentTask?: string; currentStep?: number; totalSteps?: number
   message?: string; lastTask?: string; lastResult?: string; events?: ScheduleEventSummary[]
 }
-export interface TrainingSummaryOperator { id?: string; name: string }
-interface TrainingSummary { count: number; topNames: string[]; topOperators?: TrainingSummaryOperator[] }
+export interface TrainingSummaryOperator {
+  id?: string
+  name: string
+  badge?: string
+  active?: boolean
+  ready?: boolean
+  detail?: string
+}
+export interface TrainingSummaryTrackData {
+  count: number
+  operators: TrainingSummaryOperator[]
+  live?: boolean
+}
+interface TrainingSummary {
+  count: number
+  topNames: string[]
+  topOperators?: TrainingSummaryOperator[]
+  mastery?: TrainingSummaryTrackData
+  modules?: TrainingSummaryTrackData
+}
 export interface DropSummaryItem { name: string; count: number; iconId?: string }
 export interface DropSummaryRecord {
   stage: string
@@ -92,11 +110,19 @@ const isScheduleSummary = (v: unknown): v is ScheduleSummary =>
   && (v.events === undefined || isScheduleEvents(v.events))
 
 const isTrainingOperators = (v: unknown): v is TrainingSummaryOperator[] =>
-  Array.isArray(v) && v.length <= 32 && v.every(i => isRec(i) && typeof i.name === 'string' && isOptStr(i.id))
+  Array.isArray(v) && v.length <= 32 && v.every(i =>
+    isRec(i) && typeof i.name === 'string' && isOptStr(i.id) && isOptStr(i.badge)
+    && isOptBool(i.active) && isOptBool(i.ready) && isOptStr(i.detail),
+  )
+const isTrainingTrackData = (v: unknown): v is TrainingSummaryTrackData =>
+  isRec(v) && isNonNegInt(v.count) && isTrainingOperators(v.operators) && isOptBool(v.live)
 const isDropItemDetails = (v: unknown): v is DropSummaryItem[] =>
   Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isFin(i.count) && isOptStr(i.iconId))
 const isTrainingSummary = (v: unknown): v is TrainingSummary =>
-  isRec(v) && isNonNegInt(v.count) && isStrArr(v.topNames, 10) && (v.topOperators === undefined || isTrainingOperators(v.topOperators))
+  isRec(v) && isNonNegInt(v.count) && isStrArr(v.topNames, 10)
+  && (v.topOperators === undefined || isTrainingOperators(v.topOperators))
+  && (v.mastery === undefined || isTrainingTrackData(v.mastery))
+  && (v.modules === undefined || isTrainingTrackData(v.modules))
 const isDropSummary = (v: unknown): v is DropSummary =>
   isRec(v) && isNonNegInt(v.count) && Array.isArray(v.recent) && v.recent.length <= 50
     && v.recent.every(i =>
