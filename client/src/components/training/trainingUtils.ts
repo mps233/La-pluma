@@ -1,4 +1,37 @@
 import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
+import type { TrainingPlan } from '@/types/components'
+
+const STAGE_OPEN_DAYS: Record<string, string> = {
+  'PR-A': '周一/四/五/日',
+  'PR-B': '周一/二/五/六',
+  'PR-C': '周三/四/六/日',
+  'PR-D': '周二/三/六/日',
+  'CE-6': '周二/四/六/日',
+  'CA-5': '周二/三/五/日',
+  'AP-5': '周一/三/五/日',
+  'SK-5': '周一/三/五/日',
+}
+
+export const isStageOpenFlag = (isOpen: boolean | { isOpen: boolean } | undefined): boolean =>
+  typeof isOpen === 'object' && isOpen !== null ? isOpen.isOpen !== false : isOpen !== false
+
+export const getStageOpenSchedule = (stage: string): string | null => {
+  const upper = stage.toUpperCase()
+  if (STAGE_OPEN_DAYS[upper]) return STAGE_OPEN_DAYS[upper]
+  const prefix = upper.match(/^(PR-[A-D])/)?.[1]
+  return prefix ? (STAGE_OPEN_DAYS[prefix] ?? null) : null
+}
+
+export const getOpenStagePlan = (p: TrainingPlan): TrainingPlan => ({
+  ...p,
+  stages: p.openStages ?? p.stages?.filter(s => isStageOpenFlag(s.isOpen)) ?? [],
+})
+
+export const getOpenStageCount = (p: TrainingPlan | null) =>
+  !p ? 0 : (p.openStages?.length ?? p.stages?.filter(s => isStageOpenFlag(s.isOpen)).length ?? 0)
+
+export const stageMatSummary = (mats: Array<{ name: string; count?: number }> | undefined, fallback: string) =>
+  mats?.slice(0, 2).map(m => `${m.name}×${m.count}`).join('、') || fallback
 
 export const TRAINING_RARITY_OPTIONS = [
   { value: '', label: '全部稀有度' },

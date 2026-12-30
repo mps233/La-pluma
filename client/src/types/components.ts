@@ -140,7 +140,7 @@ export interface TrainingQueueItem {
   currentElite: number; targetElite: number; materials: MaterialNode[]; progress: number; isComplete?: boolean
   settings?: { useMedicine?: number; useStone?: number; autoSwitch?: boolean; notifyOnComplete?: boolean }
 }
-export interface TrainingSettings { useMedicine: number; useStone: number; autoSwitch: boolean; notifyOnComplete: boolean }
+export interface TrainingSettings { useMedicine: number; useStone: number; autoSwitch: boolean; notifyOnComplete: boolean; autoRunMission?: boolean }
 interface TrainingPlanStage { stage: string; stageName?: string; totalTimes?: number; sanityPerRun?: number; isOpen?: boolean | { isOpen: boolean; reason?: string | null; stageName?: string }; isActivity?: boolean; activityName?: string; materials?: Array<{ id?: string; name: string; needed?: number; count?: number }> }
 export interface TrainingPlan {
   mode?: 'current' | 'all'
@@ -150,6 +150,127 @@ export interface TrainingPlan {
   materialHierarchy?: MaterialNode[]; synthesisTree?: MaterialNode[]; stages?: TrainingPlanStage[]; openStages?: TrainingPlanStage[]; closedStages?: TrainingPlanStage[]
   totalSanity?: number; estimatedTime?: string | number; warnings?: string[]
   summary?: { totalStages?: number; totalTimes?: number; totalSanity?: number; backlogCount?: number; openStageCount?: number; closedStageCount?: number }
+}
+
+export type ModuleStatusFilter = 'upgradable' | 'owned' | 'all'
+export type ModuleStateFilter = 'all' | 'locked' | 'incomplete' | 'unlocked' | 'maxed'
+export interface ModuleMissionState {
+  id: string
+  desc: string
+  jumpStageId?: string
+  jumpStageCode?: string
+  status: 'completed' | 'pending'
+}
+export interface ModuleLevelCost {
+  level: number
+  lmd: number
+  materials: Array<{ id: string; name: string; count: number }>
+}
+export interface OperatorModuleInfo {
+  id: string
+  name: string
+  icon?: string
+  typeIcon?: string
+  typeName1?: string
+  typeName2?: string
+  typeLabel: string
+  order: number
+  unlockEvolvePhase: number
+  unlockLevel: number
+  unlockFavor: number
+  hasUnlockMission: boolean
+  missions: ModuleMissionState[]
+  levels: ModuleLevelCost[]
+  currentLevel: number
+  locked: boolean
+  equipped: boolean
+  unlockReady: boolean
+  canUpgrade: boolean
+  levelKnown: boolean
+}
+export interface ModuleOperator {
+  id: string
+  name: string
+  rarity: number
+  profession: string
+  professionId?: string
+  owned: boolean
+  currentElite: number
+  currentLevel: number
+  currentFavor: number
+  modules: OperatorModuleInfo[]
+  hasModuleData: boolean
+  unlockedCount: number
+  maxedCount: number
+  totalModules: number
+  canTrain: boolean
+  disabledReason: 'unowned' | 'not_elite2' | 'already_maxed' | null
+}
+export interface ModuleOperatorCounts {
+  upgradable: number
+  owned: number
+  all: number
+}
+export interface ModuleCatalogResponse {
+  operators: ModuleOperator[]
+  count: number
+  counts: ModuleOperatorCounts
+  hasModuleData: boolean
+  hasSklandEquips: boolean
+  missionProgressSupported: boolean
+}
+export interface ModuleQueueItem {
+  id: string
+  operatorId: string
+  moduleId: string
+  currentLevel: number
+  targetLevel: number
+  priority: number
+  addedAt?: string
+  missionCompleted?: boolean
+  missionStatus?: 'pending' | 'completed' | 'failed' | 'skipped'
+  missionLastError?: string
+  missionCopilotUri?: string
+  operator: { id: string; name: string; rarity: number; profession?: string }
+  module: OperatorModuleInfo
+  materials: MaterialNode[]
+  lmd: { needed: number; have: number; stillNeeded: number }
+  isComplete: boolean
+  progress: number
+}
+export interface ModuleQueueResponse {
+  queue: ModuleQueueItem[]
+  settings: TrainingSettings
+  lastUpdated?: string
+  plan?: TrainingPlan | null
+  smartStagesSynced?: boolean
+  smartStageCount?: number
+}
+export interface ModuleMissionCopilotCandidate {
+  id: string
+  uri: string
+  title: string
+  details?: string
+  uploader?: string
+  views: number
+  stageName?: string
+  operators: string[]
+  missingOperators: string[]
+  canRunWithBox: boolean
+  mentionsModule: boolean
+}
+export interface ModuleMissionCopilotsResponse {
+  operatorId: string
+  operatorName: string
+  moduleId: string
+  moduleName: string
+  typeLabel: string
+  stageId: string
+  stageCode: string
+  recommendedLoopTimes: number
+  missions: ModuleMissionState[]
+  copilots: ModuleMissionCopilotCandidate[]
+  recommended: ModuleMissionCopilotCandidate | null
 }
 
 export type MasteryCandidateStatus = 'eligible' | 'owned' | 'all'

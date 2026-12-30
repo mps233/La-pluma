@@ -33,6 +33,15 @@ const mocks = vi.hoisted(() => ({
   resumeMasteryCampaign: vi.fn(),
   stopMasteryCampaign: vi.fn(),
   retryMasteryTarget: vi.fn(),
+  getModuleOperators: vi.fn(),
+  getModuleQueue: vi.fn(),
+  getModuleMissionCopilots: vi.fn(),
+  addToModuleQueue: vi.fn(),
+  updateModuleQueueTarget: vi.fn(),
+  removeFromModuleQueue: vi.fn(),
+  reorderModuleQueue: vi.fn(),
+  updateModuleSettings: vi.fn(),
+  fetchOperatorMaterials: vi.fn(),
   setMessage: vi.fn(),
 }))
 
@@ -88,6 +97,16 @@ vi.mock('../services/api', () => ({
   resumeMasteryCampaign: mocks.resumeMasteryCampaign,
   stopMasteryCampaign: mocks.stopMasteryCampaign,
   retryMasteryTarget: mocks.retryMasteryTarget,
+  getModuleOperators: mocks.getModuleOperators,
+  getModuleQueue: mocks.getModuleQueue,
+  getModuleMissionCopilots: mocks.getModuleMissionCopilots,
+  maaApi: { executePredefinedTaskArgs: vi.fn() },
+  addToModuleQueue: mocks.addToModuleQueue,
+  updateModuleQueueTarget: mocks.updateModuleQueueTarget,
+  removeFromModuleQueue: mocks.removeFromModuleQueue,
+  reorderModuleQueue: mocks.reorderModuleQueue,
+  updateModuleSettings: mocks.updateModuleSettings,
+  fetchOperatorMaterials: mocks.fetchOperatorMaterials,
   getItemIconUrl: (id: string | number) => `/items/${id}.png`,
 }))
 
@@ -181,6 +200,14 @@ describe('OperatorTraining async interactions', () => {
     mocks.getAllOperators.mockReset().mockResolvedValue({ success: true, data: { operators: [] } })
     mocks.getOperBoxData.mockReset().mockResolvedValue({ success: true, data: { data: [] } })
     mocks.getTrainingQueue.mockReset().mockResolvedValue({ success: true, data: { queue: [], settings } })
+    mocks.getModuleOperators.mockReset().mockResolvedValue({
+      success: true,
+      data: { operators: [], count: 0, counts: { upgradable: 0, owned: 0, all: 0 }, hasModuleData: true, hasSklandEquips: true, missionProgressSupported: false },
+    })
+    mocks.getModuleQueue.mockReset().mockResolvedValue({
+      success: true,
+      data: { queue: [], settings, plan: null, smartStagesSynced: false, smartStageCount: 0 },
+    })
     mocks.getMasteryPreflight.mockReset().mockResolvedValue({
       success: true,
       data: {
@@ -531,13 +558,13 @@ describe('OperatorTraining async interactions', () => {
     )
   })
 
-  it('switches between elite and mastery workspaces', async () => {
+  it('switches between elite, mastery, and module workspaces', async () => {
     await renderComponent()
 
     const toolbar = container.querySelector<HTMLElement>('[role="radiogroup"][aria-label="养成方式"]')
     expect(toolbar).not.toBeNull()
     const buttons = Array.from(toolbar?.querySelectorAll<HTMLButtonElement>(':scope > [role="radio"]') ?? [])
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(3)
     expect(buttons[0]?.getAttribute('aria-checked')).toBe('true')
     expect(container.textContent).toContain('添加养成目标')
     expect(container.querySelector('.training-workspace-grid')).not.toBeNull()
@@ -548,6 +575,12 @@ describe('OperatorTraining async interactions', () => {
     await waitFor(() => expect(buttons[1]?.getAttribute('aria-checked')).toBe('true'))
     expect(container.textContent).toContain('添加专精目标')
     expect(container.textContent).toContain('自动专精')
+    expect(container.querySelector('.training-workspace-grid')).not.toBeNull()
+
+    fireEvent.click(buttons[2]!)
+    await waitFor(() => expect(buttons[2]?.getAttribute('aria-checked')).toBe('true'))
+    expect(container.textContent).toContain('干员模组')
+    expect(container.textContent).toContain('模组队列')
     expect(container.querySelector('.training-workspace-grid')).not.toBeNull()
 
     fireEvent.click(buttons[0]!)

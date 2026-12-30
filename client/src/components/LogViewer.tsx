@@ -29,19 +29,38 @@ const CONTENT_MODES = [{ id: 'summary', label: '摘要' }, { id: 'raw', label: '
 const LEVEL_ALIASES: Record<string, LogEntry['level']> = { ERR: 'ERROR', ERROR: 'ERROR', WRN: 'WARN', WARN: 'WARN', WARNING: 'WARN', INF: 'INFO', INFO: 'INFO', DBG: 'DEBUG', DEBUG: 'DEBUG', TRC: 'DEBUG', TRACE: 'DEBUG' }
 const TASK_NAMES: Record<string, string> = {
   StartUp: '启动游戏', CloseDown: '关闭游戏', Fight: '作战', Award: '领取奖励', Mall: '信用商店', Recruit: '自动公招',
-  Infrast: '基建换班', Depot: '仓库识别', OperBox: '干员识别', Roguelike: '集成战略',
+  Infrast: '基建换班', Depot: '仓库识别', OperBox: '干员识别', OperProgress: '干员专精', Roguelike: '集成战略',
   Reclamation: '生息演算', ReclamationAlgorithm: '生息演算',
-  Copilot: '作业执行', SSSCopilot: '保全作业', ParadoxCopilot: '悖论模拟', StrongholdProtocol: '卫戍协议', Custom: '自定义工具',
+  Copilot: '作业执行', SSSCopilot: '保全作业', ParadoxCopilot: '悖论模拟', StrongholdProtocol: '卫戍协议', Custom: '自定义导航',
 }
 const FACILITY_NAMES: Record<string, string> = {
   Mfg: '制造站', Trade: '贸易站', Power: '发电站', Control: '控制中枢', Reception: '会客室',
   Office: '办公室', Dorm: '宿舍', Processing: '加工站', Training: '训练室', Recycle: '回收站', AssistantChange: '副手',
 }
 const PRODUCT_NAMES: Record<string, string> = {
-  PureGold: '赤金', BattleRecord: '作战记录', OriginiumShard: '源石碎片', Chip: '芯片组', LMD: '龙门币', Orundum: '合成玉',
+  PureGold: '赤金', BattleRecord: '作战记录', Exp: '作战记录', OriginiumShard: '源石碎片', Originium: '源石碎片',
+  Chip: '芯片组', LMD: '龙门币', Money: '龙门币', Orundum: '合成玉',
+  Drone: '无人机', HR: '公招加速', MoodAddition: '心情恢复', General: '线索', Placeholder: '回收产物', SkillLevel: '技能专精',
 }
 const COPILOT_ACTION_NAMES: Record<string, string> = {
-  Deploy: '部署', Skill: '开技能', Retreat: '撤退', SpeedUp: '二倍速', BulletTime: '子弹时间', SkillDaemon: '技能托管', MoveCamera: '移动视角',
+  Deploy: '部署', Skill: '开技能', Retreat: '撤退', SpeedUp: '二倍速', SwitchSpeed: '切换二倍速', BulletTime: '子弹时间', SkillDaemon: '技能托管', MoveCamera: '移动视角', Output: '提示',
+}
+const PROBE_SUBTASK_NOTES: Record<string, { level: LogEntry['level']; message: string }> = {
+  NotUsePrts: { level: 'INFO', message: '检查代理指挥：未勾选（正常，继续执行作业）' },
+  LastBattleStageName: { level: 'INFO', message: '检查上次作战关卡：未匹配（改用常规寻关）' },
+  Annihilation: { level: 'INFO', message: '检查当期剿灭入口：未找到（尝试其他入口）' },
+  BattleStartPre: { level: 'WARN', message: '未识别到开始行动按钮（继续尝试下一步）' },
+  BattleStartAll: { level: 'ERROR', message: '未识别到关卡备战界面（请确认是否已进入目标关卡）' },
+  'CreditShop-NoMoney': { level: 'INFO', message: '信用商店：信用点数不足或已全部购完' },
+  EndOfClueExchange: { level: 'INFO', message: '会客室：暂无已结束的线索交流' },
+  UnlockClues: { level: 'INFO', message: '会客室：无可解锁的新线索' },
+  InfrastClueSelfFull: { level: 'INFO', message: '会客室：自有线索未满（无需清理）' },
+  InfrastClearButton: { level: 'INFO', message: '基建排班：当前设施无需清空干员' },
+  InfrastOperListTabSkillUnClicked: { level: 'INFO', message: '基建排班：技能排序标签已选中' },
+  InfrastTrainingCompleted: { level: 'INFO', message: '训练室：当前专精尚未完成' },
+  InfrastTrainingCompleted2: { level: 'INFO', message: '训练室：当前专精尚未完成' },
+  InfrastTrainingMasterybusy: { level: 'INFO', message: '训练室：当前空闲（无人正在专精）' },
+  ShamareThumbnail: { level: 'INFO', message: '基建排班：未检测到巫恋排班缩略图' },
 }
 const NOISY_INFO = /^(Call `|record path |load |already loaded |load ret |set_instance_option |append_task \| task_id|Candidate templates count:|Item id:|command server start |touch_program |pipe str|minitouch key props|adb -s |Try to find |Raw\w+ is not supported|screencap_end_of_line|Encode cost |The fastest way is )/
 
@@ -83,7 +102,14 @@ function summarizeCallback(log: LogEntry): LogEntry | null {
     case 'TaskChainCompleted': return { ...log, message: `任务完成：${taskName}` }
     case 'TaskChainStopped': return { ...log, level: 'WARN', message: `任务已停止：${taskName}` }
     case 'TaskChainError': return { ...log, level: 'ERROR', message: `任务失败：${taskName}` }
-    case 'SubTaskError': return { ...log, level: 'ERROR', message: `执行步骤失败：${taskName}` }
+    case 'SubTaskError': {
+      const firstStep = Array.isArray(payload.first) && typeof payload.first[0] === 'string' ? payload.first[0] : ''
+      const note = firstStep ? PROBE_SUBTASK_NOTES[firstStep] : undefined
+      if (note) return { ...log, level: note.level, message: note.message }
+      if (firstStep.startsWith('MiniGame@MaterialSynthesis@')) return { ...log, level: 'INFO', message: '加工站合成：检查子材料与干员状态' }
+      if (firstStep.startsWith('OperProgress@')) return { ...log, level: 'INFO', message: '专精准备：核对干员技能与材料状态' }
+      return { ...log, level: 'ERROR', message: firstStep ? `执行步骤失败：${taskName}（${firstStep}）` : `执行步骤失败：${taskName}` }
+    }
     case 'SubTaskStart': {
       const clear = clearText(details.task)
       if (clear) return { ...log, message: clear }
@@ -161,6 +187,32 @@ function summarizeCallback(log: LogEntry): LogEntry | null {
         const depTxt = dep !== null && dep >= 0 ? `（存款 ${dep}）` : ''
         return { ...log, message: cnt !== null && cnt >= 0 ? `投资：${cnt}${depTxt}` : depTxt ? `投资完成${depTxt}` : '投资完成' }
       }
+      if (payload.what === 'BattleFormation') {
+        const ops = (Array.isArray(details.formation) ? details.formation : []).map(o => String(o).trim()).filter(Boolean)
+        return { ...log, message: ops.length ? `作业编队目标：${ops.join('、')}` : '开始自动编队' }
+      }
+      if (payload.what === 'BattleFormationSelected') {
+        const group = textOf(details, 'group_name'), sel = textOf(details, 'selected')
+        if (sel) return { ...log, message: group && group !== sel ? `自动编队已选：${group} → ${sel}` : `自动编队已选：${sel}` }
+      }
+      if (payload.what === 'InfrastTrainingTimeLeft') {
+        const op = textOf(details, 'operator'), sk = textOf(details, 'skill'), lvl = numOf(details, 'level'), rem = textOf(details, 'time')
+        const target = [op, sk].filter(Boolean).join('·')
+        return { ...log, message: target ? `训练室专精中：${target}${lvl !== null ? ` M${lvl}` : ''}${rem ? `（剩余 ${rem}）` : ''}` : '训练室专精进行中' }
+      }
+      if (payload.what === 'FightTimes') {
+        const series = numOf(details, 'series'), sanity = numOf(details, 'sanity_cost'), done = numOf(details, 'times_finished')
+        const parts = [series !== null && `连战 ${series} 次`, sanity !== null && `预计消耗 ${sanity} 理智`, done !== null && done > 0 && `已完成 ${done} 次`].filter(Boolean)
+        return { ...log, message: parts.length ? `理智作战：${parts.join(' · ')}` : '理智作战次数已计算' }
+      }
+      if (payload.what === 'RecruitTagsRefreshed') {
+        const cnt = numOf(details, 'count'), lim = numOf(details, 'refresh_limit')
+        return { ...log, message: cnt !== null && lim !== null ? `公招：已刷新标签（第 ${cnt}/${lim} 次）` : '公招：已刷新标签' }
+      }
+      if (payload.what === 'RecruitTagsSelected') {
+        const tags = (Array.isArray(details.tags) ? details.tags : []).map(t => String(t).trim()).filter(Boolean)
+        return { ...log, message: tags.length ? `公招已选标签：${tags.join('、')}` : '公招已选定标签' }
+      }
       if (payload.what === 'RoguelikeEvent') { const n = textOf(details, 'name'); return n ? { ...log, message: `事件：${n}` } : null }
       return null
     }
@@ -206,14 +258,46 @@ function summarizeLog(log: LogEntry): LogEntry | null {
   return inner ? { ...inner, rawMessage: log.rawMessage ?? log.message } : null
 }
 
-function LogRawDetails({ rawMessage }: { rawMessage: string }) {
+function LogRow({
+  rowKey,
+  log,
+  collapseRepeats,
+}: {
+  rowKey: string
+  log: VisibleLog
+  collapseRepeats: boolean
+}) {
   const [open, setOpen] = useState(false)
+  const hasRaw = Boolean(log.rawMessage && log.rawMessage !== log.message)
   return (
-    <div className="log-row-details">
-      <button type="button" className="log-row-details-trigger" aria-expanded={open} onClick={() => setOpen(v => !v)}>原文</button>
-      <SmoothCollapse open={open}>
-        <pre>{rawMessage}</pre>
-      </SmoothCollapse>
+    <div className={`log-row${open ? ' is-expanded' : ''}`} data-log-key={rowKey}>
+      <div className="log-row-meta">
+        {log.time && <time>{log.time}</time>}
+        <span className={`log-level is-${log.level.toLowerCase()}`}>{log.level}</span>
+      </div>
+      <div className="log-message">
+        <div className="log-message-line">
+          <span className="log-message-text">
+            {keepNumberWithUnit(log.message)}
+            {collapseRepeats && log.count > 1 && <span className="log-repeat">x{log.count}</span>}
+          </span>
+          {hasRaw && (
+            <button
+              type="button"
+              className="log-row-details-trigger"
+              aria-expanded={open}
+              onClick={() => setOpen(v => !v)}
+            >
+              {open ? '收起' : '原文'}
+            </button>
+          )}
+        </div>
+        {hasRaw && (
+          <SmoothCollapse open={open}>
+            <pre className="log-row-raw">{log.rawMessage}</pre>
+          </SmoothCollapse>
+        )}
+      </div>
     </div>
   )
 }
@@ -279,19 +363,7 @@ function LogModeCard({
               {!activeError && filteredEmpty && <div className="log-console-state"><Search className="h-5 w-5" aria-hidden="true" /><span>无匹配日志</span></div>}
               {visibleLogs.map(log => {
                 const rowKey = getLogRowKey(log)
-                return (
-                  <div className="log-row" key={rowKey} data-log-key={rowKey}>
-                    <div className="log-row-meta">
-                      {log.time && <time>{log.time}</time>}
-                      <span className={`log-level is-${log.level.toLowerCase()}`}>{log.level}</span>
-                    </div>
-                    <div className="log-message">
-                      <span>{keepNumberWithUnit(log.message)}</span>
-                      {collapseRepeats && log.count > 1 && <span className="log-repeat">x{log.count}</span>}
-                      {log.rawMessage && log.rawMessage !== log.message && <LogRawDetails rawMessage={log.rawMessage} />}
-                    </div>
-                  </div>
-                )
+                return <LogRow key={rowKey} rowKey={rowKey} log={log} collapseRepeats={collapseRepeats} />
               })}
             </div>
             <div className={`log-console-fade is-top${atLogTop ? '' : ' is-visible'}`} aria-hidden="true" />
@@ -583,7 +655,7 @@ export default function LogViewer() {
                 </div>
                 <div className="log-toolbar-actions">
                   <Button onClick={() => setConfirmAction('clear')} variant="outline" size="sm" icon={<Trash2 className="h-4 w-4" aria-hidden="true" />} disabled={actionBusy || viewingHistory}>清空</Button>
-                  <Button onClick={exportLogs} variant="primary" size="sm" icon={<Download className="h-4 w-4" aria-hidden="true" />} disabled={filteredLogs.length === 0}>导出</Button>
+                  <Button onClick={exportLogs} variant="primary" size="sm" liquid icon={<Download className="h-4 w-4" aria-hidden="true" />} disabled={filteredLogs.length === 0}>导出</Button>
                 </div>
               </CardContent>
             </Card>

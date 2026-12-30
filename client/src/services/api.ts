@@ -19,6 +19,11 @@ import type {
   MasteryQueueItem,
   MasteryQueueSettings,
   MasteryQueueStatus,
+  ModuleCatalogResponse,
+  ModuleMissionCopilotsResponse,
+  ModuleQueueResponse,
+  ModuleStateFilter,
+  ModuleStatusFilter,
   OperBoxData,
   OperatorDetailed,
   ParadoxSearchResult,
@@ -552,3 +557,28 @@ export const generateTrainingPlan = (options: {
 export const applyTrainingPlan = (data: { plan: TrainingPlan; settings?: TrainingSettings; merge?: boolean }) =>
   post<ApplyTrainingPlanResult>('/agent/actions/apply-training-plan', data)
 export const fetchOperatorMaterials = () => post('/agent/actions/fetch-training-materials')
+export const getModuleOperators = (
+  filters: { rarity?: number; profession?: string; status?: ModuleStatusFilter; moduleState?: ModuleStateFilter; search?: string } = {},
+  signal?: AbortSignal,
+) => {
+  const sp = new URLSearchParams()
+  if (filters.rarity) sp.append('rarity', String(filters.rarity))
+  if (filters.profession) sp.append('profession', filters.profession)
+  if (filters.status) sp.append('status', filters.status)
+  if (filters.moduleState) sp.append('moduleState', filters.moduleState)
+  if (filters.search) sp.append('search', filters.search)
+  return get<ModuleCatalogResponse>(`/agent/training/modules/operators?${sp}`, signal)
+}
+export const getModuleQueue = () => get<ModuleQueueResponse>('/agent/training/modules/queue')
+export const addToModuleQueue = (data: { operatorId: string; moduleId: string; targetLevel: number }) =>
+  post<ModuleQueueResponse>('/agent/training/modules/queue', data)
+export const updateModuleQueueTarget = (id: string, targetLevel: number) =>
+  patch<ModuleQueueResponse>(`/agent/training/modules/queue/${enc(id)}`, { targetLevel })
+export const removeFromModuleQueue = (id: string) =>
+  del<ModuleQueueResponse>(`/agent/training/modules/queue/${enc(id)}`)
+export const reorderModuleQueue = (ids: string[]) =>
+  put<ModuleQueueResponse>('/agent/training/modules/queue/order', { ids })
+export const updateModuleSettings = (settings: TrainingSettings) =>
+  put<TrainingSettings>('/agent/training/modules/settings', settings)
+export const getModuleMissionCopilots = (operatorId: string, moduleId: string) =>
+  get<ModuleMissionCopilotsResponse>(`/agent/training/modules/mission-copilots?${new URLSearchParams({ operatorId, moduleId })}`)

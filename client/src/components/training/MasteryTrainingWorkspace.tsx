@@ -1394,9 +1394,9 @@ export default function MasteryTrainingWorkspace() {
               {(campaignStatus === 'running' || (canResume && canStart)) && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {campaignStatus === 'running' ? (
-                    <Button variant="secondary" size="md" onClick={() => void runAction('pause', pauseMasteryCampaign)} loading={actionPending === 'pause'} loadingText="暂停中" icon={<Pause size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null}>暂停托管</Button>
+                    <Button variant="secondary" size="md" liquid onClick={() => void runAction('pause', pauseMasteryCampaign)} loading={actionPending === 'pause'} loadingText="暂停中" icon={<Pause size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null}>暂停托管</Button>
                   ) : (
-                    <Button variant="primary" size="md" onClick={() => void runAction('start', resumeMasteryCampaign)} loading={actionPending === 'start'} loadingText="恢复中" icon={<Play size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null || startBlocked || preflightLoading}>
+                    <Button variant="primary" size="md" liquid onClick={() => void runAction('start', resumeMasteryCampaign)} loading={actionPending === 'start'} loadingText="恢复中" icon={<Play size={15} strokeWidth={1.9} aria-hidden="true" />} disabled={actionPending !== null || startBlocked || preflightLoading}>
                       恢复托管
                     </Button>
                   )}

@@ -8,7 +8,7 @@ export interface CombatCopilotPrefill { setId: string; name: string | null; acti
 
 interface UIState {
   theme: ThemeMode; activeTab: AppTab; statisticsTab: 'operbox' | 'depot' | 'drops' | null
-  trainingMode: 'elite' | 'mastery'; combatCopilotPrefill: CombatCopilotPrefill | null
+  trainingMode: 'elite' | 'mastery' | 'module'; combatCopilotPrefill: CombatCopilotPrefill | null
   setTheme: (theme: ThemeMode) => void; setActiveTab: (tab: AppTab) => void
   setStatisticsTab: (tab: UIState['statisticsTab']) => void; setTrainingMode: (mode: UIState['trainingMode']) => void
   setCombatCopilotPrefill: (prefill: CombatCopilotPrefill | null) => void
@@ -32,7 +32,9 @@ export function appTabFromPath(pathname: string): AppTab | null {
 const initialAppTab = (): AppTab => (typeof window === 'undefined' ? DEFAULT_TAB : appTabFromPath(window.location.pathname) ?? DEFAULT_TAB)
 const initialTrainingMode = (): UIState['trainingMode'] => {
   if (typeof window === 'undefined') return 'elite'
-  return new URLSearchParams(window.location.search).get('mode') === 'mastery' ? 'mastery' : 'elite'
+  const mode = new URLSearchParams(window.location.search).get('mode')
+  if (mode === 'mastery' || mode === 'module') return mode
+  return 'elite'
 }
 
 export function applyThemePreference(theme: ThemeMode) {
