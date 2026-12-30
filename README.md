@@ -24,7 +24,7 @@
 
 La Pluma 是一个自托管的《明日方舟》自动化控制台，提供 macOS 桌面客户端、响应式 Web / PWA 以及原生 iOS 客户端。它通过纯 Go 直连原生 `MaaCore`（常驻 Worker 热复用会话与资源，无需安装 `maa-cli`），把自动化执行、ADB 与 Pion WebRTC 实时预览收进同一个界面：编排日常任务流、执行作业与肉鸽、管理干员精英化与自动技能专精、设置定时运行，并在桌面端或手机上实时查看与操作模拟器画面。配置、运行记录、掉落数据和干员数据全部留在运行服务的主机上。
 
-除界面外，`/api/agent` 以语义化的 manifest 与 OpenAPI 暴露同一批能力，脚本和 AI Agent 可以查询动作、读取状态、预演计划并跟踪任务到终态。
+除界面外，La Pluma 提供完整的三层 AI 集成面：**Agent API**（`/api/agent`）、**原生 MCP Server**（`/api/mcp` Streamable HTTP + `go/cmd/mcp` stdio 桥接）与 **Agent Skill**（`.agents/skills/la-pluma/`），脚本与 AI Agent 可以安全地查询状态、预演计划、执行动作并跟踪任务到终态。
 
 项目名来自《明日方舟》五星近卫干员 La Pluma（羽毛笔）。
 
@@ -87,12 +87,12 @@ La Pluma 是一个自托管的《明日方舟》自动化控制台，提供 macO
 - **Bot 命令** — `/status`、`/screenshot`、`/startup`、`/closedown`、`/fight`、`/roguelike`、`/copilot`、`/stop`、`/run`（运行已保存流程）；也可直接发送 `prts://` 链接，或使用中文关键词别名。只接受配置的 Chat ID 或用户 ID。
 - **本地凭据** — Bot Token 与 Chat ID 保存在本地通知配置中。桌面版会生成并保存访问令牌（可在「配置 → 访问令牌」修改或复制）；设置 `LA_PLUMA_TOKEN` 可覆盖它。控制台若可被 localhost 以外访问，请避免暴露到不可信网络。
 
-### Agent API
+### Agent API、MCP 与 Skill
 
-- **可发现接口** — `/api/agent/manifest` 与 `/api/agent/openapi.json` 由同一份注册表生成。Manifest 公开 40 个动作及其风险、dry-run、轮询与停止信息；OpenAPI 文档包含全部已注册操作。
-- **语义化动作** — 状态、连接测试、设备发现、当前活动预检、启动游戏、理智作战、日常流程、截图、最近日志、WebRTC 预览、干员技能专精队列调度，以及可运行五个白名单工具的小工具入口，另有白名单 `run-task` 通用入口。
-- **可跟踪 Run** — 有副作用的动作返回 `runId`、`run`、`pollUrl` 与 `stopUrl`；后台执行返回 HTTP 202。Run 与幂等记录在外部副作用开始前持久化，重启后未完成的 Run 变为不可重试的 `interrupted`，终态最多保留 24 小时或 500 条。
-- **安全执行** — `dryRun` 只返回计划，不启动 MAA；`Idempotency-Key` 会重放原 Run；另一条 La Pluma 执行持有 MAA 租约时返回 HTTP 409。
+- **可发现接口（Agent API）** — `/api/agent/manifest` 与 `/api/agent/openapi.json` 由同一份注册表生成。Manifest 公开 40 个动作及其风险、dry-run、轮询与停止信息；支持会话 Cookie + CSRF、个人访问令牌（PAT `lp_...`）与 `LA_PLUMA_TOKEN`，管理员级接口受角色守卫保护。
+- **原生 MCP Server** — 后端内嵌零外部依赖的 MCP Streamable HTTP 端点（`/api/mcp`），从 `contract.Operations()` 动态暴露全部 40 个 `la_pluma_*` 工具（含 `readOnlyHint` / `destructiveHint` / `idempotentHint` 注解与截图 `image` 内容块）及 3 个只读 Resource（`lapluma://manifest`、`lapluma://status`、`lapluma://runs/current`）；同时提供 `go/cmd/mcp` 零依赖 stdio 桥接器，兼容仅支持 stdio 的 MCP 客户端。
+- **Agent Skill** — 仓库内置 `.agents/skills/la-pluma/` 技能包（`SKILL.md`、40 动作速查表与零依赖 Python 辅助脚本 `la_pluma_ctl.py`），教 AI 优先调用 MCP 工具、无 MCP 时回退 HTTP/CLI，并强制对消耗理智/材料的动作先执行 `dryRun` 再征求确认。
+- **可跟踪 Run 与安全执行** — 有副作用的动作返回 `runId`、`run`、`pollUrl` 与 `stopUrl`；后台执行返回 HTTP 202 并附带 `Location` 头；`dryRun` 只返回计划不启动 MAA；`Idempotency-Key` 会重放原 Run；另一条执行持有 MAA 租约时返回 HTTP 409。
 
 ### 界面与部署
 
@@ -263,7 +263,82 @@ curl 'http://localhost:3000/api/agent/runs/current?lines=80'
 curl -X POST http://localhost:3000/api/agent/runs/<runId>/stop
 ```
 
-设置 `LA_PLUMA_TOKEN` 后，请发送 `Authorization: Bearer <token>` 或 `X-La-Pluma-Token`。`/health` 与只读的 `/api/maa-assets` 图片路由保持公开，以便界面加载物品和干员头像。
+设置用户账号或 `LA_PLUMA_TOKEN` 后，建议在 Web 界面 **配置 → 账号与安全 → 个人访问令牌** 创建 PAT（`lp_...`），并通过 `Authorization: Bearer <token>` 或 `X-La-Pluma-Token` 携带。`/health` 与只读的 `/api/maa-assets` 图片路由保持公开，以便界面加载物品和干员头像。
+
+### MCP 接入（Claude Desktop / Cursor / Claude Code 等）
+
+La Pluma 后端启动后即原生提供 MCP Streamable HTTP 端点 `/api/mcp`（复用同一套鉴权与角色权限），动态暴露全部 40 个 `la_pluma_*` 工具与 3 个只读资源：
+
+**方式 A：Streamable HTTP（推荐，适用于 Cursor / Claude Code / 现代 MCP 客户端）**
+
+```json
+{
+  "mcpServers": {
+    "la-pluma": {
+      "url": "http://127.0.0.1:3000/api/mcp",
+      "headers": {
+        "Authorization": "Bearer lp_你的个人访问令牌"
+      }
+    }
+  }
+}
+```
+
+**方式 B：stdio 桥接（适用于 Claude Desktop 等仅支持 stdio 的客户端）**
+
+先构建零依赖桥接二进制（或在命令中直接用 `go run`）：
+
+```bash
+cd go && go build -o /usr/local/bin/la-pluma-mcp ./cmd/mcp
+```
+
+在 MCP 客户端配置中填入：
+
+```json
+{
+  "mcpServers": {
+    "la-pluma": {
+      "command": "/usr/local/bin/la-pluma-mcp",
+      "env": {
+        "LA_PLUMA_URL": "http://127.0.0.1:3000",
+        "LA_PLUMA_TOKEN": "lp_你的个人访问令牌"
+      }
+    }
+  }
+}
+```
+
+> 也支持命令行参数 `--url`、`--token`、`--timeout` 覆盖环境变量（如 `LA_PLUMA_PAT`）。
+
+### Agent Skill 使用方式
+
+仓库内置了开箱即用的 `la-pluma` Skill（位于 `.agents/skills/la-pluma/`）：
+
+- **在当前仓库中使用**：支持 `.agents/skills/` 的编码 Agent 会自动发现 `la-pluma` 技能。
+- **全局安装（在任意目录都能直接用）**：
+
+```bash
+# Antigravity / Codex / 通用 Agent
+mkdir -p ~/.agents/skills
+ln -s "$(pwd)/.agents/skills/la-pluma" ~/.agents/skills/la-pluma
+
+# Claude Code
+mkdir -p ~/.claude/skills
+ln -s "$(pwd)/.agents/skills/la-pluma" ~/.claude/skills/la-pluma
+```
+
+当环境里未连接 MCP 时，Skill 会自动回退到内置的零依赖 Python 辅助脚本（无需第三方包）：
+
+```bash
+export LA_PLUMA_URL="http://127.0.0.1:3000"
+export LA_PLUMA_TOKEN="lp_你的个人访问令牌"
+
+python3 .agents/skills/la-pluma/scripts/la_pluma_ctl.py status
+python3 .agents/skills/la-pluma/scripts/la_pluma_ctl.py call POST /api/agent/actions/fight \
+  --json '{"stages":[{"stage":"1-7","times":2}],"dryRun":true}'
+```
+
+更多细节（40 个工具清单、安全守卫、错误码与故障排查）见 [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md)。
 
 当客户端发送 `Accept: image/webp` 时，Go 图片路由会自动协商 WebP：物品图标使用无损 WebP，干员头像使用保留透明通道的 Q90 有损 WebP；转换结果会在内存与磁盘（`LA_PLUMA_CACHE_DIR/webp`）中缓存，失败时自动回退为原始 PNG。设置 `LA_PLUMA_ASSET_WEBP_GO=0` 可关闭 WebP 转换。
 
@@ -281,13 +356,15 @@ La-pluma/
 │  └─ public/              PWA 图标与 Logo
 ├─ go/                     Go 后端与 MyGo 桌面外壳
 │  ├─ cmd/server/          headless HTTP 服务
+│  ├─ cmd/mcp/             MCP stdio-to-HTTP 零依赖桥接器
 │  ├─ main.go              MyGo 桌面入口
 │  ├─ internal/app/        MAA、调度、Run、WebRTC、养成、通知
 │  ├─ internal/infra/      ADB、MAA、scrcpy 与 WebRTC 适配
-│  └─ internal/transport/  HTTP、Agent API 与信令
-├─ ios/                    SwiftUI 原生 iOS 客户端
+│  └─ internal/transport/  HTTP、Agent API、MCP Server 与信令
+├─ .agents/skills/la-pluma/  La Pluma 控制 Skill 与零依赖辅助脚本
+├─ ios/                    SwiftUI 原生 iOS / macOS 客户端
 ├─ screenshots/            README 图片
-├─ docs/                   产品、设计与安全原则（PRODUCT / DESIGN / SECURITY）
+├─ docs/                   产品、设计、安全原则与 AI 接入指南（AGENT_INTEGRATION）
 ├─ go/Dockerfile
 ├─ docker-compose.yml
 └─ package.json            仅客户端构建/测试脚本
@@ -303,6 +380,7 @@ La-pluma/
 | `docs/PRODUCT.md` | 产品原则与跨端运行态不变量 |
 | `docs/DESIGN.md` | Liquid Glass 视觉、动效与样式边界规范 |
 | `docs/SECURITY.md` | 安全边界与运维护栏 |
+| `docs/AGENT_INTEGRATION.md` | Agent API、MCP（Streamable HTTP / stdio）与 Skill 接入指南 |
 | `go/README.md` | Go 后端、MyGo 桌面壳构建与验证说明 |
 
 ## 许可证

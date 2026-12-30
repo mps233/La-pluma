@@ -140,6 +140,17 @@ func (e maaServiceAdapter) RunTask(ctx context.Context, tc map[string]any, wait 
 	return run, err
 }
 
+func (e maaServiceAdapter) RunTaskWithOptions(ctx context.Context, tc map[string]any, wait bool, idempotencyKey *string, operationID, address string) (domainrun.DTO, bool, error) {
+	addr := strings.TrimSpace(address)
+	if addr == "" {
+		addr, _ = tc["address"].(string)
+	}
+	return e.service.RunTaskWithOptions(ctx, tc, wait, idempotencyKey, maaapp.RunTaskOptions{
+		OperationID: operationID,
+		Address:     addr,
+	})
+}
+
 func (e maaServiceAdapter) RunUserTask(ctx context.Context, tc map[string]any, wait bool) (domainrun.DTO, error) {
 	addr, _ := tc["address"].(string)
 	run, _, err := e.service.RunTaskWithOptions(ctx, tc, wait, nil, maaapp.RunTaskOptions{Address: addr, UserResource: true})

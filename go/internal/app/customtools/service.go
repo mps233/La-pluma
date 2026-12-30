@@ -35,6 +35,15 @@ type Tool struct {
 type Executor interface {
 	RunTask(ctx context.Context, taskConfig map[string]any, wait bool) (domainrun.DTO, error)
 }
+
+type IdempotentExecutor interface {
+	RunTaskWithOptions(ctx context.Context, taskConfig map[string]any, wait bool, idempotencyKey *string, operationID, address string) (domainrun.DTO, bool, error)
+}
+
+type RunOptions struct {
+	IdempotencyKey *string
+	Address        string
+}
 type Options struct {
 	Paths    config.Paths
 	Executor Executor
@@ -270,14 +279,23 @@ func (s *Service) Plan(toolID string, params any) (map[string]any, error) {
 }
 
 func (s *Service) Run(ctx context.Context, toolID string, params any, wait bool) (domainrun.DTO, error) {
+	run, _, err := s.RunWithOptions(ctx, toolID, params, wait, RunOptions{})
+	return run, err
+}
+
+func (s *Service) RunWithOptions(ctx context.Context, toolID string, params any, wait bool, opts RunOptions) (domainrun.DTO, bool, error) {
 	cfg, err := s.BuildTaskConfig(toolID, params)
 	if err != nil {
-		return domainrun.DTO{}, err
+		return domainrun.DTO{}, false, err
 	}
 	if s.executor == nil {
-		return domainrun.DTO{}, apperrors.WithStatus("AGENT_CUSTOM_TOOL_EXECUTOR_UNAVAILABLE", "自定义工具执行器不可用", http.StatusServiceUnavailable, true, map[string]any{"toolId": strings.TrimSpace(toolID)})
+		return domainrun.DTO{}, false, apperrors.WithStatus("AGENT_CUSTOM_TOOL_EXECUTOR_UNAVAILABLE", "自定义工具执行器不可用", http.StatusServiceUnavailable, true, map[string]any{"toolId": strings.TrimSpace(toolID)})
 	}
-	return s.executor.RunTask(ctx, cfg, wait)
+	if ie, ok := s.executor.(IdempotentExecutor); ok {
+		return ie.RunTaskWithOptions(ctx, cfg, wait, opts.IdempotencyKey, "run_custom_tool", opts.Address)
+	}
+	run, err := s.executor.RunTask(ctx, cfg, wait)
+	return run, false, err
 }
 
 func invalidParamsError(toolID, reason string) *apperrors.Error {

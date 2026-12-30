@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,9 +14,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app"
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
-	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	maaapp "github.com/mps233/la-pluma/go/internal/app/maa"
-	"github.com/mps233/la-pluma/go/internal/app/notifications"
 	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/app/updates"
 	"github.com/mps233/la-pluma/go/internal/contract"
@@ -40,6 +36,9 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 	current, hasRun := h.app.CurrentRun()
 	taskPayload := taskStatusPayload(h.app, task, schedule, current, hasRun)
 
+	slimParam := r.URL.Query().Get("slim")
+	slim := slimParam == "true" || slimParam == "1"
+
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	var (
@@ -49,14 +48,23 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 		deviceErr   error
 		wg          sync.WaitGroup
 	)
-	wg.Add(2)
+	wg.Add(1)
 	go func() { defer wg.Done(); versionInfo, versionErr = h.app.Updates.GetVersion(ctx) }()
-	go func() { defer wg.Done(); devices, deviceErr = adb.New(conn.ADBPath).Devices(ctx) }()
+	if !slim {
+		wg.Add(1)
+		go func() { defer wg.Done(); devices, deviceErr = adb.New(conn.ADBPath).Devices(ctx) }()
+	}
 	wg.Wait()
 
 	var maaVersion any
 	if versionErr == nil {
 		maaVersion = versionInfo
+	}
+	connPayload := map[string]any{"adbPath": conn.ADBPath, "address": conn.Address, "clientType": conn.ClientType}
+	maa := map[string]any{"version": maaVersion, "task": taskPayload}
+	if slim {
+		httpx.Success(w, http.StatusOK, map[string]any{"api": api, "maa": maa, "connection": connPayload}, "", nil)
+		return
 	}
 	connected := false
 	deviceList := make([]any, 0, len(devices))
@@ -65,12 +73,6 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 			connected = true
 		}
 		deviceList = append(deviceList, map[string]any{"serial": d.Serial, "state": d.State, "model": d.Model})
-	}
-	connPayload := map[string]any{"adbPath": conn.ADBPath, "address": conn.Address, "clientType": conn.ClientType}
-	maa := map[string]any{"version": maaVersion, "task": taskPayload}
-	if slim := r.URL.Query().Get("slim"); slim == "true" || slim == "1" {
-		httpx.Success(w, http.StatusOK, map[string]any{"api": api, "maa": maa, "connection": connPayload}, "", nil)
-		return
 	}
 	recs := make([]string, 0, 2)
 	if deviceErr != nil || !connected {
@@ -268,13 +270,16 @@ func (h *Handler) openapi(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) startGame(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	wait, err := parseWaitForCompletion(body, true)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	conn, err := h.resolveRequestConnection(body)
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -299,13 +304,16 @@ func (h *Handler) startGame(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	wait, err := parseWaitForCompletion(body, true)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	conn, err := h.resolveRequestConnection(body)
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -359,13 +367,16 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) fight(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	wait, err := parseWaitForCompletion(body, true)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	conn, err := h.resolveRequestConnection(body)
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -389,7 +400,7 @@ func (h *Handler) fight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	effectiveWait := wait || len(stages) > 1
-	run, replayed, err := h.app.MAAService.RunTaskWithOptions(context.Background(), taskConfig, effectiveWait, idempotencyKey(r), maaapp.RunTaskOptions{Address: conn.Address})
+	run, replayed, err := h.app.MAAService.RunTaskWithOptions(context.Background(), taskConfig, effectiveWait, idempotencyKey(r), maaapp.RunTaskOptions{OperationID: "fight", Address: conn.Address})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -398,7 +409,10 @@ func (h *Handler) fight(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) stopActions(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
@@ -556,13 +570,21 @@ func walkLogFiles(dir string) ([]logEntry, int64) {
 	var files []logEntry
 	var total int64
 	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && !info.IsDir() && strings.HasSuffix(info.Name(), ".log") {
+		if err == nil && info != nil && info.Mode().IsRegular() && strings.HasSuffix(info.Name(), ".log") {
 			files = append(files, logEntry{info.Name(), path, info.Size(), info.ModTime()})
 			total += info.Size()
 		}
 		return nil
 	})
 	return files, total
+}
+
+func isPathWithinDir(target, dir string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(target))
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
 }
 
 func (h *Handler) logFiles(w http.ResponseWriter, r *http.Request) {
@@ -576,16 +598,45 @@ func (h *Handler) logFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) readLogFile(w http.ResponseWriter, r *http.Request) {
-	dir := h.app.Config().Paths.MaaLogDir()
-	path := r.PathValue("filePath")
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	if !strings.HasPrefix(filepath.Clean(path), filepath.Clean(dir)+string(os.PathSeparator)) {
+	dir := filepath.Clean(h.app.Config().Paths.MaaLogDir())
+	rawPath := r.PathValue("filePath")
+	if strings.TrimSpace(rawPath) == "" {
 		writeError(w, apperrors.Validation("AGENT_LOG_PATH_INVALID", "日志路径不合法", nil))
 		return
 	}
-	data, err := os.ReadFile(path)
+	target := rawPath
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(dir, target)
+	}
+	target = filepath.Clean(target)
+	if !isPathWithinDir(target, dir) {
+		writeError(w, apperrors.Validation("AGENT_LOG_PATH_INVALID", "日志路径不合法", nil))
+		return
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		writeError(w, apperrors.NotFound("AGENT_MAA_LOG_UNAVAILABLE", "日志文件不存在", nil))
+		return
+	}
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeError(w, apperrors.NotFound("AGENT_MAA_LOG_UNAVAILABLE", "日志文件不存在", nil))
+			return
+		}
+		writeError(w, apperrors.Validation("AGENT_LOG_PATH_INVALID", "日志路径不合法", nil))
+		return
+	}
+	if !isPathWithinDir(realTarget, realDir) {
+		writeError(w, apperrors.Validation("AGENT_LOG_PATH_INVALID", "日志路径不合法", nil))
+		return
+	}
+	info, err := os.Stat(realTarget)
+	if err != nil || !info.Mode().IsRegular() {
+		writeError(w, apperrors.NotFound("AGENT_MAA_LOG_UNAVAILABLE", "日志文件不存在", nil))
+		return
+	}
+	data, err := logtail.ReadTail(realTarget, maaCallbackTailBytes)
 	if err != nil {
 		writeError(w, apperrors.NotFound("AGENT_MAA_LOG_UNAVAILABLE", "日志文件不存在", nil))
 		return
@@ -596,11 +647,15 @@ func (h *Handler) readLogFile(w http.ResponseWriter, r *http.Request) {
 	if total > lines {
 		all = all[total-lines:]
 	}
-	httpx.Success(w, http.StatusOK, map[string]any{"path": path, "content": strings.Join(all, "\n"), "totalLines": total, "returnedLines": len(all)}, "", nil)
+	httpx.Success(w, http.StatusOK, map[string]any{"path": target, "content": strings.Join(all, "\n"), "totalLines": total, "returnedLines": len(all)}, "", nil)
 }
 
 func (h *Handler) cleanupLogs(w http.ResponseWriter, r *http.Request) {
-	maxMB := intField(decodeBody(r), "maxSizeMB")
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
+	maxMB := intField(body, "maxSizeMB")
 	if maxMB <= 0 {
 		maxMB = 10
 	}
@@ -618,156 +673,4 @@ func (h *Handler) cleanupLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.Success(w, http.StatusOK, map[string]any{"removed": removed, "freedBytes": freed, "remainingBytes": total}, "日志清理完成", nil)
-}
-
-// --- Config, Drops, Notifications, Skland ---
-
-func (h *Handler) loadUserConfig(w http.ResponseWriter, r *http.Request) {
-	v, err := h.app.ConfigStore.Load(r.PathValue("configType"))
-	respond(w, v, err)
-}
-
-func (h *Handler) saveUserConfig(w http.ResponseWriter, r *http.Request) {
-	var body any
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		writeError(w, apperrors.Validation("AGENT_CONFIG_SAVE_FAILED", "配置内容必须是 JSON", nil))
-		return
-	}
-	respondMsg(w, map[string]any{"saved": true}, "配置已保存", h.app.ConfigStore.Save(r.PathValue("configType"), body))
-}
-
-func (h *Handler) deleteUserConfig(w http.ResponseWriter, r *http.Request) {
-	respondMsg(w, map[string]any{"deleted": true}, "配置已删除", h.app.ConfigStore.Delete(r.PathValue("configType")))
-}
-
-func (h *Handler) listUserConfigs(w http.ResponseWriter, r *http.Request) {
-	types, err := h.app.ConfigStore.List()
-	respond(w, map[string]any{"types": types}, err)
-}
-
-func (h *Handler) loadMaaProfile(w http.ResponseWriter, r *http.Request) {
-	v, err := h.app.Profiles.Load(r.PathValue("profileName"))
-	respond(w, v, err)
-}
-
-func (h *Handler) saveMaaProfile(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		writeError(w, apperrors.Validation("AGENT_CONFIG_SAVE_FAILED", "配置内容必须是 JSON 对象", nil))
-		return
-	}
-	respondMsg(w, map[string]any{"saved": true}, "配置已保存", h.app.Profiles.Save(r.PathValue("profileName"), body))
-}
-
-func (h *Handler) getCLIResourceSource(w http.ResponseWriter, r *http.Request) {
-	cliCfg := h.app.CLIConfig
-	if cliCfg == nil {
-		cliCfg = configapp.NewRuntimeConfig(h.app.Config().Paths.UserConfigDir())
-	}
-	v, err := cliCfg.GetResourceSource()
-	respond(w, v, err)
-}
-
-func (h *Handler) saveCLIResourceSource(w http.ResponseWriter, r *http.Request) {
-	var body configapp.ResourceSourceUpdate
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		writeError(w, apperrors.Validation("CLI_RESOURCE_SOURCE_INVALID", "资源来源配置必须是 JSON 对象", nil))
-		return
-	}
-	cliCfg := h.app.CLIConfig
-	if cliCfg == nil {
-		cliCfg = configapp.NewRuntimeConfig(h.app.Config().Paths.UserConfigDir())
-	}
-	v, err := cliCfg.SetResourceSource(body)
-	respondMsg(w, v, "资源更新来源已保存", err)
-}
-
-func (h *Handler) configDirectory(w http.ResponseWriter, r *http.Request) {
-	httpx.Success(w, http.StatusOK, map[string]any{"path": h.app.Config().Paths.DataDir}, "", nil)
-}
-
-func (h *Handler) openConfigDirectory(w http.ResponseWriter, r *http.Request) {
-	dir := h.app.Config().Paths.DataDir
-	command := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		command = "open"
-	} else if runtime.GOOS == "windows" {
-		command = "explorer"
-	}
-	cmd := exec.Command(command, dir)
-	if err := cmd.Start(); err != nil {
-		writeError(w, apperrors.WithStatus("AGENT_OPEN_CONFIG_DIRECTORY_FAILED", "无法打开配置目录", http.StatusInternalServerError, false, map[string]any{"path": dir, "error": err.Error()}))
-		return
-	}
-	go func() { _ = cmd.Wait() }()
-	httpx.Success(w, http.StatusOK, map[string]any{"path": dir}, "配置目录已打开", nil)
-}
-
-func (h *Handler) configureAutoUpdate(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
-	if err := h.app.ConfigStore.Save("auto-update", body); err != nil {
-		writeError(w, err)
-		return
-	}
-	res := h.app.Scheduler.SetupAutoUpdate(body, firstNonEmpty(stringField(body, "clientType"), "Official"))
-	httpx.Success(w, http.StatusOK, res, res.Message, nil)
-}
-
-func dropDays(r *http.Request) int { return parseBoundedInt(r.URL.Query().Get("days"), 7, 1, 365) }
-
-func (h *Handler) dropsToday(w http.ResponseWriter, r *http.Request) {
-	v, err := h.app.Drops.GetTodayDrops()
-	respond(w, v, err)
-}
-
-func (h *Handler) dropsRecent(w http.ResponseWriter, r *http.Request) {
-	v, err := h.app.Drops.GetRecentDrops(dropDays(r))
-	respond(w, v, err)
-}
-
-func (h *Handler) dropsStatistics(w http.ResponseWriter, r *http.Request) {
-	v, err := h.app.Drops.GetDropStatistics(dropDays(r))
-	respond(w, v, err)
-}
-
-func (h *Handler) notificationConfig(w http.ResponseWriter, r *http.Request) {
-	httpx.Success(w, http.StatusOK, h.app.Notifications.GetConfig(), "", nil)
-}
-
-func (h *Handler) saveNotificationConfig(w http.ResponseWriter, r *http.Request) {
-	var cfg notifications.Config
-	if json.NewDecoder(r.Body).Decode(&cfg) != nil {
-		writeError(w, apperrors.Validation("AGENT_NOTIFICATION_CONFIG_INVALID", "通知配置格式无效", nil))
-		return
-	}
-	if err := h.app.Notifications.Validate(cfg); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := h.app.Notifications.Save(cfg); err != nil {
-		writeError(w, err)
-		return
-	}
-	h.app.Notifications.SetConfig(cfg)
-	if err := h.app.ConfigureTelegramBot(r.Context(), cfg); err != nil {
-		h.logger.Warn("Telegram Bot 重载失败", "error", err)
-	}
-	httpx.Success(w, http.StatusOK, nil, "通知配置已保存", nil)
-}
-
-func (h *Handler) testNotificationChannel(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Channel string                      `json:"channel"`
-		Config  notifications.ChannelConfig `json:"config"`
-	}
-	if err := decodeOptionalJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	if strings.TrimSpace(body.Channel) == "" {
-		writeError(w, apperrors.Validation("AGENT_VALIDATION_CHANNEL_REQUIRED", "缺少通知渠道", nil))
-		return
-	}
-	res, err := h.app.Notifications.TestChannel(r.Context(), body.Channel, body.Config)
-	respondMsg(w, map[string]any{"channel": body.Channel, "result": res}, res.Message, err)
 }

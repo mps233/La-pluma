@@ -907,7 +907,7 @@ func TestPreviewKeyeventValidationAndADBExecution(t *testing.T) {
 	}
 
 	logFile := filepath.Join(root, "adb-args.txt")
-	stubADB := filepath.Join(root, "fake-adb")
+	stubADB := filepath.Join(root, "adb")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\nexit 0\n"
 	if err := os.WriteFile(stubADB, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

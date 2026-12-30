@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app"
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
+	"github.com/mps233/la-pluma/go/internal/app/auth"
 	appconfig "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/contract"
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
@@ -29,6 +32,7 @@ const (
 	screenFrameMaxWidth  = 720
 	screenFrameCacheTTL  = 500 * time.Millisecond
 	maaCallbackTailBytes = 4 * 1024 * 1024
+	maxRequestBodyBytes  = 4 << 20
 )
 
 type Handler struct {
@@ -61,17 +65,17 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /actions/fight":                          h.fight,
 		"POST /actions/stop":                           h.stopActions,
 		"GET /logs/recent":                             h.recentLogs,
-		"POST /logs/recent/clear":                      h.clearLogs,
+		"POST /logs/recent/clear":                      h.requireAdmin(h.clearLogs),
 		"GET /logs/maa-callbacks":                      h.maaCallbacks,
 		"GET /config/user/{configType}":                h.loadUserConfig,
-		"POST /config/user/{configType}":               h.saveUserConfig,
-		"DELETE /config/user/{configType}":             h.deleteUserConfig,
+		"POST /config/user/{configType}":               h.requireAdmin(h.saveUserConfig),
+		"DELETE /config/user/{configType}":             h.requireAdmin(h.deleteUserConfig),
 		"GET /config/user":                             h.listUserConfigs,
 		"GET /config/maa/{profileName}":                h.loadMaaProfile,
-		"POST /config/maa/{profileName}":               h.saveMaaProfile,
+		"POST /config/maa/{profileName}":               h.requireAdmin(h.saveMaaProfile),
 		"GET /config/cli/resource-source":              h.getCLIResourceSource,
-		"POST /config/cli/resource-source":             h.saveCLIResourceSource,
-		"GET /config-directory":                        h.configDirectory,
+		"POST /config/cli/resource-source":             h.requireAdmin(h.saveCLIResourceSource),
+		"GET /config-directory":                        h.requireAdmin(h.configDirectory),
 		"GET /drops/today":                             h.dropsToday,
 		"GET /drops/recent":                            h.dropsRecent,
 		"GET /drops/statistics":                        h.dropsStatistics,
@@ -118,7 +122,7 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /skland/select-uid":                      h.selectSklandUID,
 		"GET /version":                                 h.version,
 		"GET /app-update":                              h.appUpdate,
-		"POST /app-update/install":                     h.appUpdateInstall,
+		"POST /app-update/install":                     h.requireAdmin(h.appUpdateInstall),
 		"GET /app-update/progress":                     h.appUpdateProgress,
 		"GET /activity":                                h.activity,
 		"GET /activity/preflight":                      h.activityPreflight,
@@ -134,9 +138,9 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"DELETE /schedules/{scheduleId}":               h.stopSchedule,
 		"POST /schedules/{scheduleId}/execute":         h.executeSchedule,
 		"POST /actions/run-daily-flow":                 h.runDailyFlow,
-		"GET /notifications/config":                    h.notificationConfig,
-		"POST /notifications/config":                   h.saveNotificationConfig,
-		"POST /actions/test-notification-channel":      h.testNotificationChannel,
+		"GET /notifications/config":                    h.requireAdmin(h.notificationConfig),
+		"POST /notifications/config":                   h.requireAdmin(h.saveNotificationConfig),
+		"POST /actions/test-notification-channel":      h.requireAdmin(h.testNotificationChannel),
 		"GET /stages/open-today":                       h.openStages,
 		"GET /data/operators":                          h.operatorsData,
 		"GET /data/operbox":                            h.operboxData,
@@ -145,8 +149,8 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /preview/keyevent":                       h.previewKeyevent,
 		"POST /actions/test-connection":                h.testConnection,
 		"GET /actions/discover-devices":                h.discoverDevices,
-		"POST /actions/open-config-directory":          h.openConfigDirectory,
-		"POST /actions/configure-auto-update":          h.configureAutoUpdate,
+		"POST /actions/open-config-directory":          h.requireAdmin(h.openConfigDirectory),
+		"POST /actions/configure-auto-update":          h.requireAdmin(h.configureAutoUpdate),
 		"POST /actions/depot-recognition":              h.depotRecognition,
 		"POST /actions/operbox-recognition":            h.operboxRecognition,
 		"POST /activity/run":                           h.activityRun,
@@ -155,13 +159,13 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /copilot-sets/{id}/execute":              h.executeCopilotSet,
 		"POST /copilot-sets/{id}/manual/start":         h.startManualCopilotSet,
 		"POST /actions/continue-copilot-set":           h.continueManualCopilotSet,
-		"POST /actions/update-core":                    h.updateCore,
-		"POST /actions/hot-update-resources":           h.hotUpdateResources,
+		"POST /actions/update-core":                    h.requireAdmin(h.updateCore),
+		"POST /actions/hot-update-resources":           h.requireAdmin(h.hotUpdateResources),
 		"GET /updates/progress":                        h.updateProgress,
-		"POST /actions/cancel-update":                  h.cancelUpdate,
-		"GET /logs/files":                              h.logFiles,
-		"GET /logs/files/{filePath...}":                h.readLogFile,
-		"POST /logs/cleanup":                           h.cleanupLogs,
+		"POST /actions/cancel-update":                  h.requireAdmin(h.cancelUpdate),
+		"GET /logs/files":                              h.requireAdmin(h.logFiles),
+		"GET /logs/files/{filePath...}":                h.requireAdmin(h.readLogFile),
+		"POST /logs/cleanup":                           h.requireAdmin(h.cleanupLogs),
 		"GET /device-stats":                            h.deviceStats,
 		"GET /clipboard":                               h.getClipboard,
 		"POST /clipboard":                              h.setClipboard,
@@ -183,7 +187,22 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 	return h
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.ServeHTTP(w, r) }
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	}
+	h.handler.ServeHTTP(w, r)
+}
+
+func (h *Handler) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := auth.PrincipalFromContext(r.Context()); ok && !p.IsAdmin() {
+			writeError(w, apperrors.WithStatus("AGENT_FORBIDDEN", "需要管理员权限", http.StatusForbidden, false, nil))
+			return
+		}
+		next(w, r)
+	}
+}
 
 func writeError(w http.ResponseWriter, err error) {
 	httpx.Failure(w, httpx.StatusFromError(err), httpx.FromError(err))
@@ -235,27 +254,86 @@ func idempotencyKey(r *http.Request) *string {
 	return nil
 }
 
-func decodeBody(r *http.Request) map[string]any {
-	if r.Body == nil {
-		return map[string]any{}
+func decodeJSONError(err error, fallbackCode, fallbackMsg string) error {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		return apperrors.WithStatus("AGENT_REQUEST_BODY_TOO_LARGE", "请求体超出大小限制", http.StatusRequestEntityTooLarge, false, map[string]any{"maxBytes": maxErr.Limit})
 	}
-	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body == nil {
-		return map[string]any{}
+	return apperrors.Validation(fallbackCode, fallbackMsg, nil)
+}
+
+func decodeJSONObject(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	body, err := parseOptionalJSONObject(r)
+	if err != nil {
+		writeError(w, err)
+		return nil, false
 	}
-	return body
+	return body, true
+}
+
+func parseOptionalJSONObject(r *http.Request) (map[string]any, error) {
+	if r == nil || r.Body == nil {
+		return map[string]any{}, nil
+	}
+	dec := json.NewDecoder(r.Body)
+	var raw any
+	err := dec.Decode(&raw)
+	if errors.Is(err, io.EOF) {
+		return map[string]any{}, nil
+	}
+	if err != nil {
+		return nil, decodeJSONError(err, "AGENT_REQUEST_BODY_INVALID", "请求体必须是合法 JSON")
+	}
+	body, ok := raw.(map[string]any)
+	if !ok {
+		return nil, apperrors.Validation("AGENT_REQUEST_BODY_INVALID", "请求体必须是 JSON 对象", nil)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return nil, decodeJSONError(err, "AGENT_REQUEST_BODY_INVALID", "请求体必须是合法 JSON")
+		}
+		return nil, apperrors.Validation("AGENT_REQUEST_BODY_INVALID", "请求体必须是单个 JSON 对象", nil)
+	}
+	return body, nil
 }
 
 func decodeOptionalJSON(r *http.Request, target any) error {
 	if r == nil || r.Body == nil {
 		return nil
 	}
-	err := json.NewDecoder(r.Body).Decode(target)
+	dec := json.NewDecoder(r.Body)
+	err := dec.Decode(target)
 	if errors.Is(err, io.EOF) {
 		return nil
 	}
 	if err != nil {
-		return apperrors.Validation("AGENT_REQUEST_BODY_INVALID", "请求体必须是合法 JSON", nil)
+		return decodeJSONError(err, "AGENT_REQUEST_BODY_INVALID", "请求体必须是合法 JSON")
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return decodeJSONError(err, "AGENT_REQUEST_BODY_INVALID", "请求体必须是合法 JSON")
+		}
+		return apperrors.Validation("AGENT_REQUEST_BODY_INVALID", "请求体必须是单个 JSON 对象", nil)
+	}
+	return nil
+}
+
+func decodeRequiredJSON(r *http.Request, target any, code, msg string) error {
+	if r == nil || r.Body == nil {
+		return apperrors.Validation(code, msg, nil)
+	}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(target); err != nil {
+		return decodeJSONError(err, code, msg)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return decodeJSONError(err, code, msg)
+		}
+		return apperrors.Validation(code, msg, nil)
 	}
 	return nil
 }
@@ -272,6 +350,35 @@ func parseWaitForCompletion(body map[string]any, defaultValue bool) (bool, error
 	return flag, nil
 }
 
+var allowedADBBinaryNames = map[string]struct{}{
+	"adb":        {},
+	"hd-adb":     {},
+	"nox_adb":    {},
+	"adb_server": {},
+}
+
+func validateADBPathValue(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if strings.ContainsAny(trimmed, "\x00\r\n\t;|&$`<>'\"") {
+		return apperrors.Validation("AGENT_VALIDATION_ADB_PATH_INVALID", "ADB 路径包含非法字符", map[string]any{"adbPath": trimmed})
+	}
+	normalized := strings.ReplaceAll(trimmed, "\\", "/")
+	for _, seg := range strings.Split(normalized, "/") {
+		if seg == ".." {
+			return apperrors.Validation("AGENT_VALIDATION_ADB_PATH_INVALID", "ADB 路径不能包含上级目录引用", map[string]any{"adbPath": trimmed})
+		}
+	}
+	base := strings.ToLower(path.Base(normalized))
+	base = strings.TrimSuffix(base, ".exe")
+	if _, ok := allowedADBBinaryNames[base]; !ok {
+		return apperrors.Validation("AGENT_VALIDATION_ADB_PATH_INVALID", "ADB 路径必须指向合法的 adb 可执行文件", map[string]any{"adbPath": trimmed})
+	}
+	return nil
+}
+
 func (h *Handler) resolveRequestConnectionFor(r *http.Request, body map[string]any) (appconfig.ResolvedConnection, error) {
 	input := map[string]any{}
 	for k, v := range r.URL.Query() {
@@ -282,10 +389,10 @@ func (h *Handler) resolveRequestConnectionFor(r *http.Request, body map[string]a
 	for k, v := range body {
 		input[k] = v
 	}
-	return h.resolveRequestConnection(input)
+	return h.resolveRequestConnection(r, input)
 }
 
-func (h *Handler) resolveRequestConnection(body map[string]any) (appconfig.ResolvedConnection, error) {
+func (h *Handler) resolveRequestConnection(r *http.Request, body map[string]any) (appconfig.ResolvedConnection, error) {
 	profileID := firstNonEmpty(stringField(body, "profileId"), appconfig.DefaultProfileName)
 	if _, err := appconfig.ValidateProfileName(profileID); err != nil {
 		return appconfig.ResolvedConnection{}, apperrors.Validation("AGENT_VALIDATION_PROFILE_ID_INVALID", "连接配置名称不合法", map[string]any{"profileId": profileID})
@@ -294,8 +401,20 @@ func (h *Handler) resolveRequestConnection(body map[string]any) (appconfig.Resol
 	if err != nil {
 		return appconfig.ResolvedConnection{}, err
 	}
+	savedADBPath := firstNonEmpty(stringField(profile, "adb_path"), stringField(profile, "adbPath"))
+	requestedADBPath := firstNonEmpty(stringField(body, "adbPath"), stringField(body, "adb_path"))
+	if requestedADBPath != "" && (savedADBPath == "" || filepath.Clean(requestedADBPath) != filepath.Clean(savedADBPath)) {
+		if r != nil {
+			if p, ok := auth.PrincipalFromContext(r.Context()); ok && !p.IsAdmin() {
+				return appconfig.ResolvedConnection{}, apperrors.WithStatus("AGENT_FORBIDDEN", "需要管理员权限才能覆盖 ADB 路径", http.StatusForbidden, false, nil)
+			}
+		}
+		if err := validateADBPathValue(requestedADBPath); err != nil {
+			return appconfig.ResolvedConnection{}, err
+		}
+	}
 	overrides := map[string]any{}
-	for _, key := range []string{"adbPath", "address", "clientType"} {
+	for _, key := range []string{"adbPath", "adb_path", "address", "clientType"} {
 		if v, ok := body[key]; ok {
 			overrides[key] = v
 		}
@@ -570,6 +689,9 @@ func sendRunResponseMessage(w http.ResponseWriter, run agentrun.DTO, replayed, a
 	status := http.StatusOK
 	if accepted {
 		status = http.StatusAccepted
+		if run.Links.Self != "" {
+			w.Header().Set("Location", run.Links.Self)
+		}
 	}
 	httpx.Success(w, status, data, message, map[string]any{"runId": run.RunID, "idempotentReplay": replayed})
 }

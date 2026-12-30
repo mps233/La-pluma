@@ -69,6 +69,46 @@ func decodeJSON(t *testing.T, value any) any {
 	return decoded
 }
 
+type fakeIdempotentExecutor struct {
+	fakeExecutor
+	idemKey     *string
+	operationID string
+	address     string
+	replayed    bool
+}
+
+func (f *fakeIdempotentExecutor) RunTaskWithOptions(_ context.Context, taskConfig map[string]any, wait bool, idem *string, operationID, address string) (domainrun.DTO, bool, error) {
+	f.calls++
+	f.taskConfig = taskConfig
+	f.wait = wait
+	f.idemKey = idem
+	f.operationID = operationID
+	f.address = address
+	return f.result, f.replayed, f.err
+}
+
+func TestRunWithOptionsForwardsIdempotencyAndOperationID(t *testing.T) {
+	exec := &fakeIdempotentExecutor{
+		fakeExecutor: fakeExecutor{result: domainrun.DTO{RunID: "run-123"}},
+		replayed:     true,
+	}
+	service, _ := newTestService(t, exec)
+	key := "idem-key-1"
+	run, replayed, err := service.RunWithOptions(context.Background(), "material-synthesis", nil, false, RunOptions{
+		IdempotencyKey: &key,
+		Address:        "127.0.0.1:16384",
+	})
+	if err != nil {
+		t.Fatalf("RunWithOptions: %v", err)
+	}
+	if !replayed || run.RunID != "run-123" {
+		t.Fatalf("got run=%+v replayed=%v", run, replayed)
+	}
+	if exec.idemKey == nil || *exec.idemKey != key || exec.operationID != "run_custom_tool" || exec.address != "127.0.0.1:16384" || exec.wait {
+		t.Fatalf("unexpected forwarded options: %+v", exec)
+	}
+}
+
 func TestListToolsReturnsBuiltinDefinitions(t *testing.T) {
 	service, _ := newTestService(t, nil)
 

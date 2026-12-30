@@ -401,8 +401,28 @@ func TestOpenAPIStructureAndConsistency(t *testing.T) {
 
 	// Security schemes & anonymous requirement.
 	schemes := mapAt(t, spec, "components", "securitySchemes")
-	if mapAt(t, schemes, "bearerAuth")["scheme"] != "bearer" || mapAt(t, schemes, "laPlumaToken")["name"] != "X-La-Pluma-Token" {
+	if mapAt(t, schemes, "bearerAuth")["scheme"] != "bearer" || mapAt(t, schemes, "laPlumaToken")["name"] != "X-La-Pluma-Token" || mapAt(t, schemes, "sessionCookie")["name"] != "la_pluma_session" {
 		t.Fatalf("securitySchemes drifted: %v", schemes)
+	}
+	// Every tag referenced by an operation must be declared in top-level tags.
+	declaredTags := map[string]bool{}
+	for _, raw := range sliceAt(t, spec, "tags") {
+		declaredTags[raw.(map[string]any)["name"].(string)] = true
+	}
+	for _, item := range ops {
+		for _, tag := range item.Tags {
+			if !declaredTags[tag] {
+				t.Fatalf("operation %s uses undeclared OpenAPI tag %q", item.ID, tag)
+			}
+		}
+	}
+	// Manifest auth describes session cookie + PAT + env token accurately.
+	authDoc := mapAt(t, jsonRoundTrip(t, Manifest()), "auth")
+	if authDoc["type"] != "session-pat-or-env-token" {
+		t.Fatalf("manifest.auth.type = %v", authDoc["type"])
+	}
+	if note, _ := authDoc["note"].(string); strings.Contains(note, "Authentication is disabled") {
+		t.Fatalf("manifest.auth.note still claims auth is disabled: %q", note)
 	}
 	hasAnon := false
 	for _, raw := range sliceAt(t, spec, "security") {

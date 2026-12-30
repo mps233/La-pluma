@@ -22,7 +22,9 @@ func OpenAPI() map[string]any {
 		"servers": []any{schema{"url": "/"}}, "security": securityReqs(), "paths": paths,
 		"tags": []any{
 			schema{"name": "Discovery"}, schema{"name": "Status"}, schema{"name": "Connection"},
-			schema{"name": "Activity"}, schema{"name": "Execution"}, schema{"name": "Logs"}, schema{"name": "Preview"},
+			schema{"name": "Activity"}, schema{"name": "Execution"}, schema{"name": "Logs"},
+			schema{"name": "Preview"}, schema{"name": "Tools"}, schema{"name": "Training"},
+			schema{"name": "Maintenance"}, schema{"name": "Data"},
 		},
 		"components": schema{
 			"parameters": schema{"IdempotencyKey": schema{
@@ -30,8 +32,9 @@ func OpenAPI() map[string]any {
 				"description": "Deduplicates one logical execution within the same operation on this local La Pluma instance across normal process restarts. Records are retained for up to 24 hours and may be evicted sooner when the 500-terminal-run cap is exceeded. Active runs restored after a restart become interrupted and are not resumed.",
 			}},
 			"securitySchemes": schema{
-				"bearerAuth":   schema{"type": "http", "scheme": "bearer", "bearerFormat": "LA_PLUMA_TOKEN", "description": "Optional LA_PLUMA_TOKEN sent through the Authorization header."},
-				"laPlumaToken": schema{"type": "apiKey", "in": "header", "name": "X-La-Pluma-Token", "description": "Optional LA_PLUMA_TOKEN sent through the X-La-Pluma-Token header."},
+				"bearerAuth":    schema{"type": "http", "scheme": "bearer", "bearerFormat": "lp_PAT_or_LA_PLUMA_TOKEN", "description": "Personal Access Token (lp_...) or LA_PLUMA_TOKEN sent through the Authorization Bearer header."},
+				"laPlumaToken":  schema{"type": "apiKey", "in": "header", "name": "X-La-Pluma-Token", "description": "Personal Access Token (lp_...) or LA_PLUMA_TOKEN sent through the X-La-Pluma-Token header."},
+				"sessionCookie": schema{"type": "apiKey", "in": "cookie", "name": "la_pluma_session", "description": "Session cookie issued by /api/auth/login. Mutating requests with cookie auth also require X-CSRF-Token."},
 			},
 			"schemas": componentSchemas(), "responses": componentResponses(),
 		},
@@ -39,7 +42,7 @@ func OpenAPI() map[string]any {
 }
 
 func securityReqs() []any {
-	return []any{schema{"bearerAuth": []any{}}, schema{"laPlumaToken": []any{}}, schema{}}
+	return []any{schema{"bearerAuth": []any{}}, schema{"laPlumaToken": []any{}}, schema{"sessionCookie": []any{}}, schema{}}
 }
 func schemaRef(name string) schema   { return schema{"$ref": "#/components/schemas/" + name} }
 func responseRef(name string) schema { return schema{"$ref": "#/components/responses/" + name} }
@@ -120,8 +123,9 @@ func schemaParams(s schema, location string) []any {
 func componentResponses() schema {
 	out := schema{}
 	for name, desc := range map[string]string{
-		"BadRequest": "The request failed validation.", "Unauthorized": "A configured LA_PLUMA_TOKEN was missing or invalid.",
-		"NotFound": "The requested resource was not found.", "Conflict": "The operation conflicts with the current execution state.",
+		"BadRequest": "The request failed validation.", "Unauthorized": "Authentication failed: session cookie, Personal Access Token, or LA_PLUMA_TOKEN was missing or invalid.",
+		"Forbidden": "The authenticated principal does not have permission for this operation.",
+		"NotFound":  "The requested resource was not found.", "Conflict": "The operation conflicts with the current execution state.",
 		"UnprocessableEntity": "The request was valid but the requested automation could not be completed.",
 		"InternalServerError": "The operation failed unexpectedly.",
 		"ServiceUnavailable":  "The service cannot safely accept the operation until its required runtime state is available.",

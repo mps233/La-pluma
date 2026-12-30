@@ -87,12 +87,12 @@ The project is named after La Pluma, the five-star Guard in Arknights.
 - **Bot commands** — `/status`, `/screenshot`, `/startup`, `/closedown`, `/fight`, `/roguelike`, `/copilot`, `/stop`, `/run` for saved flows, direct `prts://` links, and Chinese keyword aliases. Only the configured chat or user IDs are accepted.
 - **Local secrets** — the bot token and chat ID are stored in the local notification config. The desktop app generates and persists an access token (change or copy it under Settings → Access token); set `LA_PLUMA_TOKEN` to override it, and keep the console off untrusted networks when it is reachable beyond localhost.
 
-### Agent API
+### Agent API, MCP & Skill
 
-- **Discoverable surface** — `/api/agent/manifest` and `/api/agent/openapi.json` are generated from one registry. The manifest advertises 40 public actions with risk, dry-run, polling and stop metadata; the OpenAPI document includes all registered operations.
-- **Semantic actions** — status, connection test, device discovery, current-event preflight, start game, fight, daily flow, screenshots, recent logs, WebRTC preview, a custom-tool runner for five whitelisted tools, and an operator-mastery queue that runs OperProgress one level at a time, alongside a whitelisted `run-task` escape hatch.
-- **Tracked runs** — consequential actions return a `runId`, `run`, `pollUrl` and `stopUrl`; background work returns HTTP 202. Runs and idempotency records are persisted before the external side effect starts, become non-retryable `interrupted` after a restart, and are retained for up to 24 hours or 500 records.
-- **Safe execution** — `dryRun` returns the plan without starting MAA, `Idempotency-Key` replays the original run, and the shared MAA lease returns HTTP 409 when another La Pluma execution holds the device.
+- **Discoverable surface (Agent API)** — `/api/agent/manifest` and `/api/agent/openapi.json` are generated from one registry. The manifest advertises 40 public actions with risk, dry-run, polling and stop metadata; supports session cookie + CSRF, Personal Access Tokens (`lp_...`) and `LA_PLUMA_TOKEN`, with admin role guards on host-level operations.
+- **Native MCP Server** — built-in, zero-dependency MCP Streamable HTTP endpoint at `/api/mcp` dynamically exposing all 40 advertised actions as `la_pluma_*` tools (with `readOnlyHint` / `destructiveHint` / `idempotentHint` annotations and MCP `image` blocks for screenshots) plus 3 read-only resources (`lapluma://manifest`, `lapluma://status`, `lapluma://runs/current`), paired with a zero-dependency stdio bridge (`go/cmd/mcp`) for stdio-only clients such as Claude Desktop.
+- **Agent Skill** — ships `.agents/skills/la-pluma/` (`SKILL.md`, 40-action cheatsheet, and stdlib-only Python helper `la_pluma_ctl.py`) that prefers MCP tools when connected, falls back to CLI/HTTP otherwise, and enforces dry-run + explicit confirmation before consequential runs.
+- **Tracked runs & safe execution** — consequential actions return `runId`, `run`, `pollUrl` and `stopUrl`; background work returns HTTP 202 with a `Location` header; `dryRun` returns the plan without starting MAA; `Idempotency-Key` replays the original run; the shared MAA lease returns HTTP 409 when busy.
 
 ### Interface and deployment
 
@@ -263,7 +263,77 @@ curl 'http://localhost:3000/api/agent/runs/current?lines=80'
 curl -X POST http://localhost:3000/api/agent/runs/<runId>/stop
 ```
 
-When `LA_PLUMA_TOKEN` is set, send `Authorization: Bearer <token>` or `X-La-Pluma-Token`. `/health` and the read-only `/api/maa-assets` image routes stay public so the UI can load item and avatar images.
+When user accounts or `LA_PLUMA_TOKEN` are enabled, create a Personal Access Token (`lp_...`) in **Settings → Account Security → Personal Access Tokens** and send `Authorization: Bearer <token>` or `X-La-Pluma-Token`. `/health` and the read-only `/api/maa-assets` image routes stay public so the UI can load item and avatar images.
+
+### MCP Integration (Claude Desktop / Cursor / Claude Code)
+
+La Pluma natively serves an MCP Streamable HTTP endpoint at `/api/mcp` behind the same authentication and RBAC layer, dynamically exposing all 40 `la_pluma_*` tools and 3 read-only resources:
+
+**Option A: Streamable HTTP (recommended for Cursor / Claude Code / modern MCP clients)**
+
+```json
+{
+  "mcpServers": {
+    "la-pluma": {
+      "url": "http://127.0.0.1:3000/api/mcp",
+      "headers": {
+        "Authorization": "Bearer lp_your_personal_access_token"
+      }
+    }
+  }
+}
+```
+
+**Option B: stdio bridge (for Claude Desktop and stdio-only MCP clients)**
+
+Build the zero-dependency stdio bridge binary:
+
+```bash
+cd go && go build -o /usr/local/bin/la-pluma-mcp ./cmd/mcp
+```
+
+Configure your MCP client:
+
+```json
+{
+  "mcpServers": {
+    "la-pluma": {
+      "command": "/usr/local/bin/la-pluma-mcp",
+      "env": {
+        "LA_PLUMA_URL": "http://127.0.0.1:3000",
+        "LA_PLUMA_TOKEN": "lp_your_personal_access_token"
+      }
+    }
+  }
+}
+```
+
+### Agent Skill
+
+The repository bundles a ready-to-use `la-pluma` skill at `.agents/skills/la-pluma/`:
+
+```bash
+# Install globally for Antigravity / Codex / generic agents
+mkdir -p ~/.agents/skills
+ln -s "$(pwd)/.agents/skills/la-pluma" ~/.agents/skills/la-pluma
+
+# Install globally for Claude Code
+mkdir -p ~/.claude/skills
+ln -s "$(pwd)/.agents/skills/la-pluma" ~/.claude/skills/la-pluma
+```
+
+When MCP is not connected, the skill falls back to the stdlib-only Python helper:
+
+```bash
+export LA_PLUMA_URL="http://127.0.0.1:3000"
+export LA_PLUMA_TOKEN="lp_your_personal_access_token"
+
+python3 .agents/skills/la-pluma/scripts/la_pluma_ctl.py status
+python3 .agents/skills/la-pluma/scripts/la_pluma_ctl.py call POST /api/agent/actions/fight \
+  --json '{"stages":[{"stage":"1-7","times":2}],"dryRun":true}'
+```
+
+See [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md) for the full MCP/Skill setup guide, tool catalog, and safety rules.
 
 The Go asset routes negotiate WebP automatically when the client sends `Accept: image/webp`: item icons use lossless WebP, avatars use lossy WebP at Q90 with alpha preserved. Conversions are cached in memory and on disk (`LA_PLUMA_CACHE_DIR/webp`), and any encoding failure falls back to the original PNG. Set `LA_PLUMA_ASSET_WEBP_GO=0` to disable WebP for a deployment.
 
@@ -281,13 +351,15 @@ La-pluma/
 │  └─ public/              PWA icons and logo
 ├─ go/                     Go backend and MyGo desktop shell
 │  ├─ cmd/server/          headless HTTP server
+│  ├─ cmd/mcp/             zero-dependency MCP stdio-to-HTTP bridge
 │  ├─ main.go              MyGo desktop entry
 │  ├─ internal/app/        MAA, scheduler, runs, WebRTC, training, notifications
 │  ├─ internal/infra/      ADB, MAA, scrcpy and WebRTC adapters
-│  └─ internal/transport/  HTTP, Agent API and signaling
-├─ ios/                    Native SwiftUI iOS client
+│  └─ internal/transport/  HTTP, Agent API, MCP server and signaling
+├─ .agents/skills/la-pluma/  La Pluma control skill and Python helper script
+├─ ios/                    Native SwiftUI iOS / macOS client
 ├─ screenshots/            README images
-├─ docs/                   Product, design and security principles (PRODUCT / DESIGN / SECURITY)
+├─ docs/                   Product, design, security principles and AI integration guide
 ├─ go/Dockerfile
 ├─ docker-compose.yml
 └─ package.json            client build/test scripts only
@@ -303,6 +375,7 @@ La-pluma/
 | `docs/PRODUCT.md` | Product principles and cross-platform run-state invariants |
 | `docs/DESIGN.md` | Liquid Glass visual, motion and CSS boundary guidelines |
 | `docs/SECURITY.md` | Security invariants and operational safety guardrails |
+| `docs/AGENT_INTEGRATION.md` | Agent API, MCP (Streamable HTTP / stdio) and Skill integration guide |
 | `go/README.md` | Go backend, MyGo desktop shell build and verification guide |
 
 ## License

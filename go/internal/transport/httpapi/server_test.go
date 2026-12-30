@@ -298,3 +298,66 @@ func TestAccessLogDemotesFastPollingAndRecordsHijackedStatus(t *testing.T) {
 		t.Fatalf("hijacked connection should log status=101, got %q", infoBuf.String())
 	}
 }
+
+func TestMCPMountAuthCORSAndNoContent(t *testing.T) {
+	cfg := newTestConfig(t, "mcp-secret", "/")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := New(cfg, logger, WithMCPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"method": r.Method,
+			"path":   r.URL.Path,
+		})
+	}))).Handler()
+
+	unauth := request(t, handler, http.MethodPost, "/api/mcp", nil)
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /api/mcp status = %d, body = %s", unauth.Code, unauth.Body.String())
+	}
+
+	root := request(t, handler, http.MethodPost, "/api/mcp", map[string]string{
+		"Authorization": "Bearer mcp-secret",
+	})
+	if root.Code != http.StatusOK || !strings.Contains(root.Body.String(), `"/api/mcp"`) {
+		t.Fatalf("POST /api/mcp status = %d, body = %s", root.Code, root.Body.String())
+	}
+
+	sub := request(t, handler, http.MethodPost, "/api/mcp/sub", map[string]string{
+		"Authorization": "Bearer mcp-secret",
+	})
+	if sub.Code != http.StatusOK || !strings.Contains(sub.Body.String(), `"/sub"`) {
+		t.Fatalf("POST /api/mcp/sub status = %d, body = %s", sub.Code, sub.Body.String())
+	}
+
+	preflight := request(t, handler, http.MethodOptions, "/api/mcp", map[string]string{
+		"Origin": "http://localhost:5173",
+	})
+	if preflight.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS /api/mcp status = %d", preflight.Code)
+	}
+	allowHeaders := preflight.Header().Get("Access-Control-Allow-Headers")
+	if !strings.Contains(allowHeaders, "Mcp-Session-Id") || !strings.Contains(allowHeaders, "MCP-Protocol-Version") {
+		t.Fatalf("Access-Control-Allow-Headers missing MCP headers: %q", allowHeaders)
+	}
+	exposeHeaders := preflight.Header().Get("Access-Control-Expose-Headers")
+	if !strings.Contains(exposeHeaders, "Mcp-Session-Id") || !strings.Contains(exposeHeaders, "MCP-Protocol-Version") {
+		t.Fatalf("Access-Control-Expose-Headers missing MCP headers: %q", exposeHeaders)
+	}
+
+	del := request(t, handler, http.MethodDelete, "/api/mcp", map[string]string{
+		"Authorization":   "Bearer mcp-secret",
+		"Accept-Encoding": "gzip",
+	})
+	if del.Code != http.StatusNoContent {
+		t.Fatalf("DELETE /api/mcp status = %d", del.Code)
+	}
+	if del.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("DELETE 204 should not set Content-Encoding, got %q", del.Header().Get("Content-Encoding"))
+	}
+	if del.Body.Len() != 0 {
+		t.Fatalf("DELETE 204 should have empty body, got %d bytes", del.Body.Len())
+	}
+}

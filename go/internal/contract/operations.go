@@ -202,7 +202,8 @@ func fightBodySchema() schema {
 			},
 		},
 		"reportToPenguin": boolDef(false), "penguinId": str(), "reportToYituliu": boolDef(false), "yituliuId": str(),
-		"DrGrandet": boolDef(false), "clientType": str(), "dryRun": boolDef(false), "waitForCompletion": boolDef(true),
+		"DrGrandet": boolDef(false), "clientType": str(), "dryRun": boolDef(false),
+		"waitForCompletion": boolDef(true, "Wait for completion before returning. Multi-stage requests always wait for completion."),
 	}, "stages")
 }
 

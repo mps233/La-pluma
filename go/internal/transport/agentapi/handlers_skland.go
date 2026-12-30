@@ -30,7 +30,10 @@ func (h *Handler) sklandSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) sklandLogin(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	st, err := h.app.Skland.LoginAccountForUser(ctx, sklandUserID(r), stringField(body, "account"), stringField(body, "password"), stringField(body, "uid"), stringField(body, "accountId"))
@@ -38,7 +41,10 @@ func (h *Handler) sklandLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) saveSklandCredentials(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	st, err := h.app.Skland.SaveAccountCredentialsForUser(ctx, sklandUserID(r), stringField(body, "cred"), stringField(body, "token"), stringField(body, "uid"), stringField(body, "accountId"))
@@ -55,7 +61,10 @@ func (h *Handler) removeSklandAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) selectSklandAccount(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	st, err := h.app.Skland.SwitchAccountForUser(ctx, sklandUserID(r), stringField(body, "accountId"))
@@ -70,7 +79,10 @@ func (h *Handler) syncSkland(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) selectSklandUID(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	st, err := h.app.Skland.SwitchBindingForUser(ctx, sklandUserID(r), stringField(body, "uid"))

@@ -26,13 +26,14 @@ type Option func(*serverOptions)
 type Middleware func(http.Handler) http.Handler
 
 type serverOptions struct {
-	authHandler, agentHandler, signalingHandler, quotesHandler, assetsHandler http.Handler
-	tokenSource                                                               func() string
-	authenticator                                                             func(*http.Request) (*http.Request, error)
+	authHandler, agentHandler, mcpHandler, signalingHandler, quotesHandler, assetsHandler http.Handler
+	tokenSource                                                                           func() string
+	authenticator                                                                         func(*http.Request) (*http.Request, error)
 }
 
 func WithAuthHandler(h http.Handler) Option  { return func(o *serverOptions) { o.authHandler = h } }
 func WithAgentHandler(h http.Handler) Option { return func(o *serverOptions) { o.agentHandler = h } }
+func WithMCPHandler(h http.Handler) Option   { return func(o *serverOptions) { o.mcpHandler = h } }
 func WithTokenSource(s func() string) Option { return func(o *serverOptions) { o.tokenSource = s } }
 func WithAuthenticator(fn func(*http.Request) (*http.Request, error)) Option {
 	return func(o *serverOptions) { o.authenticator = fn }
@@ -66,6 +67,10 @@ func New(cfg config.Config, logger *slog.Logger, options ...Option) *Server {
 	}
 	if opts.agentHandler != nil {
 		mux.Handle("/api/agent/", http.StripPrefix("/api/agent", opts.agentHandler))
+	}
+	if opts.mcpHandler != nil {
+		mux.Handle("/api/mcp", opts.mcpHandler)
+		mux.Handle("/api/mcp/", http.StripPrefix("/api/mcp", opts.mcpHandler))
 	}
 	if opts.signalingHandler != nil {
 		mux.Handle("/webrtc-signaling/", http.StripPrefix("/webrtc-signaling", opts.signalingHandler))
@@ -229,7 +234,8 @@ func CORS() Middleware {
 				w.Header().Set("Access-Control-Allow-Origin", "*")
 			}
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, X-La-Pluma-Token, X-CSRF-Token, Content-Type, Idempotency-Key, X-Request-Id")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, X-La-Pluma-Token, X-CSRF-Token, Content-Type, Idempotency-Key, X-Request-Id, Accept, Mcp-Session-Id, MCP-Protocol-Version")
+			w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id, MCP-Protocol-Version")
 			w.Header().Set("Access-Control-Max-Age", "600")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -335,7 +341,7 @@ func (w *gzipWriter) WriteHeader(status int) {
 	}
 	w.wroteHeader = true
 	ct := strings.ToLower(w.Header().Get("Content-Type"))
-	if w.hijacked || (ct != "" && (strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") || strings.Contains(ct, "zip") || strings.Contains(ct, "octet-stream"))) {
+	if w.hijacked || status == http.StatusNoContent || status == http.StatusNotModified || (ct != "" && (strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") || strings.Contains(ct, "zip") || strings.Contains(ct, "octet-stream"))) {
 		w.bypass = true
 		w.ResponseWriter.WriteHeader(status)
 		return

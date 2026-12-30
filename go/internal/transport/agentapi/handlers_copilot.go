@@ -236,8 +236,11 @@ func (h *Handler) paradoxSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) executeCopilotSet(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
-	conn, err := h.resolveRequestConnection(body)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -329,8 +332,11 @@ func (h *Handler) runManualStep(w http.ResponseWriter, scope *runapp.Scope, runI
 }
 
 func (h *Handler) startManualCopilotSet(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
-	conn, err := h.resolveRequestConnection(body)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -356,13 +362,16 @@ func (h *Handler) startManualCopilotSet(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) continueManualCopilotSet(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	runID := strings.TrimSpace(stringField(body, "runId"))
 	if runID == "" {
 		writeError(w, apperrors.Validation("AGENT_RUN_ID_REQUIRED", "继续手动作业集需要 runId", nil))
 		return
 	}
-	conn, err := h.resolveRequestConnection(body)
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -434,8 +443,11 @@ func (h *Handler) activityCandidates(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) activityRun(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
-	conn, err := h.resolveRequestConnection(body)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
+	conn, err := h.resolveRequestConnection(r, body)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -536,8 +548,8 @@ func (h *Handler) setupSchedule(w http.ResponseWriter, r *http.Request) {
 		TaskFlow   any      `json:"taskFlow"`
 		ClientType string   `json:"clientType"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil {
-		writeError(w, apperrors.Validation("AGENT_SCHEDULE_SETUP_FAILED", "定时任务格式无效", nil))
+	if err := decodeRequiredJSON(r, &body, "AGENT_SCHEDULE_SETUP_FAILED", "定时任务格式无效"); err != nil {
+		writeError(w, err)
 		return
 	}
 	sid := firstNonEmpty(body.ScheduleID, "default")
@@ -572,7 +584,10 @@ func (h *Handler) dailyFlowAction(scheduleID string, taskFlow any, fallbackCode 
 }
 
 func (h *Handler) executeSchedule(w http.ResponseWriter, r *http.Request) {
-	body := decodeBody(r)
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
 	taskFlow, ok := body["taskFlow"].([]any)
 	if !ok {
 		writeError(w, apperrors.Validation("AGENT_VALIDATION_TASK_FLOW_INVALID", "任务流程格式无效", nil))

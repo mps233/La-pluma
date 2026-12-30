@@ -12,6 +12,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/transport/assetsapi"
 	"github.com/mps233/la-pluma/go/internal/transport/authapi"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
+	"github.com/mps233/la-pluma/go/internal/transport/mcpapi"
 	"github.com/mps233/la-pluma/go/internal/transport/quotesapi"
 	"github.com/mps233/la-pluma/go/internal/transport/signaling"
 )
@@ -23,8 +24,10 @@ func ServerOptions(application *app.App, logger *slog.Logger) []httpapi.Option {
 	}, logger)
 	signalServer.SetICEServers(application.WebRTC.ICEServers)
 	signalServer.SetICEServersForHost(application.WebRTC.ICEServersForHost)
+	agentHandler := agentapi.New(application, logger)
 	opts := []httpapi.Option{
-		httpapi.WithAgentHandler(agentapi.New(application, logger)),
+		httpapi.WithAgentHandler(agentHandler),
+		httpapi.WithMCPHandler(mcpapi.New(agentHandler, logger)),
 		httpapi.WithSignalingHandler(signalServer.Handler()),
 		httpapi.WithQuotesHandler(quotesapi.NewHandler(application.Quotes)),
 		httpapi.WithAssetsHandler(assetsapi.New(application.Assets, logger)),

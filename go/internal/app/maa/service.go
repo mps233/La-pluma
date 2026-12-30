@@ -95,6 +95,7 @@ type RunRequest struct {
 }
 
 type RunTaskOptions struct {
+	OperationID  string
 	Address      string
 	UserResource bool
 }
@@ -555,8 +556,12 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 	if err != nil {
 		return domainrun.DTO{}, false, err
 	}
+	opID := strings.TrimSpace(options.OperationID)
+	if opID == "" {
+		opID = "run_task"
+	}
 	return s.executeBatch(ctx, RunRequest{
-		OperationID: "run_task", Command: "run", TaskName: taskName, TaskType: taskType,
+		OperationID: opID, Command: "run", TaskName: taskName, TaskType: taskType,
 		LongTask: taskConfigHasLongTask(cfgMap), Wait: wait, Input: input,
 		Metadata: map[string]any{"taskName": taskName, "taskType": taskType}, IdempotencyKey: idempotencyKey,
 	}, batch)
