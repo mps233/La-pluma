@@ -132,3 +132,120 @@ struct ArknightsMicroGlyph: View {
         .frame(width: size, height: size)
     }
 }
+
+/// Official Arknights Elite phase emblem (1:1 with Web `ElitePhaseIcon`):
+/// - E0: hollow diamond
+/// - E1: single chevron crest + lower diamond
+/// - E2: official PRTS double-chevron wings (`prts-training`)
+struct ArknightsEliteGlyph: View {
+    let phase: Int
+    let size: CGFloat
+
+    var body: some View {
+        let clamped = max(0, min(2, phase))
+        if clamped == 2 {
+            LaPlumaGlyphView(.training, size: size)
+        } else {
+            Canvas { context, canvasSize in
+                let s = min(canvasSize.width, canvasSize.height) / 24.0
+                let p: (CGFloat, CGFloat) -> CGPoint = { CGPoint(x: $0 * s, y: $1 * s) }
+                if clamped == 1 {
+                    var chevron = Path()
+                    chevron.move(to: p(3.6, 13.6))
+                    chevron.addLine(to: p(12, 5.4))
+                    chevron.addLine(to: p(20.4, 13.6))
+                    chevron.addLine(to: p(18.1, 15.9))
+                    chevron.addLine(to: p(12, 9.9))
+                    chevron.addLine(to: p(5.9, 15.9))
+                    chevron.closeSubpath()
+                    context.fill(chevron, with: .foreground)
+
+                    var diamond = Path()
+                    diamond.move(to: p(12, 13.2))
+                    diamond.addLine(to: p(15.4, 16.6))
+                    diamond.addLine(to: p(12, 20.0))
+                    diamond.addLine(to: p(8.6, 16.6))
+                    diamond.closeSubpath()
+                    context.stroke(diamond, with: .foreground, style: StrokeStyle(lineWidth: 1.9 * s, lineJoin: .round))
+                } else {
+                    var diamond = Path()
+                    diamond.move(to: p(12, 5.4))
+                    diamond.addLine(to: p(18.6, 12.0))
+                    diamond.addLine(to: p(12, 18.6))
+                    diamond.addLine(to: p(5.4, 12.0))
+                    diamond.closeSubpath()
+                    context.stroke(diamond, with: .foreground, style: StrokeStyle(lineWidth: 1.9 * s, lineJoin: .round))
+                }
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+/// Official Arknights 3-pip triangular skill mastery emblem (M1 / M2 / M3).
+struct ArknightsMasteryPipsGlyph: View {
+    let confirmed: Int
+    let target: Int
+    let isTraining: Bool
+    let tint: Color
+    let size: CGFloat
+
+    var body: some View {
+        let clampedConfirmed = max(0, min(3, confirmed))
+        let clampedTarget = max(clampedConfirmed, min(3, target))
+        let activePip = isTraining ? min(3, clampedConfirmed + 1) : 0
+
+        Canvas { context, canvasSize in
+            let s = min(canvasSize.width, canvasSize.height) / 16.0
+            let centers: [CGPoint] = [
+                CGPoint(x: 8.0 * s, y: 3.4 * s),
+                CGPoint(x: 3.8 * s, y: 11.4 * s),
+                CGPoint(x: 12.2 * s, y: 11.4 * s),
+            ]
+            let r = 2.4 * s
+
+            for (idx, center) in centers.enumerated() {
+                let rank = idx + 1
+                var diamond = Path()
+                diamond.move(to: CGPoint(x: center.x, y: center.y - r))
+                diamond.addLine(to: CGPoint(x: center.x + r, y: center.y))
+                diamond.addLine(to: CGPoint(x: center.x, y: center.y + r))
+                diamond.addLine(to: CGPoint(x: center.x - r, y: center.y))
+                diamond.closeSubpath()
+
+                if rank <= clampedConfirmed {
+                    context.fill(diamond, with: .color(tint))
+                } else if rank == activePip {
+                    context.fill(diamond, with: .color(tint.opacity(0.45)))
+                    context.stroke(diamond, with: .color(tint), style: StrokeStyle(lineWidth: 1.1 * s, lineJoin: .round))
+                } else if rank <= clampedTarget {
+                    context.stroke(diamond, with: .color(tint.opacity(0.55)), style: StrokeStyle(lineWidth: 1.1 * s, lineJoin: .round))
+                } else {
+                    context.stroke(diamond, with: .color(Color.secondary.opacity(0.28)), style: StrokeStyle(lineWidth: 0.9 * s, lineJoin: .round))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// Compact 3-stage Arknights module level bar emblem (Lv.1 / Lv.2 / Lv.3).
+struct ArknightsModuleStagePips: View {
+    let current: Int
+    let target: Int
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...3, id: \.self) { lv in
+                RoundedRectangle(cornerRadius: 1.2, style: .continuous)
+                    .fill(
+                        lv <= current
+                            ? tint
+                            : (lv <= target ? tint.opacity(0.30) : Color.secondary.opacity(0.18))
+                    )
+                    .frame(width: 6, height: 4)
+            }
+        }
+    }
+}

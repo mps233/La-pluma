@@ -280,6 +280,54 @@ export function ElitePhaseIcon({ phase, size = 14, className, strokeWidth: _sw, 
 }
 ElitePhaseIcon.displayName = 'ElitePhaseIcon'
 
+export interface MasteryPipsIconProps extends Omit<IconProps, 'target'> {
+  confirmed?: number
+  target?: number
+  training?: boolean
+}
+
+/** Official Arknights 3-pip triangular skill mastery emblem (M1 / M2 / M3). */
+export function MasteryPipsIcon({ confirmed = 0, target = 3, training = false, size = 13, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: MasteryPipsIconProps) {
+  const c = Math.max(0, Math.min(3, Math.floor(confirmed)))
+  const t = Math.max(c, Math.min(3, Math.floor(target)))
+  const activeRank = training ? Math.min(3, c + 1) : 0
+  const centers: Array<[number, number]> = [[8, 3.4], [3.8, 11.4], [12.2, 11.4]]
+  const r = 2.4
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      className={className ? `shrink-0 ${className}` : 'shrink-0'}
+      fill="none"
+      aria-hidden="true"
+      {...rest}
+    >
+      {centers.map(([cx, cy], idx) => {
+        const rank = idx + 1
+        const d = `M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z`
+        if (rank <= c) {
+          return <path key={rank} d={d} fill="currentColor" />
+        }
+        if (rank === activeRank) {
+          return <path key={rank} d={d} fill="currentColor" fillOpacity="0.45" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+        }
+        return (
+          <path
+            key={rank}
+            d={d}
+            stroke="currentColor"
+            strokeOpacity={rank <= t ? 0.58 : 0.24}
+            strokeWidth={rank <= t ? 1.1 : 0.9}
+            strokeLinejoin="round"
+          />
+        )
+      })}
+    </svg>
+  )
+}
+MasteryPipsIcon.displayName = 'MasteryPipsIcon'
+
 /** Solid Arknights chess rook glyph for the operator filter bar (tall 22:28 monolith). */
 export function ChessRook({ size = 28, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: IconProps) {
   const numericHeight = typeof size === 'number' ? size : Number.parseFloat(size) || 28

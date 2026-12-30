@@ -777,6 +777,10 @@ public struct TrainingQueueItemSummary: Codable, Sendable, Equatable, Identifiab
     public let operatorName: String?
     public let name: String?
     public let `operator`: TrainingOperatorRef?
+    public let currentElite: Int?
+    public let targetElite: Int?
+    public let progress: Double?
+    public let isComplete: Bool?
 
     public var id: String { operatorId ?? `operator`?.id ?? resolvedName }
     public var resolvedName: String { operatorName ?? `operator`?.name ?? name ?? "未知干员" }

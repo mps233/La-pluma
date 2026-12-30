@@ -26,6 +26,10 @@ export interface TrainingSummaryOperator {
   id?: string
   name: string
   badge?: string
+  subtitle?: string
+  currentLevel?: number
+  targetLevel?: number
+  progress?: number
   active?: boolean
   ready?: boolean
   detail?: string
@@ -112,6 +116,10 @@ const isScheduleSummary = (v: unknown): v is ScheduleSummary =>
 const isTrainingOperators = (v: unknown): v is TrainingSummaryOperator[] =>
   Array.isArray(v) && v.length <= 32 && v.every(i =>
     isRec(i) && typeof i.name === 'string' && isOptStr(i.id) && isOptStr(i.badge)
+    && isOptStr(i.subtitle)
+    && (i.currentLevel === undefined || isNonNegInt(i.currentLevel))
+    && (i.targetLevel === undefined || isNonNegInt(i.targetLevel))
+    && (i.progress === undefined || (isFin(i.progress) && i.progress >= 0 && i.progress <= 100))
     && isOptBool(i.active) && isOptBool(i.ready) && isOptStr(i.detail),
   )
 const isTrainingTrackData = (v: unknown): v is TrainingSummaryTrackData =>

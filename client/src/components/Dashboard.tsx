@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Bot, CheckCircle2, ChevronRight, Compass, FlaskConical, Play, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
+import { Activity, Bot, CheckCircle2, ChevronRight, Compass, ElitePhaseIcon, FlaskConical, MasteryPipsIcon, Play, Plus, Puzzle, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
 import { getActivityBannerUrl, getActivityLogoUrl, getItemIconUrl, getMasteryStatus, getModuleQueue, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
@@ -125,11 +125,17 @@ const buildMasteryTrack = (rawStatus: unknown): TrainingSummaryTrackData => {
       const target = typeof item.targetLevel === 'number' && Number.isFinite(item.targetLevel) ? Math.trunc(item.targetLevel) : 3
       const active = (phase ? ACTIVE_MASTERY_PHASES.has(phase) : false) || (Boolean(activeId) && firstString(item.id) === activeId)
       const badge = skillIndex ? `S${skillIndex}` : undefined
+      const subtitle = active
+        ? `${badge ?? '专精'} · 训练中`
+        : `${badge ?? '专精'} · M${confirmed}→M${target}`
       const detail = `${name} · ${skillIndex ? `技能 ${skillIndex}` : '专精'} (M${confirmed}→M${target}${active ? ' · 训练中' : ''})`
       return {
         ...(id ? { id } : {}),
         name,
         ...(badge ? { badge } : {}),
+        subtitle,
+        currentLevel: Math.max(0, Math.min(3, confirmed)),
+        targetLevel: Math.max(1, Math.min(3, target)),
         ...(active ? { active: true } : {}),
         detail,
       }
@@ -156,10 +162,15 @@ const buildModuleTrack = (rawData: unknown): TrainingSummaryTrackData => {
       const targetLevel = typeof item.targetLevel === 'number' && Number.isFinite(item.targetLevel) ? Math.trunc(item.targetLevel) : 3
       const progress = typeof item.progress === 'number' && Number.isFinite(item.progress) ? Math.round(item.progress) : 0
       const ready = item.isComplete === true
+      const subtitle = ready ? `${typeLabel} · 已齐` : `${typeLabel} · ${progress}%`
       return {
         ...(id ? { id } : {}),
         name,
         badge,
+        subtitle,
+        currentLevel: Math.max(0, Math.min(3, currentLevel)),
+        targetLevel: Math.max(1, Math.min(3, targetLevel)),
+        progress: Math.max(0, Math.min(100, progress)),
         ...(ready ? { ready: true } : {}),
         detail: `${name} · ${typeLabel} (Lv.${currentLevel}→Lv.${targetLevel} · ${progress}%)`,
       }
@@ -169,59 +180,119 @@ const buildModuleTrack = (rawData: unknown): TrainingSummaryTrackData => {
   return { count: queue.length, operators }
 }
 
-function SummaryOperatorChip({ operator }: { operator: TrainingSummaryOperator }) {
+type TrainingDeckKind = 'elite' | 'mastery' | 'module'
+
+function OperatorDeckCard({ operator, depth, kind }: { operator: TrainingSummaryOperator; depth: number; kind: TrainingDeckKind }) {
   const [failed, setFailed] = useState(false)
   const showImage = Boolean(operator.id) && !failed
-  const chipClass = `dashboard-training-chip${operator.active ? ' is-active' : ''}${operator.ready ? ' is-ready' : ''}`
+  const isFront = depth === 0
   return (
-    <span className={chipClass} title={operator.detail || operator.name}>
-      <span className="dashboard-training-chip-avatar-wrap">
-        {showImage ? (
-          <img
-            src={getOperatorAvatarUrl(operator.id!)}
-            alt={operator.name}
-            width={28}
-            height={28}
-            loading="lazy"
-            decoding="async"
-            className="dashboard-summary-avatar"
-            onError={() => setFailed(true)}
-          />
-        ) : (
-          <span className="dashboard-training-chip-fallback" aria-hidden="true">{operator.name.slice(0, 1)}</span>
-        )}
-        {operator.badge && (
-          <span className={`dashboard-training-chip-badge${operator.active ? ' is-active' : ''}`} aria-hidden="true">
-            {operator.badge}
-          </span>
-        )}
-      </span>
-      <span className="dashboard-training-name">{operator.name}</span>
+    <span
+      className={`dashboard-deck-card is-depth-${depth}${isFront && operator.active ? ' is-active' : ''}${isFront && operator.ready ? ' is-ready' : ''}`}
+      aria-hidden={!isFront}
+    >
+      {showImage ? (
+        <img
+          src={getOperatorAvatarUrl(operator.id!)}
+          alt={isFront ? operator.name : ''}
+          width={42}
+          height={50}
+          loading="lazy"
+          decoding="async"
+          className="dashboard-summary-avatar"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="dashboard-deck-card-fallback" aria-hidden="true">{operator.name.slice(0, 1)}</span>
+      )}
+      <span className="dashboard-deck-card-scrim" aria-hidden="true" />
+      {isFront && (
+        <span className={`dashboard-deck-card-badge${operator.active ? ' is-active' : ''}${operator.ready ? ' is-ready' : ''}`} aria-hidden="true">
+          {kind === 'elite' ? (
+            <ElitePhaseIcon phase={operator.targetLevel ?? 2} size={12} />
+          ) : kind === 'mastery' ? (
+            <MasteryPipsIcon confirmed={operator.currentLevel ?? 0} target={operator.targetLevel ?? 3} training={Boolean(operator.active)} size={12} />
+          ) : (
+            operator.badge ?? '模'
+          )}
+        </span>
+      )}
     </span>
   )
 }
 
-function TrainingOperatorStrip({ operators }: { operators: TrainingSummaryOperator[] }) {
-  const listRef = useRef<HTMLDivElement>(null)
-  const [overflowing, setOverflowing] = useState(false)
-
-  useEffect(() => {
-    const el = listRef.current
-    if (!el) return
-    const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 1)
-    check()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(check)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [operators])
-
+function OperatorCardDeck({ operators, kind }: { operators: TrainingSummaryOperator[]; kind: TrainingDeckKind }) {
+  const visible = operators.slice(0, 3)
+  if (visible.length === 0) {
+    return (
+      <span className="dashboard-deck-stack is-empty" aria-hidden="true">
+        <span className="dashboard-deck-placeholder">
+          <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
+        </span>
+      </span>
+    )
+  }
+  const sizeClass = visible.length === 1 ? ' is-single' : visible.length === 2 ? ' is-pair' : ''
   return (
-    <div ref={listRef} className={`dashboard-training-list${overflowing ? ' is-overflowing' : ''}`}>
-      {operators.map((op, idx) => (
-        <SummaryOperatorChip key={`${op.id ?? op.name}-${op.badge ?? ''}-${idx}`} operator={op} />
+    <span className={`dashboard-deck-stack${sizeClass}`}>
+      {visible.map((op, depth) => (
+        <OperatorDeckCard key={`${op.id ?? op.name}-${op.badge ?? ''}-${depth}`} operator={op} depth={depth} kind={kind} />
       ))}
-    </div>
+    </span>
+  )
+}
+
+function DeckStatusRow({ operator, kind }: { operator: TrainingSummaryOperator; kind: TrainingDeckKind }) {
+  if (kind === 'elite') {
+    const cur = operator.currentLevel ?? 0
+    const tgt = operator.targetLevel ?? 2
+    return (
+      <span className={`dashboard-deck-status${operator.ready ? ' is-ready' : ''}`}>
+        <ElitePhaseIcon phase={cur} size={11} className="dashboard-deck-status-dim" />
+        <ChevronRight className="h-2.5 w-2.5 dashboard-deck-status-dim" strokeWidth={2.4} aria-hidden="true" />
+        <ElitePhaseIcon phase={tgt} size={12} className="dashboard-deck-status-accent" />
+        {operator.ready ? (
+          <CheckCircle2 className="h-3 w-3 dashboard-deck-status-ready" strokeWidth={2.2} aria-label="材料已齐" />
+        ) : typeof operator.progress === 'number' && operator.progress > 0 ? (
+          <span className="dashboard-deck-status-num">{operator.progress}%</span>
+        ) : null}
+      </span>
+    )
+  }
+  if (kind === 'mastery') {
+    return (
+      <span className={`dashboard-deck-status${operator.active ? ' is-active' : ''}`}>
+        {operator.badge && <span className="dashboard-deck-status-tag">{operator.badge}</span>}
+        <MasteryPipsIcon
+          confirmed={operator.currentLevel ?? 0}
+          target={operator.targetLevel ?? 3}
+          training={Boolean(operator.active)}
+          size={13}
+          className="dashboard-deck-status-accent"
+        />
+        {operator.active && <span className="dashboard-deck-live-dot" aria-label="训练中" />}
+      </span>
+    )
+  }
+  const curLv = operator.currentLevel ?? 0
+  const tgtLv = operator.targetLevel ?? 3
+  return (
+    <span className={`dashboard-deck-status${operator.ready ? ' is-ready' : ''}`}>
+      {operator.badge && <span className="dashboard-deck-status-tag is-accent">{operator.badge}</span>}
+      <span className="dashboard-deck-stage-pips" aria-hidden="true">
+        {[1, 2, 3].map(lv => (
+          <span
+            key={lv}
+            className={`dashboard-deck-stage-pip${lv <= curLv ? ' is-filled' : lv <= tgtLv ? ' is-target' : ''}`}
+          />
+        ))}
+      </span>
+      {operator.ready ? (
+        <CheckCircle2 className="h-3 w-3 dashboard-deck-status-ready" strokeWidth={2.2} aria-label="材料已齐" />
+      ) : typeof operator.progress === 'number' ? (
+        <span className="dashboard-deck-status-num">{operator.progress}%</span>
+      ) : null}
+    </span>
   )
 }
 
@@ -316,9 +387,20 @@ function refreshDashboardData(force = false): Promise<void> {
                 const operatorName = firstString(i.operatorName, isRecord(i.operator) ? i.operator.name : undefined, i.name, i.nickname)
                 if (!operatorName) return null
                 const operatorId = firstString(i.operatorId, isRecord(i.operator) ? i.operator.id : undefined, i.id)
-                return operatorId
-                  ? { id: operatorId, name: operatorName, detail: `${operatorName} · 精英化目标` }
-                  : { name: operatorName, detail: `${operatorName} · 精英化目标` }
+                const ready = i.isComplete === true
+                const cur = typeof i.currentElite === 'number' && Number.isFinite(i.currentElite) ? Math.max(0, Math.min(2, Math.trunc(i.currentElite))) : 0
+                const tgt = typeof i.targetElite === 'number' && Number.isFinite(i.targetElite) ? Math.max(1, Math.min(2, Math.trunc(i.targetElite))) : 2
+                const pct = typeof i.progress === 'number' && Number.isFinite(i.progress) ? Math.max(0, Math.min(100, Math.round(i.progress))) : undefined
+                const subtitle = ready ? '材料已齐' : pct && pct > 0 ? `材料 ${pct}%` : '精二规划'
+                return {
+                  ...(operatorId ? { id: operatorId } : {}),
+                  name: operatorName,
+                  currentLevel: cur,
+                  targetLevel: tgt,
+                  ...(pct !== undefined ? { progress: pct } : {}),
+                  ...(ready ? { ready: true } : {}),
+                  detail: `${operatorName} · 精${cur}→精${tgt} · ${subtitle}`,
+                }
               })
               .filter((op): op is TrainingSummaryOperator => op !== null)
               .slice(0, 24)
@@ -1143,22 +1225,15 @@ export default function Dashboard() {
             {(() => {
               const eliteOperators: TrainingSummaryOperator[] = trainingSummary.topOperators?.length
                 ? trainingSummary.topOperators
-                : trainingSummary.topNames.map(name => ({ name, detail: `${name} · 精英化目标` }))
+                : trainingSummary.topNames.map(name => ({ name, badge: '精二', subtitle: '精二规划', detail: `${name} · 精二规划` }))
               const masteryTrack: TrainingSummaryTrackData = masteryStatus
                 ? buildMasteryTrack(masteryStatus)
                 : (trainingSummary.mastery ?? { count: 0, operators: [], live: false })
               const moduleTrack: TrainingSummaryTrackData = trainingSummary.modules ?? { count: 0, operators: [] }
-              const tracks: Array<{
-                key: 'elite' | 'mastery' | 'module'
-                label: string
-                toneClass: string
-                count: number
-                operators: TrainingSummaryOperator[]
-                live?: boolean
-              }> = [
-                { key: 'elite', label: '精英化', toneClass: 'is-elite', count: trainingSummary.count, operators: eliteOperators },
-                { key: 'mastery', label: '专精', toneClass: 'is-mastery', count: masteryTrack.count, operators: masteryTrack.operators, live: masteryTrack.live },
-                { key: 'module', label: '模组', toneClass: 'is-module', count: moduleTrack.count, operators: moduleTrack.operators },
+              const tracks = [
+                { key: 'elite' as const, label: '精英化', icon: <ElitePhaseIcon phase={2} size={13} />, toneClass: 'is-elite', count: trainingSummary.count, operators: eliteOperators, live: false },
+                { key: 'mastery' as const, label: '专精', icon: <Sparkles className="h-3.5 w-3.5" strokeWidth={2} />, toneClass: 'is-mastery', count: masteryTrack.count, operators: masteryTrack.operators, live: Boolean(masteryTrack.live) },
+                { key: 'module' as const, label: '模组', icon: <Puzzle className="h-3.5 w-3.5" strokeWidth={2} />, toneClass: 'is-module', count: moduleTrack.count, operators: moduleTrack.operators, live: false },
               ]
               const totalTrainingCount = tracks.reduce((sum, track) => sum + track.count, 0)
               return (
@@ -1186,30 +1261,47 @@ export default function Dashboard() {
                     </div>
                     <div className="dashboard-summary-body">
                       {totalTrainingCount > 0 ? (
-                        <div className="dashboard-training-tracks" role="list" aria-label="养成队列分类摘要">
-                          {tracks.map(track => (
-                            <button
-                              key={track.key}
-                              type="button"
-                              onClick={() => openTrainingMode(track.key)}
-                              className={`dashboard-training-track ${track.toneClass}${track.count === 0 ? ' is-empty' : ''}${track.live ? ' is-live' : ''}`}
-                              aria-label={`${track.label} ${track.count} 项`}
-                            >
-                              <span className="dashboard-training-track-meta">
-                                <span className="dashboard-training-track-dot" aria-hidden="true" />
-                                <span className="dashboard-training-track-label">{track.label}</span>
-                                <span className="dashboard-training-track-count">{track.count}</span>
-                              </span>
-                              <span className="dashboard-training-track-divider" aria-hidden="true" />
-                              <span className="dashboard-training-track-strip">
-                                {track.operators.length > 0 ? (
-                                  <TrainingOperatorStrip operators={track.operators} />
-                                ) : (
-                                  <span className="dashboard-training-track-empty">暂无目标</span>
-                                )}
-                              </span>
-                            </button>
-                          ))}
+                        <div className="dashboard-deck-grid" role="list" aria-label="养成队列卡牌堆叠摘要">
+                          {tracks.map(track => {
+                            const lead = track.operators[0]
+                            return (
+                              <button
+                                key={track.key}
+                                type="button"
+                                onClick={() => openTrainingMode(track.key)}
+                                title={lead?.detail || `${track.label}：暂无目标`}
+                                className={`dashboard-deck-col ${track.toneClass}${track.count === 0 ? ' is-empty' : ''}${track.live ? ' is-live' : ''}`}
+                                aria-label={`${track.label} ${track.count} 项`}
+                              >
+                                <span className="dashboard-deck-col-head">
+                                  <span className="dashboard-deck-col-title">
+                                    <span className="dashboard-deck-col-icon" aria-hidden="true">{track.icon}</span>
+                                    <span className="dashboard-deck-col-label">{track.label}</span>
+                                    {track.live && <span className="dashboard-deck-live-dot" aria-hidden="true" />}
+                                  </span>
+                                  <span className="dashboard-deck-col-count">{track.count}</span>
+                                </span>
+                                <span className="dashboard-deck-col-body">
+                                  <span className="dashboard-deck-visual-row">
+                                    <OperatorCardDeck operators={track.operators} kind={track.key} />
+                                    {track.count > 1 && (
+                                      <span className="dashboard-deck-more-pill">+{track.count - 1}</span>
+                                    )}
+                                  </span>
+                                  <span className="dashboard-deck-col-info">
+                                    {lead ? (
+                                      <>
+                                        <span className="dashboard-training-name">{lead.name}</span>
+                                        <DeckStatusRow operator={lead} kind={track.key} />
+                                      </>
+                                    ) : (
+                                      <span className="dashboard-deck-col-empty">暂无目标</span>
+                                    )}
+                                  </span>
+                                </span>
+                              </button>
+                            )
+                          })}
                         </div>
                       ) : (
                         <>

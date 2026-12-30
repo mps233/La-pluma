@@ -750,23 +750,14 @@ struct DashboardView: View {
         #endif
     }
 
-    private struct TrainingSummaryEntry: Identifiable {
-        let id: String
-        let operatorID: String?
-        let name: String
-        let badge: String?
-        let isActive: Bool
-        let isReady: Bool
-        let tooltip: String
-    }
-
     private struct TrainingSummaryTrack: Identifiable {
         let id: String
         let modeKey: String
         let label: String
+        let icon: String
         let tint: Color
         let isLive: Bool
-        let items: [TrainingSummaryEntry]
+        let items: [TrainingDeckCardModel]
     }
 
     private static func moduleBadgeShortLabel(_ module: OperatorModuleInfo) -> String {
@@ -780,15 +771,20 @@ struct DashboardView: View {
     }
 
     private var trainingSummaryTracks: [TrainingSummaryTrack] {
-        let eliteEntries: [TrainingSummaryEntry] = appState.snapshot.trainingQueue.map { item in
-            TrainingSummaryEntry(
+        let eliteEntries: [TrainingDeckCardModel] = appState.snapshot.trainingQueue.map { item in
+            let current = max(0, min(2, item.currentElite ?? 0))
+            let target = max(1, min(2, item.targetElite ?? 2))
+            let ready = item.isComplete == true
+            let pct = item.progress.map { Int($0.rounded()) }
+            let tipStatus = ready ? "材料已齐" : (pct.map { "材料 \($0)%" } ?? "精英化规划")
+            return TrainingDeckCardModel(
                 id: "elite-\(item.id)",
                 operatorID: item.resolvedOperatorID,
                 name: item.resolvedName,
-                badge: nil,
+                kind: .elite(current: current, target: target, progress: pct, ready: ready),
                 isActive: false,
-                isReady: false,
-                tooltip: "\(item.resolvedName) · 精英化目标"
+                isReady: ready,
+                tooltip: "\(item.resolvedName) · 精\(current)→精\(target) · \(tipStatus)"
             )
         }
 
@@ -802,27 +798,27 @@ struct DashboardView: View {
             if lActive != rActive { return lActive }
             return false
         }
-        let masteryEntries: [TrainingSummaryEntry] = sortedMastery.map { item in
+        let masteryEntries: [TrainingDeckCardModel] = sortedMastery.map { item in
             let active = activePhases.contains(item.phase) || item.id == activeMasteryID
-            return TrainingSummaryEntry(
+            return TrainingDeckCardModel(
                 id: "mastery-\(item.id)",
                 operatorID: item.operatorId,
                 name: item.operatorName,
-                badge: "S\(item.skillIndex)",
+                kind: .mastery(skillIndex: item.skillIndex, confirmed: item.confirmedLevel, target: item.targetLevel, training: active),
                 isActive: active,
                 isReady: false,
                 tooltip: "\(item.operatorName) · 技能 \(item.skillIndex) (M\(item.confirmedLevel)→M\(item.targetLevel)\(active ? " · 训练中" : ""))"
             )
         }
 
-        let moduleEntries: [TrainingSummaryEntry] = appState.snapshot.moduleQueue.map { item in
+        let moduleEntries: [TrainingDeckCardModel] = appState.snapshot.moduleQueue.map { item in
             let badge = Self.moduleBadgeShortLabel(item.module)
             let pct = Int(item.progress.rounded())
-            return TrainingSummaryEntry(
+            return TrainingDeckCardModel(
                 id: "module-\(item.id)",
                 operatorID: item.operatorId,
                 name: item.displayName,
-                badge: badge,
+                kind: .module(typeBadge: badge, current: item.currentLevel, target: item.targetLevel, progress: pct, ready: item.isComplete),
                 isActive: false,
                 isReady: item.isComplete,
                 tooltip: "\(item.displayName) · \(item.module.typeLabel) (Lv.\(item.currentLevel)→Lv.\(item.targetLevel) · \(pct)%)"
@@ -839,6 +835,7 @@ struct DashboardView: View {
                 id: "elite",
                 modeKey: "elite",
                 label: "精英化",
+                icon: PrtsGlyph.training.assetName,
                 tint: .accentColor,
                 isLive: false,
                 items: eliteEntries
@@ -847,6 +844,7 @@ struct DashboardView: View {
                 id: "mastery",
                 modeKey: "mastery",
                 label: "专精",
+                icon: PrtsGlyph.mastery.assetName,
                 tint: masteryColor,
                 isLive: appState.isMasteryRunning || masteryEntries.contains(where: \.isActive),
                 items: masteryEntries
@@ -855,6 +853,7 @@ struct DashboardView: View {
                 id: "module",
                 modeKey: "module",
                 label: "模组",
+                icon: "puzzlepiece.extension",
                 tint: moduleColor,
                 isLive: false,
                 items: moduleEntries
@@ -866,7 +865,7 @@ struct DashboardView: View {
         let tracks = trainingSummaryTracks
         let totalCount = tracks.reduce(0) { $0 + $1.items.count }
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 LaPlumaGlyphView(.target, size: 16)
                     .foregroundStyle(Color.accentColor)
@@ -921,6 +920,36 @@ struct DashboardView: View {
                 }
                 .buttonStyle(.plain)
             } else {
+                #if os(macOS)
+                HStack(alignment: .center, spacing: 0) {
+                    ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
+                        if idx > 0 {
+                            LinearGradient(
+                                colors: [
+                                    .clear,
+                                    Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.07),
+                                    Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.07),
+                                    .clear,
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(width: 1)
+                            .padding(.vertical, 8)
+                        }
+                        TrainingDeckColumnView(
+                            label: track.label,
+                            icon: track.icon,
+                            tint: track.tint,
+                            isLive: track.isLive,
+                            entries: track.items,
+                            baseURL: appState.baseURL,
+                            onTap: { appState.openTraining(mode: track.modeKey) }
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                #else
                 VStack(spacing: 0) {
                     ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
                         if idx > 0 {
@@ -929,29 +958,17 @@ struct DashboardView: View {
                                 .frame(height: 1)
                                 .padding(.horizontal, 4)
                         }
-                        TrainingSummaryTrackRow(
+                        TrainingDeckRowView(
                             label: track.label,
-                            count: track.items.count,
+                            icon: track.icon,
                             tint: track.tint,
                             isLive: track.isLive,
+                            entries: track.items,
+                            baseURL: appState.baseURL,
                             onTap: { appState.openTraining(mode: track.modeKey) }
-                        ) {
-                            if track.items.isEmpty {
-                                Text("暂无目标")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.tertiary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            } else {
-                                trainingTrackOperatorStrip(track.items, tint: track.tint)
-                            }
-                        }
-                        #if os(macOS)
-                        .frame(maxHeight: .infinity)
-                        #endif
+                        )
                     }
                 }
-                #if os(macOS)
-                .frame(maxHeight: .infinity)
                 #endif
             }
         }
@@ -968,100 +985,6 @@ struct DashboardView: View {
             radius: 12,
             y: 5
         )
-    }
-
-    @ViewBuilder
-    private func trainingTrackOperatorStrip(_ entries: [TrainingSummaryEntry], tint: Color) -> some View {
-        GeometryReader { geo in
-            let estimatedWidth = entries.reduce(CGFloat(0)) { acc, entry in
-                acc + 30 + 5 + CGFloat(min(entry.name.count, 6)) * 11.5 + 12
-            }
-            let overflows = estimatedWidth > geo.size.width + 2
-
-            HStack(spacing: 10) {
-                ForEach(entries) { entry in
-                    HStack(spacing: 5) {
-                        compactTrackAvatar(entry, tint: tint)
-                        Text(entry.name)
-                            .font(.system(size: 11.5, weight: entry.isActive ? .semibold : .medium))
-                            .foregroundStyle(entry.isActive ? .primary : .secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    #if os(macOS)
-                    .help(entry.tooltip)
-                    #endif
-                }
-            }
-            .frame(width: geo.size.width, height: 32, alignment: .leading)
-            .clipped()
-            .mask {
-                if overflows {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: 0.84),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                } else {
-                    Color.black
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 32)
-        .clipped()
-    }
-
-    @ViewBuilder
-    private func compactTrackAvatar(_ entry: TrainingSummaryEntry, tint: Color) -> some View {
-        let ringColor: Color? = entry.isActive ? tint : (entry.isReady ? .green : nil)
-        ZStack(alignment: .bottomTrailing) {
-            Group {
-                if let id = entry.operatorID,
-                   let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
-                    AsyncImage(url: url) { phase in
-                        if let img = phase.image {
-                            img.resizable().scaledToFill()
-                        } else {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.laPlumaTertiaryFill)
-                                .overlay(Text(String(entry.name.prefix(1))).font(.system(size: 10, weight: .bold)))
-                        }
-                    }
-                } else {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.laPlumaTertiaryFill)
-                        .overlay(Text(String(entry.name.prefix(1))).font(.system(size: 10, weight: .bold)))
-                }
-            }
-            .frame(width: 28, height: 28)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                if let ringColor {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(ringColor, lineWidth: 1.5)
-                }
-            }
-
-            if let badge = entry.badge, !badge.isEmpty {
-                Text(badge)
-                    .font(.system(size: 7.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(entry.isActive ? tint : .white)
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, 0.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(Color.black.opacity(0.82))
-                    )
-                    .offset(x: 2, y: 1.5)
-            }
-        }
-        .frame(width: 30, height: 30)
     }
 
     #if os(macOS)
@@ -1545,69 +1468,424 @@ struct DashboardView: View {
     }
 }
 
-private struct TrainingSummaryTrackRow<Content: View>: View {
+private enum TrainingDeckItemKind {
+    case elite(current: Int, target: Int, progress: Int?, ready: Bool)
+    case mastery(skillIndex: Int, confirmed: Int, target: Int, training: Bool)
+    case module(typeBadge: String, current: Int, target: Int, progress: Int, ready: Bool)
+}
+
+private struct TrainingDeckCardModel: Identifiable {
+    let id: String
+    let operatorID: String?
+    let name: String
+    let kind: TrainingDeckItemKind
+    let isActive: Bool
+    let isReady: Bool
+    let tooltip: String
+}
+
+private struct TrainingDeckStatusView: View {
+    let kind: TrainingDeckItemKind
+    let tint: Color
+
+    var body: some View {
+        switch kind {
+        case .elite(let current, let target, let progress, let ready):
+            HStack(spacing: 4) {
+                ArknightsEliteGlyph(phase: current, size: 11)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                ArknightsEliteGlyph(phase: target, size: 12)
+                    .foregroundStyle(ready ? Color.green : tint)
+                if ready {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.green)
+                } else if let progress, progress > 0 {
+                    Text("\(progress)%")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .mastery(let skillIndex, let confirmed, let target, let training):
+            HStack(spacing: 4) {
+                Text("S\(skillIndex)")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(training ? tint : .secondary)
+                ArknightsMasteryPipsGlyph(
+                    confirmed: confirmed,
+                    target: target,
+                    isTraining: training,
+                    tint: tint,
+                    size: 13
+                )
+                if training {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(tint)
+                }
+            }
+        case .module(let typeBadge, let current, let target, let progress, let ready):
+            HStack(spacing: 4) {
+                Text(typeBadge)
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(ready ? Color.green : tint)
+                ArknightsModuleStagePips(
+                    current: current,
+                    target: target,
+                    tint: ready ? Color.green : tint
+                )
+                if ready {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.green)
+                } else {
+                    Text("\(progress)%")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct TrainingOperatorCardDeck: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let entries: [TrainingDeckCardModel]
+    let tint: Color
+    let baseURL: URL
+    let isExpanded: Bool
+
+    private let cardW: CGFloat = 42
+    private let cardH: CGFloat = 50
+
+    var body: some View {
+        let visible = Array(entries.prefix(3))
+        ZStack(alignment: .leading) {
+            if visible.isEmpty {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(
+                                Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.12),
+                                style: StrokeStyle(lineWidth: 1, dash: [3.5, 3])
+                            )
+                    )
+                    .overlay {
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(width: cardW, height: cardH)
+            } else {
+                ForEach(Array(visible.enumerated()).reversed(), id: \.element.id) { idx, entry in
+                    cardTile(entry: entry, depth: idx)
+                        .zIndex(Double(visible.count - idx))
+                }
+            }
+        }
+        .frame(width: visible.count <= 1 ? cardW + 6 : (visible.count == 2 ? cardW + 18 : cardW + 28), height: cardH + 6, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func frontCornerBadge(for entry: TrainingDeckCardModel) -> some View {
+        Group {
+            switch entry.kind {
+            case .elite(_, let target, _, let ready):
+                ArknightsEliteGlyph(phase: target, size: 12)
+                    .foregroundStyle(ready ? Color.green : .white)
+                    .padding(3)
+            case .mastery(_, let confirmed, let target, let training):
+                ArknightsMasteryPipsGlyph(
+                    confirmed: confirmed,
+                    target: target,
+                    isTraining: training,
+                    tint: training ? tint : .white,
+                    size: 12
+                )
+                .padding(3)
+            case .module(let typeBadge, _, _, _, let ready):
+                Text(typeBadge)
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(ready ? Color.green : .white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                .fill(Color.black.opacity(0.76))
+        )
+        .padding(3)
+    }
+
+    private func cardTile(entry: TrainingDeckCardModel, depth: Int) -> some View {
+        let xShift: CGFloat = switch depth {
+        case 0: 0
+        case 1: isExpanded ? 15 : 11
+        default: isExpanded ? 27 : 20
+        }
+        let yShift: CGFloat = switch depth {
+        case 0: isExpanded ? -2 : 0
+        case 1: isExpanded ? 1 : 2
+        default: isExpanded ? 3.5 : 4.5
+        }
+        let angle: Double = switch depth {
+        case 0: isExpanded ? -2.5 : 0
+        case 1: isExpanded ? 8.0 : 5.0
+        default: isExpanded ? 15.0 : 10.0
+        }
+        let scale: CGFloat = switch depth {
+        case 0: 1.0
+        case 1: 0.93
+        default: 0.86
+        }
+        let cardOpacity: Double = switch depth {
+        case 0: 1.0
+        case 1: colorScheme == .dark ? 0.88 : 0.92
+        default: colorScheme == .dark ? 0.68 : 0.76
+        }
+
+        let borderColor: Color = depth == 0
+            ? (colorScheme == .dark ? Color.white.opacity(0.20) : Color.white.opacity(0.85))
+            : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
+
+        return ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let id = entry.operatorID,
+                   let url = LaPlumaClient.operatorAvatarURL(baseURL: baseURL, charID: id) {
+                    AsyncImage(url: url) { phase in
+                        if let img = phase.image {
+                            img.resizable().scaledToFill()
+                        } else {
+                            fallbackArt(entry.name)
+                        }
+                    }
+                } else {
+                    fallbackArt(entry.name)
+                }
+            }
+            .frame(width: cardW, height: cardH)
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [.clear, Color.black.opacity(depth == 0 ? 0.56 : 0.32)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+            }
+            .overlay {
+                if depth > 0 {
+                    Color.black.opacity(depth == 1 ? 0.14 : 0.26)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 1)
+            )
+
+            if depth == 0 {
+                frontCornerBadge(for: entry)
+            }
+        }
+        .frame(width: cardW, height: cardH)
+        .shadow(
+            color: Color.black.opacity(depth == 0 ? (colorScheme == .dark ? 0.44 : 0.18) : 0.18),
+            radius: depth == 0 ? 6 : 3,
+            x: 0,
+            y: depth == 0 ? 3 : 1.5
+        )
+        .scaleEffect(scale)
+        .opacity(cardOpacity)
+        .rotationEffect(.degrees(angle), anchor: .bottomLeading)
+        .offset(x: xShift, y: yShift)
+    }
+
+    private func fallbackArt(_ name: String) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [tint.opacity(0.28), LaPlumaPalette.cardMutedFill(colorScheme)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Text(String(name.prefix(1)))
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+#if os(macOS)
+private struct TrainingDeckColumnView: View {
     @Environment(\.colorScheme) private var colorScheme
     let label: String
-    let count: Int
+    let icon: String
     let tint: Color
     let isLive: Bool
+    let entries: [TrainingDeckCardModel]
+    let baseURL: URL
     let onTap: () -> Void
-    @ViewBuilder let content: () -> Content
 
     @State private var isHovered = false
 
     var body: some View {
+        let lead = entries.first
         Button(action: onTap) {
-            HStack(alignment: .center, spacing: 10) {
-                HStack(spacing: 6) {
-                    ZStack {
-                        if isLive {
-                            Circle()
-                                .fill(tint.opacity(0.26))
-                                .frame(width: 11, height: 11)
-                        }
-                        Circle()
-                            .fill(count > 0 ? tint : Color.secondary.opacity(0.32))
-                            .frame(width: 6, height: 6)
-                    }
-                    .frame(width: 11, height: 11)
-
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    LaPlumaGlyphView(icon, size: 12, weight: .semibold)
+                        .foregroundStyle(entries.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
                     Text(label)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(count > 0 ? .primary : .tertiary)
+                        .foregroundStyle(entries.isEmpty ? .tertiary : .primary)
                         .lineLimit(1)
-
-                    Spacer(minLength: 2)
-
-                    Text(verbatim: "\(count)")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                    if isLive {
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 5.5, height: 5.5)
+                            .shadow(color: tint.opacity(0.65), radius: 3)
+                    }
+                    Spacer(minLength: 4)
+                    Text(verbatim: "\(entries.count)")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(count > 0 ? AnyShapeStyle(tint) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(entries.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
                 }
-                .frame(width: 78)
 
-                Rectangle()
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07))
-                    .frame(width: 1, height: 16)
+                Spacer(minLength: 0)
 
-                content()
+                HStack(alignment: .center, spacing: 8) {
+                    TrainingOperatorCardDeck(
+                        entries: entries,
+                        tint: tint,
+                        baseURL: baseURL,
+                        isExpanded: isHovered
+                    )
+                    if entries.count > 1 {
+                        Text("+\(entries.count - 1)")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.laPlumaTertiaryFill, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Spacer(minLength: 0)
+
+                VStack(alignment: .leading, spacing: 2.5) {
+                    if let lead {
+                        Text(lead.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        TrainingDeckStatusView(kind: lead.kind, tint: tint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text("暂无目标")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isHovered ? Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04) : .clear)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.035) : .clear)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        #if os(macOS)
+        .help(lead?.tooltip ?? "\(label)：暂无目标，点击添加")
         .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.14)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                 isHovered = hovering
             }
         }
-        #endif
     }
 }
+#else
+private struct TrainingDeckRowView: View {
+    let label: String
+    let icon: String
+    let tint: Color
+    let isLive: Bool
+    let entries: [TrainingDeckCardModel]
+    let baseURL: URL
+    let onTap: () -> Void
+
+    var body: some View {
+        let lead = entries.first
+        Button(action: onTap) {
+            HStack(alignment: .center, spacing: 12) {
+                TrainingOperatorCardDeck(
+                    entries: entries,
+                    tint: tint,
+                    baseURL: baseURL,
+                    isExpanded: false
+                )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        LaPlumaGlyphView(icon, size: 11.5, weight: .semibold)
+                            .foregroundStyle(entries.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
+                        Text(label)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(entries.isEmpty ? .tertiary : .secondary)
+                        if isLive {
+                            Circle()
+                                .fill(tint)
+                                .frame(width: 5.5, height: 5.5)
+                        }
+                    }
+
+                    if let lead {
+                        Text(lead.name)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            TrainingDeckStatusView(kind: lead.kind, tint: tint)
+                            if entries.count > 1 {
+                                Text("+\(entries.count - 1)")
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    } else {
+                        Text("暂无目标")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(verbatim: "\(entries.count)")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(entries.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.quaternary)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif
