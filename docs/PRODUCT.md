@@ -1,9 +1,9 @@
 # La Pluma Product Principles
 
 La Pluma is a cross-platform control surface for **MaaCore** (Arknights automation), built with:
-- **Go 1.27+ backend & MyGo macOS desktop shell** (`go/`) — single binary serving APIs, WebSocket/WebRTC scrcpy preview, task orchestration, and macOS tray/update experience.
+- **Go 1.27+ backend & desktop helper** (`go/`) — single binary serving HTTP/Agent APIs, native MCP server (`/api/mcp` + `cmd/mcp` stdio bridge), WebSocket/WebRTC scrcpy preview, task orchestration, and macOS self-update/helper lifecycle.
 - **React 19 / TypeScript / Vite Web & Mobile PWA** (`client/`) — unified responsive shell (desktop sidebar + mobile floating Liquid Glass dock).
-- **SwiftUI iOS client & `LaPlumaCore` Swift package** (`ios/`) — native companion experience sharing the same backend contract.
+- **Native SwiftUI macOS & iOS clients + `LaPlumaCore` Swift package** (`ios/`) — native Apple experience sharing the same backend contract.
 
 ## Core Product Invariants
 
@@ -12,12 +12,12 @@ La Pluma is a cross-platform control surface for **MaaCore** (Arknights automati
    - Never fabricate or diverge step progress, completion badges, or "no recent runs" empty states across surfaces. While a flow is actively running, never mark it "已完成"; distinguish clearly between `running`, `completed`, `failed`, `stopped`, and `idle`.
 
 2. **Real-Device & Account Safety First**
-   - Every destructive or resource-consuming action (starting combat, consuming sanity/medicine/originium, pushing notifications, updating MAA Core/CLI/resources, deleting configs) must require explicit user intent.
+   - Every destructive or resource-consuming action (starting combat, consuming sanity/medicine/originium, pushing notifications, updating MaaCore or game resources, deleting configs) must require explicit user intent.
    - Automation schedules, chained combat repeats, and recovery flows must preserve user configuration and fail safely rather than retrying blindly.
 
 3. **Zero-Friction Daily Loop**
    - The primary journey is: check sanity & daily/weekly status at a glance → run or monitor today's task flow → inspect live scrcpy preview if needed → review drops/training progress.
-   - Secondary workflows (copilot/paradox/SSS, roguelike, mastery training, depot/statistics, logs, config, account security, app updates) must stay accessible without cluttering the primary dashboard.
+   - Secondary workflows (copilot/paradox/SSS, roguelike, mastery & module training, depot/statistics, logs, config, account security, app updates) must stay accessible without cluttering the primary dashboard.
 
 4. **Cross-Platform Parity & Reuse**
    - Prefer reusing shared components, status formatters, and backend DTOs over duplicating ad-hoc implementations per page or platform.

@@ -1,9 +1,10 @@
 # La Pluma Go backend
 
-This module is the Go backend and desktop shell. It builds as two entry points:
+This module is the Go backend, MCP stdio bridge, and desktop helper/shell. It builds as three entry points:
 
-- `cmd/server`: headless HTTP service for Docker/NAS/PWA.
-- `.` / `MyGo` (`main.go`): desktop app (form 2/3) with the backend in-process.
+- `cmd/server`: HTTP service for Docker/NAS/PWA and native macOS desktop helper mode (`internal/desktophelper`).
+- `cmd/mcp`: zero-dependency stdio MCP bridge for local AI clients (e.g. Claude Desktop).
+- `.` / `MyGo` (`main.go`): legacy MyGo desktop wrapper with the backend in-process.
 
 The React client in `../client` is served unchanged. The former Node backend was
 archived and removed after parity was proven; its golden contract fixtures remain
@@ -11,18 +12,20 @@ under `internal/contract/testdata`.
 
 ## Status
 
-- Agent API: all 105 legacy route paths registered; contract has 46 operations
-  (40 advertised), manifest/OpenAPI generated from one Go registry.
+- Agent API & MCP: all legacy route paths registered; contract has 46 operations
+  (40 advertised) with manifest/OpenAPI generated from one Go registry, plus a
+  zero-dependency native MCP server (`/api/mcp` Streamable HTTP and `cmd/mcp`
+  stdio bridge) sharing the same 40 actions.
 - Device preview/control: Pion WebRTC + scrcpy protocol, including touch, scroll,
   key/text and clipboard; an embedded Pion TURN/STUN server is advertised over
   signaling. The external preview service is not used by this backend.
-- MAA: direct pure-Go `MaaCore` FFI (`internal/infra/maacore`) via a warm resident worker (`internal/infra/maaworker`) and native `MaaCore`/resource updater (`internal/infra/maaupdate`, no `maa-cli` dependency); supports start-game, dynamic run-task, scheduler task flows, fight, activity copilot, depot/OperBox recognition, and operator mastery.
-- Data: config/profile storage, training, copilot, activity, drops, assets,
+- MAA: direct pure-Go `MaaCore` FFI (`internal/infra/maacore`) via a warm resident worker (`internal/infra/maaworker`) and native `MaaCore`/resource updater (`internal/infra/maaupdate`, no `maa-cli` dependency); supports start-game, dynamic run-task, scheduler task flows, fight, activity copilot, depot/OperBox recognition, operator skill mastery, and operator module training with zero-touch mission execution (`internal/app/module_mission_runner.go`).
+- Data: config/profile storage, training (elite/mastery/modules), copilot, activity, drops, assets,
   quotes, notifications/Telegram, persisted realtime & debug logs, generated game data tools. The
   data directory is guarded by a cross-process lock (`la-pluma.instance.lock`);
   a second instance fails with `LA_PLUMA_INSTANCE_LOCKED` instead of racing on
   the single-process Agent run store.
-- Desktop: `./scripts/build-macos-app.sh` (or `mygo build`) produces a signed `.app` (DMG optional); native menu-bar tray status panel (`tray_panel.go`), in-place macOS self-update with remote trigger support from mobile PWA and iOS (`self_update*.go`), single-instance lock, loopback server, native bindings, PWA gating and file logging.
+- Desktop: `./scripts/build-macos-app.sh` builds the native SwiftUI macOS `.app` (`LaPlumaMac` scheme in `../ios/LaPluma.xcodeproj`, DMG/ZIP optional) embedding the `cmd/server` desktop helper (`internal/desktophelper`), in-place macOS self-update with remote trigger support from mobile PWA and iOS, single-instance lock, loopback server, PWA gating and file logging.
 
 ## Run
 
@@ -43,17 +46,18 @@ For the desktop app, set `LA_PLUMA_HOST=0.0.0.0` to allow a phone on the same LA
 Open `http://localhost:3000`. Set `LA_PLUMA_TOKEN` to require the existing
 bearer/`X-La-Pluma-Token` auth contract.
 
-Desktop development:
+Desktop & MCP development:
 
 ```bash
 cd go
-go run .                       # MyGo window loads the in-process loopback server
-./scripts/build-macos-app.sh   # or: go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build -skip-dmg
+./scripts/build-macos-app.sh            # builds native SwiftUI macOS .app + embedded Go backend helper
+go build -o la-pluma-mcp ./cmd/mcp      # builds stdio MCP bridge (requires LA_PLUMA_URL & LA_PLUMA_TOKEN)
 ```
 
-The desktop build embeds `web/dist` (built by `scripts/build-web.sh`) and copies
-`resources/` (including the pinned `scrcpy-server`). Static seed data under
-`resources/seed` is copied into the user data directory on first run.
+The desktop build compiles the web client, bundles the Go `cmd/server` helper and
+`resources/` (including the pinned `scrcpy-server`), and packages the native
+SwiftUI `LaPlumaMac` target. Static seed data under `resources/seed` is copied
+into the user data directory on first run.
 
 ## Data tools
 
