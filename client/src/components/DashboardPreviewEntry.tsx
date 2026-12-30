@@ -20,23 +20,17 @@ import {
   X,
 } from '@/icons'
 import { SmoothPanel } from './common'
+import RBGlassSurface from '@/components/reactbits/GlassSurface'
+import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import {
-  GlassButton,
   GlassDialog,
   GlassDialogClose,
   GlassDialogContent,
   GlassDialogFooter,
   GlassDialogTitle,
-  GlassMenu,
-  GlassMenuCheckboxItem,
-  GlassMenuContent,
-  GlassMenuGroup,
-  GlassMenuItem,
-  GlassMenuLabel,
-  GlassMenuRadioGroup,
-  GlassMenuRadioItem,
-  GlassMenuSeparator,
-  GlassMenuTrigger,
+  ReactBitsGlassButton,
+  ReactBitsGlassSelect,
+  type ReactBitsSelectOption,
 } from '@/components/glass'
 import { SpringPresence, useMediaQuery } from '@/components/motion'
 import { captureVideoFrame, waitForVideoFirstFrame } from '../contexts/previewSession'
@@ -362,6 +356,71 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
 
   const fullscreenLabel = isTouchCompact ? '横屏全屏' : '全屏预览'
 
+  const resolvedTheme = useResolvedTheme()
+  const isDark = resolvedTheme === 'dark'
+  const capsuleSurfaceProps = {
+    width: 'auto' as const,
+    height: 'auto' as const,
+    borderRadius: 25,
+    tint: 'auto',
+    tintOpacity: isDark ? 0.42 : 0.52,
+    adaptive: false,
+    interactive: true,
+    elasticity: 0.9,
+    intro: false,
+    frost: 14,
+    refraction: 0.9,
+    depth: 14,
+    dispersion: 0,
+    saturation: 1.18,
+    brightness: 1,
+    shine: 1.08,
+    shadow: 0.48,
+  }
+
+  const previewMenuItems: ReactBitsSelectOption[] = [
+    ...QUALITY_MENU_ITEMS.map((item) => ({
+      key: `quality-${item.key}`,
+      label: item.label,
+      subtitle: item.subtitle,
+      checked: quality === item.key,
+      role: 'menuitemradio' as const,
+      onSelect: () => handleQualitySelect(item.key),
+    })),
+    {
+      key: 'pref-auto-start',
+      label: '打开时自动恢复预览',
+      checked: autoStart,
+      role: 'menuitemcheckbox',
+      separatorBefore: true,
+      onSelect: () => setAutoStart(!autoStart),
+    },
+    {
+      key: 'tool-snapshot',
+      label: '刷新单帧快照',
+      icon: <Camera size={14} strokeWidth={1.8} />,
+      separatorBefore: true,
+      onSelect: triggerSnapshotMode,
+    },
+    {
+      key: 'tool-clipboard',
+      label: '模拟器剪贴板',
+      icon: <ClipboardPaste size={14} strokeWidth={1.8} />,
+      onSelect: () => {
+        setClipboardNotice(null)
+        setClipboardOpen(true)
+      },
+    },
+    ...(mode === 'live'
+      ? [{
+          key: 'tool-reconnect',
+          label: '重新连接画面',
+          icon: <RotateCw size={14} strokeWidth={1.8} />,
+          onSelect: reconnectPreview,
+        }]
+      : []),
+  ]
+
   return (
     <>
       <SmoothPanel
@@ -388,96 +447,34 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                 </div>
 
                 <div className="dashboard-preview-header-actions relative flex shrink-0 items-center gap-1.5">
-                  <GlassMenu>
-                    <GlassMenuTrigger
-                      interactive="chrome"
-                      aria-label={`画质预设：${qualityLabel}`}
-                      title="画质预设与辅助工具"
-                      className="dashboard-preview-quality-pill"
-                    >
-                      <span>{qualityLabel}</span>
-                      <ChevronsUpDown size={10} strokeWidth={2.2} aria-hidden="true" />
-                    </GlassMenuTrigger>
-                    <GlassMenuContent
-                      align="end"
-                      side="bottom"
-                      sideOffset={8}
-                      aria-label="预览选项"
-                      className="la-pluma-plain-menu-content dashboard-preview-menu-content min-w-52 text-[14px]"
-                    >
-                      <GlassMenuGroup>
-                        <GlassMenuLabel className="dashboard-preview-menu-label">画质预设</GlassMenuLabel>
-                        <GlassMenuRadioGroup
-                          value={quality === 'custom' ? '' : quality}
-                          onValueChange={val => handleQualitySelect(val as Exclude<PreviewQuality, 'custom'>)}
-                        >
-                          {QUALITY_MENU_ITEMS.map(item => (
-                            <GlassMenuRadioItem
-                              key={item.key}
-                              value={item.key}
-                              className="dashboard-preview-menu-item"
-                            >
-                              <span className="dashboard-preview-menu-item-main">
-                                <span>{item.label}</span>
-                                <span className="dashboard-preview-menu-item-sub">{item.subtitle}</span>
-                              </span>
-                            </GlassMenuRadioItem>
-                          ))}
-                        </GlassMenuRadioGroup>
-                      </GlassMenuGroup>
-
-                      <GlassMenuSeparator className="dashboard-preview-menu-sep" />
-
-                      <GlassMenuGroup>
-                        <GlassMenuLabel className="dashboard-preview-menu-label">预览偏好</GlassMenuLabel>
-                        <GlassMenuCheckboxItem
-                          value="auto-start"
-                          checked={autoStart}
-                          onCheckedChange={checked => setAutoStart(Boolean(checked))}
-                          className="dashboard-preview-menu-item"
-                        >
-                          <span>打开时自动恢复预览</span>
-                        </GlassMenuCheckboxItem>
-                      </GlassMenuGroup>
-
-                      <GlassMenuSeparator className="dashboard-preview-menu-sep" />
-
-                      <GlassMenuGroup>
-                        <GlassMenuLabel className="dashboard-preview-menu-label">辅助工具</GlassMenuLabel>
-                        <GlassMenuItem onSelect={triggerSnapshotMode} className="dashboard-preview-menu-item">
-                          <Camera size={15} strokeWidth={1.8} aria-hidden="true" />
-                          <span>刷新单帧快照</span>
-                        </GlassMenuItem>
-                        <GlassMenuItem
-                          onSelect={() => {
-                            setClipboardNotice(null)
-                            setClipboardOpen(true)
-                          }}
-                          className="dashboard-preview-menu-item"
-                        >
-                          <ClipboardPaste size={15} strokeWidth={1.8} aria-hidden="true" />
-                          <span>模拟器剪贴板</span>
-                        </GlassMenuItem>
-                        {mode === 'live' && (
-                          <GlassMenuItem onSelect={reconnectPreview} className="dashboard-preview-menu-item">
-                            <RotateCw size={15} strokeWidth={1.8} aria-hidden="true" />
-                            <span>重新连接画面</span>
-                          </GlassMenuItem>
-                        )}
-                      </GlassMenuGroup>
-                    </GlassMenuContent>
-                  </GlassMenu>
+                  <ReactBitsGlassSelect
+                    items={previewMenuItems}
+                    aria-label={`画质预设：${qualityLabel}`}
+                    menuLabel="预览选项"
+                    title="画质预设与辅助工具"
+                    menuWidth={224}
+                    triggerClassName="dashboard-preview-quality-pill"
+                    triggerContent={
+                      <>
+                        <span>{qualityLabel}</span>
+                        <ChevronsUpDown size={10} strokeWidth={2.2} aria-hidden="true" />
+                      </>
+                    }
+                  />
 
                   {mode !== 'off' && (
-                    <button
+                    <ReactBitsGlassButton
                       type="button"
+                      tint="auto"
+                      borderRadius={25}
+                      iconOnly
                       onClick={() => setMode('off')}
                       title="关闭预览"
                       aria-label="关闭预览"
                       className="dashboard-preview-close-btn"
                     >
                       <X size={12} strokeWidth={2.4} aria-hidden="true" />
-                    </button>
+                    </ReactBitsGlassButton>
                   )}
                 </div>
               </div>
@@ -511,22 +508,28 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                   {/* Snapshot floating bottom-right glass actions (iOS parity) */}
                   {isSnapshotVisible && (
                     <div className="dashboard-preview-snapshot-actions">
-                      <button
+                      <ReactBitsGlassButton
                         type="button"
+                        tint="auto"
+                        borderRadius={25}
+                        size="sm"
                         onClick={refreshSnapshot}
                         className="dashboard-preview-overlay-pill"
                       >
                         <RotateCw size={12} strokeWidth={2} aria-hidden="true" />
                         <span>刷新快照</span>
-                      </button>
-                      <button
+                      </ReactBitsGlassButton>
+                      <ReactBitsGlassButton
                         type="button"
+                        tint="var(--app-glass-prominent-bg)"
+                        borderRadius={25}
+                        size="sm"
                         onClick={() => setMode('live')}
                         className="dashboard-preview-overlay-pill is-primary"
                       >
                         <Play size={11} strokeWidth={2} aria-hidden="true" />
                         <span>切至实时</span>
-                      </button>
+                      </ReactBitsGlassButton>
                     </div>
                   )}
 
@@ -573,32 +576,33 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                           )}
 
                           <div className="dashboard-preview-idle-actions">
-                            <GlassButton
+                            <ReactBitsGlassButton
                               size="sm"
-                              material="tinted"
-                              className="lg-host lg-button dashboard-preview-cta-primary bg-[var(--app-accent-action)] text-white"
+                              tint="var(--app-glass-prominent-bg)"
+                              borderRadius={25}
+                              className="lg-host lg-button dashboard-preview-cta-primary text-white"
                               style={{ height: 32, color: 'var(--app-on-accent)' }}
                               icon={hasError
                                 ? <RotateCw size={13} strokeWidth={2} aria-hidden="true" />
                                 : <Play size={12} strokeWidth={2} aria-hidden="true" />}
-                              iconPosition="start"
                               onClick={() => {
                                 if (mode === 'live') reconnectPreview()
                                 else setMode('live')
                               }}
                             >
                               {hasError ? '重新连接' : '启动预览'}
-                            </GlassButton>
-                            <GlassButton
+                            </ReactBitsGlassButton>
+                            <ReactBitsGlassButton
                               size="sm"
+                              tint="auto"
+                              borderRadius={25}
                               className="dashboard-preview-cta-secondary"
                               style={{ height: 32 }}
                               icon={<Camera size={13} strokeWidth={1.9} aria-hidden="true" />}
-                              iconPosition="start"
                               onClick={triggerSnapshotMode}
                             >
                               快照
-                            </GlassButton>
+                            </ReactBitsGlassButton>
                           </div>
                         </>
                       )}
@@ -613,23 +617,28 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
 
               {/* Bottom Liquid Glass Control Bar matching iOS controlBar */}
               <div className="dashboard-preview-control-bar">
-                <div className="dashboard-preview-nav-capsule" role="toolbar" aria-label="模拟器导航">
-                  {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className="dashboard-preview-nav-btn"
-                      aria-label={label}
-                      title={label}
-                      onClick={() => triggerNavCommand(keycode, command)}
-                    >
-                      <Icon size={15} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
+                <RBGlassSurface {...capsuleSurfaceProps} className="lg-rb-capsule">
+                  <div className="dashboard-preview-nav-capsule" role="toolbar" aria-label="模拟器导航">
+                    {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="dashboard-preview-nav-btn"
+                        aria-label={label}
+                        title={label}
+                        onClick={() => triggerNavCommand(keycode, command)}
+                      >
+                        <Icon size={15} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </RBGlassSurface>
 
-                <button
+                <ReactBitsGlassButton
                   type="button"
+                  tint="auto"
+                  borderRadius={25}
+                  size="sm"
                   className="dashboard-preview-fullscreen-pill"
                   onClick={openImmersive}
                   title={fullscreenLabel}
@@ -639,7 +648,7 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                     ? <LandscapeRotate size={15} className="shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     : <Maximize2 size={13.5} className="shrink-0" strokeWidth={1.9} aria-hidden="true" />}
                   <span>{fullscreenLabel}</span>
-                </button>
+                </ReactBitsGlassButton>
               </div>
             </div>
           </div>
@@ -660,24 +669,30 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
               className="dashboard-preview-clipboard-textarea"
             />
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              <ReactBitsGlassButton
                 type="button"
+                tint="auto"
+                borderRadius={25}
+                size="sm"
                 disabled={clipboardBusy}
                 onClick={() => void handlePullClipboard()}
                 className="dashboard-preview-clipboard-util"
               >
                 <Download size={14} strokeWidth={1.9} aria-hidden="true" />
                 <span>读取模拟器</span>
-              </button>
-              <button
+              </ReactBitsGlassButton>
+              <ReactBitsGlassButton
                 type="button"
+                tint="auto"
+                borderRadius={25}
+                size="sm"
                 disabled={clipboardBusy}
                 onClick={() => void handleReadLocalClipboard()}
                 className="dashboard-preview-clipboard-util"
               >
                 <ClipboardPaste size={14} strokeWidth={1.9} aria-hidden="true" />
                 <span>从本机填入</span>
-              </button>
+              </ReactBitsGlassButton>
             </div>
             {clipboardNotice && (
               <p className={`text-xs ${clipboardNotice.isError ? 'text-[var(--app-danger-text)]' : 'text-secondary'}`} role="status">
@@ -687,15 +702,18 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
           </div>
           <GlassDialogFooter>
             <GlassDialogClose variant="quiet">关闭</GlassDialogClose>
-            <button
+            <ReactBitsGlassButton
               type="button"
+              tint="var(--app-glass-prominent-bg)"
+              borderRadius={25}
+              size="sm"
               disabled={clipboardBusy || !clipboardText}
               onClick={() => void handlePushClipboard()}
               className="dashboard-preview-clipboard-send"
             >
               <Send size={14} strokeWidth={1.9} aria-hidden="true" />
               <span>发送并粘贴</span>
-            </button>
+            </ReactBitsGlassButton>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
@@ -751,14 +769,17 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
                       <>
                         <AlertTriangle className="text-[var(--app-warning)]" size={24} strokeWidth={2} aria-hidden="true" />
                         <span className="max-w-sm text-sm">{connectionError || '等待画面连接'}</span>
-                        <button
+                        <ReactBitsGlassButton
                           type="button"
+                          tint="var(--app-glass-prominent-bg)"
+                          borderRadius={25}
+                          size="sm"
                           onClick={reconnectPreview}
                           className="dashboard-preview-overlay-pill is-primary mt-1"
                         >
                           <RotateCw size={12} strokeWidth={2} aria-hidden="true" />
                           <span>重新连接</span>
-                        </button>
+                        </ReactBitsGlassButton>
                       </>
                     )}
                   </div>
@@ -778,61 +799,65 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
 
             {/* Grouped Liquid Glass dock matching iOS FullscreenPreviewView */}
             <div className="dashboard-preview-immersive-dock" role="toolbar" aria-label="沉浸预览控制">
-              <div className="dashboard-preview-immersive-capsule">
-                {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }, idx) => (
-                  <span key={label} className="contents">
-                    {idx > 0 && <span className="dashboard-preview-immersive-divider" aria-hidden="true" />}
-                    <button
-                      type="button"
-                      className="dashboard-preview-immersive-btn"
-                      aria-label={label}
-                      title={label}
-                      onClick={() => triggerNavCommand(keycode, command)}
-                    >
-                      <Icon size={16.5} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-              </div>
+              <RBGlassSurface {...capsuleSurfaceProps} className="lg-rb-capsule">
+                <div className="dashboard-preview-immersive-capsule">
+                  {EMULATOR_NAV_ACTIONS.map(({ label, keycode, command, Icon }, idx) => (
+                    <span key={label} className="contents">
+                      {idx > 0 && <span className="dashboard-preview-immersive-divider" aria-hidden="true" />}
+                      <button
+                        type="button"
+                        className="dashboard-preview-immersive-btn"
+                        aria-label={label}
+                        title={label}
+                        onClick={() => triggerNavCommand(keycode, command)}
+                      >
+                        <Icon size={16.5} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </RBGlassSurface>
 
-              <div className="dashboard-preview-immersive-capsule">
-                <button
-                  type="button"
-                  className="dashboard-preview-immersive-btn"
-                  onClick={() => {
-                    if (mode === 'snapshot') refreshSnapshot()
-                    else reconnectPreview()
-                  }}
-                  title={mode === 'snapshot' ? '刷新快照' : '重连预览'}
-                  aria-label={mode === 'snapshot' ? '刷新快照' : '重连预览'}
-                >
-                  <RotateCw size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                </button>
-                {isPortraitViewport && (
-                  <>
-                    <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
-                    <button
-                      type="button"
-                      className="dashboard-preview-immersive-btn"
-                      onClick={cycleImmersiveRotation}
-                      title="旋转画面"
-                      aria-label="旋转画面"
-                    >
-                      <LandscapeRotate size={15.5} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                    </button>
-                  </>
-                )}
-                <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="dashboard-preview-immersive-btn"
-                  onClick={exitImmersive}
-                  title="退出全屏"
-                  aria-label="退出全屏"
-                >
-                  <Minimize2 size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                </button>
-              </div>
+              <RBGlassSurface {...capsuleSurfaceProps} className="lg-rb-capsule">
+                <div className="dashboard-preview-immersive-capsule">
+                  <button
+                    type="button"
+                    className="dashboard-preview-immersive-btn"
+                    onClick={() => {
+                      if (mode === 'snapshot') refreshSnapshot()
+                      else reconnectPreview()
+                    }}
+                    title={mode === 'snapshot' ? '刷新快照' : '重连预览'}
+                    aria-label={mode === 'snapshot' ? '刷新快照' : '重连预览'}
+                  >
+                    <RotateCw size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                  </button>
+                  {isPortraitViewport && (
+                    <>
+                      <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className="dashboard-preview-immersive-btn"
+                        onClick={cycleImmersiveRotation}
+                        title="旋转画面"
+                        aria-label="旋转画面"
+                      >
+                        <LandscapeRotate size={15.5} className="shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
+                  <span className="dashboard-preview-immersive-divider" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="dashboard-preview-immersive-btn"
+                    onClick={exitImmersive}
+                    title="退出全屏"
+                    aria-label="退出全屏"
+                  >
+                    <Minimize2 size={15} className="shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                  </button>
+                </div>
+              </RBGlassSurface>
             </div>
           </div>
         </div>,

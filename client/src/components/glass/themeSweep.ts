@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom'
+import { snapGlassTheme } from '@/components/reactbits/GlassSurface'
 
 export type ResolvedTheme = 'light' | 'dark'
 
@@ -34,6 +35,7 @@ function applyWithFinishedTransitions(apply: () => void): void {
   // Swap colours synchronously and finish any triggered CSS transitions before the
   // next frame paints so the View Transition captures a crisp target snapshot.
   flushSync(apply)
+  snapGlassTheme()
   if (typeof ResizeObserver !== 'function' || typeof document.getAnimations !== 'function') {
     return
   }
@@ -75,6 +77,7 @@ function clearSweepAttributes(root: HTMLElement): void {
 export function sweepThemeChange({ nextAppearance, control, apply }: SweepThemeChangeOptions): void {
   if (!canPlayThemeSweep(control)) {
     apply()
+    snapGlassTheme()
     return
   }
 

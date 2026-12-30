@@ -629,7 +629,7 @@ export default function ConfigManager() {
                 actions={(
                   <div className="flex items-center gap-2">
                     <Button onClick={handleReset} disabled={loading} variant="outline" size="sm" icon={<RotateCcw size={16} aria-hidden="true" />}>重置</Button>
-                    <Button onClick={handleSave} loading={loading} loadingText="保存中" variant="primary" size="sm" icon={<Save size={16} aria-hidden="true" />}>保存</Button>
+                    <Button onClick={handleSave} loading={loading} loadingText="保存中" variant="primary" size="sm" liquid icon={<Save size={16} aria-hidden="true" />}>保存</Button>
                   </div>
                 )}
               />
@@ -938,7 +938,7 @@ export default function ConfigManager() {
                       )}
                     </SpringPresence>
                     <div className="config-update-actions mt-auto grid gap-2 pt-4">
-                      <Button onClick={handleUpdateCore} disabled={updateBusy} loading={updating.core} loadingText="更新中" variant="primary" className="w-full" icon={<Download size={16} aria-hidden="true" />}>更新 MaaCore</Button>
+                      <Button onClick={handleUpdateCore} disabled={updateBusy} loading={updating.core} loadingText="更新中" variant="primary" liquid className="w-full" icon={<Download size={16} aria-hidden="true" />}>更新 MaaCore</Button>
                       <Button type="button" onClick={handleToggleCoreVersion} disabled={updateBusy} variant="secondary" className="w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>{coreIsBeta ? '切换正式版' : '切换测试版'}</Button>
                       <Button onClick={handleHotUpdate} disabled={updateBusy} loading={hotUpdating} loadingText="同步中" variant="outline" className="col-span-full w-full" icon={<RefreshCw size={16} aria-hidden="true" />}>仅同步游戏资源</Button>
                     </div>

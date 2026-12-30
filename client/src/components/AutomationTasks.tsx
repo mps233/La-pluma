@@ -1593,10 +1593,10 @@ export default function AutomationTasks() {
                     )}
                     <div className="automation-sequence-run-slot">
                       {!(isRunning && isStopping) && (
-                        <Button onClick={executeTaskFlow} disabled={!automationAvailable || isRunning || isStopping || !taskFlow.some(t => t.enabled)} title={!automationAvailable ? unavailableMessage : undefined} loading={isRunning} loadingText="执行中" statusKey={isRunning ? 'running' : 'ready'} variant="primary" className={`automation-run-button w-full justify-center whitespace-nowrap${isRunning ? ' is-running' : ''}`} icon={<Play size={16} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
+                        <Button onClick={executeTaskFlow} disabled={!automationAvailable || isRunning || isStopping || !taskFlow.some(t => t.enabled)} title={!automationAvailable ? unavailableMessage : undefined} loading={isRunning} loadingText="执行中" statusKey={isRunning ? 'running' : 'ready'} variant="primary" liquid className={`automation-run-button w-full justify-center whitespace-nowrap${isRunning ? ' is-running' : ''}`} icon={<Play size={16} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
                       )}
                       {isRunning && (
-                        <Button onClick={stopTaskFlow} disabled={isStopping} loading={isStopping} loadingText="正在终止" statusKey={isStopping ? 'stopping' : 'stop-ready'} variant={isStopping ? 'secondary' : 'danger'} className={`automation-stop-button w-full justify-center whitespace-nowrap${isStopping ? ' is-stopping' : ''}`} icon={<Square size={14} fill="currentColor" />}>终止执行</Button>
+                        <Button onClick={stopTaskFlow} disabled={isStopping} loading={isStopping} loadingText="正在终止" statusKey={isStopping ? 'stopping' : 'stop-ready'} variant={isStopping ? 'secondary' : 'danger'} liquid className={`automation-stop-button w-full justify-center whitespace-nowrap${isStopping ? ' is-stopping' : ''}`} icon={<Square size={14} fill="currentColor" />}>终止执行</Button>
                       )}
                     </div>
                   </div>

@@ -73,12 +73,6 @@ const FOCUS_OUTLINE =
 const DRAG_THRESHOLD_PX = 4
 const SEGMENT_LENS_COMMIT_DELAY_MS = 90
 
-function readSegmentedLensTint(): string {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return 'auto'
-  const raw = window.getComputedStyle(document.documentElement).getPropertyValue('--app-glass-segmented-lens-tint').trim()
-  return raw || 'auto'
-}
-
 function GlassTabsHorizontalRB<T extends string>({
   options,
   value,
@@ -91,6 +85,7 @@ function GlassTabsHorizontalRB<T extends string>({
   'aria-label': ariaLabel,
 }: GlassTabsProps<T>) {
   const resolvedTheme = useResolvedTheme()
+  const isDark = resolvedTheme === 'dark'
   const [currentValue, setCurrentValue] = useControllableState<T | null>({
     value,
     defaultValue,
@@ -113,7 +108,6 @@ function GlassTabsHorizontalRB<T extends string>({
       ? pendingTarget.index
       : activeIndex
 
-  const [lensTint, setLensTint] = useState<string>(() => readSegmentedLensTint())
   const [hasLayout, setHasLayout] = useState(false)
 
   const shellRef = useRef<HTMLDivElement>(null)
@@ -123,20 +117,6 @@ function GlassTabsHorizontalRB<T extends string>({
   const commitTimerRef = useRef<number | null>(null)
   const resetPendingTimerRef = useRef<number | null>(null)
   const fallbackDragRef = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null)
-
-  useEffect(() => {
-    const syncTint = () => setLensTint(readSegmentedLensTint())
-    const timer = window.setTimeout(syncTint, 0)
-    const mo =
-      typeof MutationObserver !== 'undefined' && typeof document !== 'undefined'
-        ? new MutationObserver(syncTint)
-        : null
-    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
-    return () => {
-      window.clearTimeout(timer)
-      mo?.disconnect()
-    }
-  }, [resolvedTheme])
 
   useEffect(() => {
     const track = trackRef.current
@@ -280,21 +260,23 @@ function GlassTabsHorizontalRB<T extends string>({
   return (
     <div ref={shellRef} className={cn('lg-tabs-rb-shell', corners, className)}>
       <RBGlassSurface
-        bare
-        backdrop={shellRef}
         width="100%"
         height="auto"
         borderRadius={999}
+        tint="auto"
+        tintOpacity={isDark ? 0.42 : 0.52}
+        adaptive={false}
         interactive={false}
         elasticity={0.9}
         intro={false}
-        frost={12}
+        frost={14}
         refraction={0.9}
         depth={14}
         dispersion={0}
-        saturation={1.15}
-        shine={1.05}
-        shadow={0.45}
+        saturation={1.18}
+        brightness={1}
+        shine={1.08}
+        shadow={0.48}
         className={cn('lg-tabs-rb-surface', corners)}
       >
         <div
@@ -347,7 +329,7 @@ function GlassTabsHorizontalRB<T extends string>({
                   'relative inline-flex items-center justify-center rounded-full font-semibold whitespace-nowrap select-none [&_svg]:shrink-0',
                   FOCUS_OUTLINE,
                   SIZES[size],
-                  selected ? 'text-[var(--app-text)]' : 'text-[var(--app-text-soft)]',
+                  selected ? 'text-[var(--app-text)]' : 'text-[var(--app-text-soft)] enabled:hover:text-[var(--app-text)]',
                 )}
               >
                 {opt.icon ? (
@@ -371,7 +353,7 @@ function GlassTabsHorizontalRB<T extends string>({
             control="segments"
             value={displayIndex}
             inset={4}
-            tint={lensTint}
+            tint="auto"
             onChange={handleLensChange}
           >
             <div className={cn('lg-tabs-rb-mirror gap-1 p-1', corners)}>
@@ -862,7 +844,7 @@ function GlassTabsLegacy<T extends string>({
               'relative inline-flex items-center justify-center rounded-full font-semibold whitespace-nowrap select-none [&_svg]:shrink-0',
               FOCUS_OUTLINE,
               SIZES[size],
-              selected ? 'text-[var(--app-text)]' : 'text-[var(--app-text-soft)]',
+              selected ? 'text-[var(--app-text)]' : 'text-[var(--app-text-soft)] enabled:hover:text-[var(--app-text)]',
             )}
           >
             {opt.icon ? (

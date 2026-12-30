@@ -229,6 +229,7 @@ export default function SetupWizard() {
                   <Button
                     type="submit"
                     variant="primary"
+                    liquid
                     fullWidth
                     loading={pending}
                     loadingText="正在创建管理员"
@@ -321,6 +322,7 @@ export default function SetupWizard() {
                       <Button
                         type="submit"
                         variant="primary"
+                        liquid
                         fullWidth
                         loading={sklandPending !== null}
                         loadingText="正在绑定并同步"

@@ -5420,7 +5420,7 @@ const start = () => {
     [calm, 'change', onPreference],
     [solid, 'change', onPreference],
     [stark, 'change', onPreference],
-    [dark, 'change', () => engine.pages.forEach(page => notice(page, [page.root]))]
+    [dark, 'change', () => snapGlassTheme()]
   ];
   events.forEach(([target, name, run]) =>
     target.addEventListener(name, run as EventListener, { capture: true, passive: true })
@@ -6916,6 +6916,45 @@ export const GlassLens = ({
       </div>
     </div>
   );
+};
+
+export const snapGlassTheme = () => {
+  if (typeof performance === 'undefined') return;
+  if (!engine.sheets.size) return;
+  engine.due = 0;
+  rises.clear();
+  for (const page of engine.pages.values()) {
+    page.version = 0;
+    page.next = 0;
+    page.stale = true;
+    page.moving = false;
+    page.shifted = true;
+    page.scanned = [];
+    page.bald.clear();
+    page.touched.add(page.root);
+    forget(page, [page.root]);
+  }
+  for (const sheet of engine.sheets.values()) {
+    Object.assign(sheet.plate, { area: null, version: -1, list: null, live: false });
+    if (engine.stage) engine.stage.release(sheet.plate);
+    sheet.sign = [];
+    for (const piece of sheet.pieces) {
+      Object.assign(piece.coat, coatOf(piece));
+      for (const lens of piece.lenses) {
+        lens.copy.due = true;
+        lens.stale = true;
+        lens.sign = '';
+        lens.plain = '';
+      }
+    }
+  }
+  const now = performance.now();
+  if (engine.stage && engine.running) {
+    refresh(now);
+    wake();
+  } else if (engine.failed) {
+    updatePlain(now);
+  }
 };
 
 GlassGroup.displayName = 'GlassGroup';

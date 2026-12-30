@@ -42,6 +42,293 @@
     cursor: default;
   }
 
+  /* React Bits liquid glass button shell (.lg-rb-btn) */
+  .lg-rb-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    border-radius: var(--app-radius-pill);
+    pointer-events: auto;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-rb-btn.is-full-width,
+  .lg-rb-btn:has(> .glass-surface__content > .roguelike-run-button) {
+    display: flex;
+    width: 100%;
+  }
+
+  .lg-rb-btn:has(> .glass-surface__content > .dashboard-flow-primary-action) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .lg-rb-btn.is-full-width > .glass-surface__content > .lg-rb-btn-inner,
+  .lg-rb-btn:has(> .glass-surface__content > :is(.roguelike-run-button, .dashboard-flow-primary-action)) > .glass-surface__content > .lg-rb-btn-inner {
+    width: 100%;
+  }
+
+  @media (max-width: 639px) {
+    .lg-rb-btn:has(> .glass-surface__content > :is(.combat-task-run-button, .dashboard-flow-primary-action)) {
+      display: flex;
+      width: 100%;
+    }
+    .lg-rb-btn:has(> .glass-surface__content > :is(.combat-task-run-button, .dashboard-flow-primary-action)) > .glass-surface__content > .lg-rb-btn-inner {
+      width: 100%;
+    }
+  }
+
+  .lg-rb-btn.is-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .lg-rb-btn.is-loading {
+    opacity: 1;
+    cursor: progress;
+  }
+
+  .lg-rb-btn > .glass-surface__content,
+  .lg-rb-capsule > .glass-surface__content {
+    border-radius: inherit;
+  }
+
+  .lg-rb-btn > .glass-surface__content > .lg-rb-btn-inner {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    border: 0 !important;
+    border-radius: var(--app-radius-pill) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    font-family: var(--app-font-family, inherit);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-rb-btn > .glass-surface__content > .lg-rb-btn-inner:active {
+    transform: none !important;
+  }
+
+  :where(.lg-rb-btn-sm) {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
+  :where(.lg-rb-btn-md) {
+    font-size: 0.875rem;
+    line-height: 1.25;
+  }
+
+  :where(.lg-rb-btn-lg) {
+    font-size: 0.9375rem;
+    line-height: 1.25;
+  }
+
+  .lg-rb-capsule {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--app-radius-pill);
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .lg-rb-capsule > .glass-surface__content > * {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* React Bits liquid-morphing dropdown select (preset=select, merge=20) */
+  .lg-rb-select-group {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    color: var(--app-text);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lg-rb-select-group.is-mounted {
+    z-index: var(--app-z-popover);
+  }
+
+  .lg-rb-select-trigger-piece {
+    position: relative;
+    z-index: 2;
+    touch-action: none;
+  }
+
+  .lg-rb-select-trigger {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0 !important;
+    border-radius: var(--app-radius-pill) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    color: var(--app-text-muted);
+    cursor: pointer;
+    outline: none;
+    touch-action: none;
+    transition: color var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  @media (hover: hover) {
+    .lg-rb-select-trigger:hover {
+      color: var(--app-text);
+    }
+  }
+
+  .lg-rb-select-trigger:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .lg-rb-select-menu-piece {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    touch-action: none;
+  }
+
+  .lg-rb-select-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
+  .lg-rb-select-list {
+    position: absolute;
+    top: 0;
+    left: 0;
+    box-sizing: border-box;
+    padding: 0.375rem 0;
+    outline: none;
+    transform-origin: 0 0;
+    color: var(--app-text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  .lg-rb-select-light {
+    position: absolute;
+    top: 0.375rem;
+    left: 0.375rem;
+    width: calc(100% - 0.75rem);
+    height: 2.125rem;
+    border-radius: var(--app-radius-pill);
+    background: color-mix(in srgb, var(--app-text) 10%, transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .lg-rb-select-light[data-on='true'] {
+    opacity: 1;
+    transition: opacity var(--app-duration-fast) var(--app-ease-standard);
+  }
+
+  .lg-rb-select-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    height: 2.125rem;
+    padding: 0 0.875rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .lg-rb-select-row.has-separator::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0.875rem;
+    left: 0.875rem;
+    height: 1px;
+    background: var(--app-border-subtle);
+    pointer-events: none;
+  }
+
+  .lg-rb-select-row-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-text-muted);
+  }
+
+  .lg-rb-select-row-copy {
+    display: inline-flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: baseline;
+    gap: 0.375rem;
+    overflow: hidden;
+  }
+
+  .lg-rb-select-row-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lg-rb-select-row-sub {
+    color: var(--app-text-soft);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lg-rb-select-row-check {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-accent-strong);
+  }
+
+  .lg-rb-btn-inner:disabled {
+    cursor: not-allowed;
+  }
+
+  .lg-rb-btn-inner.is-loading:disabled {
+    cursor: progress;
+  }
+
+  .lg-rb-btn-inner:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+
   .lg-action-button-drop {
     pointer-events: none;
     position: absolute;
@@ -177,7 +464,7 @@
   @media (hover: hover) and (pointer: fine) {
     .lg-tabs-surface > [role='radio']:not([aria-checked='true']):not(:disabled):hover {
       color: var(--app-text);
-      background-color: color-mix(in srgb, var(--app-text) 6%, transparent);
+      background-color: transparent;
     }
   }
 
@@ -229,16 +516,14 @@
     opacity: 0.45;
   }
 
-  /* React Bits Display-style bare segmented control (.lg-tabs-rb-shell) */
+  /* React Bits liquid glass segmented control (.lg-tabs-rb-shell) */
   .lg-tabs-rb-shell {
     position: relative;
     display: inline-flex;
     align-items: center;
     border-radius: var(--app-radius-pill);
-    background: var(--app-glass-segmented-track-bg);
-    box-shadow:
-      inset 0 1px 2px color-mix(in srgb, var(--la-black) 10%, transparent),
-      inset 0 0 0 1px var(--app-border-subtle);
+    background: transparent;
+    box-shadow: none;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -284,6 +569,7 @@
   @media (hover: hover) and (pointer: fine) {
     .lg-tabs-rb-track > [role='radio']:not([aria-checked='true']):not(:disabled):hover {
       color: var(--app-text);
+      background-color: transparent;
     }
   }
 

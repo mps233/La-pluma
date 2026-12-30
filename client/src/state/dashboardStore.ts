@@ -92,7 +92,7 @@ const isScheduleSummary = (v: unknown): v is ScheduleSummary =>
   && (v.events === undefined || isScheduleEvents(v.events))
 
 const isTrainingOperators = (v: unknown): v is TrainingSummaryOperator[] =>
-  Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isOptStr(i.id))
+  Array.isArray(v) && v.length <= 32 && v.every(i => isRec(i) && typeof i.name === 'string' && isOptStr(i.id))
 const isDropItemDetails = (v: unknown): v is DropSummaryItem[] =>
   Array.isArray(v) && v.length <= 10 && v.every(i => isRec(i) && typeof i.name === 'string' && isFin(i.count) && isOptStr(i.iconId))
 const isTrainingSummary = (v: unknown): v is TrainingSummary =>

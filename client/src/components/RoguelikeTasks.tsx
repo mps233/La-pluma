@@ -867,8 +867,8 @@ export default function RoguelikeTasks() {
                         </div>
                         <div className="roguelike-panel-footer">
                           {isRunning
-                            ? <Button onClick={handleStopTask} disabled={isStopping} loading={isStopping} loadingText="正在终止" variant="danger" size="md" icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined} className="roguelike-run-button">终止执行</Button>
-                            : <Button onClick={() => handleExecute(task)} disabled={!automationAvailable} title={!automationAvailable ? unavailableMessage : undefined} variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />} className="roguelike-run-button">立即执行</Button>}
+                            ? <Button onClick={handleStopTask} disabled={isStopping} loading={isStopping} loadingText="正在终止" variant="danger" size="md" liquid icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined} className="roguelike-run-button">终止执行</Button>
+                            : <Button onClick={() => handleExecute(task)} disabled={!automationAvailable} title={!automationAvailable ? unavailableMessage : undefined} variant="primary" size="md" liquid icon={<Play size={15} fill="currentColor" aria-hidden="true" />} className="roguelike-run-button">立即执行</Button>}
                         </div>
                       </SmoothPanel>
                     </SpringReflow>

@@ -37,7 +37,7 @@ function DeviceNavButtons({ connected, automationAvailable, unavailableMsg, imme
   return NAV_ACTIONS.map(({ label, command, Icon }) => (
     <IconButton
       key={label} icon={<Icon className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
-      variant={immersive ? 'ghost' : 'secondary'} size={immersive ? 'md' : 'sm'}
+      variant={immersive ? 'ghost' : 'secondary'} size={immersive ? 'md' : 'sm'} liquid
       onClick={() => onCommand(command)} disabled={!connected || !automationAvailable}
       aria-label={label} title={immersive ? label : undefined}
       tooltip={immersive ? undefined : (!automationAvailable ? unavailableMsg : label)} tooltipSide="top"
@@ -332,7 +332,7 @@ export default function ScrcpyDeviceView({
                     </div>
                   )}
                   <div className="scrcpy-empty-actions mt-4 flex justify-center gap-2">
-                    <Button size="sm" variant="primary" className="scrcpy-empty-action min-w-32 px-4" icon={<Plug className="h-3.5 w-3.5" strokeWidth={1.8} />} onClick={async () => { if (await connect()) setSettingsDirty(false) }} disabled={!automationAvailable || infraBusy || isConnecting} title={!automationAvailable ? automationUnavailableMessage : undefined} loading={previewBusy}>
+                    <Button size="sm" variant="primary" liquid className="scrcpy-empty-action min-w-32 px-4" icon={<Plug className="h-3.5 w-3.5" strokeWidth={1.8} />} onClick={async () => { if (await connect()) setSettingsDirty(false) }} disabled={!automationAvailable || infraBusy || isConnecting} title={!automationAvailable ? automationUnavailableMessage : undefined} loading={previewBusy}>
                       {visibleError ? '重试预览' : '启动预览'}
                     </Button>
                     {previewBusy && onCancelInfrastructure && (
@@ -346,11 +346,11 @@ export default function ScrcpyDeviceView({
 
           <div className="scrcpy-preview-toolbar flex items-center justify-center gap-2 bg-transparent px-2 py-1" role="toolbar" aria-label="模拟器导航">
             <DeviceNavButtons connected={webrtc.status === 'connected'} automationAvailable={automationAvailable} unavailableMsg={automationUnavailableMessage} onCommand={sendDeviceCommand} />
-            <IconButton icon={<Clipboard className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" onClick={copyDeviceClipboard} disabled={!automationAvailable || webrtc.status !== 'connected'} aria-label="读取设备剪贴板" tooltip="读取设备剪贴板" tooltipSide="top" className="scrcpy-preview-control" />
-            <IconButton icon={<ClipboardPaste className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" onClick={pasteLocalClipboard} disabled={!automationAvailable || webrtc.status !== 'connected'} aria-label="发送本机剪贴板" tooltip="发送本机剪贴板" tooltipSide="top" className="scrcpy-preview-control" />
-            <IconButton icon={<Maximize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" onClick={openImmersive} disabled={webrtc.status !== 'connected'} aria-label="全屏" tooltip="全屏" tooltipSide="top" className="scrcpy-preview-control" />
+            <IconButton icon={<Clipboard className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" liquid onClick={copyDeviceClipboard} disabled={!automationAvailable || webrtc.status !== 'connected'} aria-label="读取设备剪贴板" tooltip="读取设备剪贴板" tooltipSide="top" className="scrcpy-preview-control" />
+            <IconButton icon={<ClipboardPaste className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" liquid onClick={pasteLocalClipboard} disabled={!automationAvailable || webrtc.status !== 'connected'} aria-label="发送本机剪贴板" tooltip="发送本机剪贴板" tooltipSide="top" className="scrcpy-preview-control" />
+            <IconButton icon={<Maximize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" liquid onClick={openImmersive} disabled={webrtc.status !== 'connected'} aria-label="全屏" tooltip="全屏" tooltipSide="top" className="scrcpy-preview-control" />
             {isCompact && (
-              <IconButton icon={<SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" onClick={() => setCompactControlsOpen(o => !o)} aria-label={compactControlsOpen ? '收起预览设置' : '打开预览设置'} aria-expanded={compactControlsOpen} aria-controls={compactControlsId} tooltip={compactControlsOpen ? '收起预览设置' : '打开预览设置'} tooltipSide="top" className={`scrcpy-preview-control${compactControlsOpen ? ' is-active' : ''}`} />
+              <IconButton icon={<SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="secondary" size="sm" liquid onClick={() => setCompactControlsOpen(o => !o)} aria-label={compactControlsOpen ? '收起预览设置' : '打开预览设置'} aria-expanded={compactControlsOpen} aria-controls={compactControlsId} tooltip={compactControlsOpen ? '收起预览设置' : '打开预览设置'} tooltipSide="top" className={`scrcpy-preview-control${compactControlsOpen ? ' is-active' : ''}`} />
             )}
           </div>
 
@@ -454,9 +454,9 @@ export default function ScrcpyDeviceView({
             <div className="dashboard-preview-immersive-bar flex shrink-0 items-center justify-center gap-2" role="toolbar" aria-label="沉浸预览控制">
               <DeviceNavButtons connected={webrtc.status === 'connected'} automationAvailable={automationAvailable} unavailableMsg={automationUnavailableMessage} immersive onCommand={sendDeviceCommand} />
               {isPortraitViewport && (
-                <IconButton icon={<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={cycleImmersiveRotation} title="旋转画面" aria-label="旋转画面" className="scrcpy-immersive-control" />
+                <IconButton icon={<RotateCw className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" liquid onClick={cycleImmersiveRotation} title="旋转画面" aria-label="旋转画面" className="scrcpy-immersive-control" />
               )}
-              <IconButton icon={<Minimize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" onClick={exitImmersive} title="退出全屏" aria-label="退出全屏" className="scrcpy-immersive-control" />
+              <IconButton icon={<Minimize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />} variant="ghost" size="md" liquid onClick={exitImmersive} title="退出全屏" aria-label="退出全屏" className="scrcpy-immersive-control" />
             </div>
           </div>
         </div>,

@@ -7,7 +7,7 @@ import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import Icons from './Icons'
 import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText, ActivityIndicator } from './common'
 import { DashboardPageSkeleton, DeviceTelemetryStripSkeleton, SkeletonGate } from '@/components/skeleton'
-import { GlassActionButton, GlassButton } from '@/components/glass'
+import { GlassActionButton, ReactBitsGlassButton } from '@/components/glass'
 import {
   SpringCard,
   SpringLayoutGroup,
@@ -27,6 +27,7 @@ import { formatExecutionModeLabel, resolveRunCurrentMode } from '../utils/copilo
 import { formatExecutionSummary, getExecutionLastTask } from '../utils/executionSummary'
 import { buildDashboardFeed, extractScheduleEvents, type DashboardFeedTarget } from '../utils/dashboardFeed'
 import { masteryActiveItem, masteryStateText } from '../utils/masteryIsland'
+import { TRAINING_PLAN_APPLIED_EVENT, getTrainingPlanAppliedRevision } from '../utils/trainingPlanSync'
 import { computeLiveSanity, liveSanityFromProjection } from '../utils/sklandSanity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useMaaSanity } from '../hooks/useMaaSanity'
@@ -111,6 +112,30 @@ function SummaryOperatorTile({ operator }: { operator: TrainingSummaryOperator }
   )
 }
 
+function TrainingOperatorStrip({ operators }: { operators: TrainingSummaryOperator[] }) {
+  const listRef = useRef<HTMLDivElement>(null)
+  const [overflowing, setOverflowing] = useState(false)
+
+  useEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 1)
+    check()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(check)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [operators])
+
+  return (
+    <div ref={listRef} className={`dashboard-training-list${overflowing ? ' is-overflowing' : ''}`}>
+      {operators.map((op, idx) => (
+        <SummaryOperatorTile key={op.id ?? `${op.name}-${idx}`} operator={op} />
+      ))}
+    </div>
+  )
+}
+
 function SummaryDropTile({ item }: { item: DropSummaryItem }) {
   const [failed, setFailed] = useState(false)
   const showImage = Boolean(item.iconId) && !failed
@@ -148,7 +173,7 @@ function SummaryCard({ kind, icon, title, actionLabel, onAction, count, countLab
             <span className="dashboard-summary-icon" aria-hidden="true">{icon}</span>
             <div className="app-card-title min-w-0 text-base font-bold text-primary">{title}</div>
           </div>
-          <GlassButton onClick={onAction} icon={<ChevronRight className="h-4 w-4" />} material="tinted" size="sm" title={actionLabel} aria-label={actionLabel} className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]" />
+          <ReactBitsGlassButton onClick={onAction} icon={<ChevronRight className="h-4 w-4" />} tint="auto" borderRadius={25} size="sm" iconOnly title={actionLabel} aria-label={actionLabel} className="lg-host lg-button p-0 dashboard-summary-action text-[var(--app-text)]" />
         </div>
         <div className="dashboard-summary-body">
           <div className="dashboard-summary-statline">
@@ -234,7 +259,7 @@ function refreshDashboardData(force = false): Promise<void> {
                 return operatorId ? { id: operatorId, name: operatorName } : { name: operatorName }
               })
               .filter((op): op is TrainingSummaryOperator => op !== null)
-              .slice(0, 4)
+              .slice(0, 24)
             return {
               count: queue.length,
               topNames: topOperators.slice(0, 3).map(op => op.name),
@@ -377,6 +402,7 @@ export default function Dashboard() {
   }, [])
 
   const loadDashboardData = useCallback(() => refreshDashboardData(true), [])
+  const lastSeenTrainingRevRef = useRef(getTrainingPlanAppliedRevision())
 
   useEffect(() => {
     let disposed = false, timer: number | null = null
@@ -398,16 +424,35 @@ export default function Dashboard() {
     }
     const refreshThenSchedule = () => void refreshDashboardData().finally(schedule)
     const cache = useDashboardStore.getState()
-    const stale = cache.lastRefreshAttemptAt === null || Date.now() - cache.lastRefreshAttemptAt >= DASHBOARD_REFRESH_INTERVAL_MS
+    const cachedTopCount = cache.trainingSummary.topOperators?.length ?? 0
+    const trainingCacheIncomplete = cache.trainingSummary.count > cachedTopCount && cachedTopCount < 24
+    const trainingRevChanged = lastSeenTrainingRevRef.current !== getTrainingPlanAppliedRevision()
+    if (trainingRevChanged) lastSeenTrainingRevRef.current = getTrainingPlanAppliedRevision()
+    const stale = cache.lastRefreshAttemptAt === null
+      || Date.now() - cache.lastRefreshAttemptAt >= DASHBOARD_REFRESH_INTERVAL_MS
+      || trainingCacheIncomplete
+      || trainingRevChanged
     const onVis = () => {
       if (document.hidden || isDashboardInactive()) return
       if (timer !== null) { window.clearTimeout(timer); timer = null }
       refreshThenSchedule()
     }
+    const onTrainingChanged = () => {
+      lastSeenTrainingRevRef.current = getTrainingPlanAppliedRevision()
+      if (document.hidden || isDashboardInactive()) return
+      if (timer !== null) { window.clearTimeout(timer); timer = null }
+      refreshThenSchedule()
+    }
     document.addEventListener('visibilitychange', onVis)
+    window.addEventListener(TRAINING_PLAN_APPLIED_EVENT, onTrainingChanged)
     if (!cache.hasLoaded || stale) refreshThenSchedule()
     else schedule()
-    return () => { disposed = true; document.removeEventListener('visibilitychange', onVis); if (timer !== null) window.clearTimeout(timer) }
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener(TRAINING_PLAN_APPLIED_EVENT, onTrainingChanged)
+      if (timer !== null) window.clearTimeout(timer)
+    }
   }, [])
 
   const wasRunningRef = useRef(runStatus.isRunning)
@@ -638,14 +683,14 @@ export default function Dashboard() {
             <SmoothPanel cornerSize="compact" className="dashboard-connection-alert" surfaceClassName={`app-info-card flex min-w-0 flex-wrap items-center gap-4 ${serviceStatus === 'offline' ? 'status-warning' : 'status-danger'}`} role="alert">
               {serviceStatus === 'offline' ? <WifiOff className="h-5 w-5 shrink-0" aria-hidden="true" /> : <ServerOff className="h-5 w-5 shrink-0" aria-hidden="true" />}
               <div className="min-w-0 flex-1"><div className="text-sm font-semibold">{connTitle}</div><div className="mt-0.5 text-xs opacity-80">{connDesc}</div></div>
-              {serviceStatus === 'unavailable' && <Button onClick={() => loadDashboardData()} variant="secondary" size="sm" icon={<Icons.RefreshCw />}>重试连接</Button>}
+              {serviceStatus === 'unavailable' && <Button onClick={() => loadDashboardData()} variant="secondary" size="sm" liquid icon={<Icons.RefreshCw />}>重试连接</Button>}
             </SmoothPanel>
           </SpringPresence>
 
           <SpringPresence show={activitySummary.status === 'unavailable' || activitySummary.status === 'stale'} preset="collapse" spring="collapse" presenceKey="dashboard-activity-alert">
             <div className={`flex flex-wrap items-center justify-between gap-4 rounded-xl px-3 py-2 text-sm ${activitySummary.status === 'stale' ? 'status-warning' : 'status-danger'}`} role="status">
               <span>{activitySummary.status === 'stale' ? '活动信息可能已过期，正在使用上次成功读取的数据。' : activitySummary.failure || '活动信息暂时不可用，请检查 MAA 活动数据或网络。'}</span>
-              <Button type="button" variant="secondary" size="sm" onClick={() => void loadDashboardData()}>重试</Button>
+              <Button type="button" variant="secondary" size="sm" liquid onClick={() => void loadDashboardData()}>重试</Button>
             </div>
           </SpringPresence>
 
@@ -710,8 +755,11 @@ export default function Dashboard() {
                               </div>
                             )}
                             {sklandConfigured && (
-                              <button
+                              <ReactBitsGlassButton
                                 type="button"
+                                tint="auto"
+                                borderRadius={25}
+                                iconOnly
                                 className="dashboard-flow-sync-btn"
                                 onClick={() => void handleSyncSkland()}
                                 disabled={sklandPending !== null}
@@ -723,7 +771,7 @@ export default function Dashboard() {
                                   strokeWidth={2}
                                   aria-hidden="true"
                                 />
-                              </button>
+                              </ReactBitsGlassButton>
                             )}
                           </div>
 
@@ -732,14 +780,17 @@ export default function Dashboard() {
                               <SanityHeroDial sanity={liveSanity} status={sklandStatus} />
                             ) : (
                               <div className="dashboard-bento-skland-empty">
-                                <button
+                                <ReactBitsGlassButton
                                   type="button"
+                                  tint="auto"
+                                  borderRadius={25}
+                                  size="sm"
                                   className="dashboard-flow-bind-link"
                                   onClick={() => setSklandModalOpen(true)}
                                 >
                                   <span>绑定森空岛</span>
                                   <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
+                                </ReactBitsGlassButton>
                               </div>
                             )}
                           </div>
@@ -867,11 +918,14 @@ export default function Dashboard() {
 
                             <div className="dashboard-bento-tile-foot">
                               {activitySummary.available ? (
-                                <GlassButton
+                                <ReactBitsGlassButton
                                   ref={activityBtnRef}
                                   onClick={prepareCurrentActivity}
                                   size="md"
-                                  material="tinted"
+                                  tint="auto"
+                                  borderRadius={25}
+                                  fullWidth
+                                  loading={activityPreflightLoading}
                                   style={{ height: isNarrowViewport ? 36 : 38 }}
                                   disabled={quickStartLoading || activityPreflightLoading || flowIsRunning || !automationAvailable}
                                   aria-busy={activityPreflightLoading || undefined}
@@ -879,25 +933,25 @@ export default function Dashboard() {
                                   className={`lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button is-${activityTone} w-full justify-center whitespace-nowrap ${activityCompleted ? 'is-completed' : ''}`}
                                   title={activityCompleted ? '重新准备当前活动作业（不会立即开战）' : '获取当前活动作业集并填入自动战斗页'}
                                   aria-label={activityCompleted ? '重新执行当前活动' : '打当前活动'}
-                                  iconPosition="start"
                                   icon={activityPreflightLoading ? undefined : activityCompleted ? <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2} /> : <Target className="h-3.5 w-3.5" strokeWidth={2} />}
                                 >
                                   {activityPreflightLoading ? (
                                     <span className="inline-flex items-center justify-center"><ActivityIndicator size="sm" /><span className="sr-only">准备中</span></span>
                                   ) : activityCompleted ? (<><span className="dashboard-flow-activity-completed-label">活动已通关</span><span className="dashboard-flow-activity-run-label">打当前活动</span></>) : '打当前活动'}
-                                </GlassButton>
+                                </ReactBitsGlassButton>
                               ) : (
-                                <GlassButton
+                                <ReactBitsGlassButton
                                   onClick={() => setActiveTab('combat')}
                                   size="md"
-                                  material="tinted"
+                                  tint="auto"
+                                  borderRadius={25}
+                                  fullWidth
                                   style={{ height: isNarrowViewport ? 36 : 38 }}
                                   className="lg-host lg-button dashboard-flow-activity-action dashboard-flow-action-button is-idle w-full justify-center whitespace-nowrap"
-                                  iconPosition="start"
                                   icon={<Swords className="h-3.5 w-3.5" strokeWidth={2} />}
                                 >
                                   前往作业
-                                </GlassButton>
+                                </ReactBitsGlassButton>
                               )}
                             </div>
                           </div>
@@ -947,16 +1001,19 @@ export default function Dashboard() {
                               <SpringPresence show={isWideViewport} preset="scaleFade" spring="presence" className="dashboard-flow-dock-links" presenceKey="dashboard-flow-shortcuts">
                                 <div className="dashboard-flow-shortcuts" aria-label="快捷入口">
                                   {([{ label: '自动化', tab: 'automation', Icon: Bot }, { label: '作业', tab: 'combat', Icon: Swords }, { label: '养成', tab: 'training', Icon: Target }] as const).map(({ label, tab, Icon }) => (
-                                    <button
+                                    <ReactBitsGlassButton
                                       key={tab}
                                       type="button"
+                                      tint="auto"
+                                      borderRadius={25}
+                                      iconOnly
                                       onClick={() => setActiveTab(tab)}
                                       className="dashboard-flow-shortcut-btn"
                                       aria-label={`打开${label}`}
                                       title={label}
                                     >
                                       <Icon className="h-3.5 w-3.5" strokeWidth={1.85} aria-hidden="true" />
-                                    </button>
+                                    </ReactBitsGlassButton>
                                   ))}
                                 </div>
                               </SpringPresence>
@@ -1020,14 +1077,8 @@ export default function Dashboard() {
                   hasFooterList={trainingOperators.length > 0}
                   layoutDependency={reflowKey}
                   footer={trainingOperators.length > 0
-                    ? (
-                      <div className="dashboard-training-list">
-                        {trainingOperators.map((op, idx) => (
-                          <SummaryOperatorTile key={op.id ?? `${op.name}-${idx}`} operator={op} />
-                        ))}
-                      </div>
-                    )
-                    : <button type="button" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+                    ? <TrainingOperatorStrip operators={trainingOperators} />
+                    : <ReactBitsGlassButton type="button" tint="auto" borderRadius={25} size="sm" onClick={() => setActiveTab('training')} className="dashboard-summary-link min-h-11">添加培养目标<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></ReactBitsGlassButton>}
                 />
               )
             })()}
@@ -1041,14 +1092,16 @@ export default function Dashboard() {
                       <span className="dashboard-feed-count">{feedEntries.length} 条</span>
                     )}
                   </div>
-                  <GlassButton
+                  <ReactBitsGlassButton
                     onClick={openDropStatistics}
                     icon={<ChevronRight className="h-4 w-4" />}
-                    material="tinted"
+                    tint="auto"
+                    borderRadius={25}
                     size="sm"
+                    iconOnly
                     title="打开掉落记录"
                     aria-label="打开掉落记录"
-                    className="lg-host lg-button p-0 dashboard-summary-action bg-[var(--app-surface-muted)] text-[var(--app-text)]"
+                    className="lg-host lg-button p-0 dashboard-summary-action text-[var(--app-text)]"
                   />
                 </div>
                 <div className="dashboard-summary-body">
@@ -1103,7 +1156,7 @@ export default function Dashboard() {
                         </div>
                       </div>
                       <div className="dashboard-summary-footer is-action">
-                        <button type="button" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">查看掉落数据<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                        <ReactBitsGlassButton type="button" tint="auto" borderRadius={25} size="sm" onClick={openDropStatistics} className="dashboard-summary-link min-h-11">查看掉落数据<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></ReactBitsGlassButton>
                       </div>
                     </>
                   )}

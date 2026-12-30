@@ -1177,9 +1177,9 @@ export default function CombatTasks() {
   }
 
   const renderActionButton = (task: CombatTask) => isRunning ? (
-    <Button onClick={handleStopTask} disabled={isStopping} loading={isStopping} loadingText="正在终止" variant="danger" size="md" icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined} className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5">终止执行</Button>
+    <Button onClick={handleStopTask} disabled={isStopping} loading={isStopping} loadingText="正在终止" variant="danger" size="md" liquid icon={!isStopping ? <Square size={14} fill="currentColor" aria-hidden="true" /> : undefined} className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5">终止执行</Button>
   ) : (
-    <Button onClick={() => handleExecute(task)} disabled={!automationAvailable || waitingForNextCopilot} title={!automationAvailable ? unavailableMessage : waitingForNextCopilot ? '请先继续或取消当前作业集' : undefined} variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />} className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5">立即执行</Button>
+    <Button onClick={() => handleExecute(task)} disabled={!automationAvailable || waitingForNextCopilot} title={!automationAvailable ? unavailableMessage : waitingForNextCopilot ? '请先继续或取消当前作业集' : undefined} variant="primary" size="md" liquid icon={<Play size={15} fill="currentColor" aria-hidden="true" />} className="combat-task-run-button min-h-11 px-4 text-sm sm:px-5">立即执行</Button>
   )
 
   const renderCopilotSettingsPanel = (task: CombatTask) => {
@@ -1537,7 +1537,7 @@ export default function CombatTasks() {
                                 <div className="mt-2.5 border-t border-[var(--app-border)] pt-2.5">
                                   <p className="mb-2 text-xs brand-text">请在游戏中进入下一关界面后点击继续</p>
                                   <div className="flex space-x-2">
-                                    <Button onClick={handleStartNextCopilot} disabled={!automationAvailable} title={!automationAvailable ? unavailableMessage : undefined} variant="primary" size="md" fullWidth>开始下一关</Button>
+                                    <Button onClick={handleStartNextCopilot} disabled={!automationAvailable} title={!automationAvailable ? unavailableMessage : undefined} variant="primary" size="md" liquid fullWidth>开始下一关</Button>
                                     <Button onClick={handleCancelCopilotSet} variant="secondary" size="md">取消</Button>
                                   </div>
                                 </div>

@@ -64,8 +64,8 @@ const tabs = [
 ] satisfies Array<{ id: AppTab; name: string; icon: typeof LayoutGrid }>
 
 const desktopTabGroups = [
-  { id: 'tasks', label: '任务与执行', tabs: tabs.slice(0, 6), offset: 0 },
-  { id: 'library', label: '记录与设置', tabs: tabs.slice(6), offset: 6 },
+  { id: 'tasks', label: '任务与执行', tabs: tabs.slice(0, 6) },
+  { id: 'library', label: '记录与设置', tabs: tabs.slice(6) },
 ]
 const mobileTabs = tabs.filter(t => ['dashboard', 'automation', 'combat', 'config'].includes(t.id))
 const overflowTabs = tabs.filter(t => !mobileTabs.some(m => m.id === t.id))
@@ -100,10 +100,9 @@ function UpdateDownloadGlyph() {
   )
 }
 
-function SidebarTabLink({ tab, index, reducedMotion }: { tab: typeof tabs[number]; index: number; reducedMotion: boolean }) {
+function SidebarTabLink({ tab }: { tab: typeof tabs[number] }) {
   const { state } = useSidebar()
   const collapsed = state === 'collapsed'
-  const expandDelay = collapsed ? 0 : index * 0.012
   return (
     <SidebarMenuButton
       type="button" data-app-tab={tab.id} value={tab.id} aria-label={tab.name}
@@ -112,24 +111,12 @@ function SidebarTabLink({ tab, index, reducedMotion }: { tab: typeof tabs[number
       className="la-pluma-sidebar-item"
     >
       <span className="la-pluma-sidebar-icon"><TabIcon tab={tab} size="h-5 w-5" /></span>
-      <motion.span
+      <span
         className="la-pluma-sidebar-label"
-        initial={false}
-        animate={collapsed
-          ? { opacity: 0, x: -8, scale: 0.94 }
-          : { opacity: 1, x: 0, scale: 1 }}
-        transition={reducedMotion
-          ? SPRING_REDUCED
-          : {
-              ...SPRING_PRESENCE,
-              opacity: collapsed ? { duration: 0.12, ease: 'easeOut' } : { ...SPRING_PRESENCE, delay: expandDelay },
-              x: { ...SPRING_PRESENCE, delay: expandDelay },
-              scale: { ...SPRING_PRESENCE, delay: expandDelay },
-            }}
         aria-hidden={collapsed || undefined}
       >
         {tab.name}
-      </motion.span>
+      </span>
     </SidebarMenuButton>
   )
 }
@@ -560,31 +547,20 @@ export default function Layout({ children }: { children: (props: { activeTab: st
           <Sidebar ref={sidebarPanelRef} id="la-pluma-sidebar" className="la-pluma-sidebar" aria-label="主要功能" collapsible="icon" value={activeTab} onValueChange={v => { if (isAppTab(v)) navigateToTab(v) }}>
             <SidebarHeader className="la-pluma-sidebar-header">
               <div className="la-pluma-sidebar-search-slot">
-                <motion.button
+                <button
                   type="button"
                   className="la-pluma-sidebar-rail-search"
                   aria-label="展开侧栏并搜索"
                   tabIndex={sidebarCollapsed ? undefined : -1}
                   aria-hidden={!sidebarCollapsed || undefined}
-                  initial={false}
-                  animate={sidebarCollapsed
-                    ? { opacity: 1, scale: 1, x: '-50%' }
-                    : { opacity: 0, scale: 0.82, x: '-50%' }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                   style={{ pointerEvents: sidebarCollapsed ? 'auto' : 'none' }}
-                  transition={presenceTransition}
                   onClick={() => { autoCollapsedRef.current = false; setSidebarCollapsed(false); window.requestAnimationFrame(() => window.requestAnimationFrame(() => sidebarSearchRef.current?.querySelector<HTMLInputElement>('input')?.focus())) }}
                 >
                   <Search className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" strokeWidth={1.9} />
-                </motion.button>
-                <motion.div
+                </button>
+                <div
                   className="la-pluma-sidebar-search-motion"
-                  initial={false}
-                  animate={sidebarCollapsed
-                    ? { opacity: 0, scale: 0.94, x: -8 }
-                    : { opacity: 1, scale: 1, x: 0 }}
                   style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
-                  transition={presenceTransition}
                 >
                   <search ref={sidebarSearchRef} className="la-pluma-sidebar-search" role="search" aria-hidden={sidebarCollapsed || undefined} inert={sidebarCollapsed ? true : undefined}>
                     <form className="w-full" autoComplete="off" onSubmit={e => e.preventDefault()}>
@@ -595,7 +571,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                       />
                     </form>
                   </search>
-                </motion.div>
+                </div>
               </div>
               <div className="la-pluma-sidebar-identity" aria-label={`${sidebarIdentity.operator}：${sidebarIdentity.quote}`}>
                 <span className="la-pluma-sidebar-avatar" aria-hidden="true">
@@ -604,18 +580,13 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                     onError={e => { const t = e.currentTarget; if (t.dataset.fallbackApplied !== 'true') { t.dataset.fallbackApplied = 'true'; t.src = brandMark } }}
                   />
                 </span>
-                <motion.span
+                <span
                   className="la-pluma-sidebar-identity-copy"
-                  initial={false}
-                  animate={sidebarCollapsed
-                    ? { opacity: 0, x: -10, scale: 0.95 }
-                    : { opacity: 1, x: 0, scale: 1 }}
-                  transition={presenceTransition}
                   aria-hidden={sidebarCollapsed || undefined}
                 >
                   <strong title={sidebarIdentity.operator}>{sidebarIdentity.operator}</strong>
                   <small title={sidebarIdentity.quote}>{sidebarIdentity.quote}</small>
-                </motion.span>
+                </span>
               </div>
             </SidebarHeader>
 
@@ -623,21 +594,13 @@ export default function Layout({ children }: { children: (props: { activeTab: st
               {desktopTabGroups.map(group => (
                 <SidebarGroup key={group.id} className="la-pluma-sidebar-nav-group" role="group" aria-label={group.label}>
                   <SidebarGroupLabel className="la-pluma-sidebar-nav-label" aria-hidden="true">
-                    <motion.span
-                      initial={false}
-                      animate={sidebarCollapsed
-                        ? { opacity: 0, x: -6, scale: 0.95 }
-                        : { opacity: 1, x: 0, scale: 1 }}
-                      transition={presenceTransition}
-                    >
-                      {group.label}
-                    </motion.span>
+                    <span>{group.label}</span>
                   </SidebarGroupLabel>
                   <SidebarGroupContent>
                     <SidebarMenu>
-                      {group.tabs.map((tab, idx) => (
+                      {group.tabs.map(tab => (
                         <SidebarMenuItem key={tab.id}>
-                          <SidebarTabLink tab={tab} index={group.offset + idx} reducedMotion={prefersReducedMotion} />
+                          <SidebarTabLink tab={tab} />
                         </SidebarMenuItem>
                       ))}
                     </SidebarMenu>
@@ -672,13 +635,8 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                     onClick={() => navigateToTab('dashboard')}
                   >
                     <img src={brandMark} alt="" width={36} height={36} className="la-pluma-brand-mark" />
-                    <motion.span
+                    <span
                       className="la-pluma-brand-copy"
-                      initial={false}
-                      animate={sidebarCollapsed
-                        ? { opacity: 0, x: -8, scale: 0.95 }
-                        : { opacity: 1, x: 0, scale: 1 }}
-                      transition={presenceTransition}
                       aria-hidden={sidebarCollapsed || undefined}
                     >
                       <strong>La Pluma</strong>
@@ -687,7 +645,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                           v{appUpdate?.currentVersion || fallbackVersion}
                         </small>
                       )}
-                    </motion.span>
+                    </span>
                   </SidebarMenuButton>
                   {appUpdate?.hasUpdate && appUpdate.latestVersion && !sidebarCollapsed && (
                     <motion.button

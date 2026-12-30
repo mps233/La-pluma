@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Users,
 } from '@/icons'
-import { GlassButton } from '@/components/glass'
+import { ReactBitsGlassButton } from '@/components/glass'
 import { ConfirmDialog } from '@/components/common/Modal'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
 import { useAuthStore, useSklandStore, useStatusStore, useUIStore } from '@/state'
@@ -165,12 +165,12 @@ export default function UserAccountMenu() {
   return (
     <>
       <div ref={anchorRef} className="la-pluma-user-menu-anchor">
-        <GlassButton
+        <ReactBitsGlassButton
           type="button"
-          material="regular"
-          interactive="chrome"
-          elevation="floating"
-          className={`link la-pluma-account-trigger h-11 w-11 !px-0${configured ? ' is-configured' : ''}`}
+          tint="auto"
+          borderRadius={25}
+          iconOnly
+          className={`link lg-button la-pluma-account-trigger h-11 w-11 !px-0${configured ? ' is-configured' : ''}`}
           aria-label={triggerLabel}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -182,8 +182,9 @@ export default function UserAccountMenu() {
               return next
             })
           }}
-          icon={triggerIcon}
-        />
+        >
+          {triggerIcon}
+        </ReactBitsGlassButton>
 
         {open && (
           <div

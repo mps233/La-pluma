@@ -15,8 +15,11 @@
   .log-console-fade.is-visible { opacity: 1; }
   .log-console-fade.is-top { top: 0; background: linear-gradient(to bottom, var(--app-surface-muted), transparent); }
   .log-console-fade.is-bottom { bottom: 0; background: linear-gradient(to top, var(--app-surface-muted), transparent); }
-  .log-row { display: grid; grid-template-columns: 8.75rem minmax(0, 1fr); gap: 0.875rem; min-width: 0; padding: 0.625rem 0.875rem; border-bottom: 1px solid var(--log-row-divider); }
+  .log-row { display: grid; grid-template-columns: 8.75rem minmax(0, 1fr); align-items: start; gap: 0.875rem; min-width: 0; padding: 0.4375rem 0.875rem; border-bottom: 1px solid var(--log-row-divider); transition: background var(--app-duration-fast) var(--app-ease-standard); }
   .log-row:last-child { border-bottom: 0; }
+  @media (hover: hover) {
+    .log-row:hover { background: color-mix(in srgb, var(--app-surface) 42%, transparent); }
+  }
   .log-row-meta { display: grid; grid-template-columns: 4.5rem 3.5rem; align-items: start; gap: 0.5rem; min-width: 0; }
   .log-row-meta time { padding-top: 0.125rem; color: var(--app-text-soft); font-variant-numeric: tabular-nums; }
   .log-level.is-info { background: var(--app-accent-soft); color: var(--app-accent-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 22%, transparent); }
@@ -66,10 +69,17 @@
 }
 .log-level { display: inline-flex; min-height: 1.25rem; align-items: center; justify-content: center; border-radius: var(--app-radius-xs); padding: 0.125rem 0.35rem; background: var(--app-surface-muted); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); font-size: var(--app-font-meta); font-weight: 700; line-height: 1; }
 .log-message { min-width: 0; color: var(--app-text-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.log-message-line { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; min-width: 0; }
+.log-message-text { min-width: 0; flex: 1; }
 .log-repeat { display: inline-flex; margin-left: 0.5rem; border-radius: var(--app-radius-pill); padding: 0.05rem 0.375rem; background: var(--app-surface-muted); color: var(--app-text-muted); box-shadow: inset 0 0 0 1px var(--app-border); font-size: var(--app-font-meta); font-variant-numeric: tabular-nums; font-weight: 700; }
-.log-row-details { margin-top: 0.25rem; }
-.log-row-details-trigger { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--app-text-soft); font-size: var(--app-font-meta); cursor: pointer; }
-.log-row-details pre { margin-top: 0.25rem; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-row-details-trigger { display: inline-flex; flex: none; align-items: center; border-radius: var(--app-radius-xs); padding: 0.05rem 0.375rem; color: var(--app-text-soft); font-family: inherit; font-size: var(--app-font-meta); line-height: 1.4; cursor: pointer; opacity: 0.52; transition: opacity var(--app-duration-fast) var(--app-ease-standard), color var(--app-duration-fast) var(--app-ease-standard), background var(--app-duration-fast) var(--app-ease-standard); }
+.log-row.is-expanded .log-row-details-trigger,
+.log-row-details-trigger:focus-visible { opacity: 1; color: var(--app-accent-strong); background: var(--app-accent-soft); }
+@media (hover: hover) {
+  .log-row:hover .log-row-details-trigger { opacity: 0.92; }
+  .log-row-details-trigger:hover { opacity: 1; color: var(--app-text); background: color-mix(in srgb, var(--app-surface) 72%, transparent); }
+}
+.log-row-raw { margin-top: 0.375rem; border-radius: var(--app-radius-sm); padding: 0.5rem 0.625rem; background: color-mix(in srgb, var(--app-surface) 56%, transparent); box-shadow: inset 0 0 0 1px var(--app-border-subtle); color: var(--app-text-soft); font-size: 0.6875rem; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-console-state, .log-history-state { display: flex; align-items: center; justify-content: center; gap: 0.625rem; color: var(--app-text-soft); font-family: inherit; font-size: 0.75rem; text-align: center; }
 .log-console-state { min-height: 100%; padding: 2rem; }
 .log-history-state { min-height: 7rem; padding: 1.5rem; }

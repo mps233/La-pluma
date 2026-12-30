@@ -9,7 +9,8 @@ import {
 import { flushSync } from 'react-dom'
 import { ArrowRight, Check, LoaderCircle } from '@/icons'
 import { cn } from '@/lib/utils'
-import { GlassSurface, type GlassMaterial } from './GlassSurface'
+import { ReactBitsGlassButton } from './ReactBitsGlassButton'
+import { type GlassMaterial } from './GlassSurface'
 import type { GlassInteractiveMode } from './core/liquidPhysics'
 import './glass-controls.css'
 
@@ -69,8 +70,8 @@ export const GlassActionButton = forwardRef<HTMLButtonElement, GlassActionButton
       resetKey,
       icon,
       sweep = false,
-      material = 'clear',
-      interactive = 'card',
+      material: _material = 'clear',
+      interactive: _interactive = 'card',
       size = 'md',
       tint,
       variant,
@@ -176,26 +177,22 @@ export const GlassActionButton = forwardRef<HTMLButtonElement, GlassActionButton
     }
 
     const variantClass = variant ? VARIANT_CLASSES[variant] : ''
-    const hasOwnBg =
-      /(^|\s)!?bg-/.test(`${className} ${variantClass}`)
-      || Boolean(style?.backgroundColor || style?.background)
     const resolvedTint = typeof tint === 'string' ? tint : undefined
     const defaultText = /(^|\s)!?text-/.test(`${className} ${variantClass}`) || style?.color
       ? ''
       : 'text-[var(--app-text)]'
 
     return (
-      <GlassSurface
+      <ReactBitsGlassButton
         {...rest}
-        ref={ref as React.Ref<HTMLElement>}
-        as="button"
+        ref={ref}
         type={type}
         disabled={disabled}
-        material={material}
-        interactive={interactive}
-        tint={resolvedTint}
+        loading={!isIdle}
+        tint={resolvedTint ?? 'auto'}
+        borderRadius={25}
+        size={size}
         data-state={effectiveState}
-        data-has-own-bg={hasOwnBg && material === 'tinted' ? 'true' : undefined}
         aria-busy={isBusy || undefined}
         aria-disabled={!isIdle || disabled || undefined}
         onClick={handlePress}
@@ -251,7 +248,7 @@ export const GlassActionButton = forwardRef<HTMLButtonElement, GlassActionButton
                 ? (errorLabel ?? '')
                 : ''}
         </span>
-      </GlassSurface>
+      </ReactBitsGlassButton>
     )
   },
 )

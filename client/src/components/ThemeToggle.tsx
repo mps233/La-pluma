@@ -1,13 +1,12 @@
-import { motion, useReducedMotion } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Moon, Sun, SystemTheme, type IconComponent } from '@/icons'
+import RBGlassSurface, { GlassLens as RBGlassLens } from '@/components/reactbits/GlassSurface'
 import {
-  GlassButtonGroup,
-  GlassButtonGroupItem,
   GlassMenu,
   sweepThemeChange,
   type ResolvedTheme,
 } from '@/components/glass'
-import { SPRING_REDUCED, SPRING_SNAPPY } from './shellMotion'
+import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import { useUIStore } from '@/state'
 
 type ThemeMode = 'light' | 'dark' | 'system'
@@ -47,12 +46,24 @@ export default function ThemeToggle() {
   // 使用 UI Store 管理主题
   const theme = useUIStore(state => state.theme)
   const setTheme = useUIStore(state => state.setTheme)
-  const prefersReducedMotion = Boolean(useReducedMotion())
+  const resolvedTheme = useResolvedTheme()
+  const isDark = resolvedTheme === 'dark'
 
-  const currentTheme = themeOptions.find(option => option.value === theme) ?? systemThemeOption
+  const activeIndex = useMemo(() => {
+    const idx = themeOptions.findIndex(option => option.value === theme)
+    return idx >= 0 ? idx : themeOptions.length - 1
+  }, [theme])
+
+  const [hasLayout, setHasLayout] = useState(false)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const itemElsRef = useRef<Array<HTMLButtonElement | null>>([])
+  const lastLensCommitRef = useRef<{ index: number; at: number } | null>(null)
+
+  const currentTheme = themeOptions[activeIndex] ?? systemThemeOption
   const CurrentThemeIcon = currentTheme.icon
 
-  const handleSelectTheme = (nextMode: ThemeMode, control: Element | null) => {
+  const handleSelectTheme = useCallback((nextMode: ThemeMode, control: Element | null) => {
     const currentAppearance = getCurrentThemeAppearance(theme)
     const nextAppearance = resolveThemeAppearance(nextMode)
     if (currentAppearance === nextAppearance) {
@@ -64,45 +75,149 @@ export default function ThemeToggle() {
       control,
       apply: () => setTheme(nextMode),
     })
-  }
+  }, [setTheme, theme])
+
+  const handleSelectThemeRef = useRef(handleSelectTheme)
+  useEffect(() => {
+    handleSelectThemeRef.current = handleSelectTheme
+  }, [handleSelectTheme])
+
+  useEffect(() => {
+    const track = trackRef.current
+    if (!track || typeof ResizeObserver === 'undefined') return
+    const check = () => {
+      const rect = track.getBoundingClientRect()
+      setHasLayout(rect.width > 0 && rect.height > 0)
+    }
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(track)
+    return () => ro.disconnect()
+  }, [])
+
+  const handleLensChange = useCallback((nextIndex: number) => {
+    const opt = themeOptions[nextIndex]
+    if (!opt) return
+    lastLensCommitRef.current = { index: nextIndex, at: Date.now() }
+    handleSelectThemeRef.current(opt.value, itemElsRef.current[nextIndex] ?? shellRef.current)
+  }, [])
+
+  const handleToolbarKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return
+    const buttons = itemElsRef.current.filter((node): node is HTMLButtonElement => node !== null)
+    if (buttons.length === 0) return
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const currentIdx = active ? buttons.indexOf(active as HTMLButtonElement) : -1
+    if (currentIdx < 0) return
+
+    let targetIdx = -1
+    if (event.key === 'ArrowRight') {
+      targetIdx = (currentIdx + 1) % buttons.length
+    } else if (event.key === 'ArrowLeft') {
+      targetIdx = (currentIdx - 1 + buttons.length) % buttons.length
+    } else if (event.key === 'Home') {
+      targetIdx = 0
+    } else if (event.key === 'End') {
+      targetIdx = buttons.length - 1
+    }
+
+    if (targetIdx >= 0 && targetIdx < buttons.length) {
+      event.preventDefault()
+      buttons[targetIdx]?.focus()
+    }
+  }, [])
+
+  const mirrorTrack = useMemo(
+    () => (
+      <div className="la-pluma-theme-mirror">
+        {themeOptions.map(option => {
+          const ThemeIcon = option.icon
+          return (
+            <span key={option.value} className="la-pluma-theme-mirror-item">
+              <ThemeIcon strokeWidth={1.85} aria-hidden="true" />
+            </span>
+          )
+        })}
+      </div>
+    ),
+    [],
+  )
 
   return (
     <>
-      <GlassButtonGroup
+      <div
+        ref={shellRef}
         className="la-pluma-theme-desktop text-[var(--app-text)]"
-        data-pill
         data-sweep-keep=""
-        aria-label="界面主题"
         data-theme={theme}
-        material="regular"
-        size="md"
       >
-        {themeOptions.map(option => {
-          const ThemeIcon = option.icon
-          const selected = theme === option.value
-          return (
-            <GlassButtonGroupItem
-              key={option.value}
-              type="button"
-              onClick={event => handleSelectTheme(option.value, event.currentTarget)}
-              className={`theme-toggle-btn motion-safe:active:scale-[0.94] transition-transform ${selected ? 'is-active' : ''}`}
-              title={option.label}
-              aria-label={option.label}
-              aria-pressed={selected}
+        <RBGlassSurface
+          width="auto"
+          height="100%"
+          borderRadius={999}
+          tint="auto"
+          tintOpacity={isDark ? 0.42 : 0.52}
+          adaptive={false}
+          interactive={false}
+          elasticity={0.9}
+          intro={false}
+          frost={14}
+          refraction={0.9}
+          depth={14}
+          dispersion={0}
+          saturation={1.18}
+          brightness={1}
+          shine={1.08}
+          shadow={0.48}
+          className="la-pluma-theme-rb-surface"
+        >
+          <div
+            ref={trackRef}
+            role="toolbar"
+            aria-label="界面主题"
+            data-theme={theme}
+            onKeyDown={handleToolbarKeyDown}
+            className="la-pluma-theme-track"
+          >
+            {themeOptions.map((option, index) => {
+              const ThemeIcon = option.icon
+              const selected = index === activeIndex
+              return (
+                <button
+                  key={option.value}
+                  ref={node => { itemElsRef.current[index] = node }}
+                  type="button"
+                  onClick={event => {
+                    const recent = lastLensCommitRef.current
+                    if (recent && recent.index === index && Date.now() - recent.at < 160) {
+                      lastLensCommitRef.current = null
+                      return
+                    }
+                    handleSelectTheme(option.value, event.currentTarget)
+                  }}
+                  className={`theme-toggle-btn ${selected ? 'is-active' : ''}`}
+                  title={option.label}
+                  aria-label={option.label}
+                  aria-pressed={selected}
+                >
+                  <ThemeIcon strokeWidth={1.85} aria-hidden="true" />
+                </button>
+              )
+            })}
+          </div>
+          {hasLayout && activeIndex >= 0 ? (
+            <RBGlassLens
+              control="segments"
+              value={activeIndex}
+              inset={3}
+              tint="auto"
+              onChange={handleLensChange}
             >
-              {selected && (
-                <motion.div
-                  layoutId="la-pluma-theme-pill"
-                  className="la-pluma-theme-indicator"
-                  transition={prefersReducedMotion ? SPRING_REDUCED : SPRING_SNAPPY}
-                  aria-hidden="true"
-                />
-              )}
-              <ThemeIcon strokeWidth={1.8} aria-hidden="true" />
-            </GlassButtonGroupItem>
-          )
-        })}
-      </GlassButtonGroup>
+              {mirrorTrack}
+            </RBGlassLens>
+          ) : null}
+        </RBGlassSurface>
+      </div>
 
       <GlassMenu
         icon={<CurrentThemeIcon className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />}

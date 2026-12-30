@@ -147,6 +147,7 @@ export default function LoginPage() {
                 <Button
                   type="submit"
                   variant="primary"
+                  liquid
                   fullWidth
                   loading={pending}
                   loadingText="登录中"

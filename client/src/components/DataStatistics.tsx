@@ -751,7 +751,7 @@ export default function DataStatistics() {
                     <div className="data-statistics-task-actions flex shrink-0 items-center gap-2">
                       <Button onClick={() => void handleSklandSyncAction()} disabled={isRunning || sklandPending !== null} loading={sklandPending === 'sync'} loadingText="同步中" variant="secondary" size="md" icon={<Icons.RefreshCw className="h-4 w-4" aria-hidden="true" />}>{sklandConfigured ? '同步森空岛' : '森空岛同步'}</Button>
                       <Button onClick={handleFetchMaterials} disabled={isRunning} loading={isRunning && activeTask === null} loadingText="正在获取" variant="outline" size="md" icon={<Download size={16} aria-hidden="true" />}>获取材料数据</Button>
-                      <Button onClick={executeOperBox} disabled={isRunning} loading={activeTask === 'operbox' && isRunning} loadingText="正在执行" variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
+                      <Button onClick={executeOperBox} disabled={isRunning} loading={activeTask === 'operbox' && isRunning} loadingText="正在执行" variant="primary" size="md" liquid icon={<Play size={15} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
                     </div>
                   </div>
 
@@ -1032,7 +1032,7 @@ export default function DataStatistics() {
                     </div>
                     <div className="data-statistics-task-actions flex shrink-0 items-center gap-2">
                       <Button onClick={() => void handleSklandSyncAction()} disabled={isRunning || sklandPending !== null} loading={sklandPending === 'sync'} loadingText="同步中" variant="secondary" size="md" icon={<Icons.RefreshCw className="h-4 w-4" aria-hidden="true" />}>{sklandConfigured ? '同步森空岛' : '森空岛同步'}</Button>
-                      <Button onClick={executeDepot} disabled={isRunning} loading={activeTask === 'depot' && isRunning} loadingText="正在执行" variant="primary" size="md" icon={<Play size={15} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
+                      <Button onClick={executeDepot} disabled={isRunning} loading={activeTask === 'depot' && isRunning} loadingText="正在执行" variant="primary" size="md" liquid icon={<Play size={15} fill="currentColor" aria-hidden="true" />}>立即执行</Button>
                     </div>
                   </div>
 

@@ -57,6 +57,8 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
       var(--shell-sidebar-pad-x) * (1 - var(--shell-collapse)) +
       var(--shell-rail-pad-x) * var(--shell-collapse)
     );
+    --shell-label-opacity: clamp(0, calc(1 - var(--shell-collapse) * 3), 1);
+    --shell-rail-search-opacity: clamp(0, calc((var(--shell-collapse) - 0.55) * 2.5), 1);
   }
 
   /* Fallback when JS inline --shell-collapse is not yet populated. */
@@ -126,14 +128,22 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     align-items: stretch;
   }
 
+  .la-pluma-page[data-sidebar-collapsed='true'] .lg-sidebar-group-content,
+  .la-pluma-page[data-sidebar-collapsed='true'] .lg-sidebar-menu,
+  .la-pluma-page[data-sidebar-collapsed='true'] .lg-sidebar-menu-item {
+    align-items: stretch;
+  }
+
   .la-pluma-app .la-pluma-sidebar-item,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-item,
   .la-pluma-app .lg-sidebar[data-state='collapsed'][data-collapsible='icon'] .la-pluma-sidebar-item {
     width: 100%;
     height: var(--shell-rail-item-size);
     min-height: var(--shell-rail-item-size);
+    margin-inline: 0;
     border-radius: calc(var(--app-radius-sm) * (1 - var(--shell-collapse)) + (var(--shell-rail-item-size) * 0.5) * var(--shell-collapse));
     justify-content: flex-start;
+    padding-block: 0;
     padding-inline: calc(
       0.625rem * (1 - var(--shell-collapse)) +
       ((var(--shell-rail-item-size) - 1.25rem) * 0.5) * var(--shell-collapse)
@@ -148,8 +158,12 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 
   .la-pluma-app .la-pluma-sidebar-identity,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-identity {
+    box-sizing: border-box;
     width: 100%;
+    margin-inline: 0;
+    overflow: hidden;
     justify-content: flex-start;
+    padding-block: 0;
     padding-inline: calc(
       0.25rem * (1 - var(--shell-collapse)) +
       ((var(--shell-rail-item-size) - var(--shell-rail-avatar-size)) * 0.5) * var(--shell-collapse)
@@ -168,7 +182,9 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
   .la-pluma-app .la-pluma-brand-link,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-brand-link {
     width: 100%;
+    margin-inline: 0;
     justify-content: flex-start;
+    padding-block: 0;
     padding-inline: calc(
       0.375rem * (1 - var(--shell-collapse)) +
       ((var(--shell-rail-item-size) - var(--shell-rail-brand-size)) * 0.5) * var(--shell-collapse)
@@ -199,28 +215,28 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     flex-direction: row;
   }
 
-  .la-pluma-app .la-pluma-sidebar-identity-copy {
-    flex: 1 1 0%;
-    min-width: 0;
-  }
-
-  /* Hand label/group/search choreography over to Framer Motion GPU-composited
-     spring physics (opacity + x + scale) without layout-thrashing max-width. */
+  /* Drive label/group/search opacity directly from the same --shell-collapse
+     spring (matching index.css's :is(...) specificity) so text vanishes before
+     the rail narrows into it and never flashes or snaps on toggle. */
   .la-pluma-app :is(
     .la-pluma-sidebar-label,
     .la-pluma-sidebar-identity-copy,
-    .la-pluma-brand-copy
+    .la-pluma-brand-copy,
+    .la-pluma-brand-link > span:last-child
   ),
   .la-pluma-page[data-sidebar-collapsed='true'] :is(
     .la-pluma-sidebar-label,
     .la-pluma-sidebar-identity-copy,
-    .la-pluma-brand-copy
+    .la-pluma-brand-copy,
+    .la-pluma-brand-link > span:last-child
   ) {
+    flex: 1 1 0%;
+    width: auto;
+    min-width: 0;
     max-width: none;
-    opacity: 1;
     overflow: hidden;
     white-space: nowrap;
-    transform-origin: left center;
+    opacity: var(--shell-label-opacity);
     transition: none;
   }
 
@@ -231,9 +247,15 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     visibility: visible;
     overflow: hidden;
     white-space: nowrap;
-    padding-inline: calc(0.625rem * (1 - var(--shell-collapse)));
-    transform-origin: left center;
+    padding-inline: 0.625rem;
     transition: none;
+  }
+
+  .la-pluma-app .la-pluma-sidebar-nav-label > span {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: var(--shell-label-opacity);
   }
 
   /* Subtle zero-layout-shift hairline in the collapsed gap between nav groups. */
@@ -256,7 +278,7 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
 
   .la-pluma-app .la-pluma-sidebar-search,
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-sidebar-search {
-    opacity: 1;
+    opacity: var(--shell-label-opacity);
     transition: none;
   }
 
@@ -266,10 +288,15 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     height: var(--shell-rail-item-size);
     top: calc((var(--shell-search-height) - var(--shell-rail-item-size)) * 0.5);
     border-radius: var(--app-radius-pill);
-    opacity: 1;
+    opacity: var(--shell-rail-search-opacity);
+    transform: translateX(-50%) scale(calc(0.86 + 0.14 * var(--shell-rail-search-opacity)));
     transition:
       background var(--app-duration-base) var(--app-ease-standard),
       color var(--app-duration-base) var(--app-ease-standard);
+  }
+
+  .la-pluma-app .la-pluma-sidebar-rail-search:active {
+    transform: translateX(-50%) scale(0.92);
   }
 
   /* Navbar status pill glides cleanly via GPU opacity/transform across 1280px
@@ -305,43 +332,6 @@ html[data-window-resizing='true'] .la-pluma-app .la-pluma-scroll-host {
     height: var(--la-pluma-navbar-control-height, 2.25rem);
     padding-block: 0;
     padding-inline: 0.75rem;
-  }
-
-  /* Desktop theme pill spring indicator replaces static CSS ::after transition. */
-  .la-pluma-app .la-pluma-theme-desktop:has(.la-pluma-theme-indicator)::after {
-    display: none;
-    content: none;
-  }
-
-  .la-pluma-app .la-pluma-theme-desktop .theme-toggle-btn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition:
-      color var(--app-duration-fast) var(--app-ease-standard),
-      background-color var(--app-duration-fast) var(--app-ease-standard);
-  }
-
-  .la-pluma-app .la-pluma-theme-desktop .theme-toggle-btn > svg {
-    position: relative;
-    z-index: 1;
-  }
-
-  .la-pluma-theme-indicator {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: 50%;
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--la-white) 14%, var(--app-glass-prominent-bg)) 0%,
-      var(--app-glass-prominent-bg) 100%
-    );
-    box-shadow:
-      inset 0 1px 1px color-mix(in srgb, var(--la-white) 42%, transparent),
-      0 2px 8px color-mix(in srgb, var(--app-glass-prominent-bg) 38%, transparent);
-    pointer-events: none;
   }
 
   /* Keep the bottom dock visible ONLY while AnimatePresence runs its spring
