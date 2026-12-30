@@ -67,6 +67,9 @@ type Publisher struct {
 	keyframeMu        sync.Mutex
 	keyframePending   bool
 	lastKeyframeAt    time.Time
+	lastPacketAt      atomic.Int64
+	lastKeyframeSent  atomic.Int64
+	lastInputAt       atomic.Int64
 }
 
 const (
@@ -144,6 +147,7 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 		pc.Close()
 		return "", nil, fmt.Errorf("add video track: %w", err)
 	}
+	var peerConnectedAt atomic.Int64
 	go func() {
 		for {
 			pkts, _, err := sender.ReadRTCP()
@@ -151,7 +155,7 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 				return
 			}
 			if rtcpWantsKeyframe(pkts) {
-				p.requestKeyframe()
+				p.handleRTCPKeyframe(peerConnectedAt.Load())
 			}
 		}
 	}()
@@ -187,6 +191,7 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 		p.logger.Info("webrtc peer state", "peer", peerID, "state", state.String())
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
+			peerConnectedAt.Store(time.Now().UnixNano())
 			p.requestKeyframe()
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed, webrtc.PeerConnectionStateDisconnected:
 			p.RemovePeer(peerID)
@@ -337,12 +342,17 @@ func (p *Publisher) handleInput(peerID string, data []byte, loggedInput *atomic.
 		err := p.session.SendTouch(msg.Action, pointerID, x, y, w, h, pressure)
 		if err != nil {
 			p.logger.Warn("webrtc touch inject failed", "peer", peerID, "error", err)
-		} else if loggedInput != nil && loggedInput.CompareAndSwap(false, true) {
-			p.logger.Info("webrtc touch received", "peer", peerID, "action", msg.Action, "x", x, "y", y, "w", w, "h", h)
+		} else {
+			p.markInput()
+			if loggedInput != nil && loggedInput.CompareAndSwap(false, true) {
+				p.logger.Info("webrtc touch received", "peer", peerID, "action", msg.Action, "x", x, "y", y, "w", w, "h", h)
+			}
 		}
 	case "scroll":
 		if err := p.session.SendScroll(x, y, w, h, float32(msg.HScroll), float32(msg.VScroll), msg.Buttons); err != nil {
 			p.logger.Warn("webrtc scroll inject failed", "peer", peerID, "error", err)
+		} else {
+			p.markInput()
 		}
 	}
 }
@@ -427,8 +437,7 @@ func (p *Publisher) FeedVideo() {
 	var startTime time.Time
 	var lastTS uint32
 	var hasLastTS bool
-	var lastPacket atomic.Int64
-	go p.watchVideo(&lastPacket)
+	go p.watchVideo(time.Now())
 	for {
 		select {
 		case <-p.stop:
@@ -448,7 +457,6 @@ func (p *Publisher) FeedVideo() {
 			return
 		}
 		now := time.Now()
-		lastPacket.Store(now.UnixNano())
 		if hdr.IsConfig() {
 			configData = append(configData[:0], data...)
 			p.cacheMu.Lock()
@@ -456,6 +464,7 @@ func (p *Publisher) FeedVideo() {
 			p.cacheMu.Unlock()
 			continue
 		}
+		p.lastPacketAt.Store(now.UnixNano())
 		sample := data
 		if hdr.IsKeyFrame() && len(configData) > 0 {
 			need := len(configData) + len(data)
@@ -483,6 +492,9 @@ func (p *Publisher) FeedVideo() {
 			if pace && (i+1)%pacingBurstSize == 0 && i+1 < len(packets) {
 				time.Sleep(pacingPauseDelay)
 			}
+		}
+		if hdr.IsKeyFrame() {
+			p.lastKeyframeSent.Store(time.Now().UnixNano())
 		}
 	}
 }
@@ -524,8 +536,23 @@ func (p *Publisher) SessionHeight() int {
 	}
 	return 0
 }
-func (p *Publisher) SendKeyTap(keycode int) error { return p.session.SendKeyTap(keycode) }
-func (p *Publisher) SendText(text string) error   { return p.session.SendText(text) }
+func (p *Publisher) markInput() { p.lastInputAt.Store(time.Now().UnixNano()) }
+
+func (p *Publisher) SendKeyTap(keycode int) error {
+	if err := p.session.SendKeyTap(keycode); err != nil {
+		return err
+	}
+	p.markInput()
+	return nil
+}
+
+func (p *Publisher) SendText(text string) error {
+	if err := p.session.SendText(text); err != nil {
+		return err
+	}
+	p.markInput()
+	return nil
+}
 
 func (p *Publisher) applyProfileLevel(sdp string) string {
 	p.cacheMu.Lock()
@@ -604,21 +631,53 @@ func candidateSummary(candidate string) string {
 	return fmt.Sprintf("typ=%s loopback=%t protocol=%s", f[7], loopback, f[2])
 }
 
-func (p *Publisher) watchVideo(lastPacket *atomic.Int64) {
+const (
+	keyframeCooldown      = 2500 * time.Millisecond
+	idleStreamThreshold   = 1500 * time.Millisecond
+	inputStallThreshold   = 3 * time.Second
+	startupStallThreshold = 6 * time.Second
+	watchdogResetCooldown = 30 * time.Second
+)
+
+func shouldResetForWatchdog(now, startedAt, lastReset time.Time, peers int, lastPacketAt, lastInputAt, lastResetForInput int64) (bool, int64) {
+	if peers <= 0 {
+		return false, lastResetForInput
+	}
+	if !lastReset.IsZero() && now.Sub(lastReset) < watchdogResetCooldown {
+		return false, lastResetForInput
+	}
+	if lastPacketAt == 0 {
+		return now.Sub(startedAt) >= startupStallThreshold, lastResetForInput
+	}
+	if lastInputAt > lastPacketAt && lastInputAt > lastResetForInput && now.Sub(time.Unix(0, lastInputAt)) >= inputStallThreshold {
+		return true, lastInputAt
+	}
+	return false, lastResetForInput
+}
+
+func (p *Publisher) watchVideo(startedAt time.Time) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var lastReset time.Time
+	var lastResetForInput int64
 	for {
 		select {
 		case <-p.stop:
 			return
 		case now := <-ticker.C:
-			last := lastPacket.Load()
-			if last == 0 || now.Sub(time.Unix(0, last)) < 10*time.Second || (!lastReset.IsZero() && now.Sub(lastReset) < 30*time.Second) {
+			reset, nextInputMark := shouldResetForWatchdog(
+				now, startedAt, lastReset, p.PeerCount(),
+				p.lastPacketAt.Load(), p.lastInputAt.Load(), lastResetForInput,
+			)
+			if !reset {
 				continue
 			}
 			if p.videoSource != nil && p.videoSource.ResetVideo() == nil {
 				lastReset = now
+				lastResetForInput = nextInputMark
+				p.keyframeMu.Lock()
+				p.lastKeyframeAt = now
+				p.keyframeMu.Unlock()
 			}
 		}
 	}
@@ -632,6 +691,29 @@ func rtcpWantsKeyframe(packets []rtcp.Packet) bool {
 		}
 	}
 	return false
+}
+
+// shouldResetForRTCP distinguishes real packet-loss PLI/FIR from periodic
+// no-frame timeout PLIs emitted by browser receivers on a static screen
+// (Android GraphicBufferSource stops repeating static frames after ~1s, and
+// libwebrtc emits PLI after ~3s of silence). Resetting scrcpy on those idle
+// PLIs tears down and recreates the encoder/VirtualDisplay every ~4s, causing
+// periodic black flashes.
+func shouldResetForRTCP(now time.Time, peerConnectedAt, lastPacketAt, lastKeyframeSent int64) bool {
+	if peerConnectedAt > 0 && lastKeyframeSent < peerConnectedAt {
+		return true
+	}
+	if lastPacketAt == 0 {
+		return false
+	}
+	return now.Sub(time.Unix(0, lastPacketAt)) < idleStreamThreshold
+}
+
+func (p *Publisher) handleRTCPKeyframe(peerConnectedAt int64) {
+	if !shouldResetForRTCP(time.Now(), peerConnectedAt, p.lastPacketAt.Load(), p.lastKeyframeSent.Load()) {
+		return
+	}
+	p.requestKeyframe()
 }
 
 func (p *Publisher) beginKeyframeRequest() bool {
@@ -650,12 +732,11 @@ func (p *Publisher) endKeyframeRequest() {
 	p.keyframeMu.Unlock()
 }
 
-const keyframeCooldown = 2500 * time.Millisecond
-
 func (p *Publisher) requestKeyframe() {
 	if !p.beginKeyframeRequest() {
 		return
 	}
+	reqAt := time.Now().UnixNano()
 	go func() {
 		defer p.endKeyframeRequest()
 		p.keyframeMu.Lock()
@@ -665,6 +746,9 @@ func (p *Publisher) requestKeyframe() {
 			select {
 			case <-time.After(wait):
 			case <-p.stop:
+				return
+			}
+			if p.lastKeyframeSent.Load() > reqAt {
 				return
 			}
 		}

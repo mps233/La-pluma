@@ -324,11 +324,17 @@ func (s *Service) SendKeyEventWithConnection(ctx context.Context, keycode int, a
 	}
 	s.mu.Lock()
 	var sess *scrcpy.Session
+	var pub *scwebrtc.Publisher
 	if s.current != nil {
 		sess = s.current.session
+		pub = s.current.publisher
 	}
 	s.mu.Unlock()
-	if sess != nil {
+	if pub != nil && sess != nil {
+		if err := pub.SendKeyTap(keycode); err == nil {
+			return "scrcpy", nil
+		}
+	} else if sess != nil {
 		if err := sess.SendKeyTap(keycode); err == nil {
 			return "scrcpy", nil
 		}
