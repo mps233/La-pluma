@@ -4,6 +4,8 @@ import SwiftUI
 struct AccountSecurityView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
+    var embeddedInConfig: Bool = false
+    @State private var showLogoutConfirm = false
 
     private enum SecurityTab: String, Identifiable {
         case profile = "资料与密码"
@@ -71,57 +73,84 @@ struct AccountSecurityView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                LaPlumaSegmentedBar(
-                    options: availableTabs,
-                    selection: $activeTab,
-                    label: { $0.rawValue }
-                )
+        Group {
+            if embeddedInConfig {
+                LaPlumaSectionCard(
+                    icon: PrtsGlyph.shieldCheck.assetName,
+                    title: "账号与安全",
+                    subtitle: "管理个人资料、登录会话、API 密钥与成员权限",
+                    tint: .orange
+                ) {
+                    Button {
+                        Task { await loadAll() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.glass)
+                    .help("刷新账号与安全数据")
+                } bodyContent: {
+                    VStack(spacing: 12) {
+                        identityHeaderBar
 
-                switch activeTab {
-                case .profile:
-                    profileSection
-                    passwordSection
-                case .sessions:
-                    sessionsSection
-                    auditSection
-                case .tokens:
-                    tokensSection
-                case .members:
-                    membersSection
+                        LaPlumaSegmentedBar(
+                            options: availableTabs,
+                            selection: $activeTab,
+                            label: { $0.rawValue }
+                        )
+
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                securityTabBody
+                            }
+                            .environment(\.laPlumaSurfaceStyle, .sheet)
+                        }
+                        .scrollIndicators(.never)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                ScrollView {
+                    VStack(spacing: LaPlumaMetrics.sectionGap) {
+                        LaPlumaSegmentedBar(
+                            options: availableTabs,
+                            selection: $activeTab,
+                            label: { $0.rawValue }
+                        )
+
+                        securityTabBody
+                    }
+                    .laPlumaDesktopReadable()
+                }
+                .scrollEdgeEffectStyle(.soft, for: .all)
+                .background { LaPlumaBackdrop() }
+                .refreshable { await loadAll() }
+                .navigationTitle("账号与安全")
+                .laPlumaInlineNavigationTitle()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
         }
-        .scrollEdgeEffectStyle(.soft, for: .all)
-        .background { LaPlumaBackdrop() }
-        .refreshable { await loadAll() }
-        .navigationTitle("账号与安全")
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             syncProfileFieldsFromState()
             await loadAll()
         }
         .sheet(isPresented: $showCreateMemberSheet) {
             createMemberSheet
-                .scrollIndicators(.hidden)
+                #if os(macOS)
+                .frame(minWidth: 420, idealWidth: 440, minHeight: 340, idealHeight: 380)
+                #endif
+                .scrollIndicators(.never)
         }
         .sheet(item: $resetPasswordTarget) { user in
             resetPasswordSheet(for: user)
+                #if os(macOS)
+                .frame(minWidth: 380, idealWidth: 400, minHeight: 210, idealHeight: 240)
+                #else
                 .presentationDetents([.medium])
-                .scrollIndicators(.hidden)
+                #endif
+                .scrollIndicators(.never)
         }
-        .alert(
-            "删除成员账号",
-            isPresented: Binding(
-                get: { deleteMemberTarget != nil },
-                set: { if !$0 { deleteMemberTarget = nil } }
-            ),
-            presenting: deleteMemberTarget
-        ) { target in
+        .alert("删除成员账号", item: $deleteMemberTarget) { target in
             Button("删除", role: .destructive) {
                 Task { await deleteMember(target) }
             }
@@ -129,6 +158,83 @@ struct AccountSecurityView: View {
         } message: { target in
             Text("确认永久删除成员「\(target.displayName) (@\(target.username))」？其所有会话和密钥将立即失效。")
         }
+        .alert("确认退出登录？", isPresented: $showLogoutConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("退出登录", role: .destructive) {
+                Task { await appState.logout() }
+            }
+        } message: {
+            Text("退出后需要重新登录或切换服务器连接。")
+        }
+    }
+
+    @ViewBuilder
+    private var securityTabBody: some View {
+        switch activeTab {
+        case .profile:
+            #if os(macOS)
+            HStack(alignment: .top, spacing: LaPlumaMetrics.sectionGap) {
+                profileSection
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                passwordSection
+                    .frame(minWidth: 0, maxWidth: .infinity)
+            }
+            #else
+            profileSection
+            passwordSection
+            #endif
+        case .sessions:
+            sessionsSection
+            auditSection
+        case .tokens:
+            tokensSection
+        case .members:
+            membersSection
+        }
+    }
+
+    private var identityHeaderBar: some View {
+        let sklandCount = appState.snapshot.skland.accounts?.count ?? (appState.snapshot.skland.configured ? 1 : 0)
+        return HStack(spacing: 10) {
+            Image(systemName: appState.currentUser?.isAdmin == true ? "crown.fill" : "person.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(appState.currentUser?.isAdmin == true ? .orange : Color.accentColor)
+                .frame(width: 28, height: 28)
+                .background((appState.currentUser?.isAdmin == true ? Color.orange : Color.accentColor).opacity(0.14), in: Circle())
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(appState.currentUser?.displayName ?? "当前账号")
+                        .font(.subheadline.bold())
+                    if let uname = appState.currentUser?.username {
+                        Text("@\(uname)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text("已绑定 \(sklandCount) 个森空岛账号")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 4)
+
+            Button("森空岛 (\(sklandCount))") {
+                appState.showSklandBindSheet = true
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.glass)
+
+            Button("退出登录") {
+                showLogoutConfirm = true
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.red)
+            .buttonStyle(.glass)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - 1. Profile & Password
@@ -137,7 +243,7 @@ struct AccountSecurityView: View {
         LaPlumaSectionCard(
             icon: "person.text.rectangle",
             title: "个人资料",
-            subtitle: "修改显示名称与登录用户名",
+            subtitle: "昵称与账号",
             tint: .accentColor
         ) {
             if let role = appState.currentUser?.role {
@@ -173,7 +279,7 @@ struct AccountSecurityView: View {
         LaPlumaSectionCard(
             icon: "lock.rotation",
             title: "修改登录密码",
-            subtitle: "修改成功后将自动注销其他设备会话",
+            subtitle: "改密后将注销其他设备",
             tint: .purple
         ) {
             VStack(spacing: 12) {
@@ -349,6 +455,37 @@ struct AccountSecurityView: View {
             LaPlumaBadge(text: "\(tokens.count) 个", tint: .orange)
         } bodyContent: {
             VStack(spacing: 12) {
+                #if os(macOS)
+                Text("请求头用法：Authorization: Bearer <密钥>")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    LaPlumaTextField(label: "新令牌名称", placeholder: "如 iPhone 快捷登录", text: $newTokenName)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("有效期").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Picker("有效期", selection: $newTokenExpiry) {
+                            ForEach(PATExpiryOption.allCases) { opt in Text(opt.label).tag(opt) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 112, height: 34)
+                    }
+                    Button {
+                        Task { await createToken() }
+                    } label: {
+                        Text("签发")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(newTokenName.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                #else
                 LaPlumaTextField(label: "新令牌名称", placeholder: "如 iPhone 快捷登录", text: $newTokenName)
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -373,6 +510,7 @@ struct AccountSecurityView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(newTokenName.trimmingCharacters(in: .whitespaces).isEmpty)
+                #endif
 
                 if let issuedToken {
                     VStack(alignment: .leading, spacing: 6) {
@@ -386,7 +524,7 @@ struct AccountSecurityView: View {
                                 .truncationMode(.middle)
                             Spacer()
                             Button("复制") {
-                                UIPasteboard.general.string = issuedToken
+                                PlatformClipboard.copy(issuedToken)
                                 appState.showToast("令牌已复制")
                             }
                             .font(.caption.weight(.semibold))
@@ -514,10 +652,15 @@ struct AccountSecurityView: View {
                                     }
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
-                                        .font(.system(size: 18))
+                                        .font(.title3)
                                         .foregroundStyle(.secondary)
+                                        #if os(iOS)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        #else
                                         .padding(4)
+                                        #endif
                                 }
+                                .accessibilityLabel("成员操作")
                             }
                         }
                         .padding(11)
@@ -533,7 +676,7 @@ struct AccountSecurityView: View {
             Form {
                 Section("成员信息") {
                     TextField("用户名（登录名）", text: $newMemberUsername)
-                        .textInputAutocapitalization(.never)
+                        .laPlumaAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("显示名称", text: $newMemberDisplayName)
                     SecureField("初始密码（至少 6 位）", text: $newMemberPassword)
@@ -544,7 +687,7 @@ struct AccountSecurityView: View {
                 }
             }
             .navigationTitle("新增成员")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { showCreateMemberSheet = false }
@@ -571,7 +714,7 @@ struct AccountSecurityView: View {
                 }
             }
             .navigationTitle("重置成员密码")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { resetPasswordTarget = nil }
@@ -617,17 +760,12 @@ struct AccountSecurityView: View {
 
     private func formatSessionTime(_ raw: String?) -> String {
         guard let raw, !raw.isEmpty else { return "-" }
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = withFrac.date(from: raw) ?? plain.date(from: raw) else {
+        guard let date = (try? Date(raw, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(raw, strategy: .iso8601))
+        else {
             return raw
         }
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "zh_CN")
-        fmt.dateFormat = "MM-dd HH:mm"
-        return fmt.string(from: date)
+        return date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
     }
 
     private func loadAll() async {

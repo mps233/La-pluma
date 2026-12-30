@@ -4,6 +4,7 @@ import SwiftUI
 struct AutomationView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.calendar) private var calendar
 
     private struct EditingTaskSheetID: Identifiable, Hashable {
         let id: String
@@ -11,6 +12,13 @@ struct AutomationView: View {
 
     @State private var taskFlow: [AutomationTaskItem] = []
     @State private var editingTaskSheet: EditingTaskSheetID?
+    @State private var selectedTaskID: String?
+    @State private var lastDeletedTask: (item: AutomationTaskItem, index: Int)?
+    @State private var autoSaveTask: Task<Void, Never>?
+    @State private var hasLoadedOnce = false
+    @State private var editingScheduleID: UUID?
+    @State private var isTestingStartupConn = false
+    @State private var startupTestFeedback: (ok: Bool, text: String)?
     @State private var scheduleEnabled = false
     @State private var scheduleEntries: [AutomationScheduleEntry] = []
     @State private var notifications = NotificationSettingsModel()
@@ -48,36 +56,43 @@ struct AutomationView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    if appState.isFlowRunning {
-                        runningBannerCard
-                    } else if let execSummary = recentExecutionSummary {
-                        recentExecutionSummaryCard(title: execSummary.title, detail: execSummary.detail)
+        LaPlumaTabNavigationContainer {
+            Group {
+                #if os(macOS)
+                macAutomationWorkspace
+                #else
+                ScrollView {
+                    VStack(spacing: 14) {
+                        if appState.isFlowRunning {
+                            runningBannerCard
+                        } else if let execSummary = recentExecutionSummary {
+                            recentExecutionSummaryCard(title: execSummary.title, detail: execSummary.detail)
+                        }
+
+                        // 1. Sequence Card
+                        sequenceCard
+
+                        // 2. Schedule Card
+                        scheduleCard
+
+                        // 3. Full Native Notification & Webhook Card
+                        NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty)
                     }
-
-                    // 1. Sequence Card
-                    sequenceCard
-
-                    // 2. Schedule Card
-                    scheduleCard
-
-                    // 3. Full Native Notification & Webhook Card
-                    NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                .scrollEdgeEffectStyle(.soft, for: .all)
+                .refreshable { await loadAll() }
+                #endif
             }
-            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
-            .refreshable { await loadAll() }
             .navigationTitle("自动化")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
+            #if os(iOS)
             .toolbar {
                 if isDirty {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .laPlumaTrailing) {
                         Button(isSaving ? "保存中…" : "保存") {
                             hapticTrigger.toggle()
                             Task { await saveFlowAndSchedule() }
@@ -87,18 +102,485 @@ struct AutomationView: View {
                     }
                 }
             }
+            #endif
             .task { await loadAll() }
+            #if os(macOS)
+            .onChange(of: isDirty) { _, dirty in
+                guard dirty, hasLoadedOnce else { return }
+                scheduleAutoSave()
+            }
+            #endif
             .sheet(item: $editingTaskSheet) { target in
                 taskEditorSheet(taskID: target.id)
-                    .scrollIndicators(.hidden)
+                    .scrollIndicators(.never)
             }
             .sheet(isPresented: $showAddTimeSheet) {
                 addScheduleTimeSheet
-                    .scrollIndicators(.hidden)
+                    .scrollIndicators(.never)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
     }
+
+    // MARK: - macOS Single-Screen Inline-Editor Workspace (3-Col >= 960pt, 2-Col+2-Row < 960pt)
+
+    #if os(macOS)
+    private var macAutomationWorkspace: some View {
+        GeometryReader { geo in
+            let g = LaPlumaMetrics.sectionGap
+            let availW = max(640, geo.size.width - g * 2)
+            let availH = max(480, geo.size.height - g * 2)
+            let isThreeCol = availW >= 960
+
+            Group {
+                if isThreeCol {
+                    let seqW = floor((availW - g * 2) * 0.29)
+                    let supW = floor((availW - g * 2) * 0.31)
+                    let edW = availW - g * 2 - seqW - supW
+                    HStack(alignment: .top, spacing: g) {
+                        macSequenceColumn
+                            .frame(width: seqW, height: availH)
+
+                        macInlineTaskEditorCard
+                            .frame(width: edW, height: availH)
+
+                        VStack(spacing: g) {
+                            macScheduleCard
+                            NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty, fillHeight: true)
+                                .frame(maxHeight: .infinity)
+                        }
+                        .frame(width: supW, height: availH)
+                    }
+                } else {
+                    let leftW = floor((availW - g) * 0.36)
+                    let rightW = availW - g - leftW
+                    let editorH = floor((availH - g) * 0.54)
+                    let supportH = availH - g - editorH
+                    HStack(alignment: .top, spacing: g) {
+                        macSequenceColumn
+                            .frame(width: leftW, height: availH)
+
+                        VStack(spacing: g) {
+                            macInlineTaskEditorCard
+                                .frame(width: rightW, height: editorH)
+
+                            HStack(alignment: .top, spacing: g) {
+                                macScheduleCard
+                                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                                NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty, fillHeight: true)
+                                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                            .frame(width: rightW, height: supportH)
+                        }
+                        .frame(width: rightW, height: availH)
+                    }
+                }
+            }
+            .padding(g)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
+
+    private var macSequenceColumn: some View {
+        VStack(spacing: LaPlumaMetrics.sectionGap) {
+            macSequenceCard
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            macCompactExecutionCard
+        }
+    }
+
+    private var macSequenceCard: some View {
+        LaPlumaSectionCard(
+            icon: PrtsGlyph.automation.assetName,
+            title: "任务流程",
+            subtitle: isSaving ? "正在自动保存…" : (appState.isFlowRunning ? appState.runningStepProgress : "点击步骤在右侧直接编辑参数"),
+            tint: .accentColor
+        ) {
+            LaPlumaBadge(
+                text: "\(taskFlow.count(where: \.enabled))/\(taskFlow.count)",
+                tint: .accentColor
+            )
+        } bodyContent: {
+            VStack(spacing: 10) {
+                if let deleted = lastDeletedTask {
+                    HStack(spacing: 8) {
+                        Text("已移除「\(deleted.item.displayName)」")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button("恢复") {
+                            let idx = min(deleted.index, taskFlow.count)
+                            withAnimation(.spring(duration: 0.25)) {
+                                taskFlow.insert(deleted.item, at: idx)
+                            }
+                            selectedTaskID = deleted.item.id
+                            lastDeletedTask = nil
+                            isDirty = true
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
+                ScrollView {
+                    if isLoading && taskFlow.isEmpty {
+                        ProgressView("加载任务流…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                    } else if taskFlow.isEmpty {
+                        VStack(spacing: 8) {
+                            LaPlumaGlyphView(.automation, size: 28)
+                                .foregroundStyle(.secondary)
+                            Text("暂无自动化步骤，点击下方添加")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                    } else {
+                        VStack(spacing: 6) {
+                            ForEach(taskFlow.enumerated(), id: \.element.id) { idx, task in
+                                sequenceRow(index: idx, task: task)
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                Rectangle()
+                    .fill(LaPlumaPalette.divider(colorScheme))
+                    .frame(height: 1)
+
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(availableCommands, id: \.self) { cmd in
+                            let count = taskFlow.count(where: { $0.resolvedCommandID == cmd })
+                            let icon = taskIconName(for: cmd)
+                            Button {
+                                addTask(commandID: cmd)
+                            } label: {
+                                let title = count > 0
+                                    ? "\(AutomationTaskItem.defaultName(for: cmd))（已添加 \(count)）"
+                                    : AutomationTaskItem.defaultName(for: cmd)
+                                if icon.hasPrefix("prts-") {
+                                    Label(title, image: icon)
+                                } else {
+                                    Label(title, systemImage: icon)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("添加")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    .laPlumaCleanMenu()
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+
+                    if appState.isFlowRunning {
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await appState.stopCurrentTask() }
+                        } label: {
+                            Label("终止执行", systemImage: "stop.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.red)
+                    } else {
+                        Button {
+                            hapticTrigger.toggle()
+                            Task { await runFlowNow() }
+                        } label: {
+                            Label("立即执行", systemImage: "play.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(!taskFlow.contains(where: \.enabled) || !appState.serviceOnline)
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macCompactExecutionCard: some View {
+        let running = appState.isFlowRunning
+        let summary = recentExecutionSummary
+        let hasError = !running && ((summary?.detail.contains("失败") ?? false) || (summary?.detail.contains("错误") ?? false))
+        let tint: Color = running ? .green : (hasError ? .orange : .accentColor)
+        return LaPlumaCard(cornerRadius: LaPlumaMetrics.cardCornerRadius, padding: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: running ? "bolt.circle.fill" : (hasError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 28, height: 28)
+                    .background(tint.opacity(0.15), in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(running ? appState.runningTaskTitle : (summary?.title ?? "最近执行结果"))
+                        .font(.system(size: 12.5, weight: .bold))
+                        .lineLimit(1)
+                    Text(running ? (appState.runningStepProgress.isEmpty ? "正在执行每日流程…" : appState.runningStepProgress) : (summary?.detail ?? "暂无近期执行记录"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Button("日志") {
+                    appState.activeDesktopNav = .logs
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.glass)
+            }
+        }
+    }
+
+    private var macInlineTaskEditorCard: some View {
+        let resolvedID = selectedTaskID ?? taskFlow.first?.id
+        let resolvedIndex = resolvedID.flatMap { taskIndex(for: $0) }
+        let selectedTask: AutomationTaskItem? = resolvedIndex.flatMap { taskFlow.indices.contains($0) ? taskFlow[$0] : nil }
+
+        return LaPlumaSectionCard(
+            icon: selectedTask.map { taskIconName(for: $0.resolvedCommandID) } ?? "slider.horizontal.3",
+            title: selectedTask.map { "任务配置 · \($0.displayName)" } ?? "任务配置",
+            subtitle: selectedTask.map {
+                let stepIdx = (resolvedIndex ?? 0) + 1
+                return "第 \(stepIdx) 步 · \($0.enabled ? "已纳入每日自动流程（修改自动保存）" : "当前已暂停，执行时跳过")"
+            } ?? "从左侧选择任意步骤进行参数配置",
+            tint: .accentColor
+        ) {
+            if let idx = resolvedIndex, taskFlow.indices.contains(idx) {
+                HStack(spacing: 8) {
+                    if taskFlow[idx].resolvedCommandID == "startup" {
+                        Button {
+                            Task { await testStartupConnection() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isTestingStartupConn {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "antenna.radiowaves.left.and.right")
+                                        .font(.caption)
+                                }
+                                Text("测试连接")
+                                    .font(.caption.weight(.semibold))
+                            }
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(isTestingStartupConn)
+                    }
+
+                    Toggle("启用此步骤", isOn: Binding(
+                        get: { taskFlow.indices.contains(idx) ? taskFlow[idx].enabled : false },
+                        set: { newVal in
+                            guard taskFlow.indices.contains(idx) else { return }
+                            taskFlow[idx].enabled = newVal
+                            isDirty = true
+                        }
+                    ))
+                    .labelsHidden()
+                    .tint(Color.accentColor)
+                }
+            }
+        } bodyContent: {
+            if let idx = resolvedIndex, taskFlow.indices.contains(idx) {
+                let task = taskFlow[idx]
+                VStack(spacing: 8) {
+                    if task.resolvedCommandID == "startup", let fb = startupTestFeedback {
+                        HStack(spacing: 6) {
+                            Image(systemName: fb.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(fb.ok ? .green : .orange)
+                            Text(fb.text)
+                                .font(.caption)
+                                .lineLimit(2)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background((fb.ok ? Color.green : Color.orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+
+                    ScrollView {
+                        macTaskConfigBody(for: task, index: idx)
+                            .padding(.vertical, 2)
+                    }
+                    .scrollIndicators(.never)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.title2)
+                        .foregroundStyle(.tertiary)
+                    Text("在左侧点选任意任务步骤即可在此直接编辑参数")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var macScheduleCard: some View {
+        LaPlumaSectionCard(
+            icon: "clock.fill",
+            title: "定时执行",
+            subtitle: scheduleEnabled ? "已开启 · \(scheduleEntries.count)/6" : "定时运行已关闭",
+            tint: .orange
+        ) {
+            HStack(spacing: 8) {
+                if scheduleEnabled && scheduleEntries.count < 6 {
+                    Button {
+                        editingScheduleID = nil
+                        newScheduleDate = calendar.date(bySettingHour: 4, minute: 0, second: 0, of: Date()) ?? Date()
+                        showAddTimeSheet = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.caption.bold())
+                            .frame(width: 24, height: 24)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("新增定时时间点")
+                }
+
+                Toggle("启用定时调度", isOn: Binding(
+                    get: { scheduleEnabled },
+                    set: { newVal in
+                        scheduleEnabled = newVal
+                        isDirty = true
+                    }
+                ))
+                .labelsHidden()
+                .tint(Color.accentColor)
+            }
+        } bodyContent: {
+            if !scheduleEnabled {
+                Text("开启右上角开关后，将在设定时间点自动执行每日流程。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if scheduleEntries.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("尚未设置触发时间点")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        editingScheduleID = nil
+                        showAddTimeSheet = true
+                    } label: {
+                        Label("新增定时时间点", systemImage: "plus")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.glass)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(scheduleEntries) { entry in
+                            HStack(spacing: 8) {
+                                Button("删除定时 \(entry.time)", systemImage: "trash") {
+                                    scheduleEntries.removeAll { $0.id == entry.id }
+                                    isDirty = true
+                                }
+                                .labelStyle(.iconOnly)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    editingScheduleID = entry.id
+                                    let parts = entry.time.split(separator: ":").compactMap { Int($0) }
+                                    if parts.count == 2 {
+                                        newScheduleDate = calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date()) ?? Date()
+                                    }
+                                    showAddTimeSheet = true
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(entry.time)
+                                            .font(.subheadline.monospaced().bold())
+                                            .foregroundStyle(entry.enabled ? .primary : .secondary)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Toggle("启用 \(entry.time)", isOn: Binding(
+                                    get: { entry.enabled },
+                                    set: { newVal in
+                                        if let idx = scheduleEntries.firstIndex(where: { $0.id == entry.id }) {
+                                            scheduleEntries[idx].enabled = newVal
+                                            isDirty = true
+                                        }
+                                    }
+                                ))
+                                .labelsHidden()
+                                .scaleEffect(0.8)
+                                .tint(Color.accentColor)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+            }
+        }
+    }
+
+    private func scheduleAutoSave() {
+        autoSaveTask?.cancel()
+        autoSaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, isDirty else { return }
+            await saveFlowAndSchedule(silent: true)
+        }
+    }
+
+    private func testStartupConnection() async {
+        isTestingStartupConn = true
+        defer { isTestingStartupConn = false }
+        do {
+            let res = try await appState.client.testMaaConnection(adbPath: nil, address: nil)
+            let ok = res.connected == true
+            startupTestFeedback = (ok, res.message ?? (ok ? "模拟器连接正常" : "连接测试失败"))
+        } catch {
+            startupTestFeedback = (false, error.localizedDescription)
+        }
+    }
+    #endif
 
     // MARK: - Running Banner
 
@@ -210,7 +692,7 @@ struct AutomationView: View {
         ) {
             HStack(spacing: 8) {
                 LaPlumaBadge(
-                    text: "\(taskFlow.filter(\.enabled).count)/\(taskFlow.count)",
+                    text: "\(taskFlow.count(where: \.enabled))/\(taskFlow.count)",
                     tint: .accentColor
                 )
 
@@ -229,12 +711,18 @@ struct AutomationView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.caption.bold())
                         .foregroundStyle(.primary)
+                        #if os(iOS)
+                        .frame(minWidth: 44, minHeight: 44)
+                        #else
                         .frame(width: 28, height: 28)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Circle())
-                        .overlay(Circle().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                        #endif
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .circle)
+                        .overlay { Circle().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1) }
                 }
+                .laPlumaCleanMenu()
+                .accessibilityLabel("添加自动化步骤")
             }
         } bodyContent: {
             VStack(spacing: 10) {
@@ -254,7 +742,7 @@ struct AutomationView: View {
                     .padding(.vertical, 22)
                 } else {
                     VStack(spacing: 6) {
-                        ForEach(Array(taskFlow.enumerated()), id: \.element.id) { idx, task in
+                        ForEach(taskFlow.enumerated(), id: \.element.id) { idx, task in
                             sequenceRow(index: idx, task: task)
                         }
                     }
@@ -289,7 +777,7 @@ struct AutomationView: View {
                                 .frame(height: 30)
                         }
                         .buttonStyle(.glassProminent)
-                        .disabled(taskFlow.filter(\.enabled).isEmpty || !appState.serviceOnline)
+                        .disabled(!taskFlow.contains(where: \.enabled) || !appState.serviceOnline)
                     }
 
                     if isDirty {
@@ -314,16 +802,25 @@ struct AutomationView: View {
     }
 
     private func sequenceRow(index: Int, task: AutomationTaskItem) -> some View {
+        #if os(macOS)
+        let isEditing = ((selectedTaskID ?? taskFlow.first?.id) == task.id)
+        #else
         let isEditing = (editingTaskSheet?.id == task.id)
+        #endif
         return HStack(spacing: 10) {
             Button {
                 showAdvancedInfrast = false
                 showAdvancedFight = false
+                #if os(macOS)
+                selectedTaskID = task.id
+                startupTestFeedback = nil
+                #else
                 editingTaskSheet = EditingTaskSheetID(id: task.id)
+                #endif
             } label: {
                 HStack(spacing: 10) {
-                    Text(String(format: "%02d", index + 1))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    Text(index + 1, format: .number.precision(.integerLength(2...)).grouping(.never))
+                        .font(.caption.monospaced().bold())
                         .foregroundStyle(task.enabled ? Color.accentColor : .secondary)
                         .frame(width: 26, height: 26)
                         .background(
@@ -349,9 +846,11 @@ struct AutomationView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
+                    #if !os(macOS)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.tertiary)
+                    #endif
                 }
                 .contentShape(Rectangle())
             }
@@ -360,8 +859,12 @@ struct AutomationView: View {
             Menu {
                 Button {
                     showAdvancedInfrast = false
-                showAdvancedFight = false
+                    showAdvancedFight = false
+                    #if os(macOS)
+                    selectedTaskID = task.id
+                    #else
                     editingTaskSheet = EditingTaskSheetID(id: task.id)
+                    #endif
                 } label: {
                     Label("编辑参数", systemImage: "slider.horizontal.3")
                 }
@@ -391,14 +894,21 @@ struct AutomationView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    #else
                     .frame(width: 26, height: 26)
+                    #endif
             }
+            .laPlumaCleanMenu()
+            .accessibilityLabel("\(task.displayName)更多操作")
 
-            Toggle("", isOn: Binding(
+            Toggle("启用\(task.displayName)", isOn: Binding(
                 get: { task.enabled },
                 set: { newVal in
+                    guard taskFlow.indices.contains(index) else { return }
                     taskFlow[index].enabled = newVal
                     isDirty = true
                 }
@@ -410,20 +920,20 @@ struct AutomationView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 14)
                 .fill(
                     isEditing
                         ? (colorScheme == .dark ? Color.white.opacity(0.08) : Color.accentColor.opacity(0.08))
                         : LaPlumaPalette.cardMutedFill(colorScheme).opacity(colorScheme == .dark ? 0.45 : 0.6)
                 )
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(
                     isEditing ? Color.accentColor.opacity(0.35) : LaPlumaPalette.cardBorder(colorScheme),
                     lineWidth: 1
                 )
-        )
+        }
     }
 
     // MARK: - 2. Native iOS Sheet Drawer Parameter Editor (Official SwiftUI Form)
@@ -495,7 +1005,7 @@ struct AutomationView: View {
                 }
                 .tint(Color.accentColor)
                 .navigationTitle(task.displayName)
-                .navigationBarTitleDisplayMode(.inline)
+                .laPlumaInlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("关闭") {
@@ -666,7 +1176,7 @@ struct AutomationView: View {
     @ViewBuilder
     private func fightParamsFormSections(index: Int) -> some View {
         let stages = fightStages(at: index)
-        let validCount = stages.filter { !$0.stage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        let validCount = stages.count { !$0.stage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let smartStages = stages.filter(\.smart)
         let hasSmart = !smartStages.isEmpty
         let trainingOps = smartStages.last(where: { !$0.trainingOperators.isEmpty })?.trainingOperators ?? []
@@ -701,7 +1211,7 @@ struct AutomationView: View {
         let expiryUnit: String = {
             guard taskFlow.indices.contains(index) else { return "days" }
             let stored = taskFlow[index].params["expiryUnit"]?.stringValue
-            if stored == "days" || stored == "bottles" { return stored! }
+            if let stored, stored == "days" || stored == "bottles" { return stored }
             if (taskFlow[index].params["medicineExpireDays"]?.intValue ?? 0) > 0 { return "days" }
             if (taskFlow[index].params["expiringMedicine"]?.intValue ?? 0) > 0 { return "bottles" }
             return "days"
@@ -857,7 +1367,7 @@ struct AutomationView: View {
             LabeledContent("掉落目标") {
                 TextField("如 30011=10,30062=5", text: dropsBinding)
                     .multilineTextAlignment(.trailing)
-                    .textInputAutocapitalization(.never)
+                    .laPlumaAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
         }
@@ -898,7 +1408,7 @@ struct AutomationView: View {
                     LabeledContent("企鹅物流 ID") {
                         TextField("留空匿名", text: penguinIdBinding)
                             .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
+                            .laPlumaAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                 }
@@ -908,7 +1418,7 @@ struct AutomationView: View {
                     LabeledContent("一图流 ID") {
                         TextField("留空匿名", text: yituliuIdBinding)
                             .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
+                            .laPlumaAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                 }
@@ -960,9 +1470,11 @@ struct AutomationView: View {
                     .frame(width: 20)
             }
 
-            TextField("1-7 或 HD-7", text: nameBinding)
+            TextField("关卡代码", text: nameBinding, prompt: Text("1-7 或 HD-7"))
+                .labelsHidden()
+                .textFieldStyle(.plain)
                 .font(.body.weight(.medium))
-                .textInputAutocapitalization(.characters)
+                .laPlumaAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .disabled(entry.smart)
 
@@ -991,17 +1503,21 @@ struct AutomationView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
+                .laPlumaCleanMenu()
+                .help("从今日开放或常用关卡选择")
             }
 
             Divider()
                 .frame(height: 18)
 
             HStack(spacing: 2) {
-                TextField("无限", text: timesBinding)
+                TextField("次数", text: timesBinding, prompt: Text("无限"))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
                     .font(.callout)
                     .monospacedDigit()
                     .multilineTextAlignment(.trailing)
-                    .keyboardType(.numberPad)
+                    .laPlumaKeyboard(.numberPad)
                     .frame(width: 44)
                     .disabled(entry.smart)
                 Text("次")
@@ -1165,7 +1681,7 @@ struct AutomationView: View {
                 LabeledContent("排班文件") {
                     TextField("schedules/base.json", text: filenameBinding)
                         .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
+                        .laPlumaAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
                 Stepper(value: planIndexBinding, in: 0...16) {
@@ -1210,7 +1726,7 @@ struct AutomationView: View {
                     }
                 }
                 .navigationTitle("启用设施")
-                .navigationBarTitleDisplayMode(.inline)
+                .laPlumaInlineNavigationTitle()
             } label: {
                 LabeledContent("启用设施", value: "\(currentFacilities.count)/\(allFacilities.count) 项")
             }
@@ -1360,7 +1876,7 @@ struct AutomationView: View {
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(active ? Color.accentColor.opacity(0.20) : Color(.tertiarySystemFill), in: Capsule())
+                                .background(active ? Color.accentColor.opacity(0.20) : Color.laPlumaTertiaryFill, in: Capsule())
                                 .foregroundStyle(active ? Color.accentColor : .secondary)
                         }
                         .buttonStyle(.plain)
@@ -1386,7 +1902,7 @@ struct AutomationView: View {
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(active ? Color.orange.opacity(0.20) : Color(.tertiarySystemFill), in: Capsule())
+                                .background(active ? Color.orange.opacity(0.20) : Color.laPlumaTertiaryFill, in: Capsule())
                                 .foregroundStyle(active ? Color.orange : .secondary)
                         }
                         .buttonStyle(.plain)
@@ -1442,7 +1958,7 @@ struct AutomationView: View {
                     LabeledContent("企鹅物流 ID") {
                         TextField("可选", text: penguinIdBinding)
                             .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
+                            .laPlumaAutocapitalization(.never)
                     }
                 }
                 Toggle("上报一图流", isOn: boolParamBinding(index: index, key: "report_to_yituliu", default: false))
@@ -1450,7 +1966,7 @@ struct AutomationView: View {
                     LabeledContent("一图流 ID") {
                         TextField("可选", text: yituliuIdBinding)
                             .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
+                            .laPlumaAutocapitalization(.never)
                     }
                 }
             }
@@ -1556,7 +2072,7 @@ struct AutomationView: View {
             LabeledContent("切换账号") {
                 TextField("留空不切换", text: accountNameBinding)
                     .multilineTextAlignment(.trailing)
-                    .textInputAutocapitalization(.never)
+                    .laPlumaAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
         }
@@ -1595,22 +2111,24 @@ struct AutomationView: View {
             }
         )
         Section {
-            TextField("例如：日间 或 夜间, 银凇", text: themesBinding)
+            TextField("主题名称", text: themesBinding, prompt: Text("例如：日间 或 夜间, 银凇"))
+                .labelsHidden()
                 .autocorrectionDisabled()
 
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(["日间", "夜间", "银凇", "远航"], id: \.self) { preset in
                         Button(preset) {
                             themesBinding.wrappedValue = preset
                         }
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.caption.weight(.semibold))
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
                 }
                 .padding(.vertical, 2)
             }
+            .scrollIndicators(.never)
         } header: {
             Text("主界面装扮主题")
         } footer: {
@@ -1635,7 +2153,7 @@ struct AutomationView: View {
             subtitle: scheduleEnabled ? "已开启每日自动触发" : "未启用定时触发",
             tint: .orange
         ) {
-            Toggle("", isOn: Binding(
+            Toggle("启用定时调度", isOn: Binding(
                 get: { scheduleEnabled },
                 set: { newVal in
                     scheduleEnabled = newVal
@@ -1651,12 +2169,12 @@ struct AutomationView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             ForEach(scheduleEntries) { entry in
                                 HStack(spacing: 6) {
                                     Button {
-                                        if let idx = scheduleEntries.firstIndex(where: { $0.time == entry.time }) {
+                                        if let idx = scheduleEntries.firstIndex(where: { $0.id == entry.id }) {
                                             scheduleEntries[idx].enabled.toggle()
                                             isDirty = true
                                         }
@@ -1666,29 +2184,29 @@ struct AutomationView: View {
                                                 .fill(entry.enabled ? Color.accentColor : Color.secondary.opacity(0.4))
                                                 .frame(width: 6, height: 6)
                                             Text(entry.time)
-                                                .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                                                .font(.subheadline.monospaced().bold())
                                                 .foregroundStyle(entry.enabled ? .primary : .secondary)
                                         }
                                     }
                                     .buttonStyle(.plain)
-                                    Button {
-                                        scheduleEntries.removeAll { $0.time == entry.time }
+                                    Button("删除定时 \(entry.time)", systemImage: "xmark.circle.fill") {
+                                        scheduleEntries.removeAll { $0.id == entry.id }
                                         isDirty = true
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(.secondary)
                                     }
+                                    .labelStyle(.iconOnly)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                     .buttonStyle(.plain)
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
-                                .overlay(Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
+                                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .capsule)
+                                .overlay { Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1) }
                                 .opacity(entry.enabled ? 1 : 0.65)
                             }
                         }
                     }
+                    .scrollIndicators(.never)
                 }
 
                 Button {
@@ -1710,19 +2228,33 @@ struct AutomationView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 DatePicker("选择每日时间", selection: $newScheduleDate, displayedComponents: .hourAndMinute)
+                    #if os(iOS)
                     .datePickerStyle(.wheel)
+                    #else
+                    .datePickerStyle(.stepperField)
+                    #endif
                     .labelsHidden()
             }
-            .navigationTitle("添加定时")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(editingScheduleID == nil ? "添加定时" : "修改定时")
+            .laPlumaInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { showAddTimeSheet = false } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        editingScheduleID = nil
+                        showAddTimeSheet = false
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("添加") {
-                        let df = DateFormatter()
-                        df.dateFormat = "HH:mm"
-                        let formatted = df.string(from: newScheduleDate)
-                        if let idx = scheduleEntries.firstIndex(where: { $0.time == formatted }) {
+                    Button(editingScheduleID == nil ? "添加" : "确定") {
+                        let comps = calendar.dateComponents([.hour, .minute], from: newScheduleDate)
+                        let h = (comps.hour ?? 4).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+                        let m = (comps.minute ?? 0).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+                        let formatted = "\(h):\(m)"
+                        if let editID = editingScheduleID, let editIdx = scheduleEntries.firstIndex(where: { $0.id == editID }) {
+                            scheduleEntries[editIdx].time = formatted
+                            scheduleEntries.sort { $0.time < $1.time }
+                            isDirty = true
+                        } else if let idx = scheduleEntries.firstIndex(where: { $0.time == formatted }) {
                             scheduleEntries[idx].enabled = true
                             isDirty = true
                         } else {
@@ -1730,6 +2262,7 @@ struct AutomationView: View {
                             scheduleEntries.sort { $0.time < $1.time }
                             isDirty = true
                         }
+                        editingScheduleID = nil
                         showAddTimeSheet = false
                     }
                 }
@@ -1766,7 +2299,7 @@ struct AutomationView: View {
     private func addTask(commandID: String) {
         let initialParams: [String: JSONValue] = commandID == "switchtheme" ? ["themes": .string("日间")] : [:]
         let item = AutomationTaskItem(
-            id: "\(commandID)-\(Int(Date().timeIntervalSince1970))",
+            id: "\(commandID)-\(UUID().uuidString.prefix(8))",
             commandId: commandID,
             taskType: defaultTaskType(for: commandID),
             name: AutomationTaskItem.defaultName(for: commandID),
@@ -1781,7 +2314,11 @@ struct AutomationView: View {
             taskFlow.append(item)
         }
         showAdvancedInfrast = false
+        #if os(macOS)
+        selectedTaskID = item.id
+        #else
         editingTaskSheet = EditingTaskSheetID(id: item.id)
+        #endif
         isDirty = true
     }
 
@@ -1797,8 +2334,12 @@ struct AutomationView: View {
     private func removeTask(at index: Int) {
         guard taskFlow.indices.contains(index) else { return }
         let removed = taskFlow.remove(at: index)
+        lastDeletedTask = (removed, index)
         if editingTaskSheet?.id == removed.id {
             editingTaskSheet = nil
+        }
+        if selectedTaskID == removed.id {
+            selectedTaskID = taskFlow.first?.id
         }
         isDirty = true
     }
@@ -1811,9 +2352,13 @@ struct AutomationView: View {
         let (a, n) = await (autoCfg, notifCfg)
         if let a {
             taskFlow = a.taskFlow
+            if selectedTaskID == nil || !taskFlow.contains(where: { $0.id == selectedTaskID }) {
+                selectedTaskID = taskFlow.first?.id
+            }
             scheduleEnabled = a.schedule?.enabled == true
             scheduleEntries = a.schedule?.normalizedEntries ?? []
             isDirty = false
+            hasLoadedOnce = true
         }
         if let n {
             notifications = n
@@ -1821,7 +2366,7 @@ struct AutomationView: View {
         }
     }
 
-    private func saveFlowAndSchedule() async {
+    private func saveFlowAndSchedule(silent: Bool = false) async {
         isSaving = true
         defer { isSaving = false }
         let enabledTimes = scheduleEntries.filter(\.enabled).map(\.time)
@@ -1834,10 +2379,12 @@ struct AutomationView: View {
             if scheduleEnabled && !enabledTimes.isEmpty {
                 try await appState.client.setupSchedule(times: enabledTimes, taskFlow: taskFlow)
             } else {
-                try? await appState.client.stopSchedule()
+                try await appState.client.stopSchedule()
             }
             isDirty = false
-            appState.showToast("自动化配置已保存")
+            if !silent {
+                appState.showToast("自动化配置已保存")
+            }
         } catch {
             appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
         }
@@ -1853,4 +2400,1051 @@ struct AutomationView: View {
             appState.showToast("启动失败：\(error.localizedDescription)", isError: true)
         }
     }
+
+    #if os(macOS)
+    // MARK: - macOS Dedicated Desktop Task Configuration Editors
+
+    @ViewBuilder
+    private func macTaskConfigBody(for task: AutomationTaskItem, index: Int) -> some View {
+        switch task.resolvedCommandID {
+        case "startup":
+            macStartupConfig(index: index)
+        case "fight":
+            macFightConfig(index: index)
+        case "infrast":
+            macInfrastConfig(index: index)
+        case "recruit":
+            macRecruitConfig(index: index)
+        case "mall":
+            macMallConfig(index: index)
+        case "award":
+            macAwardConfig(index: index)
+        case "switchtheme":
+            macSwitchThemeConfig(index: index)
+        case "closedown":
+            macClosedownConfig(index: index)
+        default:
+            MacConfigSection(title: "参数配置") {
+                Text("此步骤的进阶参数已完整保留。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func stringParamBinding(index: Int, key: String, default fallback: String = "") -> Binding<String> {
+        Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.stringValue ?? fallback) : fallback },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .string($0)
+                isDirty = true
+            }
+        )
+    }
+
+    private func commaParamBinding(index: Int, key: String) -> Binding<String> {
+        Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.commaJoinedString ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .string($0)
+                isDirty = true
+            }
+        )
+    }
+
+    private func intParamBinding(index: Int, key: String, default fallback: Int = 0) -> Binding<Int> {
+        Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.intValue ?? fallback) : fallback },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .number(Double($0))
+                isDirty = true
+            }
+        )
+    }
+
+    // MARK: 1. Startup
+
+    private func macStartupConfig(index: Int) -> some View {
+        let clientTypeBinding = Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index),
+                      let raw = taskFlow[index].params["clientType"]?.stringValue,
+                      !raw.isEmpty
+                else { return "Official" }
+                switch raw {
+                case "YoStarEN": return "YostarEN"
+                case "YoStarJP": return "YostarJP"
+                case "YoStarKR": return "YostarKR"
+                default: return raw
+                }
+            },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["clientType"] = .string($0)
+                isDirty = true
+            }
+        )
+
+        return VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(title: "启动与客户端") {
+                MacConfigToggleTile(
+                    title: "启动前自动拉起游戏客户端",
+                    subtitle: "流程开始时自动唤起对应的明日方舟客户端并登录至主界面",
+                    isOn: boolParamBinding(index: index, key: "startGameEnabled", default: true)
+                )
+
+                HStack(alignment: .top, spacing: 12) {
+                    MacConfigPickerField(label: "客户端类型", selection: clientTypeBinding) {
+                        Text("官服").tag("Official")
+                        Text("B 服").tag("Bilibili")
+                        Text("繁中服").tag("Txwy")
+                        Text("美服").tag("YostarEN")
+                        Text("日服").tag("YostarJP")
+                        Text("韩服").tag("YostarKR")
+                    }
+
+                    MacConfigTextField(
+                        label: "切换账号",
+                        placeholder: "留空则不切换账号",
+                        text: stringParamBinding(index: index, key: "accountName")
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: 2. Fight
+
+    private func macFightConfig(index: Int) -> some View {
+        let stages = fightStages(at: index)
+        let validCount = stages.count { !$0.stage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let smartStages = stages.filter(\.smart)
+        let hasSmart = !smartStages.isEmpty
+        let trainingOps = smartStages.last(where: { !$0.trainingOperators.isEmpty })?.trainingOperators ?? []
+        let smartDesc = hasSmart
+            ? (trainingOps.isEmpty ? "已联动 \(smartStages.count) 个养成关卡" : "正在养成：\(trainingOps.joined(separator: "、"))")
+            : "根据养成队列自动生成今日最优刷图关卡"
+
+        let medBinding = intParamBinding(index: index, key: "medicine", default: 0)
+        let stoneBinding = intParamBinding(index: index, key: "stone", default: 0)
+        let expiryUnit: String = {
+            guard taskFlow.indices.contains(index) else { return "days" }
+            let stored = taskFlow[index].params["expiryUnit"]?.stringValue
+            if let stored, stored == "days" || stored == "bottles" { return stored }
+            if (taskFlow[index].params["medicineExpireDays"]?.intValue ?? 0) > 0 { return "days" }
+            if (taskFlow[index].params["expiringMedicine"]?.intValue ?? 0) > 0 { return "bottles" }
+            return "days"
+        }()
+        let expiryUnitBinding = Binding<String>(
+            get: { expiryUnit },
+            set: { uVal in
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["expiryUnit"] = .string(uVal)
+                let resetKey = uVal == "bottles" ? "medicineExpireDays" : "expiringMedicine"
+                taskFlow[index].params[resetKey] = .number(0)
+                isDirty = true
+            }
+        )
+        let activeExpiryKey = expiryUnit == "bottles" ? "expiringMedicine" : "medicineExpireDays"
+        let expiryBinding = intParamBinding(index: index, key: activeExpiryKey, default: 0)
+        let seriesBinding = stringParamBinding(index: index, key: "series", default: "0")
+        let seriesOptions: [(String, String)] = [
+            ("-1", "禁用"), ("0", "自动"), ("1", "1 次"), ("2", "2 次"), ("3", "3 次"),
+            ("4", "4 次"), ("5", "5 次"), ("6", "6 次"), ("7", "7 次"), ("8", "8 次"), ("9", "9 次"), ("10", "10 次"),
+        ]
+        let reportPenguin = taskFlow.indices.contains(index) && (taskFlow[index].params["report_to_penguin"]?.boolValue == true)
+        let reportYituliu = taskFlow.indices.contains(index) && (taskFlow[index].params["report_to_yituliu"]?.boolValue == true)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            // Smart training integration strip
+            HStack(spacing: 10) {
+                LaPlumaGlyphView(.training, size: 16)
+                    .foregroundStyle(hasSmart ? Color.accentColor : .secondary)
+                    .frame(width: 30, height: 30)
+                    .background(
+                        (hasSmart ? Color.accentColor : Color.secondary).opacity(0.14),
+                        in: .rect(cornerRadius: 9)
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("智能养成关卡")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text(smartDesc)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button(role: hasSmart ? .destructive : nil) {
+                    hapticTrigger.toggle()
+                    Task { await toggleSmartTrainingStages(at: index) }
+                } label: {
+                    if isLoadingSmartStages {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Text(hasSmart ? "移除联动" : "加入联动")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(isLoadingSmartStages)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                hasSmart ? Color.accentColor.opacity(colorScheme == .dark ? 0.11 : 0.07) : LaPlumaPalette.cardMutedFill(colorScheme),
+                in: .rect(cornerRadius: 12)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        hasSmart ? Color.accentColor.opacity(0.28) : LaPlumaPalette.cardBorder(colorScheme),
+                        lineWidth: 1
+                    )
+            }
+
+            // Multi-stage queue
+            MacConfigSection(
+                title: "关卡计划",
+                subtitle: "HD-数字为活动关，次数留空即刷完当前理智"
+            ) {
+                HStack(spacing: 6) {
+                    Text(validCount > 0 ? "\(validCount) 关" : "未配置")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .capsule)
+
+                    Button {
+                        var next = stages
+                        next.append(FightStageEntry(stage: "", times: "", pinned: false, smart: false, trainingOperators: [], extra: [:]))
+                        writeFightStages(next, at: index)
+                    } label: {
+                        Label("空白关", systemImage: "plus")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+
+                    Menu("添加预设") {
+                        let openList = appState.snapshot.openStages
+                        if !openList.isEmpty {
+                            Section("今日开放") {
+                                ForEach(openList, id: \.stage) { st in
+                                    Button("\(st.stage) · \(st.name)") {
+                                        appendOrFillFightStage(st.stage, at: index)
+                                    }
+                                }
+                            }
+                        }
+                        Section("常用关卡") {
+                            ForEach(fightStagePresets, id: \.code) { preset in
+                                Button("\(preset.code) · \(preset.label)") {
+                                    appendOrFillFightStage(preset.code, at: index)
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+            } content: {
+                VStack(spacing: 6) {
+                    ForEach(Array(stages.enumerated()), id: \.offset) { stageIdx, entry in
+                        macFightStageRow(taskIndex: index, stageIndex: stageIdx, total: stages.count, entry: entry)
+                    }
+                }
+            }
+
+            // Combat & sanity consumption
+            MacConfigSection(title: "作战与理智消耗") {
+                HStack(alignment: .top, spacing: 12) {
+                    MacConfigPickerField(label: "代理连战模式", selection: seriesBinding) {
+                        ForEach(seriesOptions, id: \.0) { val, title in
+                            Text(title).tag(val)
+                        }
+                    }
+                    MacConfigTextField(
+                        label: "掉落目标",
+                        placeholder: "如 30011=10,30062=5",
+                        text: stringParamBinding(index: index, key: "drops"),
+                        monospaced: true
+                    )
+                }
+
+                HStack(spacing: 8) {
+                    MacConfigStepperTile(
+                        title: "理智药上限",
+                        valueLabel: medBinding.wrappedValue == 0 ? "不使用" : "\(medBinding.wrappedValue) 瓶",
+                        value: medBinding,
+                        range: 0...99
+                    )
+                    MacConfigStepperTile(
+                        title: "源石上限",
+                        valueLabel: stoneBinding.wrappedValue == 0 ? "不使用" : "\(stoneBinding.wrappedValue) 颗",
+                        value: stoneBinding,
+                        range: 0...20
+                    )
+                }
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    MacConfigPickerField(label: "临期药计量方式", selection: expiryUnitBinding) {
+                        Text("按过期天数").tag("days")
+                        Text("按瓶数").tag("bottles")
+                    }
+                    let unitStr = expiryUnit == "bottles" ? "瓶" : "天"
+                    MacConfigStepperTile(
+                        title: "临期理智药",
+                        valueLabel: expiryBinding.wrappedValue == 0 ? "不启用" : "\(expiryBinding.wrappedValue) \(unitStr)",
+                        value: expiryBinding,
+                        range: 0...99
+                    )
+                }
+            }
+
+            // Advanced fight disclosure
+            MacConfigDisclosure(
+                title: "省理智与掉落汇报",
+                subtitle: "DrGrandet · 企鹅物流 · 一图流",
+                isExpanded: $showAdvancedFight
+            ) {
+                MacConfigToggleTile(
+                    title: "省理智模式（DrGrandet）",
+                    subtitle: "理智不足时不吃药强刷，等待自然回复后再继续",
+                    isOn: boolParamBinding(index: index, key: "DrGrandet", default: false)
+                )
+
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(spacing: 8) {
+                        MacConfigToggleTile(
+                            title: "汇报至企鹅物流",
+                            isOn: boolParamBinding(index: index, key: "report_to_penguin", default: false)
+                        )
+                        if reportPenguin {
+                            MacConfigTextField(
+                                label: "企鹅物流 ID",
+                                placeholder: "留空匿名上报",
+                                text: stringParamBinding(index: index, key: "penguin_id"),
+                                monospaced: true
+                            )
+                        }
+                    }
+
+                    VStack(spacing: 8) {
+                        MacConfigToggleTile(
+                            title: "汇报至一图流",
+                            isOn: boolParamBinding(index: index, key: "report_to_yituliu", default: false)
+                        )
+                        if reportYituliu {
+                            MacConfigTextField(
+                                label: "一图流 ID",
+                                placeholder: "留空匿名上报",
+                                text: stringParamBinding(index: index, key: "yituliu_id"),
+                                monospaced: true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func macFightStageRow(taskIndex: Int, stageIndex: Int, total: Int, entry: FightStageEntry) -> some View {
+        let nameBinding = Binding<String>(
+            get: {
+                let list = fightStages(at: taskIndex)
+                return list.indices.contains(stageIndex) ? list[stageIndex].stage : ""
+            },
+            set: { newVal in
+                var list = fightStages(at: taskIndex)
+                guard list.indices.contains(stageIndex) else { return }
+                list[stageIndex].stage = newVal
+                writeFightStages(list, at: taskIndex)
+            }
+        )
+        let timesBinding = Binding<String>(
+            get: {
+                let list = fightStages(at: taskIndex)
+                return list.indices.contains(stageIndex) ? list[stageIndex].times : ""
+            },
+            set: { newVal in
+                var list = fightStages(at: taskIndex)
+                guard list.indices.contains(stageIndex) else { return }
+                list[stageIndex].times = newVal.filter(\.isNumber)
+                writeFightStages(list, at: taskIndex)
+            }
+        )
+
+        return HStack(spacing: 8) {
+            if entry.smart {
+                LaPlumaGlyphView(.training, size: 14)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 22, height: 22)
+                    .background(Color.accentColor.opacity(0.14), in: .rect(cornerRadius: 6))
+            } else if entry.pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .frame(width: 22, height: 22)
+                    .background(Color.orange.opacity(0.14), in: .rect(cornerRadius: 6))
+            } else {
+                Text("\(stageIndex + 1)")
+                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 6))
+            }
+
+            if entry.smart {
+                HStack(spacing: 6) {
+                    Text(entry.stage)
+                        .font(.system(size: 13, weight: .semibold).monospaced())
+                        .foregroundStyle(.primary)
+                    Text("智能养成")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.14), in: .capsule)
+                }
+                Spacer(minLength: 4)
+            } else {
+                TextField("关卡代码", text: nameBinding, prompt: Text("1-7 或 HD-7"))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold).monospaced())
+                    .autocorrectionDisabled()
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+                Menu {
+                    let openList = appState.snapshot.openStages
+                    if !openList.isEmpty {
+                        Section("今日开放") {
+                            ForEach(openList, id: \.stage) { st in
+                                Button("\(st.stage) · \(st.name)") {
+                                    nameBinding.wrappedValue = st.stage
+                                }
+                            }
+                        }
+                    }
+                    Section("常用关卡") {
+                        ForEach(fightStagePresets, id: \.code) { preset in
+                            Button("\(preset.code) · \(preset.label)") {
+                                nameBinding.wrappedValue = preset.code
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 6))
+                }
+                .laPlumaCleanMenu()
+                .help("从今日开放或常用关卡选择")
+            }
+
+            HStack(spacing: 3) {
+                if entry.smart {
+                    Text(entry.times.isEmpty ? "无限" : entry.times)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                } else {
+                    TextField("次数", text: timesBinding, prompt: Text("无限"))
+                        .labelsHidden()
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 38)
+                }
+                Text("次")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 6))
+
+            if !entry.smart {
+                HStack(spacing: 3) {
+                    Button {
+                        var list = fightStages(at: taskIndex)
+                        guard list.indices.contains(stageIndex) else { return }
+                        list[stageIndex].pinned.toggle()
+                        writeFightStages(list, at: taskIndex)
+                    } label: {
+                        Image(systemName: entry.pinned ? "pin.slash" : "pin")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(entry.pinned ? .orange : .secondary)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .help(entry.pinned ? "取消置顶" : "置顶关卡")
+
+                    if stageIndex > 0 {
+                        Button {
+                            var list = fightStages(at: taskIndex)
+                            let item = list.remove(at: stageIndex)
+                            list.insert(item, at: stageIndex - 1)
+                            writeFightStages(list, at: taskIndex)
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20, height: 22)
+                        }
+                        .buttonStyle(.plain)
+                        .help("上移")
+                    }
+
+                    if stageIndex < total - 1 {
+                        Button {
+                            var list = fightStages(at: taskIndex)
+                            let item = list.remove(at: stageIndex)
+                            list.insert(item, at: stageIndex + 1)
+                            writeFightStages(list, at: taskIndex)
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20, height: 22)
+                        }
+                        .buttonStyle(.plain)
+                        .help("下移")
+                    }
+
+                    if total > 1 {
+                        Button {
+                            var list = fightStages(at: taskIndex)
+                            guard list.indices.contains(stageIndex) else { return }
+                            list.remove(at: stageIndex)
+                            writeFightStages(list, at: taskIndex)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22, height: 22)
+                        }
+                        .buttonStyle(.plain)
+                        .help("删除关卡")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(
+            LaPlumaPalette.cardFill(colorScheme).opacity(colorScheme == .dark ? 0.72 : 0.92),
+            in: .rect(cornerRadius: 9)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(
+                    entry.smart
+                        ? Color.accentColor.opacity(0.22)
+                        : (entry.pinned ? Color.orange.opacity(0.28) : LaPlumaPalette.cardBorder(colorScheme)),
+                    lineWidth: 0.75
+                )
+        }
+    }
+
+    // MARK: 3. Infrast
+
+    private func macInfrastConfig(index: Int) -> some View {
+        let modeBinding = stringParamBinding(index: index, key: "mode", default: "0")
+        let isCustomMode = (modeBinding.wrappedValue == "10000")
+        let droneBinding = stringParamBinding(index: index, key: "drones", default: "_NotUse")
+        let droneOptions: [(String, String)] = [
+            ("_NotUse", "不使用"), ("Money", "龙门币"), ("SyntheticJade", "合成玉"),
+            ("CombatRecord", "作战记录"), ("PureGold", "赤金"), ("OriginStone", "源石碎片"), ("Chip", "芯片"),
+        ]
+        let currentFacilities = Set(
+            (taskFlow.indices.contains(index) ? taskFlow[index].params["facility"]?.stringArrayValue : nil)
+                ?? ["Mfg", "Trade", "Power", "Control", "Reception", "Office", "Dorm"]
+        )
+        let thresholdValue = taskFlow.indices.contains(index) ? (taskFlow[index].params["threshold"]?.doubleValue ?? 0.3) : 0.3
+        let thresholdBinding = Binding<Double>(
+            get: { max(0, min(1, thresholdValue)) },
+            set: { newVal in
+                guard taskFlow.indices.contains(index) else { return }
+                let rounded = (newVal * 20).rounded() / 20
+                taskFlow[index].params["threshold"] = .string(String(format: "%.2f", rounded))
+                isDirty = true
+            }
+        )
+        let planIndexBinding = intParamBinding(index: index, key: "plan_index", default: 0)
+        let fiammettaEnabled = taskFlow.indices.contains(index) && (taskFlow[index].params["fiammetta_recovery_enabled"]?.boolValue == true)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(title: "换班与无人机") {
+                HStack(alignment: .top, spacing: 12) {
+                    MacConfigPickerField(label: "换班模式", selection: modeBinding) {
+                        Text("默认换班").tag("0")
+                        Text("自定义排班").tag("10000")
+                        Text("一键轮换").tag("20000")
+                    }
+
+                    if isCustomMode {
+                        MacConfigTextField(
+                            label: "排班文件路径",
+                            placeholder: "schedules/base.json",
+                            text: stringParamBinding(index: index, key: "filename"),
+                            monospaced: true
+                        )
+                    } else {
+                        MacConfigPickerField(label: "无人机加速目标", selection: droneBinding) {
+                            ForEach(droneOptions, id: \.0) { val, title in
+                                Text(title).tag(val)
+                            }
+                        }
+                    }
+                }
+
+                if isCustomMode {
+                    MacConfigStepperTile(
+                        title: "排班方案序号",
+                        valueLabel: "#\(planIndexBinding.wrappedValue)",
+                        value: planIndexBinding,
+                        range: 0...16
+                    )
+                }
+            }
+
+            // Inline facility toggles (replaces broken NavigationLink on macOS)
+            MacConfigSection(title: "启用设施", subtitle: "点击切换要参与自动换班的基建设施") {
+                HStack(spacing: 6) {
+                    Text("\(currentFacilities.count)/\(allFacilities.count)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .capsule)
+
+                    if currentFacilities.count < allFacilities.count {
+                        Button("全选") {
+                            guard taskFlow.indices.contains(index) else { return }
+                            taskFlow[index].params["facility"] = .array(allFacilities.map { .string($0.id) })
+                            isDirty = true
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .buttonStyle(.glass)
+                        .controlSize(.mini)
+                    }
+                }
+            } content: {
+                FlowWrapLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                    ForEach(allFacilities, id: \.id) { fac in
+                        let selected = currentFacilities.contains(fac.id)
+                        MacConfigChip(title: fac.label, isSelected: selected, showCheckmark: true) {
+                            guard taskFlow.indices.contains(index) else { return }
+                            var next = currentFacilities
+                            if selected { next.remove(fac.id) } else { next.insert(fac.id) }
+                            let ordered = allFacilities.map(\.id).filter { next.contains($0) }
+                            taskFlow[index].params["facility"] = .array(ordered.map { .string($0) })
+                            isDirty = true
+                        }
+                    }
+                }
+            }
+
+            MacConfigSection(title: "心情与基础设置") {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("干员心情换班阈值")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Text("\(Int((thresholdBinding.wrappedValue * 100).rounded()))%")
+                            .font(.system(size: 12, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14), in: .capsule)
+                    }
+                    Slider(value: thresholdBinding, in: 0...1, step: 0.05)
+                        .tint(Color.accentColor)
+                }
+
+                HStack(spacing: 8) {
+                    MacConfigToggleTile(
+                        title: "自动补货（贸易/制造）",
+                        isOn: boolParamBinding(index: index, key: "replenish", default: false)
+                    )
+                    MacConfigToggleTile(
+                        title: "会客室线索交流",
+                        isOn: boolParamBinding(index: index, key: "reception_clue_exchange", default: true)
+                    )
+                }
+            }
+
+            MacConfigDisclosure(
+                title: "高级排班与体系联动",
+                subtitle: "宿舍 · 线索 · 菲亚梅塔 · 体系干员",
+                isExpanded: $showAdvancedInfrast
+            ) {
+                let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                LazyVGrid(columns: columns, spacing: 8) {
+                    MacConfigToggleTile(title: "宿舍优先未进驻干员", isOn: boolParamBinding(index: index, key: "dorm_notstationed_enabled", default: false))
+                    MacConfigToggleTile(title: "宿舍信赖优先", isOn: boolParamBinding(index: index, key: "dorm_trust_enabled", default: false))
+                    MacConfigToggleTile(title: "会客室信息板收集", isOn: boolParamBinding(index: index, key: "reception_message_board", default: true))
+                    MacConfigToggleTile(title: "自动向好友赠送线索", isOn: boolParamBinding(index: index, key: "reception_send_clue", default: true))
+                    MacConfigToggleTile(title: "训练室自动继续专精", isOn: boolParamBinding(index: index, key: "continue_training", default: false))
+                    MacConfigToggleTile(title: "菲亚梅塔恢复心情", isOn: boolParamBinding(index: index, key: "fiammetta_recovery_enabled", default: false))
+                }
+
+                if fiammettaEnabled {
+                    MacConfigTextField(
+                        label: "菲亚梅塔目标干员（逗号分隔）",
+                        placeholder: "令,夕,阿米娅",
+                        text: commaParamBinding(index: index, key: "fiammetta_targets")
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("特定基建体系")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    FlowWrapLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                        ForEach([
+                            ("use_pinus_sylvestris", "红松骑士团"),
+                            ("use_perception_information", "感知信息"),
+                            ("use_worldly_plight", "人间烟火"),
+                            ("use_abyssal_hunter", "深海猎人"),
+                        ], id: \.0) { key, title in
+                            let binding = boolParamBinding(index: index, key: key, default: false)
+                            MacConfigChip(title: title, isSelected: binding.wrappedValue, showCheckmark: true) {
+                                binding.wrappedValue.toggle()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: 4. Recruit
+
+    private func macRecruitConfig(index: Int) -> some View {
+        let selectStars = Set(
+            (taskFlow.indices.contains(index) ? taskFlow[index].params["select"]?.intArrayValue : nil) ?? [4, 5, 6]
+        )
+        let confirmStars = Set(
+            (taskFlow.indices.contains(index) ? taskFlow[index].params["confirm"]?.intArrayValue : nil) ?? [3, 4]
+        )
+        let refreshOn = taskFlow.indices.contains(index) ? (taskFlow[index].params["refresh"]?.boolValue ?? true) : true
+        let expediteOn = taskFlow.indices.contains(index) && (taskFlow[index].params["expedite"]?.boolValue == true)
+        let reportPenguin = taskFlow.indices.contains(index) && (taskFlow[index].params["report_to_penguin"]?.boolValue == true)
+        let reportYituliu = taskFlow.indices.contains(index) && (taskFlow[index].params["report_to_yituliu"]?.boolValue == true)
+
+        let timesBinding = intParamBinding(index: index, key: "times", default: 4)
+        let reservePermitBinding = intParamBinding(index: index, key: "level3_recruitment_permit_reserve", default: 0)
+        let expediteTimesBinding = intParamBinding(index: index, key: "expedite_times", default: 0)
+        let extraTagsModeBinding = intParamBinding(index: index, key: "extra_tags_mode", default: 0)
+        let serverBinding = stringParamBinding(index: index, key: "server", default: "CN")
+
+        let preserveTagsBinding = Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return "支援机械" }
+                if let joined = taskFlow[index].params["preserve_tags"]?.commaJoinedString {
+                    return joined
+                }
+                return (taskFlow[index].params["skip_robot"]?.boolValue ?? true) ? "支援机械" : ""
+            },
+            set: { raw in
+                guard taskFlow.indices.contains(index) else { return }
+                let tags = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                taskFlow[index].params["preserve_tags"] = .string(tags.joined(separator: ","))
+                taskFlow[index].params["skip_robot"] = .bool(tags.contains("支援机械"))
+                isDirty = true
+            }
+        )
+
+        return VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(title: "刷新与星级策略") {
+                HStack(spacing: 8) {
+                    MacConfigToggleTile(
+                        title: "自动刷新 3 星词条",
+                        isOn: boolParamBinding(index: index, key: "refresh", default: true)
+                    )
+                    MacConfigToggleTile(
+                        title: "无招聘许可时仍刷新",
+                        isOn: boolParamBinding(index: index, key: "force_refresh", default: true),
+                        disabled: !refreshOn
+                    )
+                }
+
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("勾选星级（选择标签）")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            ForEach([3, 4, 5, 6], id: \.self) { star in
+                                let active = selectStars.contains(star)
+                                MacConfigChip(title: "\(star)★", isSelected: active, tint: .accentColor) {
+                                    guard taskFlow.indices.contains(index) else { return }
+                                    var next = selectStars
+                                    if active { next.remove(star) } else { next.insert(star) }
+                                    taskFlow[index].params["select"] = .array(next.sorted().map { .number(Double($0)) })
+                                    isDirty = true
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("自动确认招募星级")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            ForEach([3, 4, 5, 6], id: \.self) { star in
+                                let active = confirmStars.contains(star)
+                                MacConfigChip(title: "\(star)★", isSelected: active, tint: .orange) {
+                                    guard taskFlow.indices.contains(index) else { return }
+                                    var next = confirmStars
+                                    if active { next.remove(star) } else { next.insert(star) }
+                                    taskFlow[index].params["confirm"] = .array(next.sorted().map { .number(Double($0)) })
+                                    isDirty = true
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            MacConfigSection(title: "次数、加急与保留词条") {
+                HStack(spacing: 8) {
+                    MacConfigStepperTile(
+                        title: "招募次数",
+                        valueLabel: timesBinding.wrappedValue == 0 ? "仅计算" : "\(timesBinding.wrappedValue) 次",
+                        value: timesBinding,
+                        range: 0...99
+                    )
+                    MacConfigStepperTile(
+                        title: "3 星许可保留",
+                        valueLabel: reservePermitBinding.wrappedValue == 0 ? "不保留" : "\(reservePermitBinding.wrappedValue) 张",
+                        value: reservePermitBinding,
+                        range: 0...99
+                    )
+                }
+
+                HStack(spacing: 8) {
+                    MacConfigToggleTile(
+                        title: "使用加急许可",
+                        isOn: boolParamBinding(index: index, key: "expedite", default: false)
+                    )
+                    if expediteOn {
+                        MacConfigStepperTile(
+                            title: "加急次数",
+                            valueLabel: expediteTimesBinding.wrappedValue == 0 ? "不限" : "\(expediteTimesBinding.wrappedValue) 次",
+                            value: expediteTimesBinding,
+                            range: 0...99
+                        )
+                    }
+                }
+
+                MacConfigTextField(
+                    label: "保留标签（逗号分隔，出现时跳过不刷）",
+                    placeholder: "支援机械,高级资深干员",
+                    text: preserveTagsBinding
+                )
+            }
+
+            MacConfigDisclosure(
+                title: "高级公招设置",
+                subtitle: "优先标签 · 额外词条 · 统计上报",
+                isExpanded: $showAdvancedRecruit
+            ) {
+                MacConfigTextField(
+                    label: "优先标签（逗号分隔）",
+                    placeholder: "如 资深干员,爆发",
+                    text: commaParamBinding(index: index, key: "first_tags")
+                )
+
+                HStack(alignment: .top, spacing: 12) {
+                    MacConfigPickerField(label: "额外词条模式", selection: extraTagsModeBinding) {
+                        Text("默认（0）").tag(0)
+                        Text("选满 3 个词条（1）").tag(1)
+                        Text("随机加选（2）").tag(2)
+                    }
+                    MacConfigPickerField(label: "上报服务器", selection: serverBinding) {
+                        Text("国服 (CN)").tag("CN")
+                        Text("美服 (US)").tag("US")
+                        Text("日服 (JP)").tag("JP")
+                        Text("韩服 (KR)").tag("KR")
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    MacConfigToggleTile(title: "自动设置招募时长", isOn: boolParamBinding(index: index, key: "set_time", default: true))
+                    MacConfigToggleTile(title: "仅计算不招募", isOn: boolParamBinding(index: index, key: "calculationOnly", default: false))
+                }
+
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(spacing: 8) {
+                        MacConfigToggleTile(title: "上报企鹅物流", isOn: boolParamBinding(index: index, key: "report_to_penguin", default: false))
+                        if reportPenguin {
+                            MacConfigTextField(label: "企鹅物流 ID", placeholder: "可选", text: stringParamBinding(index: index, key: "penguin_id"), monospaced: true)
+                        }
+                    }
+                    VStack(spacing: 8) {
+                        MacConfigToggleTile(title: "上报一图流", isOn: boolParamBinding(index: index, key: "report_to_yituliu", default: false))
+                        if reportYituliu {
+                            MacConfigTextField(label: "一图流 ID", placeholder: "可选", text: stringParamBinding(index: index, key: "yituliu_id"), monospaced: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: 5. Mall
+
+    private func macMallConfig(index: Int) -> some View {
+        let creditFightOn = taskFlow.indices.contains(index) && (taskFlow[index].params["credit_fight"]?.boolValue == true)
+        let formationBinding = intParamBinding(index: index, key: "formation_index", default: 0)
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+        return VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(title: "信用与购物开关") {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    MacConfigToggleTile(title: "访问好友基建收信用", isOn: boolParamBinding(index: index, key: "visit_friends", default: true))
+                    MacConfigToggleTile(title: "自动信用商店购物", isOn: boolParamBinding(index: index, key: "shopping", default: true))
+                    MacConfigToggleTile(title: "仅购买打折商品", isOn: boolParamBinding(index: index, key: "only_buy_discount", default: false))
+                    MacConfigToggleTile(title: "保留 300 信用", isOn: boolParamBinding(index: index, key: "reserve_max_credit", default: false))
+                    MacConfigToggleTile(title: "信用溢出时强制购买", isOn: boolParamBinding(index: index, key: "force_shopping_if_credit_full", default: false))
+                    MacConfigToggleTile(title: "信用助战（OF-1）", isOn: boolParamBinding(index: index, key: "credit_fight", default: false))
+                }
+
+                if creditFightOn {
+                    MacConfigPickerField(label: "助战编队", selection: formationBinding) {
+                        Text("当前编队").tag(0)
+                        ForEach(1...4, id: \.self) { n in
+                            Text("编队 \(n)").tag(n)
+                        }
+                    }
+                }
+            }
+
+            MacConfigSection(title: "购物清单", subtitle: "多个商品名用英文逗号分隔") {
+                HStack(alignment: .top, spacing: 12) {
+                    MacConfigTextField(
+                        label: "优先购买",
+                        placeholder: "招聘许可,龙门币",
+                        text: commaParamBinding(index: index, key: "buy_first")
+                    )
+                    MacConfigTextField(
+                        label: "购物黑名单",
+                        placeholder: "加急许可,家具零件",
+                        text: commaParamBinding(index: index, key: "blacklist")
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: 6. Award
+
+    private func macAwardConfig(index: Int) -> some View {
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+        return VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(title: "常规奖励") {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    MacConfigToggleTile(title: "每日 / 周常任务奖励", isOn: boolParamBinding(index: index, key: "award", default: true))
+                    MacConfigToggleTile(title: "邮件奖励", isOn: boolParamBinding(index: index, key: "mail", default: true))
+                    MacConfigToggleTile(title: "公招奖励", isOn: boolParamBinding(index: index, key: "recruit", default: false))
+                }
+            }
+
+            MacConfigSection(title: "活动与限时奖励") {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    MacConfigToggleTile(title: "合成玉奖励", isOn: boolParamBinding(index: index, key: "orundum", default: false))
+                    MacConfigToggleTile(title: "采矿奖励", isOn: boolParamBinding(index: index, key: "mining", default: false))
+                    MacConfigToggleTile(title: "特别通行证", isOn: boolParamBinding(index: index, key: "specialaccess", default: false))
+                    MacConfigToggleTile(title: "限时签到奖励（横向版式）", isOn: boolParamBinding(index: index, key: "signinevent", default: false))
+                }
+            }
+        }
+    }
+
+    // MARK: 7. SwitchTheme
+
+    private func macSwitchThemeConfig(index: Int) -> some View {
+        let themesBinding = Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return "" }
+                if case .string(let s) = taskFlow[index].params["themes"] { return s }
+                if case .array(let arr) = taskFlow[index].params["themes"] {
+                    return arr.compactMap(\.stringValue).joined(separator: ", ")
+                }
+                return ""
+            },
+            set: { newVal in
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["themes"] = .string(newVal)
+                isDirty = true
+            }
+        )
+        let currentTrimmed = themesBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(
+                title: "主界面装扮主题",
+                subtitle: "需与游戏内主界面装扮名称一致；多个用逗号分隔时每次随机切换，留空跳过"
+            ) {
+                MacConfigTextField(
+                    label: "目标主题名称",
+                    placeholder: "例如：日间 或 夜间, 银凇",
+                    text: themesBinding
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("常用主题快捷填入")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    FlowWrapLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                        ForEach(["日间", "夜间", "银凇", "远航"], id: \.self) { preset in
+                            MacConfigChip(title: preset, isSelected: currentTrimmed == preset) {
+                                themesBinding.wrappedValue = preset
+                            }
+                        }
+                    }
+                }
+
+                Text("建议流程开头切换至「日间」提升图像识别稳定性，全部任务结束前再切回常用主题。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    // MARK: 8. Closedown
+
+    private func macClosedownConfig(index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MacConfigSection(title: "结束前自动识别", subtitle: "在关闭游戏前触发一次干员与仓库扫描，同步最新养成进度") {
+                HStack(spacing: 8) {
+                    MacConfigToggleTile(
+                        title: "关闭前识别仓库库存",
+                        subtitle: "同步材料库存并刷新智能养成缺口",
+                        isOn: boolParamBinding(index: index, key: "recognizeDepotBeforeClose", default: false)
+                    )
+                    MacConfigToggleTile(
+                        title: "关闭前识别干员练度",
+                        subtitle: "同步干员精英化、等级与专精状态",
+                        isOn: boolParamBinding(index: index, key: "recognizeOperBoxBeforeClose", default: false)
+                    )
+                }
+            }
+        }
+    }
+    #endif
 }

@@ -23,8 +23,8 @@ struct ServerConnectView: View {
             LinearGradient(
                 colors: [
                     Color.accentColor.opacity(0.14),
-                    Color(.systemGroupedBackground),
-                    Color(.systemGroupedBackground),
+                    Color.laPlumaSystemGroupedBackground,
+                    Color.laPlumaSystemGroupedBackground,
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -34,14 +34,16 @@ struct ServerConnectView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 12) {
-                        Image("BrandMark")
+                        Image(.brandMark)
                             .resizable()
                             .scaledToFit()
                             .frame(width: 82, height: 82)
                             .shadow(color: Color.black.opacity(0.16), radius: 14, y: 6)
+                            .accessibilityHidden(true)
 
                         Text("La Pluma")
-                            .font(.largeTitle.weight(.bold))
+                            .font(.largeTitle)
+                            .bold()
                             .tracking(-0.8)
 
                         Text("连接 Mac 端服务 · 原生控屏与实时理智")
@@ -57,12 +59,13 @@ struct ServerConnectView: View {
                                 .foregroundStyle(.secondary)
 
                             TextField("http://mps.sgponte:32123", text: $serverInput)
-                                .textInputAutocapitalization(.never)
+                                .textFieldStyle(.plain)
+                                .laPlumaAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .keyboardType(.URL)
+                                .laPlumaKeyboard(.URL)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
-                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(Color.laPlumaTertiaryFill, in: .rect(cornerRadius: 12))
 
                             HStack(spacing: 8) {
                                 presetChip("Surge Ponte", value: "http://mps.sgponte:32123")
@@ -80,37 +83,36 @@ struct ServerConnectView: View {
                         if authMode == .password {
                             VStack(spacing: 12) {
                                 TextField("用户名", text: $username)
-                                    .textInputAutocapitalization(.never)
+                                    .textFieldStyle(.plain)
+                                    .laPlumaAutocapitalization(.never)
                                     .autocorrectionDisabled()
                                     .textContentType(.username)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 12)
-                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .background(Color.laPlumaTertiaryFill, in: .rect(cornerRadius: 12))
 
                                 SecureField("密码", text: $password)
+                                    .textFieldStyle(.plain)
                                     .textContentType(.password)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 12)
-                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .background(Color.laPlumaTertiaryFill, in: .rect(cornerRadius: 12))
                             }
                         } else {
                             SecureField("输入 lp_... 访问令牌", text: $patToken)
-                                .textInputAutocapitalization(.never)
+                                .textFieldStyle(.plain)
+                                .laPlumaAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
-                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(Color.laPlumaTertiaryFill, in: .rect(cornerRadius: 12))
                         }
 
                         if let errorMessage {
-                            HStack(spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.red)
-                                Text(errorMessage)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
 
                         Button {
@@ -125,19 +127,21 @@ struct ServerConnectView: View {
                                     .fontWeight(.semibold)
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(height: 48)
+                            .frame(minHeight: 48)
                         }
                         .buttonStyle(.glassProminent)
                         .disabled(isSubmitting || serverInput.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     .padding(20)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(Color.laPlumaSecondarySystemGroupedBackground, in: .rect(cornerRadius: 22))
                     .shadow(color: .black.opacity(0.06), radius: 20, y: 8)
+                    .frame(maxWidth: 460)
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .laPlumaScrollDismissesKeyboard()
         }
         .onAppear {
             if serverInput.isEmpty {
@@ -153,8 +157,12 @@ struct ServerConnectView: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color(.quaternarySystemFill), in: Capsule())
+                .padding(.vertical, 6)
+                .background(Color.laPlumaQuaternaryFill, in: .capsule)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+                #endif
         }
         .buttonStyle(.plain)
     }

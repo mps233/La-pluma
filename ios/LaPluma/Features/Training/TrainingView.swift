@@ -2,14 +2,21 @@ import LaPlumaCore
 import SwiftUI
 
 struct TrainingView: View {
-    @Environment(AppState.self) private var appState
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppState.self) var appState
+    @Environment(\.colorScheme) var colorScheme
 
     private enum Mode: String, CaseIterable, Identifiable {
         case elite = "精英化"
         case mastery = "技能专精"
+        case module = "模组"
         var id: String { rawValue }
-        var icon: String { self == .elite ? PrtsGlyph.training.assetName : PrtsGlyph.mastery.assetName }
+        var icon: String {
+            switch self {
+            case .elite: return PrtsGlyph.training.assetName
+            case .mastery: return PrtsGlyph.mastery.assetName
+            case .module: return "puzzlepiece.extension"
+            }
+        }
     }
 
     private enum EliteStatusFilter: String, CaseIterable, Identifiable {
@@ -41,7 +48,7 @@ struct TrainingView: View {
     }
 
     @State private var mode: Mode = .elite
-    @State private var hapticTrigger = false
+    @State var hapticTrigger = false
 
     // MARK: - Elite State
     @State private var trainingQueue: [TrainingQueueDetailedItem] = []
@@ -52,7 +59,7 @@ struct TrainingView: View {
     @State private var eliteSearch = ""
     @State private var eliteRarity: Int? = nil
     @State private var eliteStatusFilter: EliteStatusFilter = .trainable
-    @State private var eliteNeedsElite2 = false
+    @State private var eliteNeedsElite2 = true
     @State private var eliteVisibleCount = 18
     @State private var pendingEliteIDs: Set<String> = []
     @State private var currentPlan: TrainingPlanResponse?
@@ -95,62 +102,103 @@ struct TrainingView: View {
     @State private var masteryActionBusy = false
     @State private var pendingRemoveMastery: MasteryQueueItem?
 
-    private let catalogColumns = [
+    // MARK: - Module State
+    @State var moduleQueue: [ModuleQueueItem] = []
+    @State var moduleSettings = TrainingAutomationSettings(autoSwitch: true, notifyOnComplete: true)
+    @State var modulePlan: TrainingPlanResponse?
+    @State var moduleSmartStagesSynced = false
+    @State var moduleSmartStageCount = 0
+    @State var moduleOperators: [ModuleOperatorCandidate] = []
+    @State var moduleHasData = true
+    @State var moduleHasSklandEquips = true
+    @State var moduleLoading = false
+    @State var moduleError: String?
+    @State var moduleSyncingGameData = false
+    @State var moduleSearch = ""
+    @State var moduleRarity: Int? = nil
+    @State var moduleStatusFilter: ModuleStatusFilter = .upgradable
+    @State var moduleStateFilter: ModuleStateFilter = .all
+    @State var moduleVisibleCount = 18
+    @State var pendingModuleIDs: Set<String> = []
+    @State var showModuleCatalogSheet = false
+    @State var showModulePlanDetailSheet = false
+    @State var selectedModuleOperator: ModuleOperatorCandidate?
+
+    let catalogColumns = [
         GridItem(.flexible(), spacing: 10),
         GridItem(.flexible(), spacing: 10),
         GridItem(.flexible(), spacing: 10),
     ]
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                LaPlumaSegmentedBar(
-                    options: Mode.allCases,
-                    selection: $mode,
-                    label: { $0.rawValue },
-                    icon: { $0.icon }
-                )
+        Group {
+            #if os(macOS)
+            macTrainingWorkspace
+            #else
+            ScrollView {
+                VStack(spacing: LaPlumaMetrics.sectionGap) {
+                    LaPlumaSegmentedBar(
+                        options: Mode.allCases,
+                        selection: $mode,
+                        label: { $0.rawValue },
+                        icon: { $0.icon }
+                    )
 
-                if mode == .elite {
-                    eliteWorkspaceContent
-                } else {
-                    masteryWorkspaceContent
+                    switch mode {
+                    case .elite:
+                        eliteWorkspaceContent
+                    case .mastery:
+                        masteryWorkspaceContent
+                    case .module:
+                        moduleWorkspaceContent
+                    }
                 }
+                .laPlumaDesktopReadable()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
+            .scrollIndicators(.never)
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .refreshable { await loadAll() }
+            #endif
         }
-        .scrollIndicators(.hidden)
-        .scrollEdgeEffectStyle(.soft, for: .all)
         .background { LaPlumaBackdrop() }
-        .refreshable { await loadAll() }
         .navigationTitle("干员养成")
-        .navigationBarTitleDisplayMode(.inline)
+        .laPlumaInlineNavigationTitle()
+        #if os(iOS)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
+            ToolbarItem(placement: .laPlumaTrailing) {
+                Button(mode == .elite ? "添加养成目标" : (mode == .mastery ? "添加专精目标" : "添加模组目标"), systemImage: "plus") {
                     hapticTrigger.toggle()
-                    if mode == .elite {
+                    switch mode {
+                    case .elite:
                         eliteVisibleCount = max(eliteVisibleCount, 18)
                         showEliteCatalogSheet = true
-                    } else {
+                    case .mastery:
                         masteryVisibleCount = max(masteryVisibleCount, 18)
                         showMasteryCatalogSheet = true
+                    case .module:
+                        moduleVisibleCount = max(moduleVisibleCount, 18)
+                        showModuleCatalogSheet = true
                     }
-                } label: {
-                    Image(systemName: "plus")
                 }
-                .accessibilityLabel(mode == .elite ? "添加养成目标" : "添加专精目标")
             }
         }
+        #endif
         .task {
+            #if os(macOS)
+            eliteVisibleCount = 72
+            masteryVisibleCount = 48
+            moduleVisibleCount = 72
+            #endif
             await loadAll()
+            #if os(macOS)
+            async let _ = loadEliteCatalog()
+            async let _ = loadMasteryCatalog()
+            async let _ = loadModuleCatalog()
+            #endif
             while !Task.isCancelled {
                 let st = masteryStatus?.campaign.status ?? "idle"
                 let active = ["running", "probing", "starting", "waiting"].contains(st)
-                try? await Task.sleep(for: .seconds(active ? 5 : 20))
-                guard !Task.isCancelled else { break }
+                do { try await Task.sleep(for: .seconds(active ? 5 : 20)) } catch { break }
                 if mode == .mastery || active {
                     if let updated = try? await appState.client.fetchMasteryStatus() {
                         masteryStatus = updated
@@ -158,40 +206,92 @@ struct TrainingView: View {
                 }
             }
         }
-        .onChange(of: eliteStatusFilter) { _, _ in
+        .task(id: eliteStatusFilter) {
+            #if os(macOS)
+            eliteVisibleCount = 72
+            #else
             eliteVisibleCount = 18
-            Task { await loadEliteCatalog() }
+            #endif
+            await loadEliteCatalog()
         }
-        .onChange(of: masteryStatusFilter) { _, _ in
+        .task(id: masteryStatusFilter) {
+            #if os(macOS)
+            masteryVisibleCount = 48
+            #else
             masteryVisibleCount = 18
-            Task { await loadMasteryCatalog() }
+            #endif
+            await loadMasteryCatalog()
+        }
+        .task(id: moduleStatusFilter) {
+            #if os(macOS)
+            moduleVisibleCount = 72
+            #else
+            moduleVisibleCount = 18
+            #endif
+            await loadModuleCatalog()
         }
         .sheet(isPresented: $showEliteCatalogSheet) {
             eliteCatalogSheet
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
         }
         .sheet(isPresented: $showMasteryCatalogSheet) {
             masteryCatalogSheet
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
         }
+        .sheet(isPresented: $showModuleCatalogSheet) {
+            moduleCatalogSheet
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .scrollIndicators(.never)
+        }
+        .sheet(item: $selectedModuleOperator) { candidate in
+            let queued = moduleQueue.filter { $0.operatorId == candidate.id }
+            ModuleTargetSheet(
+                candidate: candidate,
+                queuedItems: queued,
+                onQueueUpdated: { updated in applyModuleQueueResponse(updated) }
+            )
+            #if os(macOS)
+            .frame(minWidth: 560, idealWidth: 660, minHeight: 460, idealHeight: 580)
+            #endif
+        }
+        .sheet(isPresented: $showModulePlanDetailSheet) {
+            if let plan = modulePlan {
+                TrainingPlanDetailSheet(plan: plan)
+                    #if os(macOS)
+                    .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 600)
+                    #endif
+                    .scrollIndicators(.never)
+            }
+        }
+        #if os(macOS)
+        .onChange(of: selectedMasteryCandidate) { _, candidate in
+            guard let candidate else { return }
+            let queued = (masteryStatus?.items ?? []).filter { $0.operatorId == candidate.id }
+            selectedMasteryCandidate = nil
+            withAnimation(.spring(duration: 0.26, bounce: 0.14)) {
+                appState.macMasteryPicker = AppState.MasteryPickerPresentation(
+                    candidate: candidate,
+                    queuedItems: queued,
+                    onAdded: { Task { await loadMasteryData() } }
+                )
+            }
+        }
+        #endif
         .sheet(isPresented: $showPlanDetailSheet) {
             if let plan = currentPlan {
                 TrainingPlanDetailSheet(plan: plan)
-                    .scrollIndicators(.hidden)
+                    #if os(macOS)
+                    .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 600)
+                    #endif
+                    .scrollIndicators(.never)
             }
         }
-        .alert(
-            "移除专精目标",
-            isPresented: Binding(
-                get: { pendingRemoveMastery != nil },
-                set: { if !$0 { pendingRemoveMastery = nil } }
-            ),
-            presenting: pendingRemoveMastery
-        ) { item in
+        .alert("移除专精目标", item: $pendingRemoveMastery) { item in
             Button("移除目标", role: .destructive) {
                 Task { await removeMasteryItem(item) }
             }
@@ -202,6 +302,391 @@ struct TrainingView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
     }
 
+    // MARK: - macOS Single-Screen 2-Column TrainingWorkspaceShell (Catalog Left | Queue Right)
+
+    #if os(macOS)
+    private var macTrainingWorkspace: some View {
+        let g = LaPlumaMetrics.sectionGap
+        return VStack(alignment: .leading, spacing: g) {
+            HStack(spacing: 12) {
+                LaPlumaSegmentedBar(
+                    options: Mode.allCases,
+                    selection: $mode,
+                    label: { $0.rawValue },
+                    icon: { $0.icon }
+                )
+
+                Spacer(minLength: 8)
+
+                if appState.snapshot.skland.configured {
+                    Button {
+                        Task {
+                            await appState.syncSkland()
+                            await loadAll()
+                            await loadEliteCatalog()
+                            await loadMasteryCatalog()
+                            await loadModuleCatalog()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption.weight(.semibold))
+                            Text(appState.isSyncingSkland ? "同步中…" : "同步森空岛")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(appState.isSyncingSkland)
+                }
+            }
+
+            GeometryReader { geo in
+                let rightW = floor(min(max(geo.size.width * 0.39, 340), 460))
+                let leftW = max(360, geo.size.width - g - rightW)
+                HStack(alignment: .top, spacing: g) {
+                    switch mode {
+                    case .elite:
+                        macEliteCatalogPanel
+                            .frame(width: leftW, height: geo.size.height)
+                        macEliteQueueColumn
+                            .frame(width: rightW, height: geo.size.height)
+                    case .mastery:
+                        macMasteryCatalogPanel
+                            .frame(width: leftW, height: geo.size.height)
+                        macMasteryQueueColumn
+                            .frame(width: rightW, height: geo.size.height)
+                    case .module:
+                        macModuleCatalogPanel
+                            .frame(width: leftW, height: geo.size.height)
+                        macModuleQueueColumn
+                            .frame(width: rightW, height: geo.size.height)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(g)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var macEliteCatalogPanel: some View {
+        let queuedIDs = Set(trainingQueue.map(\.operatorId))
+        let list = filteredEliteOperators
+        let desktopCols = [GridItem(.adaptive(minimum: 118), spacing: 10)]
+
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.training.assetName,
+            title: "添加养成目标",
+            subtitle: "点击干员卡片直接加入右侧队列（优先刷取首位目标）",
+            tint: .accentColor
+        ) {
+            LaPlumaBadge(text: "共 \(list.count) 名", tint: .accentColor)
+        } bodyContent: {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    searchField(placeholder: "搜索干员名称", text: $eliteSearch)
+                    rarityMenu(selection: $eliteRarity)
+                    Menu {
+                        ForEach(EliteStatusFilter.allCases) { opt in
+                            Button {
+                                eliteStatusFilter = opt
+                            } label: {
+                                HStack {
+                                    Text(opt.label)
+                                    if eliteStatusFilter == opt { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        filterPillLabel(title: eliteStatusFilter.label, icon: "line.3.horizontal.decrease.circle")
+                    }
+                    .laPlumaCleanMenu()
+
+                    Button {
+                        eliteNeedsElite2.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: eliteNeedsElite2 ? "checkmark.circle.fill" : "line.3.horizontal.decrease")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("未精二")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(eliteNeedsElite2 ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
+                        .foregroundStyle(eliteNeedsElite2 ? .white : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollView {
+                    if eliteLoading && eliteOperators.isEmpty {
+                        ProgressView("正在读取干员…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                    } else if let eliteError, eliteOperators.isEmpty {
+                        catalogErrorCard(title: "干员列表加载失败", message: eliteError) {
+                            Task { await loadEliteCatalog() }
+                        }
+                    } else if list.isEmpty {
+                        VStack(spacing: 8) {
+                            LaPlumaGlyphView(.training, size: 24).foregroundStyle(.secondary)
+                            Text("暂无匹配干员").font(.subheadline.weight(.semibold))
+                            Button("查看全部干员") {
+                                eliteSearch = ""
+                                eliteRarity = nil
+                                eliteNeedsElite2 = false
+                                eliteStatusFilter = .all
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                    } else {
+                        VStack(spacing: 12) {
+                            LazyVGrid(columns: desktopCols, spacing: 10) {
+                                ForEach(Array(list.prefix(eliteVisibleCount))) { op in
+                                    let inQueue = queuedIDs.contains(op.id)
+                                    let pending = pendingEliteIDs.contains(op.id)
+                                    let owned = op.owned ?? true
+                                    let canAdd = (op.canTrain ?? (owned && (op.currentElite ?? 0) < 2)) && !inQueue
+                                    let levelPart = op.currentLevel.flatMap { $0 > 0 ? " · \($0)级" : nil } ?? ""
+                                    let levelSummary: String? = owned ? "精\(op.currentElite ?? 0)\(levelPart)" : nil
+                                    let isAlreadyE2 = op.disabledReason == "already_elite2" || (op.currentElite ?? 0) >= 2
+                                    let badgeText: String = {
+                                        if pending { return "添加中…" }
+                                        if inQueue { return "已在队列" }
+                                        if canAdd { return "可养成" }
+                                        if !owned { return "未拥有" }
+                                        if op.hasMaterialData == false { return "暂无数据" }
+                                        if isAlreadyE2 { return "已精二" }
+                                        return "不可养成"
+                                    }()
+                                    let queuedTint = Color.laPlumaMasteryAccent(colorScheme)
+                                    let badgeTint: Color = {
+                                        if pending || canAdd { return .accentColor }
+                                        if inQueue { return queuedTint }
+                                        if isAlreadyE2 { return .orange }
+                                        return .secondary
+                                    }()
+
+                                    operatorCatalogTile(
+                                        id: op.id,
+                                        name: op.name,
+                                        subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
+                                        badgeText: badgeText,
+                                        badgeTint: badgeTint,
+                                        meta: levelSummary ?? (owned ? "已拥有" : "未招募"),
+                                        cornerIndicator: inQueue ? .queued(queuedTint) : nil,
+                                        dimWhenDisabled: !inQueue,
+                                        interactive: canAdd && !pending
+                                    ) {
+                                        hapticTrigger.toggle()
+                                        Task { await addEliteOperator(op) }
+                                    }
+                                }
+                            }
+                            .opacity(eliteLoading ? 0.65 : 1)
+
+                            if list.count > eliteVisibleCount {
+                                paginationFooter(visible: min(eliteVisibleCount, list.count), total: list.count, step: 72) {
+                                    eliteVisibleCount += 72
+                                }
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macEliteQueueColumn: some View {
+        ScrollView {
+            VStack(spacing: LaPlumaMetrics.sectionGap) {
+                if let currentTarget = trainingQueue.first {
+                    let backlog = Array(trainingQueue.dropFirst())
+                    eliteHeroCard(for: currentTarget)
+                    if !backlog.isEmpty {
+                        eliteBacklogCard(backlog: backlog)
+                    }
+                } else {
+                    eliteEmptyStateCard
+                }
+                eliteAutomationSettingsCard
+            }
+        }
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macMasteryCatalogPanel: some View {
+        let list = filteredMasteryCatalog
+        let queuedByOp = Dictionary(grouping: masteryStatus?.items ?? [], by: \.operatorId)
+        let desktopCols = [GridItem(.adaptive(minimum: 122), spacing: 10)]
+
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.mastery.assetName,
+            title: "添加专精目标",
+            subtitle: "点选已精二干员配置目标技能专精等级",
+            tint: Color.laPlumaMasteryAccent(colorScheme)
+        ) {
+            LaPlumaBadge(text: "共 \(list.count) 名", tint: Color.laPlumaMasteryAccent(colorScheme))
+        } bodyContent: {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    searchField(placeholder: "搜索干员名称", text: $masterySearch)
+                    rarityMenu(selection: $masteryRarity)
+                    Menu {
+                        ForEach(MasteryStatusFilter.allCases) { opt in
+                            Button {
+                                masteryStatusFilter = opt
+                            } label: {
+                                HStack {
+                                    Text(opt.label)
+                                    if masteryStatusFilter == opt { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        filterPillLabel(title: masteryStatusFilter.label, icon: "line.3.horizontal.decrease.circle")
+                    }
+                    .laPlumaCleanMenu()
+
+                    Menu {
+                        ForEach(MasteryProgressFilter.allCases) { opt in
+                            Button {
+                                masteryProgressFilter = opt
+                                masteryVisibleCount = 48
+                            } label: {
+                                HStack {
+                                    Text(opt.label)
+                                    if masteryProgressFilter == opt { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        filterPillLabel(title: masteryProgressFilter.label, icon: "sparkles")
+                    }
+                    .laPlumaCleanMenu()
+                }
+
+                ScrollView {
+                    if masteryLoading && masteryCatalog.isEmpty {
+                        ProgressView("正在读取可专精干员…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                    } else if let masteryCatalogError, masteryCatalog.isEmpty {
+                        catalogErrorCard(title: "可专精干员加载失败", message: masteryCatalogError) {
+                            Task { await loadMasteryCatalog() }
+                        }
+                    } else if list.isEmpty {
+                        VStack(spacing: 8) {
+                            LaPlumaGlyphView(.mastery, size: 24).foregroundStyle(.secondary)
+                            Text("暂无可专精干员").font(.subheadline.weight(.semibold))
+                            Button("清除筛选") {
+                                masterySearch = ""
+                                masteryRarity = nil
+                                masteryStatusFilter = .all
+                                masteryProgressFilter = .all
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                    } else {
+                        VStack(spacing: 12) {
+                            LazyVGrid(columns: desktopCols, spacing: 10) {
+                                ForEach(Array(list.prefix(masteryVisibleCount))) { op in
+                                    let queued = queuedByOp[op.id] ?? []
+                                    let activeQueued = queued.filter { $0.phase != "completed" && $0.phase != "skipped" }
+                                    let activeRunningItem = activeQueued.first { ["training", "running", "starting", "verifying"].contains($0.phase) }
+                                    let disabledText = Self.masteryDisabledLabel(op.disabledReason)
+                                    let knownLevels = op.skills.compactMap(\.currentMastery)
+                                    let hasKnown = !knownLevels.isEmpty
+                                    let masteredCount = knownLevels.count { $0 > 0 }
+                                    let allMaxed = hasKnown && knownLevels.count == op.skills.count && knownLevels.allSatisfy { $0 >= 3 }
+                                    let badgeText: String = {
+                                        guard op.eligible else { return disabledText }
+                                        if let running = activeRunningItem {
+                                            return "\(running.skillIndex)技能 专精中"
+                                        }
+                                        if let only = activeQueued.first, activeQueued.count == 1 {
+                                            return "\(only.skillIndex)技能 队列中"
+                                        }
+                                        if activeQueued.count > 1 {
+                                            return "队列 \(activeQueued.count) 项"
+                                        }
+                                        if allMaxed { return "全专三" }
+                                        if hasKnown { return masteredCount > 0 ? "已专 \(masteredCount)/\(op.skills.count)" : "未专精" }
+                                        return "精二 · \(op.skillCount) 技能"
+                                    }()
+                                    let badgeTint: Color = {
+                                        guard op.eligible else { return .secondary }
+                                        if !activeQueued.isEmpty { return Color.laPlumaMasteryAccent(colorScheme) }
+                                        if allMaxed { return .orange }
+                                        if hasKnown && masteredCount == 0 { return .secondary }
+                                        return Color.laPlumaMasteryAccent(colorScheme)
+                                    }()
+                                    let queuedTooltip: String = activeQueued.map {
+                                        "\($0.skillIndex)技能：M\($0.confirmedLevel)→M\($0.targetLevel)（\(masteryPhaseText($0.phase))）"
+                                    }.joined(separator: " · ")
+
+                                    let masteryTint = Color.laPlumaMasteryAccent(colorScheme)
+                                    operatorCatalogTile(
+                                        id: op.id,
+                                        name: op.name,
+                                        subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
+                                        badgeText: badgeText,
+                                        badgeTint: badgeTint,
+                                        meta: nil,
+                                        skillMasteries: hasKnown ? op.skills : [],
+                                        queuedSkillIndices: Set(activeQueued.map(\.skillIndex)),
+                                        cornerIndicator: activeRunningItem != nil
+                                            ? .running(masteryTint)
+                                            : (activeQueued.isEmpty ? nil : .queued(masteryTint)),
+                                        interactive: op.eligible
+                                    ) {
+                                        hapticTrigger.toggle()
+                                        selectedMasteryCandidate = op
+                                    }
+                                    .help(queuedTooltip)
+                                }
+                            }
+                            .opacity(masteryLoading ? 0.65 : 1)
+
+                            if list.count > masteryVisibleCount {
+                                paginationFooter(visible: min(masteryVisibleCount, list.count), total: list.count, step: 48) {
+                                    masteryVisibleCount += 48
+                                }
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macMasteryQueueColumn: some View {
+        ScrollView {
+            VStack(spacing: LaPlumaMetrics.sectionGap) {
+                masteryWorkspaceContent
+            }
+        }
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+    #endif
+
     // MARK: - 1A. Elite Catalog Sheet (Web 3-Column Grid)
 
     private var filteredEliteOperators: [TrainingOperatorCandidate] {
@@ -209,7 +694,7 @@ struct TrainingView: View {
         return eliteOperators.filter { op in
             if let eliteRarity, op.rarity != eliteRarity { return false }
             if eliteNeedsElite2 && (op.currentElite ?? 0) >= 2 { return false }
-            if !q.isEmpty, !op.name.localizedCaseInsensitiveContains(q), !op.id.localizedCaseInsensitiveContains(q) {
+            if !q.isEmpty, !op.name.localizedStandardContains(q), !op.id.localizedStandardContains(q) {
                 return false
             }
             return true
@@ -312,17 +797,25 @@ struct TrainingView: View {
                                 let pending = pendingEliteIDs.contains(op.id)
                                 let owned = op.owned ?? true
                                 let canAdd = (op.canTrain ?? (owned && (op.currentElite ?? 0) < 2)) && !inQueue
-                                let levelSummary: String? = owned ? "精\(op.currentElite ?? 0)\((op.currentLevel ?? 0) > 0 ? " · \(op.currentLevel!)级" : "")" : nil
-                                let statusLabel: String = {
+                                let levelPart = op.currentLevel.flatMap { $0 > 0 ? " · \($0)级" : nil } ?? ""
+                                let levelSummary: String? = owned ? "精\(op.currentElite ?? 0)\(levelPart)" : nil
+                                let isAlreadyE2 = op.disabledReason == "already_elite2" || (op.currentElite ?? 0) >= 2
+                                let badgeText: String = {
                                     if pending { return "添加中…" }
                                     if inQueue { return "已在队列" }
+                                    if canAdd { return "可养成" }
                                     if !owned { return "未拥有" }
                                     if op.hasMaterialData == false { return "暂无数据" }
-                                    if op.disabledReason == "already_elite2" || (op.currentElite ?? 0) >= 2 { return "已精二" }
+                                    if isAlreadyE2 { return "已精二" }
                                     return "不可养成"
                                 }()
-                                let badgeText = canAdd ? (levelSummary ?? "可养成") : statusLabel
-                                let badgeTint: Color = (pending || canAdd) ? .accentColor : (inQueue ? .green : .secondary)
+                                let queuedTint = Color.laPlumaMasteryAccent(colorScheme)
+                                let badgeTint: Color = {
+                                    if pending || canAdd { return .accentColor }
+                                    if inQueue { return queuedTint }
+                                    if isAlreadyE2 { return .orange }
+                                    return .secondary
+                                }()
 
                                 operatorCatalogTile(
                                     id: op.id,
@@ -330,7 +823,9 @@ struct TrainingView: View {
                                     subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
                                     badgeText: badgeText,
                                     badgeTint: badgeTint,
-                                    meta: (!canAdd ? levelSummary : nil),
+                                    meta: levelSummary ?? (owned ? "已拥有" : "未招募"),
+                                    cornerIndicator: inQueue ? .queued(queuedTint) : nil,
+                                    dimWhenDisabled: !inQueue,
                                     interactive: canAdd && !pending
                                 ) {
                                     hapticTrigger.toggle()
@@ -351,13 +846,13 @@ struct TrainingView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .navigationTitle("添加养成目标")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .laPlumaTrailing) {
                     Button("完成") { showEliteCatalogSheet = false }
                         .fontWeight(.semibold)
                 }
@@ -374,15 +869,52 @@ struct TrainingView: View {
 
     @ViewBuilder
     private var eliteWorkspaceContent: some View {
+        #if os(macOS)
         if let currentTarget = trainingQueue.first {
             let backlog = Array(trainingQueue.dropFirst())
-            let openStages = (currentPlan?.stages ?? []).filter { $0.isOpen != false }
-            let todayRuns = openStages.reduce(0) { $0 + $1.resolvedTimes }
-            let pct = max(0, min(100, currentTarget.progress ?? 0))
-            let missing = (currentTarget.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
+            HStack(alignment: .top, spacing: LaPlumaMetrics.sectionGap) {
+                VStack(spacing: LaPlumaMetrics.sectionGap) {
+                    eliteHeroCard(for: currentTarget)
+                    eliteAutomationSettingsCard
+                }
+                .frame(minWidth: 0, maxWidth: 560)
 
-            // 1. Hero Spotlight Card: Active Target + Today's Farming Plan unified
-            VStack(alignment: .leading, spacing: 0) {
+                if !backlog.isEmpty {
+                    eliteBacklogCard(backlog: backlog)
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                }
+            }
+        } else {
+            VStack(spacing: LaPlumaMetrics.sectionGap) {
+                eliteEmptyStateCard
+                eliteAutomationSettingsCard
+            }
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        #else
+        if let currentTarget = trainingQueue.first {
+            let backlog = Array(trainingQueue.dropFirst())
+            eliteHeroCard(for: currentTarget)
+            if !backlog.isEmpty {
+                eliteBacklogCard(backlog: backlog)
+            }
+        } else {
+            eliteEmptyStateCard
+        }
+        eliteAutomationSettingsCard
+        #endif
+    }
+
+    @ViewBuilder
+    private func eliteHeroCard(for currentTarget: TrainingQueueDetailedItem) -> some View {
+        let openStages = (currentPlan?.stages ?? []).filter { $0.isOpen != false }
+        let todayRuns = openStages.reduce(0) { $0 + $1.resolvedTimes }
+        let pct = max(0, min(100, currentTarget.progress ?? 0))
+        let missing = (currentTarget.materials ?? []).filter { ($0.stillNeeded ?? 0) > 0 }
+
+        // 1. Hero Spotlight Card: Active Target + Today's Farming Plan unified
+        VStack(alignment: .leading, spacing: 0) {
                 // Hero header: Avatar + Target Identity + Focal Progress Ring + Menu
                 HStack(alignment: .center, spacing: 14) {
                     operatorAvatar(id: currentTarget.operatorId, name: currentTarget.displayName, size: 58, cornerRadius: 16)
@@ -523,10 +1055,17 @@ struct TrainingView: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(Color.green)
+                            #if os(macOS)
+                            Text(openStages.isEmpty ? "今日暂无开放关卡" : "已同步 \(openStages.count) 个今日关卡")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            #else
                             Text(openStages.isEmpty ? "今日无开放关卡 · 自动等待" : "已自动同步 \(openStages.count) 关 · 未开放顺延")
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            #endif
                         }
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -578,6 +1117,7 @@ struct TrainingView: View {
                                 .glassEffect(.regular.interactive(), in: Circle())
                         }
                         .buttonStyle(.plain)
+                        .laPlumaCleanMenu()
                     }
                 }
                 .padding(.horizontal, 16)
@@ -614,10 +1154,12 @@ struct TrainingView: View {
                     )
             )
             .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 16, y: 8)
+    }
 
-            // 2. Clean Apple-style Waiting Queue Card (zero nested boxes, hairline inset dividers)
-            if !backlog.isEmpty {
-                VStack(spacing: 0) {
+    @ViewBuilder
+    private func eliteBacklogCard(backlog: [TrainingQueueDetailedItem]) -> some View {
+        // 2. Clean Apple-style Waiting Queue Card (zero nested boxes, hairline inset dividers)
+        VStack(spacing: 0) {
                     HStack(spacing: 8) {
                         Text("后续队列")
                             .font(.system(size: 13.5, weight: .semibold))
@@ -627,6 +1169,7 @@ struct TrainingView: View {
                             .monospacedDigit()
                             .foregroundStyle(.tertiary)
                         Spacer()
+                        #if !os(macOS)
                         Button {
                             hapticTrigger.toggle()
                             eliteVisibleCount = max(eliteVisibleCount, 18)
@@ -644,6 +1187,7 @@ struct TrainingView: View {
                             .glassEffect(.regular.interactive(), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        #endif
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -652,7 +1196,7 @@ struct TrainingView: View {
                         .fill(LaPlumaPalette.divider(colorScheme))
                         .frame(height: 1)
 
-                    ForEach(Array(backlog.enumerated()), id: \.element.id) { offset, item in
+                    ForEach(backlog.enumerated(), id: \.element.id) { offset, item in
                         let realIndex = offset + 1
                         eliteBacklogRow(item: item, index: realIndex)
 
@@ -674,38 +1218,40 @@ struct TrainingView: View {
                         .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
                 )
                 .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
-            }
-        } else {
-            // Empty State Card
-            LaPlumaCard(cornerRadius: 24, padding: 24) {
-                VStack(spacing: 12) {
-                    LaPlumaGlyphView(.training, size: 32)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 56, height: 56)
-                        .background(Color.accentColor.opacity(0.14), in: Circle())
-                    Text("养成队列为空")
-                        .font(.system(size: 16, weight: .bold))
-                    Text("添加精二目标干员后，自动规划今日最优刷图路线")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button {
-                        hapticTrigger.toggle()
-                        eliteVisibleCount = max(eliteVisibleCount, 18)
-                        showEliteCatalogSheet = true
-                    } label: {
-                        Label("添加养成目标", systemImage: "plus")
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 18)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .padding(.top, 4)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
+    }
 
+    private var eliteEmptyStateCard: some View {
+        // Empty State Card
+        LaPlumaCard(cornerRadius: 24, padding: 24) {
+            VStack(spacing: 12) {
+                LaPlumaGlyphView(.training, size: 32)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 56, height: 56)
+                    .background(Color.accentColor.opacity(0.14), in: Circle())
+                Text("养成队列为空")
+                    .font(.system(size: 16, weight: .bold))
+                Text("添加精二目标干员后，自动规划今日最优刷图路线")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button {
+                    hapticTrigger.toggle()
+                    eliteVisibleCount = max(eliteVisibleCount, 18)
+                    showEliteCatalogSheet = true
+                } label: {
+                    Label("添加养成目标", systemImage: "plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 18)
+                        .frame(height: 36)
+                }
+                .buttonStyle(.glassProminent)
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var eliteAutomationSettingsCard: some View {
         // 3. Clean Automation Settings Card (Apple inset dividers, zero inner boxes)
         VStack(spacing: 0) {
             HStack {
@@ -768,7 +1314,7 @@ struct TrainingView: View {
         let pct = max(0, min(100, item.progress ?? 0))
 
         return HStack(spacing: 12) {
-            Text(String(format: "%02d", index + 1))
+            Text(index + 1, format: .number.precision(.integerLength(2...)).grouping(.never))
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .frame(width: 20, alignment: .trailing)
@@ -833,6 +1379,7 @@ struct TrainingView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .laPlumaCleanMenu()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -866,7 +1413,7 @@ struct TrainingView: View {
         }
     }
 
-    private func heroProgressRing(pct: Double) -> some View {
+    func heroProgressRing(pct: Double) -> some View {
         let clamped = max(0, min(100, pct))
         let isComplete = clamped >= 100
         let tint: Color = isComplete ? .green : Color.accentColor
@@ -892,27 +1439,24 @@ struct TrainingView: View {
         .frame(width: 46, height: 46)
     }
 
-    private func cleanSettingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 12) {
+    func cleanSettingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer(minLength: 8)
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(Color.accentColor)
         }
+        .tint(Color.accentColor)
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
     }
 
-    private func operatorAvatar(id: String, name: String, size: CGFloat, cornerRadius: CGFloat) -> some View {
+    func operatorAvatar(id: String, name: String, size: CGFloat, cornerRadius: CGFloat) -> some View {
         Group {
             if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
                 AsyncImage(url: url) { phase in
@@ -951,7 +1495,7 @@ struct TrainingView: View {
         let q = masterySearch.trimmingCharacters(in: .whitespacesAndNewlines)
         return masteryCatalog.filter { op in
             if let masteryRarity, op.rarity != masteryRarity { return false }
-            if !q.isEmpty, !op.name.localizedCaseInsensitiveContains(q), !op.id.localizedCaseInsensitiveContains(q) {
+            if !q.isEmpty, !op.name.localizedStandardContains(q), !op.id.localizedStandardContains(q) {
                 return false
             }
             if masteryProgressFilter != .all {
@@ -983,7 +1527,7 @@ struct TrainingView: View {
                     VStack(spacing: 8) {
                         searchField(placeholder: "搜索干员名称", text: $masterySearch)
 
-                        ScrollView(.horizontal, showsIndicators: false) {
+                        ScrollView(.horizontal) {
                             HStack(spacing: 7) {
                                 rarityMenu(selection: $masteryRarity)
                                 Menu {
@@ -1090,33 +1634,49 @@ struct TrainingView: View {
                         LazyVGrid(columns: catalogColumns, spacing: 10) {
                             ForEach(Array(list.prefix(masteryVisibleCount))) { op in
                                 let queued = queuedByOp[op.id] ?? []
+                                let activeQueued = queued.filter { $0.phase != "completed" && $0.phase != "skipped" }
+                                let activeRunningItem = activeQueued.first { ["training", "running", "starting", "verifying"].contains($0.phase) }
                                 let disabledText = Self.masteryDisabledLabel(op.disabledReason)
                                 let knownLevels = op.skills.compactMap(\.currentMastery)
                                 let hasKnown = !knownLevels.isEmpty
-                                let masteredCount = knownLevels.filter { $0 > 0 }.count
+                                let masteredCount = knownLevels.count { $0 > 0 }
                                 let allMaxed = hasKnown && knownLevels.count == op.skills.count && knownLevels.allSatisfy { $0 >= 3 }
                                 let badgeText: String = {
                                     guard op.eligible else { return disabledText }
+                                    if let running = activeRunningItem {
+                                        return "\(running.skillIndex)技能 专精中"
+                                    }
+                                    if let only = activeQueued.first, activeQueued.count == 1 {
+                                        return "\(only.skillIndex)技能 队列中"
+                                    }
+                                    if activeQueued.count > 1 {
+                                        return "队列 \(activeQueued.count) 项"
+                                    }
                                     if allMaxed { return "全专三" }
-                                    if !queued.isEmpty { return "队列 \(queued.count) · \(op.skillCount) 技能" }
                                     if hasKnown { return masteredCount > 0 ? "已专 \(masteredCount)/\(op.skills.count)" : "未专精" }
                                     return "精二 · \(op.skillCount) 技能"
                                 }()
                                 let badgeTint: Color = {
                                     guard op.eligible else { return .secondary }
+                                    if !activeQueued.isEmpty { return Color.laPlumaMasteryAccent(colorScheme) }
                                     if allMaxed { return .orange }
-                                    if hasKnown && masteredCount == 0 && queued.isEmpty { return .secondary }
+                                    if hasKnown && masteredCount == 0 { return .secondary }
                                     return .accentColor
                                 }()
 
+                                let masteryTint = Color.laPlumaMasteryAccent(colorScheme)
                                 operatorCatalogTile(
                                     id: op.id,
                                     name: op.name,
                                     subtitle: "\(Self.formatProfession(op.profession)) · \(op.rarity)★",
                                     badgeText: badgeText,
                                     badgeTint: badgeTint,
-                                    meta: queued.first.map { "技能\($0.skillIndex) M\($0.confirmedLevel)→M\($0.targetLevel)" },
+                                    meta: nil,
                                     skillMasteries: hasKnown ? op.skills : [],
+                                    queuedSkillIndices: Set(activeQueued.map(\.skillIndex)),
+                                    cornerIndicator: activeRunningItem != nil
+                                        ? .running(masteryTint)
+                                        : (activeQueued.isEmpty ? nil : .queued(masteryTint)),
                                     interactive: op.eligible
                                 ) {
                                     hapticTrigger.toggle()
@@ -1137,13 +1697,13 @@ struct TrainingView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .navigationTitle("添加专精目标")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .laPlumaTrailing) {
                     Button("完成") { showMasteryCatalogSheet = false }
                         .fontWeight(.semibold)
                 }
@@ -1155,7 +1715,7 @@ struct TrainingView: View {
                 ) {
                     Task { await loadMasteryData() }
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             }
             .task {
                 if masteryCatalog.isEmpty {
@@ -1176,11 +1736,11 @@ struct TrainingView: View {
         let canResume = ["paused", "blocked"].contains(campaignStatus)
         let canStart = items.contains { $0.enabled && $0.phase != "completed" && $0.phase != "skipped" }
         let startBlocked = masteryPreflight?.isReady == false
-        let waitingCount = items.filter { $0.enabled && $0.phase == "queued" }.count
-        let runningCount = items.filter { ["starting", "running", "verifying"].contains($0.phase) }.count
-        let trainingCount = items.filter { $0.phase == "training" }.count
-        let attentionCount = items.filter { ["blocked", "failed", "interrupted"].contains($0.phase) }.count
-        let completedCount = items.filter { $0.phase == "completed" }.count
+        let waitingCount = items.count { $0.enabled && $0.phase == "queued" }
+        let runningCount = items.count { ["starting", "running", "verifying"].contains($0.phase) }
+        let trainingCount = items.count { $0.phase == "training" }
+        let attentionCount = items.count { ["blocked", "failed", "interrupted"].contains($0.phase) }
+        let completedCount = items.count { $0.phase == "completed" }
 
         let campaignTint: Color = {
             switch campaignStatus {
@@ -1264,7 +1824,7 @@ struct TrainingView: View {
                 .padding(.horizontal, 16)
             } else {
                 let allIDs = items.map(\.id)
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                ForEach(items.enumerated(), id: \.element.id) { idx, item in
                     masteryQueueRow(item: item, index: idx, total: items.count, allIDs: allIDs)
                     if idx < items.count - 1 {
                         Rectangle()
@@ -1507,7 +2067,7 @@ struct TrainingView: View {
         let phaseTint = masteryPhaseColor(item.phase)
 
         return HStack(alignment: .center, spacing: 12) {
-            Text(String(format: "%02d", index + 1))
+            Text(index + 1, format: .number.precision(.integerLength(2...)).grouping(.never))
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundStyle((stepBusy || item.phase == "training") ? Color.accentColor : Color.secondary.opacity(0.6))
                 .frame(width: 20, alignment: .trailing)
@@ -1600,6 +2160,7 @@ struct TrainingView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .laPlumaCleanMenu()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -1608,7 +2169,12 @@ struct TrainingView: View {
 
     // MARK: - Shared Catalog & Row Components
 
-    private func operatorCatalogTile(
+    enum CatalogCornerIndicator {
+        case queued(Color)
+        case running(Color)
+    }
+
+    func operatorCatalogTile(
         id: String,
         name: String,
         subtitle: String,
@@ -1616,10 +2182,19 @@ struct TrainingView: View {
         badgeTint: Color,
         meta: String?,
         skillMasteries: [MasterySkillSummary] = [],
+        queuedSkillIndices: Set<Int> = [],
+        modulePills: [OperatorModuleInfo] = [],
+        queuedModuleIDs: Set<String> = [],
+        cornerIndicator: CatalogCornerIndicator? = nil,
+        dimWhenDisabled: Bool = true,
         interactive: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let shouldDim = !interactive && dimWhenDisabled
+        return Button {
+            guard interactive else { return }
+            action()
+        } label: {
             VStack(spacing: 5) {
                 if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: id) {
                     AsyncImage(url: url) { phase in
@@ -1659,51 +2234,115 @@ struct TrainingView: View {
                     )
 
                 if !skillMasteries.isEmpty {
+                    let masteryTint = Color.laPlumaMasteryAccent(colorScheme)
                     HStack(spacing: 3.5) {
                         ForEach(skillMasteries) { sk in
                             let lv = sk.currentMastery ?? 0
+                            let isQueuedSkill = queuedSkillIndices.contains(sk.index)
                             HStack(spacing: 2) {
                                 Text("\(sk.index)")
                                     .font(.system(size: 9, weight: .bold, design: .rounded))
                                     .monospacedDigit()
-                                    .foregroundStyle(lv == 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
+                                    .foregroundStyle(
+                                        isQueuedSkill
+                                            ? masteryTint
+                                            : (lv == 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
+                                    )
                                 MasteryPipsView(level: lv, size: 10)
                             }
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
                             .background(
-                                lv == 3
-                                    ? Color.orange.opacity(0.14)
-                                    : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardMutedFill(colorScheme)),
+                                isQueuedSkill
+                                    ? masteryTint.opacity(0.20)
+                                    : (lv == 3
+                                        ? Color.orange.opacity(0.14)
+                                        : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardMutedFill(colorScheme))),
                                 in: RoundedRectangle(cornerRadius: 5, style: .continuous)
                             )
                         }
                     }
                 }
 
+                if !modulePills.isEmpty {
+                    let queuedTint = Color.laPlumaMasteryAccent(colorScheme)
+                    HStack(spacing: 3.5) {
+                        ForEach(modulePills) { mod in
+                            let isQueuedMod = queuedModuleIDs.contains(mod.id)
+                            let lv = mod.currentLevel
+                            Text(lv > 0 ? "\(mod.typeLabel)\(lv)" : mod.typeLabel)
+                                .font(.system(size: 9.5, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(
+                                    isQueuedMod
+                                        ? queuedTint
+                                        : (lv >= 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
+                                )
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(
+                                    isQueuedMod
+                                        ? queuedTint.opacity(0.20)
+                                        : (lv >= 3
+                                            ? Color.orange.opacity(0.14)
+                                            : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardMutedFill(colorScheme))),
+                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                )
+                                .opacity(lv == 0 && !isQueuedMod ? 0.55 : 1)
+                        }
+                    }
+                }
+
                 if let meta, !meta.isEmpty {
                     Text(meta)
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 10, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 132)
+            .frame(maxWidth: .infinity, minHeight: 148)
             .padding(.horizontal, 6)
             .padding(.vertical, 10)
             .background(
-                interactive ? LaPlumaPalette.cardFill(colorScheme) : LaPlumaPalette.cardMutedFill(colorScheme),
+                shouldDim ? LaPlumaPalette.cardMutedFill(colorScheme) : LaPlumaPalette.cardFill(colorScheme),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
             )
-            .opacity(interactive ? 1 : 0.68)
+            .overlay(alignment: .topTrailing) {
+                if let cornerIndicator {
+                    switch cornerIndicator {
+                    case .queued(let tint):
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(tint)
+                            .padding(.top, 9)
+                            .padding(.trailing, 9)
+                    case .running(let tint):
+                        ZStack {
+                            Circle()
+                                .fill(tint.opacity(0.22))
+                                .frame(width: 13, height: 13)
+                            Circle()
+                                .fill(tint)
+                                .frame(width: 6.5, height: 6.5)
+                        }
+                        .padding(.top, 10)
+                        .padding(.trailing, 10)
+                    }
+                }
+            }
+            .opacity(shouldDim ? 0.68 : 1)
         }
         .buttonStyle(.plain)
-        .disabled(!interactive)
+        .allowsHitTesting(interactive)
+        .disabled(shouldDim)
     }
 
     private func avatarFallback(_ name: String) -> some View {
@@ -1717,14 +2356,16 @@ struct TrainingView: View {
             )
     }
 
-    private func searchField(placeholder: String, text: Binding<String>) -> some View {
+    func searchField(placeholder: String, text: Binding<String>) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
                 .font(.subheadline)
-                .textInputAutocapitalization(.never)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .laPlumaAutocapitalization(.never)
                 .autocorrectionDisabled()
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: {
@@ -1743,7 +2384,7 @@ struct TrainingView: View {
         )
     }
 
-    private func rarityMenu(selection: Binding<Int?>) -> some View {
+    func rarityMenu(selection: Binding<Int?>) -> some View {
         Menu {
             Button { selection.wrappedValue = nil } label: {
                 HStack {
@@ -1762,9 +2403,10 @@ struct TrainingView: View {
         } label: {
             filterPillLabel(title: selection.wrappedValue.map { "\($0)★" } ?? "全部星级", icon: "star")
         }
+        .laPlumaCleanMenu()
     }
 
-    private func filterPillLabel(title: String, icon: String) -> some View {
+    func filterPillLabel(title: String, icon: String) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
@@ -1810,7 +2452,7 @@ struct TrainingView: View {
         .disabled(disabled)
     }
 
-    private func paginationFooter(visible: Int, total: Int, step: Int, onLoadMore: @escaping () -> Void) -> some View {
+    func paginationFooter(visible: Int, total: Int, step: Int, onLoadMore: @escaping () -> Void) -> some View {
         let remaining = max(total - visible, 0)
         return VStack(spacing: 5) {
             Button("继续显示 \(min(step, remaining)) 个", action: onLoadMore)
@@ -1824,7 +2466,7 @@ struct TrainingView: View {
         .padding(.top, 4)
     }
 
-    private func catalogErrorCard(title: String, message: String, onRetry: @escaping () -> Void) -> some View {
+    func catalogErrorCard(title: String, message: String, onRetry: @escaping () -> Void) -> some View {
         LaPlumaCard {
             VStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -1843,7 +2485,7 @@ struct TrainingView: View {
 
     // MARK: - Helpers
 
-    private static func formatProfession(_ raw: String?) -> String {
+    static func formatProfession(_ raw: String?) -> String {
         switch (raw ?? "").uppercased() {
         case "PIONEER": return "先锋"
         case "WARRIOR": return "近卫"
@@ -1853,7 +2495,7 @@ struct TrainingView: View {
         case "MEDIC": return "医疗"
         case "SUPPORT": return "辅助"
         case "SPECIAL": return "特种"
-        default: return raw?.isEmpty == false ? raw! : "干员"
+        default: return if let raw, !raw.isEmpty { raw } else { "干员" }
         }
     }
 
@@ -1865,7 +2507,7 @@ struct TrainingView: View {
         case "missing_mastery_data": return "暂无专精数据"
         case "no_skills": return "无技能数据"
         case "invalid_skill": return "技能无效"
-        default: return code?.isEmpty == false ? code! : "不可专精"
+        default: return if let code, !code.isEmpty { code } else { "不可专精" }
         }
     }
 
@@ -1913,6 +2555,8 @@ struct TrainingView: View {
             group.addTask { await loadEliteCatalog() }
             group.addTask { await loadMasteryData() }
             group.addTask { await loadMasteryCatalog() }
+            group.addTask { await loadModuleQueue() }
+            group.addTask { await loadModuleCatalog() }
         }
     }
 
@@ -2326,7 +2970,7 @@ private struct MasteryRangeSlider: View {
     }
 }
 
-private struct MasteryTargetPickerSheet: View {
+struct MasteryTargetPickerSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
@@ -2334,6 +2978,15 @@ private struct MasteryTargetPickerSheet: View {
     let candidate: MasteryCandidate
     let queuedItems: [MasteryQueueItem]
     let onAdded: () -> Void
+    var onClose: (() -> Void)? = nil
+
+    private func closeSheet() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
+    }
 
     private struct SkillDraft {
         var selected: Bool
@@ -2368,6 +3021,11 @@ private struct MasteryTargetPickerSheet: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        macSheetBody
+            .buttonBorderShape(.capsule)
+            .task { await loadDetail() }
+        #else
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
@@ -2378,70 +3036,16 @@ private struct MasteryTargetPickerSheet: View {
                                 .padding(.vertical, 32)
                         }
                     } else if let detail {
-                        // Clean Operator Hero Header
-                        HStack(spacing: 12) {
-                            if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: detail.id) {
-                                AsyncImage(url: url) { phase in
-                                    if let img = phase.image { img.resizable().scaledToFill() }
-                                    else { RoundedRectangle(cornerRadius: 13).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
-                                }
-                                .frame(width: 50, height: 50)
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
-                                )
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(detail.name)
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundStyle(.primary)
-                                Text("\(detail.profession) · \(detail.rarity)★ · 精二")
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer(minLength: 8)
-
-                            // Compact per-skill mastery summary pips
-                            if detail.skills.contains(where: { $0.currentMastery != nil }) {
-                                HStack(spacing: 4) {
-                                    ForEach(detail.skills) { sk in
-                                        let lv = sk.currentMastery ?? 0
-                                        HStack(spacing: 2.5) {
-                                            Text("\(sk.index)")
-                                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                                .monospacedDigit()
-                                                .foregroundStyle(lv == 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
-                                            MasteryPipsView(level: lv, size: 11)
-                                        }
-                                        .padding(.horizontal, 5.5)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            lv == 3
-                                                ? Color.orange.opacity(0.14)
-                                                : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardFill(colorScheme)),
-                                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.top, 2)
+                        operatorHeroHeader(detail)
+                            .padding(.horizontal, 4)
+                            .padding(.top, 2)
 
                         ForEach(detail.skills) { skill in
                             skillCard(skill)
                         }
 
                         if let errorMessage {
-                            Text(errorMessage)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            errorBanner(errorMessage)
                         }
 
                         Text("当前等级仅作材料估算，实际专精等级以游戏内识别为准。")
@@ -2450,24 +3054,14 @@ private struct MasteryTargetPickerSheet: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.top, 2)
                     } else if let errorMessage {
-                        LaPlumaCard {
-                            VStack(spacing: 10) {
-                                Text("读取干员技能失败").font(.headline)
-                                Text(errorMessage).font(.caption).foregroundStyle(.secondary)
-                                Button("重试") { Task { await loadDetail() } }
-                                    .buttonStyle(.glassProminent)
-                                    .controlSize(.small)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 20)
-                        }
+                        errorRetryCard(errorMessage)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 20)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .scrollEdgeEffectStyle(.soft, for: .all)
             .safeAreaInset(edge: .bottom) {
                 if detail != nil && !isLoading {
@@ -2491,13 +3085,209 @@ private struct MasteryTargetPickerSheet: View {
             }
             .background { LaPlumaBackdrop() }
             .navigationTitle("设置专精目标")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                 }
             }
             .task { await loadDetail() }
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private var macSheetBody: some View {
+        VStack(spacing: 0) {
+            // Unified macOS Header (Hero Operator Info + Skill Pips + Close Circle)
+            HStack(spacing: 12) {
+                if let detail {
+                    operatorHeroHeader(detail)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("设置专精目标")
+                            .font(.system(size: 16, weight: .bold))
+                        Text(candidate.name)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                }
+
+                Button("关闭", systemImage: "xmark") {
+                    closeSheet()
+                }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(.circle)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .keyboardShortcut(.cancelAction)
+                .help("关闭 (Esc)")
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 1)
+
+            // Scrollable Skill Cards Area
+            ScrollView {
+                VStack(spacing: 12) {
+                    if isLoading {
+                        LaPlumaCard {
+                            ProgressView("正在读取技能和材料…")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 48)
+                        }
+                    } else if let detail {
+                        ForEach(detail.skills) { skill in
+                            skillCard(skill)
+                        }
+
+                        if let errorMessage {
+                            errorBanner(errorMessage)
+                        }
+                    } else if let errorMessage {
+                        errorRetryCard(errorMessage)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Rectangle()
+                .fill(LaPlumaPalette.divider(colorScheme))
+                .frame(height: 1)
+
+            // Single Clean Bottom Action Bar (Never overlaps skill cards)
+            HStack(spacing: 10) {
+                Text("当前等级仅作材料估算，实际以游戏内识别为准")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                Button {
+                    closeSheet()
+                } label: {
+                    Text("取消")
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                }
+                .buttonStyle(.glass)
+
+                Button {
+                    Task { await submit() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isSubmitting { ProgressView().controlSize(.mini).tint(.white) }
+                        Text(isSubmitting ? "加入中…" : (selectedInputs.isEmpty ? "请选择技能" : "加入专精队列 (\(selectedInputs.count))"))
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 24)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(isLoading || detail == nil || isSubmitting || selectedInputs.isEmpty)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.45),
+                    lineWidth: 0.75
+                )
+        }
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.16),
+            radius: 28,
+            y: 12
+        )
+    }
+    #endif
+
+    private func operatorHeroHeader(_ detail: MasteryOperatorDetail) -> some View {
+        HStack(spacing: 12) {
+            if let url = LaPlumaClient.operatorAvatarURL(baseURL: appState.baseURL, charID: detail.id) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image { img.resizable().scaledToFill() }
+                    else { RoundedRectangle(cornerRadius: 12).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
+                }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(detail.name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.primary)
+                Text("\(detail.profession) · \(detail.rarity)★ · 精二")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            if detail.skills.contains(where: { $0.currentMastery != nil }) {
+                HStack(spacing: 4) {
+                    ForEach(detail.skills) { sk in
+                        let lv = sk.currentMastery ?? 0
+                        HStack(spacing: 2.5) {
+                            Text("\(sk.index)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(lv == 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
+                            MasteryPipsView(level: lv, size: 11)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(
+                            lv == 3
+                                ? Color.orange.opacity(0.14)
+                                : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardFill(colorScheme)),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        Text(message)
+            .font(.caption)
+            .foregroundStyle(.red)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func errorRetryCard(_ message: String) -> some View {
+        LaPlumaCard {
+            VStack(spacing: 10) {
+                Text("读取干员技能失败").font(.headline)
+                Text(message).font(.caption).foregroundStyle(.secondary)
+                Button("重试") { Task { await loadDetail() } }
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
         }
     }
 
@@ -2594,19 +3384,43 @@ private struct MasteryTargetPickerSheet: View {
             .buttonStyle(.plain)
             .disabled(isDisabled)
 
-            // 2. Skill Effect & Native Segmented Level Preview (No nested grey boxes!)
+            // 2. Skill Effect & Clean Capsule Level Preview
             if let activeDetail {
                 VStack(alignment: .leading, spacing: 8) {
                     if skill.levelDetails.count > 1 {
-                        Picker("等级预览", selection: Binding(
-                            get: { activeDetail.masteryLevel },
-                            set: { lv in previewLevels[skill.index] = lv }
-                        )) {
-                            ForEach(skill.levelDetails) { lv in
-                                Text(Self.previewLevelLabel(lv.masteryLevel)).tag(lv.masteryLevel)
+                        HStack(spacing: 6) {
+                            Text("等级预览")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            HStack(spacing: 3) {
+                                ForEach(skill.levelDetails) { lv in
+                                    let active = activeDetail.masteryLevel == lv.masteryLevel
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            previewLevels[skill.index] = lv.masteryLevel
+                                        }
+                                    } label: {
+                                        Text(Self.previewLevelLabel(lv.masteryLevel))
+                                            .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                                            .foregroundStyle(active ? .white : .secondary)
+                                            .padding(.horizontal, 9)
+                                            .frame(height: 24)
+                                            .background(
+                                                active ? Color.accentColor : Color.clear,
+                                                in: .capsule
+                                            )
+                                            .contentShape(.capsule)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(2.5)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .capsule)
+                            .overlay {
+                                Capsule().strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 0.75)
                             }
                         }
-                        .pickerStyle(.segmented)
                     }
 
                     // Clean inline SP & Duration strip
@@ -2724,17 +3538,22 @@ private struct MasteryTargetPickerSheet: View {
         }
         .padding(14)
         .background(
-            LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            {
+                #if os(macOS)
+                Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.04)
+                #else
+                LaPlumaPalette.cardFill(colorScheme)
+                #endif
+            }(),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    isSelected ? Color.accentColor.opacity(0.6) : LaPlumaPalette.cardBorder(colorScheme),
-                    lineWidth: isSelected ? 1.5 : 1
+                    isSelected ? Color.accentColor.opacity(0.60) : Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08),
+                    lineWidth: isSelected ? 1.25 : 0.75
                 )
         )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 10, y: 4)
         .opacity(queuedItem != nil ? 0.6 : (isMaxed ? 0.76 : 1))
     }
 
@@ -2781,7 +3600,10 @@ private struct MasteryTargetPickerSheet: View {
             default: return ""
             }
         }()
-        return [spText, typeText].filter { !$0.isEmpty }.joined(separator: " · ")
+        var parts: [String] = []
+        if !spText.isEmpty { parts.append(spText) }
+        if !typeText.isEmpty && typeText != spText { parts.append(typeText) }
+        return parts.joined(separator: " · ")
     }
 
     private static func skillStatItems(skill: MasterySkillDetail, detail: MasterySkillDetailLevel) -> [SkillStatItem] {
@@ -2800,7 +3622,9 @@ private struct MasteryTargetPickerSheet: View {
             } else if detail.duration == 0 {
                 durLabel = "瞬发"
             } else {
-                let durStr = detail.duration.rounded() == detail.duration ? "\(Int(detail.duration))s" : String(format: "%.1fs", detail.duration)
+                let durStr = detail.duration.rounded() == detail.duration
+                    ? "\(Int(detail.duration))s"
+                    : "\(detail.duration.formatted(.number.precision(.fractionLength(1))))s"
                 durLabel = "持续 \(durStr)"
             }
             items.append(SkillStatItem(icon: "clock", label: durLabel, tint: .secondary))
@@ -2838,89 +3662,9 @@ private struct MasteryTargetPickerSheet: View {
             try await appState.client.addMasteryItems(items)
             appState.showToast("已将「\(candidate.name)」加入专精队列")
             onAdded()
-            dismiss()
+            closeSheet()
         } catch {
             errorMessage = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Training Plan Detail Sheet
-
-private struct TrainingPlanDetailSheet: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
-
-    let plan: TrainingPlanResponse
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    if let warnings = plan.warnings, !warnings.isEmpty {
-                        LaPlumaCard(cornerRadius: 16, padding: 12) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("注意事项")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(.orange)
-                                ForEach(warnings, id: \.self) { w in
-                                    Text("• \(w)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-
-                    if let stages = plan.stages, !stages.isEmpty {
-                        LaPlumaSectionCard(
-                            icon: PrtsGlyph.target.assetName,
-                            title: "完整关卡列表",
-                            subtitle: "约消耗 \(plan.totalSanity ?? 0) 理智\(plan.estimatedTime.map { " · \($0)" } ?? "")",
-                            tint: .accentColor
-                        ) {
-                            VStack(spacing: 8) {
-                                ForEach(stages) { st in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            Text(st.stage)
-                                                .font(.system(size: 14, weight: .bold, design: .rounded))
-                                                .foregroundStyle(st.isOpen == false ? Color.red : Color.accentColor)
-                                            if st.isOpen == false {
-                                                LaPlumaBadge(text: "未开放", tint: .red)
-                                            }
-                                            Spacer()
-                                            Text("×\(st.resolvedTimes) · \(st.resolvedSanity) 理智")
-                                                .font(.caption.monospacedDigit())
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        if !st.materials.isEmpty {
-                                            Text(st.materials.map { "\($0.name) ×\($0.count)" }.joined(separator: "、"))
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    .padding(10)
-                                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            .background { LaPlumaBackdrop() }
-            .navigationTitle("材料与完整详情")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
         }
     }
 }

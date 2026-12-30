@@ -25,7 +25,11 @@ public actor LaPlumaClient {
 
     private static let defaultUserAgent: String = {
         let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        #if os(macOS)
+        return "LaPluma-macOS/\(ver) (Macintosh; macOS)"
+        #else
         return "LaPluma-iOS/\(ver) (iPhone; iOS)"
+        #endif
     }()
 
     public init(baseURL: URL, bearerToken: String? = nil, cookieStorage: HTTPCookieStorage = .shared) {
@@ -130,7 +134,7 @@ public actor LaPlumaClient {
     // MARK: - Health & Auth
 
     public func checkHealth() async throws -> Bool {
-        let url = baseURL.appendingPathComponent("health")
+        let url = baseURL.appending(path: "health")
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -205,7 +209,7 @@ public actor LaPlumaClient {
             openStages: openStages?.open ?? [],
             trainingQueue: training?.queue ?? [],
             todayDrops: drops?.records ?? [],
-            updatedAt: Date()
+            updatedAt: .now
         )
     }
 
@@ -431,7 +435,7 @@ public actor LaPlumaClient {
         return SingleCopilotDetail(
             id: id,
             uri: "prts://\(id)",
-            title: title?.isEmpty == false ? title! : (resolvedStage ?? "作业 #\(id)"),
+            title: title.flatMap { $0.isEmpty ? nil : $0 } ?? resolvedStage ?? "作业 #\(id)",
             stage: resolvedStage,
             operators: ops,
             difficulty: diff,
@@ -498,8 +502,8 @@ public actor LaPlumaClient {
                 index: idx,
                 copilotId: cid,
                 uri: "prts://\(cid)",
-                name: stageText?.isEmpty == false ? stageText! : "作业 #\(cid)",
-                stage: stageText?.isEmpty == false ? stageText : nil,
+                name: stageText.flatMap { $0.isEmpty ? nil : $0 } ?? "作业 #\(cid)",
+                stage: stageText.flatMap { $0.isEmpty ? nil : $0 },
                 stageId: it.stageId,
                 presetFormation: it.presetFormation ?? false,
                 supportsRaid: it.supportsRaid ?? true,
@@ -511,7 +515,7 @@ public actor LaPlumaClient {
         }
         return CopilotSetPlan(
             setId: raw.setId ?? setId,
-            name: (raw.name?.isEmpty == false ? raw.name! : "作业集 (\(items.count) 个作业)"),
+            name: raw.name.flatMap { $0.isEmpty ? nil : $0 } ?? "作业集 (\(items.count) 个作业)",
             items: items
         )
     }
@@ -721,6 +725,91 @@ public actor LaPlumaClient {
         )
     }
 
+    // MARK: - Operator Module Training
+
+    public func fetchModuleOperators(
+        status: String = "upgradable",
+        moduleState: String = "all",
+        rarity: Int? = nil,
+        search: String = ""
+    ) async throws -> ModuleCatalogResponse {
+        var params: [String] = ["status=\(status)", "moduleState=\(moduleState)"]
+        if let rarity {
+            params.append("rarity=\(rarity)")
+        }
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty, let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            params.append("search=\(encoded)")
+        }
+        return try await requestJSON(method: "GET", path: "/api/agent/training/modules/operators?\(params.joined(separator: "&"))")
+    }
+
+    public func fetchModuleQueue() async throws -> ModuleQueueResponse {
+        try await requestJSON(method: "GET", path: "/api/agent/training/modules/queue")
+    }
+
+    public func addModuleQueueItem(operatorId: String, moduleId: String, targetLevel: Int) async throws -> ModuleQueueResponse {
+        struct Body: Encodable {
+            let operatorId: String
+            let moduleId: String
+            let targetLevel: Int
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/training/modules/queue",
+            body: Body(operatorId: operatorId, moduleId: moduleId, targetLevel: targetLevel)
+        )
+    }
+
+    public func updateModuleQueueTarget(id: String, targetLevel: Int) async throws -> ModuleQueueResponse {
+        struct Body: Encodable { let targetLevel: Int }
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await requestJSON(
+            method: "PATCH",
+            path: "/api/agent/training/modules/queue/\(encoded)",
+            body: Body(targetLevel: targetLevel)
+        )
+    }
+
+    public func removeModuleQueueItem(id: String) async throws -> ModuleQueueResponse {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await requestJSON(method: "DELETE", path: "/api/agent/training/modules/queue/\(encoded)")
+    }
+
+    public func reorderModuleQueue(ids: [String]) async throws -> ModuleQueueResponse {
+        struct Body: Encodable { let ids: [String] }
+        return try await requestJSON(
+            method: "PUT",
+            path: "/api/agent/training/modules/queue/order",
+            body: Body(ids: ids)
+        )
+    }
+
+    public func updateModuleSettings(_ settings: TrainingAutomationSettings) async throws -> TrainingAutomationSettings {
+        try await requestJSON(
+            method: "PUT",
+            path: "/api/agent/training/modules/settings",
+            body: settings
+        )
+    }
+
+    public func fetchTrainingMaterialsFromGameData() async throws {
+        let _: EmptyPayload = try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/fetch-training-materials",
+            longRunning: true
+        )
+    }
+
+    public func fetchModuleMissionCopilots(operatorId: String, moduleId: String) async throws -> ModuleMissionCopilotsResponse {
+        let op = operatorId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? operatorId
+        let mod = moduleId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? moduleId
+        return try await requestJSON(
+            method: "GET",
+            path: "/api/agent/training/modules/mission-copilots?operatorId=\(op)&moduleId=\(mod)"
+        )
+    }
+
     public func fetchMasteryPreflight() async throws -> MasteryPreflightResponse {
         try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/preflight")
     }
@@ -781,11 +870,6 @@ public actor LaPlumaClient {
     public func removeMasteryItem(id: String) async throws {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let _: EmptyPayload = try await requestJSON(method: "DELETE", path: "/api/agent/operator-mastery/items/\(encoded)")
-    }
-
-    public func reorderMasteryItems(_ order: [String]) async throws {
-        struct Body: Encodable { let order: [String] }
-        let _: EmptyPayload = try await requestJSON(method: "PUT", path: "/api/agent/operator-mastery/items/order", body: Body(order: order))
     }
 
     public func retryMasteryItem(id: String) async throws -> MasteryQueueItem {
@@ -1045,6 +1129,27 @@ public actor LaPlumaClient {
             return msg
         }
         return "已请求取消更新"
+    }
+
+    public func fetchDailyOperatorQuote() async throws -> OperatorQuote {
+        let req = try buildRequest(method: "GET", path: "/api/operator-quotes/daily", bodyData: nil)
+        let (data, response) = try await perform(req, longRunning: false)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            return .defaultDaily
+        }
+        if let envelope = try? decoder.decode(APIEnvelope<OperatorQuote>.self, from: data),
+           envelope.success,
+           let payload = envelope.data,
+           !payload.operator.isEmpty,
+           !payload.quote.isEmpty {
+            return payload
+        }
+        if let direct = try? decoder.decode(OperatorQuote.self, from: data),
+           !direct.operator.isEmpty,
+           !direct.quote.isEmpty {
+            return direct
+        }
+        return .defaultDaily
     }
 
     public func fetchMaaUpdateProgress() async throws -> MaaUpdateProgress {
@@ -1441,6 +1546,10 @@ public actor LaPlumaClient {
         do {
             let activeSession = longRunning ? longRunningSession : session
             return try await activeSession.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
         } catch {
             throw LaPlumaError.networkError(error.localizedDescription)
         }

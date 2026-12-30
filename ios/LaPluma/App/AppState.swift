@@ -3,64 +3,18 @@ import LaPlumaCore
 import Observation
 import SwiftUI
 
-public enum AppThemePreference: String, CaseIterable, Identifiable, Sendable {
-    case system
-    case light
-    case dark
-
-    public var id: String { rawValue }
-    public var label: String {
-        switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
-        }
-    }
-    public var iconName: String {
-        switch self {
-        case .system: return "iphone"
-        case .light: return "sun.max"
-        case .dark: return "moon.stars"
-        }
-    }
-}
-
-public enum AppTab: String, Hashable, Sendable {
-    case dashboard
-    case automation
-    case combat
-    case config
-    case more
-}
-
-public enum MoreDestination: String, Hashable, Sendable, Identifiable {
-    public var id: String { rawValue }
-    case training
-    case logs
-    case statistics
-    case roguelike
-    case tools
-    case security
-
-    public init?(routePath: String) {
-        switch routePath {
-        case "/app/training", "training": self = .training
-        case "/app/logs", "logs": self = .logs
-        case "/app/statistics", "statistics": self = .statistics
-        case "/app/roguelike", "roguelike": self = .roguelike
-        case "/app/tools", "tools": self = .tools
-        case "/app/security", "security": self = .security
-        default: return nil
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class AppState {
     private static let serverURLKey = "la_pluma_server_url"
     private static let themeKey = "la_pluma_theme_pref"
     private static let patAccount = "la_pluma_pat"
+    private static let fallbackBaseURL: URL = {
+        guard let url = URL(string: "http://127.0.0.1:32123") else {
+            fatalError("Invalid hardcoded fallback server URL")
+        }
+        return url
+    }()
 
     var serverURLString: String
     var themePreference: AppThemePreference {
@@ -70,6 +24,8 @@ final class AppState {
     var activeMoreDestination: MoreDestination = .roguelike
     var pendingMoreDestination: MoreDestination?
     var pendingCombatActivityPrefill = false
+    var pendingConfigSection: String?
+    var showSklandBindSheet = false
 
     var isBootstrapping = true
     var isAuthenticated = false
@@ -77,12 +33,26 @@ final class AppState {
     var serviceOnline = true
 
     var snapshot = DashboardSnapshot()
+    var lastSnapshotUpdatedAt: Date = .now
     var isRefreshingDashboard = false
     var isSyncingSkland = false
     var isStartingFlow = false
     var toastMessage: String?
     var toastIsError = false
-    var sanityClock = Date()
+    var sanityClock: Date = .now
+    var appUpdateStatus: AppUpdateStatus?
+    var dailyOperatorQuote: OperatorQuote = .defaultDaily
+    var showUpdateSheet = false
+    var isDesktopSidebarVisible = true
+    #if os(macOS)
+    struct MasteryPickerPresentation: Identifiable {
+        let candidate: MasteryCandidate
+        let queuedItems: [MasteryQueueItem]
+        let onAdded: @MainActor () -> Void
+        var id: String { candidate.id }
+    }
+    var macMasteryPicker: MasteryPickerPresentation?
+    #endif
 
     let client: LaPlumaClient
     let previewSession = WebRTCPreviewSession()
@@ -91,14 +61,74 @@ final class AppState {
     private var lastAutoSklandSyncAt: Date?
 
     init() {
-        let savedURL = UserDefaults.standard.string(forKey: Self.serverURLKey) ?? "http://mps.sgponte:32123"
+        #if os(macOS)
+        let defaultURL = "http://127.0.0.1:32123"
+        #else
+        let defaultURL = "http://mps.sgponte:32123"
+        #endif
+        let savedURL = UserDefaults.standard.string(forKey: Self.serverURLKey) ?? defaultURL
         let savedTheme = AppThemePreference(rawValue: UserDefaults.standard.string(forKey: Self.themeKey) ?? "") ?? .system
         self.serverURLString = savedURL
         self.themePreference = savedTheme
 
-        let initialURL = ServerURLNormalizer.normalize(savedURL) ?? URL(string: "http://127.0.0.1:32123")!
+        let initialURL = ServerURLNormalizer.normalize(savedURL) ?? Self.fallbackBaseURL
         let savedPAT = KeychainHelper.read(account: Self.patAccount)
         self.client = LaPlumaClient(baseURL: initialURL, bearerToken: savedPAT)
+    }
+
+    var activeDesktopNav: DesktopNavItem {
+        get {
+            switch selectedTab {
+            case .dashboard: return .dashboard
+            case .automation: return .automation
+            case .combat: return .combat
+            case .config: return .config
+            case .more:
+                switch activeMoreDestination {
+                case .roguelike: return .roguelike
+                case .training: return .training
+                case .tools: return .tools
+                case .logs: return .logs
+                case .statistics: return .statistics
+                case .security: return .security
+                }
+            }
+        }
+        set {
+            switch newValue {
+            case .dashboard:
+                selectedTab = .dashboard
+            case .automation:
+                selectedTab = .automation
+            case .combat:
+                selectedTab = .combat
+            case .config:
+                selectedTab = .config
+            case .roguelike:
+                activeMoreDestination = .roguelike
+                selectedTab = .more
+            case .training:
+                activeMoreDestination = .training
+                selectedTab = .more
+            case .tools:
+                activeMoreDestination = .tools
+                selectedTab = .more
+            case .logs:
+                activeMoreDestination = .logs
+                selectedTab = .more
+            case .statistics:
+                activeMoreDestination = .statistics
+                selectedTab = .more
+            case .security:
+                #if os(macOS)
+                pendingConfigSection = "system"
+                selectedTab = .config
+                #else
+                activeMoreDestination = .security
+                selectedTab = .more
+                #endif
+            }
+        }
     }
 
     var preferredColorScheme: ColorScheme? {
@@ -110,7 +140,7 @@ final class AppState {
     }
 
     var baseURL: URL {
-        ServerURLNormalizer.normalize(serverURLString) ?? URL(string: "http://127.0.0.1:32123")!
+        ServerURLNormalizer.normalize(serverURLString) ?? Self.fallbackBaseURL
     }
 
     var liveSanity: LiveSanityReading? {
@@ -193,10 +223,40 @@ final class AppState {
             if isAuthenticated {
                 startBackgroundLoops()
                 await refreshDashboard()
+                Task { await refreshAppUpdate(force: false) }
+                Task { await refreshDailyOperatorQuote() }
             }
         } catch {
             serviceOnline = false
             isAuthenticated = false
+        }
+    }
+
+    func switchServerURL(_ rawURL: String) async {
+        guard let normalized = ServerURLNormalizer.normalize(rawURL) else { return }
+        stopBackgroundLoops()
+        previewSession.stop(alsoStopServer: false)
+        serverURLString = normalized.absoluteString
+        UserDefaults.standard.set(serverURLString, forKey: Self.serverURLKey)
+        await bootstrap()
+    }
+
+    func refreshDailyOperatorQuote() async {
+        if let fetched = try? await client.fetchDailyOperatorQuote(),
+           !fetched.operator.isEmpty,
+           !fetched.quote.isEmpty {
+            dailyOperatorQuote = fetched
+        }
+    }
+
+    func refreshAppUpdate(force: Bool = false) async {
+        do {
+            let status = try await client.fetchAppUpdate(force: force)
+            appUpdateStatus = status
+        } catch {
+            if force {
+                showToast("检查更新失败：\(error.localizedDescription)", isError: true)
+            }
         }
     }
 
@@ -258,8 +318,13 @@ final class AppState {
         isRefreshingDashboard = true
         defer { isRefreshingDashboard = false }
         do {
-            snapshot = try await client.fetchDashboardSnapshot()
-            sanityClock = Date()
+            let fetched = try await client.fetchDashboardSnapshot()
+            if snapshot != fetched {
+                snapshot = fetched
+            }
+            let now: Date = .now
+            lastSnapshotUpdatedAt = now
+            sanityClock = now
             serviceOnline = true
             if snapshot.skland.configured {
                 if forceSklandSync {
@@ -302,12 +367,8 @@ final class AppState {
     }
 
     private static func parseISO8601(_ raw: String) -> Date? {
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: raw) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        (try? Date(raw, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(raw, strategy: .iso8601))
     }
 
     func syncSkland(silent: Bool = false) async {
@@ -317,7 +378,7 @@ final class AppState {
         do {
             let updated = try await client.syncSkland()
             snapshot.skland = updated
-            sanityClock = Date()
+            sanityClock = .now
             lastAutoSklandSyncAt = sanityClock
             if !silent {
                 showToast("森空岛理智已同步")
@@ -336,7 +397,7 @@ final class AppState {
         do {
             let updated = try await client.selectSklandAccount(accountId: accountId)
             snapshot.skland = updated
-            sanityClock = Date()
+            sanityClock = .now
             lastAutoSklandSyncAt = sanityClock
             showToast("已切换森空岛账号：\(updated.nickname ?? updated.uid ?? accountId)")
         } catch {
@@ -351,7 +412,7 @@ final class AppState {
         do {
             let updated = try await client.selectSklandUID(uid: uid)
             snapshot.skland = updated
-            sanityClock = Date()
+            sanityClock = .now
             lastAutoSklandSyncAt = sanityClock
             showToast("已切换森空岛角色：\(updated.nickname ?? uid)")
         } catch {
@@ -415,29 +476,33 @@ final class AppState {
         stopBackgroundLoops()
         clockTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                self?.sanityClock = Date()
+                do { try await Task.sleep(for: .seconds(30)) } catch { break }
+                self?.sanityClock = .now
             }
         }
         pollTask = Task { [weak self] in
             var lastStatsFetch = Date.distantPast
             while !Task.isCancelled {
                 let interval: Duration = (self?.isFlowRunning == true) ? .seconds(2) : .seconds(15)
-                try? await Task.sleep(for: interval)
+                do { try await Task.sleep(for: interval) } catch { break }
                 guard let self, self.isAuthenticated else { continue }
                 if let (run, exec) = try? await self.client.pollLiveRun() {
                     let wasRunning = self.isFlowRunning
-                    self.snapshot.currentRun = run
-                    self.snapshot.execution = exec
+                    if self.snapshot.currentRun != run {
+                        self.snapshot.currentRun = run
+                    }
+                    if self.snapshot.execution != exec {
+                        self.snapshot.execution = exec
+                    }
                     self.serviceOnline = true
                     if wasRunning && !self.isFlowRunning {
                         await self.refreshDashboard(forceSklandSync: true)
                     }
                 }
-                let now = Date()
+                let now: Date = .now
                 if now.timeIntervalSince(lastStatsFetch) >= 15 {
                     lastStatsFetch = now
-                    if let stats = try? await self.client.fetchDeviceStats() {
+                    if let stats = try? await self.client.fetchDeviceStats(), self.snapshot.deviceStats != stats {
                         self.snapshot.deviceStats = stats
                     }
                 }

@@ -448,15 +448,11 @@ public enum CopilotInputHelper {
            let url = URL(string: trimmed)
         {
             let combined = "\(url.path) \(url.query ?? "")"
-            let regex = try? NSRegularExpression(pattern: #"(\d+)(s?)(?!.*\d)"#, options: [.caseInsensitive])
-            let range = NSRange(combined.startIndex..<combined.endIndex, in: combined)
-            if let match = regex?.firstMatch(in: combined, range: range),
-               let idRange = Range(match.range(at: 1), in: combined)
-            {
-                let id = String(combined[idRange])
-                let suffixIsSet = Range(match.range(at: 2), in: combined).map { combined[$0].lowercased() == "s" } ?? false
-                let pathIsSet = combined.localizedCaseInsensitiveContains("set")
-                    || combined.localizedCaseInsensitiveContains("collection")
+            if let match = combined.firstMatch(of: /(?i)(\d+)(s?)(?!.*\d)/) {
+                let id = String(match.output.1)
+                let suffixIsSet = match.output.2.lowercased() == "s"
+                let pathIsSet = combined.localizedStandardContains("set")
+                    || combined.localizedStandardContains("collection")
                     || combined.contains("合集")
                     || combined.contains("作业集")
                 return CopilotParsedURI(id: id, isSet: suffixIsSet || pathIsSet).formatted

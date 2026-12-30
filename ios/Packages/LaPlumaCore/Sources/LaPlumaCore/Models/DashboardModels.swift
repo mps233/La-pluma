@@ -792,7 +792,7 @@ public struct DropItemSummary: Codable, Sendable, Equatable, Identifiable {
     public let count: Int
     public let iconId: String?
 
-    public var id: String { "\(iconId ?? name)-\(count)" }
+    public var id: String { iconId ?? name }
 
     private enum CodingKeys: String, CodingKey {
         case name, itemName, count, iconId, itemId
@@ -838,13 +838,51 @@ public struct DropItemSummary: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
     public let stageCode: String?
     public let stageName: String?
     public let stage: String?
     public let drops: [DropItemSummary]?
     public let items: [DropItemSummary]?
 
-    public var id: String { "\(resolvedStage)-\(resolvedItems.count)" }
+    private enum CodingKeys: String, CodingKey {
+        case stageCode, stageName, stage, drops, items
+    }
+
+    public init(
+        id: UUID = UUID(),
+        stageCode: String? = nil,
+        stageName: String? = nil,
+        stage: String? = nil,
+        drops: [DropItemSummary]? = nil,
+        items: [DropItemSummary]? = nil
+    ) {
+        self.id = id
+        self.stageCode = stageCode
+        self.stageName = stageName
+        self.stage = stage
+        self.drops = drops
+        self.items = items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = UUID()
+        self.stageCode = try? c.decode(String.self, forKey: .stageCode)
+        self.stageName = try? c.decode(String.self, forKey: .stageName)
+        self.stage = try? c.decode(String.self, forKey: .stage)
+        self.drops = try? c.decode([DropItemSummary].self, forKey: .drops)
+        self.items = try? c.decode([DropItemSummary].self, forKey: .items)
+    }
+
+    public static func == (lhs: DropRecordSummary, rhs: DropRecordSummary) -> Bool {
+        lhs.stageCode == rhs.stageCode
+            && lhs.stageName == rhs.stageName
+            && lhs.stage == rhs.stage
+            && lhs.drops == rhs.drops
+            && lhs.items == rhs.items
+    }
+
     public var resolvedStage: String {
         [stageCode, stageName, stage]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -883,6 +921,24 @@ public struct SignalingTicket: Codable, Sendable, Equatable {
 
 // MARK: - Dashboard Aggregate Snapshot
 
+public struct OperatorQuote: Codable, Sendable, Equatable {
+    public var operatorId: String
+    public var `operator`: String
+    public var quote: String
+
+    public init(operatorId: String, operator: String, quote: String) {
+        self.operatorId = operatorId
+        self.operator = `operator`
+        self.quote = quote
+    }
+
+    public static let defaultDaily = OperatorQuote(
+        operatorId: "char_002_amiya",
+        operator: "阿米娅",
+        quote: "今天也请多指教"
+    )
+}
+
 public struct DashboardSnapshot: Sendable, Equatable {
     public var skland: SklandStatus
     public var activity: ActivityData
@@ -905,7 +961,7 @@ public struct DashboardSnapshot: Sendable, Equatable {
         openStages: [OpenStageItem] = [],
         trainingQueue: [TrainingQueueItemSummary] = [],
         todayDrops: [DropRecordSummary] = [],
-        updatedAt: Date = Date()
+        updatedAt: Date = .now
     ) {
         self.skland = skland
         self.activity = activity
@@ -917,5 +973,19 @@ public struct DashboardSnapshot: Sendable, Equatable {
         self.trainingQueue = trainingQueue
         self.todayDrops = todayDrops
         self.updatedAt = updatedAt
+    }
+
+    /// Semantic equality ignores `updatedAt` so `@Observable` skips downstream view notifications
+    /// when a poll returns identical backend state.
+    public static func == (lhs: DashboardSnapshot, rhs: DashboardSnapshot) -> Bool {
+        lhs.skland == rhs.skland
+            && lhs.activity == rhs.activity
+            && lhs.execution == rhs.execution
+            && lhs.currentRun == rhs.currentRun
+            && lhs.mastery == rhs.mastery
+            && lhs.deviceStats == rhs.deviceStats
+            && lhs.openStages == rhs.openStages
+            && lhs.trainingQueue == rhs.trainingQueue
+            && lhs.todayDrops == rhs.todayDrops
     }
 }

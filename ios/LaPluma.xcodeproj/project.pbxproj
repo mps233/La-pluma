@@ -9,10 +9,13 @@
 /* Begin PBXBuildFile section */
 		A10000010000000000000001 /* LaPlumaCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000001 /* LaPlumaCore */; };
 		A10000010000000000000002 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000002 /* WebRTC */; };
+		A20000010000000000000001 /* LaPlumaCore in Frameworks */ = {isa = PBXBuildFile; productRef = A20000020000000000000001 /* LaPlumaCore */; };
+		A20000010000000000000002 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = A20000020000000000000002 /* WebRTC */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000030000000000000001 /* LaPluma.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LaPluma.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000030000000000000001 /* La Pluma.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "La Pluma.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -20,8 +23,19 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				App/Info.plist,
+				"Mac/Info-macOS.plist",
+				Mac/LaPlumaMac.entitlements,
 			);
 			target = A10000080000000000000001 /* LaPluma */;
+		};
+		A20000040000000000000001 /* Exceptions for "LaPluma" folder in "LaPlumaMac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/Info.plist,
+				"Mac/Info-macOS.plist",
+				Mac/LaPlumaMac.entitlements,
+			);
+			target = A20000080000000000000001 /* LaPlumaMac */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -30,6 +44,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				A10000040000000000000001 /* Exceptions for "LaPluma" folder in "LaPluma" target */,
+				A20000040000000000000001 /* Exceptions for "LaPluma" folder in "LaPlumaMac" target */,
 			);
 			path = LaPluma;
 			sourceTree = "<group>";
@@ -43,6 +58,15 @@
 			files = (
 				A10000010000000000000001 /* LaPlumaCore in Frameworks */,
 				A10000010000000000000002 /* WebRTC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A20000060000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000010000000000000001 /* LaPlumaCore in Frameworks */,
+				A20000010000000000000002 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -61,6 +85,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000030000000000000001 /* LaPluma.app */,
+				A20000030000000000000001 /* La Pluma.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -92,6 +117,30 @@
 			productReference = A10000030000000000000001 /* LaPluma.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A20000080000000000000001 /* LaPlumaMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A200000C0000000000000002 /* Build configuration list for PBXNativeTarget "LaPlumaMac" */;
+			buildPhases = (
+				A20000090000000000000001 /* Sources */,
+				A20000060000000000000001 /* Frameworks */,
+				A200000A0000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000050000000000000001 /* LaPluma */,
+			);
+			name = LaPlumaMac;
+			packageProductDependencies = (
+				A20000020000000000000001 /* LaPlumaCore */,
+				A20000020000000000000002 /* WebRTC */,
+			);
+			productName = "La Pluma";
+			productReference = A20000030000000000000001 /* La Pluma.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -103,6 +152,9 @@
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
 					A10000080000000000000001 /* LaPluma */ = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					A20000080000000000000001 /* LaPlumaMac */ = {
 						CreatedOnToolsVersion = 27.0;
 					};
 				};
@@ -127,6 +179,7 @@
 			projectRoot = "";
 			targets = (
 				A10000080000000000000001 /* LaPluma */,
+				A20000080000000000000001 /* LaPlumaMac */,
 			);
 		};
 /* End PBXProject section */
@@ -139,10 +192,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A200000A0000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000090000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A20000090000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -258,6 +325,66 @@
 			};
 			name = Release;
 		};
+		A200000D0000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = LaPluma/Mac/LaPlumaMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 59;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "LaPluma/Mac/Info-macOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.miaopasi.la-pluma";
+				PRODUCT_NAME = "La Pluma";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		A200000D0000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = LaPluma/Mac/LaPlumaMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 59;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "LaPluma/Mac/Info-macOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.miaopasi.la-pluma";
+				PRODUCT_NAME = "La Pluma";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -275,6 +402,15 @@
 			buildConfigurations = (
 				A100000D0000000000000003 /* Debug */,
 				A100000D0000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A200000C0000000000000002 /* Build configuration list for PBXNativeTarget "LaPlumaMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A200000D0000000000000003 /* Debug */,
+				A200000D0000000000000004 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -306,6 +442,16 @@
 			productName = LaPlumaCore;
 		};
 		A10000020000000000000002 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A100000F0000000000000001 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+		A20000020000000000000001 /* LaPlumaCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A100000E0000000000000001 /* XCLocalSwiftPackageReference "Packages/LaPlumaCore" */;
+			productName = LaPlumaCore;
+		};
+		A20000020000000000000002 /* WebRTC */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A100000F0000000000000001 /* XCRemoteSwiftPackageReference "WebRTC" */;
 			productName = WebRTC;

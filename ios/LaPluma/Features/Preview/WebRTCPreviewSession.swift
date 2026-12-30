@@ -6,74 +6,27 @@ import os
 @preconcurrency import WebRTC
 #endif
 
-enum PreviewConnectionState: String, Sendable {
-    case idle = "未连接"
-    case connecting = "启动服务"
-    case signaling = "连接信令"
-    case waitingOffer = "等待画面"
-    case connectingWebRTC = "建立视频通道"
-    case connected = "实时中"
-    case error = "连接失败"
-
-    var isBusy: Bool {
-        switch self {
-        case .connecting, .signaling, .waitingOffer, .connectingWebRTC: return true
-        default: return false
-        }
-    }
-}
-
-enum PreviewQualityPreset: String, CaseIterable, Identifiable, Sendable {
-    case power = "省电"
-    case smooth = "流畅"
-    case balanced = "均衡"
-    case crisp = "清晰"
-    case ultra = "超清"
-
-    var id: String { rawValue }
-    var maxSize: Int {
-        switch self {
-        case .power: return 720
-        case .smooth: return 960
-        case .balanced: return 1280
-        case .crisp: return 1600
-        case .ultra: return 1920
-        }
-    }
-    var maxFPS: Int {
-        switch self {
-        case .power: return 30
-        case .smooth: return 60
-        case .balanced: return 45
-        case .crisp: return 60
-        case .ultra: return 60
-        }
-    }
-    var bitrate: Int {
-        switch self {
-        case .power: return 2_000_000
-        case .smooth: return 4_000_000
-        case .balanced: return 8_000_000
-        case .crisp: return 14_000_000
-        case .ultra: return 20_000_000
-        }
-    }
-    var subtitle: String {
-        "\(maxSize)p · \(maxFPS)fps · \(bitrate / 1_000_000)M"
-    }
-}
-
 private final class WebSocketEventBridge: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
-    var onOpen: (@Sendable () -> Void)?
-    var onClose: (@Sendable (URLSessionWebSocketTask.CloseCode, String?) -> Void)?
-    var onCompleteWithError: (@Sendable (Error?) -> Void)?
+    let onOpen: @Sendable () -> Void
+    let onClose: @Sendable (URLSessionWebSocketTask.CloseCode, String?) -> Void
+    let onCompleteWithError: @Sendable (Error?) -> Void
+
+    init(
+        onOpen: @escaping @Sendable () -> Void,
+        onClose: @escaping @Sendable (URLSessionWebSocketTask.CloseCode, String?) -> Void,
+        onCompleteWithError: @escaping @Sendable (Error?) -> Void
+    ) {
+        self.onOpen = onOpen
+        self.onClose = onClose
+        self.onCompleteWithError = onCompleteWithError
+    }
 
     func urlSession(
         _ session: URLSession,
         webSocketTask: URLSessionWebSocketTask,
         didOpenWithProtocol protocol: String?
     ) {
-        onOpen?()
+        onOpen()
     }
 
     func urlSession(
@@ -83,18 +36,18 @@ private final class WebSocketEventBridge: NSObject, URLSessionWebSocketDelegate,
         reason: Data?
     ) {
         let text = reason.flatMap { String(data: $0, encoding: .utf8) }
-        onClose?(closeCode, text)
+        onClose(closeCode, text)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        onCompleteWithError?(error)
+        onCompleteWithError(error)
     }
 }
 
 @MainActor
 @Observable
 final class WebRTCPreviewSession: NSObject {
-    private static let logger = Logger(subsystem: "com.mps233.lapluma", category: "WebRTCPreview")
+    private nonisolated static let logger = Logger(subsystem: "com.mps233.lapluma", category: "WebRTCPreview")
 
     var state: PreviewConnectionState = .idle
     var errorMessage: String?
@@ -161,7 +114,11 @@ final class WebRTCPreviewSession: NSObject {
             )
             guard gen == connectGeneration else { return }
 
-            activeDeviceID = (status.deviceId?.isEmpty == false) ? status.deviceId! : "mumu-la-pluma"
+            if let deviceId = status.deviceId, !deviceId.isEmpty {
+                activeDeviceID = deviceId
+            } else {
+                activeDeviceID = "mumu-la-pluma"
+            }
             captureBackend = status.captureBackend
             if let w = status.width, let h = status.height, w > 0, h > 0 {
                 deviceWidth = w
@@ -211,12 +168,32 @@ final class WebRTCPreviewSession: NSObject {
             "type": "touch",
             "id": pointerID,
             "seq": touchSequence,
-            "client_ts_ms": Int(Date().timeIntervalSince1970 * 1000),
+            "client_ts_ms": Int(Date.now.timeIntervalSince1970 * 1000),
             "action": action,
             "x": x,
             "y": y,
             "w": width,
             "h": height,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        ch.sendData(RTCDataBuffer(data: data, isBinary: false))
+        #endif
+    }
+
+    func sendScroll(x: Int, y: Int, hScroll: Double, vScroll: Double, width: Int, height: Int) {
+        #if canImport(WebRTC)
+        guard let ch = inputChannel, ch.readyState == .open else { return }
+        if ch.bufferedAmount > 64 * 1024 { return }
+        let payload: [String: Any] = [
+            "type": "scroll",
+            "x": x,
+            "y": y,
+            "w": width,
+            "h": height,
+            "hscroll": hScroll,
+            "vscroll": vScroll,
+            "buttons": 0,
+            "client_ts_ms": Int(Date.now.timeIntervalSince1970 * 1000),
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
         ch.sendData(RTCDataBuffer(data: data, isBinary: false))
@@ -268,41 +245,42 @@ final class WebRTCPreviewSession: NSObject {
     }
 
     private func openWebSocket(url: URL, gen: Int) {
-        let bridge = WebSocketEventBridge()
-        bridge.onOpen = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, self.connectGeneration == gen else { return }
-                self.wsOpened = true
-                Self.logger.info("signaling ws opened (path=\(self.effectivePath.rawValue, privacy: .public))")
-                self.sendJSON(["message_type": "connect", "device_id": self.activeDeviceID])
-                self.startHeartbeat(gen: gen)
-                self.armProtocolTimeout("等待信令配置超时，请重新连接", seconds: 15, gen: gen)
-            }
-        }
-        bridge.onClose = { [weak self] closeCode, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.connectGeneration == gen else { return }
-                self.wsOpened = false
-                if self.state != .idle && self.state != .error {
-                    self.state = .error
-                    if closeCode == .policyViolation {
-                        self.errorMessage = "信令认证失败，请重新连接"
-                    } else {
-                        self.errorMessage = "信令连接已断开 (code \(closeCode.rawValue))"
+        let bridge = WebSocketEventBridge(
+            onOpen: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.connectGeneration == gen else { return }
+                    self.wsOpened = true
+                    Self.logger.info("signaling ws opened (path=\(self.effectivePath.rawValue, privacy: .public))")
+                    self.sendJSON(["message_type": "connect", "device_id": self.activeDeviceID])
+                    self.startHeartbeat(gen: gen)
+                    self.armProtocolTimeout("等待信令配置超时，请重新连接", seconds: 15, gen: gen)
+                }
+            },
+            onClose: { [weak self] closeCode, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.connectGeneration == gen else { return }
+                    self.wsOpened = false
+                    if self.state != .idle && self.state != .error {
+                        self.state = .error
+                        if closeCode == .policyViolation {
+                            self.errorMessage = "信令认证失败，请重新连接"
+                        } else {
+                            self.errorMessage = "信令连接已断开 (code \(closeCode.rawValue))"
+                        }
+                    }
+                }
+            },
+            onCompleteWithError: { [weak self] error in
+                Task { @MainActor [weak self] in
+                    guard let self, self.connectGeneration == gen else { return }
+                    self.wsOpened = false
+                    if let error, self.state != .idle && self.state != .error {
+                        self.state = .error
+                        self.errorMessage = "信令连接失败：\(error.localizedDescription)"
                     }
                 }
             }
-        }
-        bridge.onCompleteWithError = { [weak self] error in
-            Task { @MainActor [weak self] in
-                guard let self, self.connectGeneration == gen else { return }
-                self.wsOpened = false
-                if let error, self.state != .idle && self.state != .error {
-                    self.state = .error
-                    self.errorMessage = "信令连接失败：\(error.localizedDescription)"
-                }
-            }
-        }
+        )
 
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 15

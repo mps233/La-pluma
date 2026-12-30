@@ -2,21 +2,14 @@ import SwiftUI
 
 /// A single continuous vector silhouette for the fused inverted-L Bento card
 /// (top-right status arm + bottom-right launch deck) with a smooth concave inner fillet.
+@Animatable
 struct InvertedLCardShape: Shape {
     /// Width of the left notch (top-left Sanity card + gap).
     var notchWidth: CGFloat
     /// Height of the top-left notch (top-left Sanity card + gap).
     var notchHeight: CGFloat
     /// Corner radius for both outer corners and the inner concave fillet.
-    var cornerRadius: CGFloat = 18
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(notchWidth, notchHeight) }
-        set {
-            notchWidth = newValue.first
-            notchHeight = newValue.second
-        }
-    }
+    @AnimatableIgnored var cornerRadius: CGFloat = 18
 
     func path(in rect: CGRect) -> Path {
         let w = rect.width

@@ -4,6 +4,7 @@ import SwiftUI
 /// Inline native Metal WebRTC emulator preview card embedded directly in the Dashboard,
 /// matching the Web/PWA layout while adding hardware-locked landscape fullscreen control.
 struct EmulatorPreviewCard: View {
+    var fillHeight: Bool = false
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -11,10 +12,12 @@ struct EmulatorPreviewCard: View {
     @State private var isFullscreen = false
     @State private var wasConnectedBeforeBackground = false
     @State private var navHaptic = false
-    @State private var snapshotImage: UIImage?
+    @State private var snapshotImage: PlatformImage?
     @State private var isLoadingSnapshot = false
     @State private var snapshotError: String?
     @State private var showClipboardSheet = false
+    @State private var showQualityPopover = false
+    @State private var hoveredPopoverRow: String?
     @State private var clipboardText = ""
     @State private var isClipboardBusy = false
 
@@ -26,29 +29,31 @@ struct EmulatorPreviewCard: View {
 
             viewportArea
                 .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .center)
 
             controlBar
         }
+        .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil)
         .background(
             LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            in: .rect(cornerRadius: 18)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
                 .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-        )
+        }
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
             radius: 12,
             y: 5
         )
-        .fullScreenCover(isPresented: $isFullscreen) {
+        .laPlumaFullScreenOrSheet(isPresented: $isFullscreen) {
             FullscreenPreviewView(session: session, isPresented: $isFullscreen)
         }
         .sheet(isPresented: $showClipboardSheet) {
             clipboardSheet
                 .presentationDetents([.medium])
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
@@ -73,7 +78,7 @@ struct EmulatorPreviewCard: View {
                 .foregroundStyle(statusAccentColor)
                 .frame(width: 28, height: 28)
                 .background(
-                    (session.state == .connected ? Color.green : Color(.tertiarySystemFill))
+                    (session.state == .connected ? Color.green : Color.laPlumaTertiaryFill)
                         .opacity(session.state == .connected ? 0.16 : 1),
                     in: Circle()
                 )
@@ -92,101 +97,282 @@ struct EmulatorPreviewCard: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
             .background(
-                (session.state == .connected ? Color.green : (session.state == .error ? Color.red : Color(.tertiarySystemFill)))
+                (session.state == .connected ? Color.green : (session.state == .error ? Color.red : Color.laPlumaTertiaryFill))
                     .opacity(session.state == .connected || session.state == .error ? 0.14 : 1),
                 in: Capsule()
             )
 
             Spacer(minLength: 4)
 
+            #if os(macOS)
+            Button {
+                showQualityPopover.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Text(session.quality.rawValue)
+                        .font(.system(size: 12.5, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showQualityPopover ? 180 : 0))
+                        .animation(.easeInOut(duration: 0.16), value: showQualityPopover)
+                }
+                .padding(.horizontal, 4)
+            }
+            .buttonStyle(.glass)
+            .fixedSize()
+            .popover(isPresented: $showQualityPopover, arrowEdge: .bottom) {
+                macQualityPopoverContent
+            }
+            .accessibilityLabel("画质与预览工具，当前\(session.quality.rawValue)")
+            #else
             Menu {
-                Section("画质预设") {
-                    ForEach(PreviewQualityPreset.allCases) { preset in
-                        Button {
-                            if session.quality != preset {
-                                session.quality = preset
-                                if session.state == .connected || session.state.isBusy {
-                                    Task { await session.start(using: appState.client) }
-                                }
-                            }
-                        } label: {
-                            HStack {
-                                Text("\(preset.rawValue) (\(preset.subtitle))")
-                                if session.quality == preset {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section("连接线路") {
-                    ForEach([WebRTCConnectionPath.auto, WebRTCConnectionPath.relay]) { path in
-                        Button {
-                            if session.connectionPath != path {
-                                session.connectionPath = path
-                                if session.state == .connected || session.state.isBusy || session.state == .error {
-                                    Task { await session.start(using: appState.client) }
-                                }
-                            }
-                        } label: {
-                            HStack {
-                                Text(path.rawValue)
-                                if session.connectionPath == path {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section("辅助工具") {
-                    Button {
-                        Task { await captureSnapshot() }
-                    } label: {
-                        Label("刷新单帧快照", systemImage: "camera")
-                    }
-                    Button {
-                        showClipboardSheet = true
-                    } label: {
-                        Label("模拟器剪贴板", systemImage: "doc.on.clipboard")
-                    }
-                }
+                previewMenuContent
             } label: {
                 HStack(spacing: 3) {
                     Text(session.quality.rawValue)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.caption.weight(.medium))
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                 }
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Color(.tertiarySystemFill), in: Capsule())
+                .background(Color.laPlumaTertiaryFill, in: .capsule)
             }
+            .accessibilityLabel("画质与预览工具，当前\(session.quality.rawValue)")
+            #endif
 
             if session.state == .connected || session.state.isBusy || snapshotImage != nil {
-                Button {
+                Button("关闭预览", systemImage: "xmark") {
                     navHaptic.toggle()
                     if session.state == .connected || session.state.isBusy {
                         session.stop(alsoStopServer: false)
                     }
                     snapshotImage = nil
                     snapshotError = nil
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color(.tertiarySystemFill), in: Circle())
                 }
+                .labelStyle(.iconOnly)
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                #else
+                .frame(width: 26, height: 26)
+                #endif
+                .background(Color.laPlumaTertiaryFill, in: .circle)
                 .buttonStyle(.plain)
-                .accessibilityLabel("关闭预览")
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }
+
+    @ViewBuilder
+    private var previewMenuContent: some View {
+        Section("画质预设") {
+            ForEach(PreviewQualityPreset.allCases) { preset in
+                Button {
+                    if session.quality != preset {
+                        session.quality = preset
+                        if session.state == .connected || session.state.isBusy {
+                            Task { await session.start(using: appState.client) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text("\(preset.rawValue) (\(preset.subtitle))")
+                        if session.quality == preset {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        }
+
+        Section("连接线路") {
+            ForEach([WebRTCConnectionPath.auto, WebRTCConnectionPath.relay]) { path in
+                Button {
+                    if session.connectionPath != path {
+                        session.connectionPath = path
+                        if session.state == .connected || session.state.isBusy || session.state == .error {
+                            Task { await session.start(using: appState.client) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text(path.rawValue)
+                        if session.connectionPath == path {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        }
+
+        Section("辅助工具") {
+            Button {
+                Task { await captureSnapshot() }
+            } label: {
+                Label("刷新单帧快照", systemImage: "camera")
+            }
+            Button {
+                showClipboardSheet = true
+            } label: {
+                Label("模拟器剪贴板", systemImage: "doc.on.clipboard")
+            }
+        }
+    }
+
+    #if os(macOS)
+    private var macQualityPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            popoverSectionHeader("画质预设")
+            VStack(spacing: 2) {
+                ForEach(PreviewQualityPreset.allCases) { preset in
+                    let selected = session.quality == preset
+                    popoverRowButton(
+                        id: "q-\(preset.rawValue)",
+                        selected: selected
+                    ) {
+                        showQualityPopover = false
+                        if session.quality != preset {
+                            session.quality = preset
+                            if session.state == .connected || session.state.isBusy {
+                                Task { await session.start(using: appState.client) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(preset.rawValue)
+                                .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(.primary)
+                            Text(preset.subtitle)
+                                .font(.system(size: 11.5).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+
+            popoverSectionHeader("连接线路")
+            VStack(spacing: 2) {
+                ForEach([WebRTCConnectionPath.auto, WebRTCConnectionPath.relay]) { path in
+                    let selected = session.connectionPath == path
+                    popoverRowButton(
+                        id: "p-\(path.rawValue)",
+                        selected: selected
+                    ) {
+                        showQualityPopover = false
+                        if session.connectionPath != path {
+                            session.connectionPath = path
+                            if session.state == .connected || session.state.isBusy || session.state == .error {
+                                Task { await session.start(using: appState.client) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(path.rawValue)
+                                .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 8)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+
+            popoverSectionHeader("辅助工具")
+            VStack(spacing: 2) {
+                popoverRowButton(id: "tool-snapshot", selected: false) {
+                    showQualityPopover = false
+                    Task { await captureSnapshot() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "camera")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16)
+                        Text("刷新单帧快照")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                popoverRowButton(id: "tool-clipboard", selected: false) {
+                    showQualityPopover = false
+                    showClipboardSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.on.clipboard")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16)
+                        Text("模拟器剪贴板")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 244)
+        .scrollIndicators(.never)
+    }
+
+    private func popoverSectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
+    }
+
+    private func popoverRowButton<Label: View>(
+        id: String,
+        selected: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        let isHovered = hoveredPopoverRow == id
+        return Button(action: action) {
+            label()
+                .padding(.horizontal, 8)
+                .frame(height: 30)
+                .background(
+                    isHovered
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.07)
+                        : (selected ? Color.accentColor.opacity(colorScheme == .dark ? 0.14 : 0.10) : Color.clear),
+                    in: .rect(cornerRadius: 8)
+                )
+                .contentShape(.rect(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredPopoverRow = hovering ? id : (hoveredPopoverRow == id ? nil : hoveredPopoverRow)
+        }
+    }
+    #endif
 
     // MARK: - 16:9 Live Metal Viewport
 
@@ -211,7 +397,7 @@ struct EmulatorPreviewCard: View {
             if !isConnected {
                 if let snapshotImage, !session.state.isBusy {
                     ZStack(alignment: .bottomTrailing) {
-                        Image(uiImage: snapshotImage)
+                        Image(platformImage: snapshotImage)
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -263,15 +449,15 @@ struct EmulatorPreviewCard: View {
                             .frame(width: 46, height: 46)
                             .background(
                                 isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.92),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                in: .rect(cornerRadius: 14)
                             )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14)
                                     .strokeBorder(
                                         isDark ? Color.white.opacity(0.10) : LaPlumaPalette.cardBorder(.light),
                                         lineWidth: 1
                                     )
-                            )
+                            }
                             .shadow(
                                 color: Color.black.opacity(isDark ? 0.18 : 0.05),
                                 radius: 6,
@@ -321,16 +507,16 @@ struct EmulatorPreviewCard: View {
             }
         }
         .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+        .clipShape(.rect(cornerRadius: 13))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13)
                 .strokeBorder(
                     isConnected
                         ? Color.clear
                         : (isDark ? Color.white.opacity(0.07) : LaPlumaPalette.cardBorder(.light)),
                     lineWidth: 1
                 )
-        )
+        }
     }
 
     private var idleViewportBackground: some View {
@@ -401,15 +587,24 @@ struct EmulatorPreviewCard: View {
                     }
                     isFullscreen = true
                 } label: {
-                    Label("横屏全屏", systemImage: "rectangle.landscape.rotate")
-                        .font(.system(size: 12.5, weight: .semibold))
+                    #if os(macOS)
+                    Label("放大预览", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.callout.weight(.semibold))
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
                         .frame(height: 36)
-                        .contentShape(Capsule())
+                        .contentShape(.capsule)
+                    #else
+                    Label("横屏全屏", systemImage: "rectangle.landscape.rotate")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .contentShape(.capsule)
+                    #endif
                 }
                 .buttonStyle(GlassKeyPressStyle())
-                .glassEffect(.regular.interactive(), in: Capsule())
+                .glassEffect(.regular.interactive(), in: .capsule)
             }
         }
         .padding(.horizontal, 12)
@@ -425,8 +620,12 @@ struct EmulatorPreviewCard: View {
         } label: {
             AndroidNavGlyph(kind: kind, size: 15, lineWidth: 1.75)
                 .foregroundStyle(.primary.opacity(0.88))
+                #if os(iOS)
+                .frame(width: 48, height: 44)
+                #else
                 .frame(width: 48, height: 36)
-                .contentShape(Rectangle())
+                #endif
+                .contentShape(.rect)
         }
         .buttonStyle(GlassKeyPressStyle())
         .accessibilityLabel(label)
@@ -463,7 +662,7 @@ struct EmulatorPreviewCard: View {
         defer { isLoadingSnapshot = false }
         do {
             let data = try await appState.client.fetchScreenFrame()
-            if let img = UIImage(data: data) {
+            if let img = PlatformImage.fromData(data) {
                 snapshotImage = img
             } else {
                 snapshotError = "快照图像解码失败"
@@ -478,7 +677,8 @@ struct EmulatorPreviewCard: View {
         NavigationStack {
             Form {
                 Section("发送到模拟器") {
-                    TextField("输入要粘贴到模拟器的文本…", text: $clipboardText, axis: .vertical)
+                    TextField("剪贴板内容", text: $clipboardText, prompt: Text("输入要粘贴到模拟器的文本…"), axis: .vertical)
+                        .labelsHidden()
                         .lineLimit(3...6)
 
                     HStack(spacing: 12) {
@@ -502,18 +702,22 @@ struct EmulatorPreviewCard: View {
 
                 Section {
                     Button {
-                        if let text = UIPasteboard.general.string, !text.isEmpty {
+                        if let text = PlatformClipboard.readString(), !text.isEmpty {
                             clipboardText = text
                         } else {
                             appState.showToast("本机剪贴板为空", isError: true)
                         }
                     } label: {
-                        Label("从 iPhone 剪贴板填入", systemImage: "doc.on.clipboard")
+                        #if os(macOS)
+                        Label("从 Mac 剪贴板填入", systemImage: "doc.on.clipboard")
+                        #else
+                        Label("从本机剪贴板填入", systemImage: "doc.on.clipboard")
+                        #endif
                     }
                 }
             }
             .navigationTitle("模拟器剪贴板")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { showClipboardSheet = false }
@@ -529,7 +733,7 @@ struct EmulatorPreviewCard: View {
             let text = try await appState.client.fetchClipboard()
             clipboardText = text
             if !text.isEmpty {
-                UIPasteboard.general.string = text
+                PlatformClipboard.copy(text)
                 appState.showToast("已读取模拟器剪贴板并同步到本机")
             } else {
                 appState.showToast("模拟器剪贴板为空")
@@ -549,218 +753,5 @@ struct EmulatorPreviewCard: View {
         } catch {
             appState.showToast("发送失败：\(error.localizedDescription)", isError: true)
         }
-    }
-}
-
-// MARK: - Refined Android 3-Button Geometric Glyphs
-
-enum AndroidNavGlyphKind {
-    case back
-    case home
-    case recents
-}
-
-/// Optically balanced, modern minimal vector icons for Android's Back / Home / Recents keys,
-/// drawn with uniform stroke weight and iOS-native continuous curves so they sit naturally inside Liquid Glass.
-struct AndroidNavGlyph: View {
-    let kind: AndroidNavGlyphKind
-    var size: CGFloat = 15
-    var lineWidth: CGFloat = 1.75
-
-    private var strokeStyle: StrokeStyle {
-        StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-    }
-
-    var body: some View {
-        ZStack {
-            switch kind {
-            case .back:
-                AndroidBackChevronShape()
-                    .stroke(style: strokeStyle)
-                    .frame(width: size, height: size)
-            case .home:
-                Circle()
-                    .stroke(style: strokeStyle)
-                    .frame(width: size * 0.72, height: size * 0.72)
-            case .recents:
-                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                    .stroke(style: strokeStyle)
-                    .frame(width: size * 0.68, height: size * 0.68)
-            }
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-private struct AndroidBackChevronShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let midY = rect.midY
-        let leftX = rect.minX + rect.width * 0.28
-        let rightX = rect.maxX - rect.width * 0.26
-        let topY = rect.minY + rect.height * 0.14
-        let bottomY = rect.maxY - rect.height * 0.14
-        path.move(to: CGPoint(x: rightX, y: topY))
-        path.addLine(to: CGPoint(x: leftX, y: midY))
-        path.addLine(to: CGPoint(x: rightX, y: bottomY))
-        return path
-    }
-}
-
-// MARK: - Hardware-Locked Landscape Fullscreen Controller
-
-struct FullscreenPreviewView: View {
-    @Environment(AppState.self) private var appState
-    let session: WebRTCPreviewSession
-    @Binding var isPresented: Bool
-    @State private var navHaptic = false
-
-    var body: some View {
-        GeometryReader { geo in
-            let fullW = geo.size.width
-            let fullH = geo.size.height
-            let videoAspect: CGFloat = (session.videoWidth > 0 && session.videoHeight > 0)
-                ? CGFloat(session.videoWidth) / CGFloat(session.videoHeight)
-                : (16.0 / 9.0)
-            let fittedVideoW = min(fullW, fullH * videoAspect)
-            let sideMarginW = max(0, (fullW - fittedVideoW) / 2)
-            let dockW: CGFloat = 48
-            let trailingPad: CGFloat = sideMarginW >= dockW + 8
-                ? max(8, (sideMarginW - dockW) / 2)
-                : 10
-
-            ZStack {
-                Color.black
-
-                // True edge-to-edge full-bleed video canvas (no safe-area gap, no corner radius)
-                ZStack {
-                    #if canImport(WebRTC)
-                    if session.remoteVideoTrack != nil {
-                        MetalVideoCanvas(session: session)
-                            .opacity(session.state == .connected ? 1 : 0.01)
-                    }
-                    #endif
-
-                    if session.state != .connected {
-                        VStack(spacing: 10) {
-                            if session.state.isBusy {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 24))
-                                    .foregroundStyle(.orange)
-                            }
-                            Text(session.errorMessage ?? (session.usingRelayFallback ? "切换中继通道..." : session.state.rawValue))
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                            if !session.state.isBusy {
-                                Button("重新连接") {
-                                    Task { await session.start(using: appState.client) }
-                                }
-                                .buttonStyle(.glassProminent)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .overlay(alignment: .trailing) {
-                // Grouped Liquid Glass dock centered cleanly in the right black margin
-                GlassEffectContainer(spacing: 12) {
-                    VStack(spacing: 12) {
-                        VStack(spacing: 2) {
-                            dockNavButton(.back) {
-                                session.sendNavKey(4, client: appState.client) { msg in
-                                    appState.showToast(msg, isError: true)
-                                }
-                            }
-                            Rectangle()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(width: 18, height: 0.65)
-                            dockNavButton(.home) {
-                                session.sendNavKey(3, client: appState.client) { msg in
-                                    appState.showToast(msg, isError: true)
-                                }
-                            }
-                            Rectangle()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(width: 18, height: 0.65)
-                            dockNavButton(.recents) {
-                                session.sendNavKey(187, client: appState.client) { msg in
-                                    appState.showToast(msg, isError: true)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 6)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-
-                        VStack(spacing: 4) {
-                            dockSymbolButton("arrow.clockwise") {
-                                Task { await session.start(using: appState.client) }
-                            }
-                            Rectangle()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(width: 18, height: 0.65)
-                            dockSymbolButton("arrow.down.right.and.arrow.up.left") {
-                                isPresented = false
-                            }
-                        }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 6)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                    }
-                }
-                .padding(.trailing, trailingPad)
-            }
-        }
-        .ignoresSafeArea()
-        .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
-        .onAppear {
-            OrientationLockManager.lock(.landscape, preferred: .landscapeRight)
-        }
-        .onDisappear {
-            OrientationLockManager.lock(.portrait, preferred: .portrait)
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: navHaptic)
-    }
-
-    private func dockNavButton(_ kind: AndroidNavGlyphKind, action: @escaping () -> Void) -> some View {
-        Button {
-            navHaptic.toggle()
-            action()
-        } label: {
-            AndroidNavGlyph(kind: kind, size: 16.5, lineWidth: 1.85)
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .contentShape(Circle())
-        }
-        .buttonStyle(GlassKeyPressStyle())
-    }
-
-    private func dockSymbolButton(_ icon: String, action: @escaping () -> Void) -> some View {
-        Button {
-            navHaptic.toggle()
-            action()
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .contentShape(Circle())
-        }
-        .buttonStyle(GlassKeyPressStyle())
-    }
-}
-
-private struct GlassKeyPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.88 : 1.0)
-            .opacity(configuration.isPressed ? 0.72 : 1.0)
-            .animation(.spring(duration: 0.2, bounce: 0.25), value: configuration.isPressed)
     }
 }

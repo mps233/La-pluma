@@ -133,14 +133,29 @@ public struct AutomationTaskItem: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct AutomationScheduleEntry: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
     public var time: String
     public var enabled: Bool
 
-    public var id: String { time }
+    private enum CodingKeys: String, CodingKey {
+        case time, enabled
+    }
 
-    public init(time: String, enabled: Bool = true) {
+    public init(id: UUID = UUID(), time: String, enabled: Bool = true) {
+        self.id = id
         self.time = time
         self.enabled = enabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = UUID()
+        self.time = (try? c.decode(String.self, forKey: .time)) ?? "04:00"
+        self.enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? true
+    }
+
+    public static func == (lhs: AutomationScheduleEntry, rhs: AutomationScheduleEntry) -> Bool {
+        lhs.time == rhs.time && lhs.enabled == rhs.enabled
     }
 }
 
@@ -276,7 +291,9 @@ public struct ActivityCopilotCandidate: Codable, Sendable, Equatable, Identifiab
     public let views: Int?
     public let recommended: Bool?
 
-    public var displayName: String { name?.isEmpty == false ? name! : "作业集 #\(id)" }
+    public var displayName: String {
+        if let name, !name.isEmpty { name } else { "作业集 #\(id)" }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, setId, name, title, stageCount, views, recommended
@@ -413,7 +430,7 @@ public struct RealtimeLogsResponse: Decodable, Sendable {
     }
 }
 
-public struct LogFileInfo: Codable, Sendable, Equatable, Identifiable {
+public struct LogFileInfo: Codable, Sendable, Equatable, Hashable, Identifiable {
     public let name: String
     public let path: String
     public let size: Int?
@@ -439,6 +456,7 @@ public enum LogLineParser {
         "Infrast": "基建换班",
         "Depot": "仓库识别",
         "OperBox": "干员识别",
+        "OperProgress": "干员专精",
         "Roguelike": "集成战略",
         "Reclamation": "生息演算",
         "ReclamationAlgorithm": "生息演算",
@@ -446,7 +464,7 @@ public enum LogLineParser {
         "SSSCopilot": "保全作业",
         "ParadoxCopilot": "悖论模拟",
         "StrongholdProtocol": "卫戍协议",
-        "Custom": "自定义工具",
+        "Custom": "自定义导航",
     ]
 
     private static let facilityNameMap: [String: String] = [
@@ -466,10 +484,19 @@ public enum LogLineParser {
     private static let productNameMap: [String: String] = [
         "PureGold": "赤金",
         "BattleRecord": "作战记录",
+        "Exp": "作战记录",
         "OriginiumShard": "源石碎片",
+        "Originium": "源石碎片",
         "Chip": "芯片组",
         "LMD": "龙门币",
+        "Money": "龙门币",
         "Orundum": "合成玉",
+        "Drone": "无人机",
+        "HR": "公招加速",
+        "MoodAddition": "心情恢复",
+        "General": "线索",
+        "Placeholder": "回收产物",
+        "SkillLevel": "技能专精",
     ]
 
     private static let copilotActionNameMap: [String: String] = [
@@ -477,9 +504,43 @@ public enum LogLineParser {
         "Skill": "开技能",
         "Retreat": "撤退",
         "SpeedUp": "二倍速",
+        "SwitchSpeed": "切换二倍速",
         "BulletTime": "子弹时间",
         "SkillDaemon": "技能托管",
         "MoveCamera": "移动视角",
+        "Output": "提示",
+    ]
+
+    private static let probeSubTaskNotes: [String: (LogLevel, String)] = [
+        "NotUsePrts": (.info, "检查代理指挥：未勾选（正常，继续执行作业）"),
+        "LastBattleStageName": (.info, "检查上次作战关卡：未匹配（改用常规寻关）"),
+        "Annihilation": (.info, "检查当期剿灭入口：未找到（尝试其他入口）"),
+        "BattleStartPre": (.warn, "未识别到开始行动按钮（继续尝试下一步）"),
+        "BattleStartAll": (.error, "未识别到关卡备战界面（请确认是否已进入目标关卡）"),
+        "CreditShop-NoMoney": (.info, "信用商店：信用点数不足或已全部购完"),
+        "EndOfClueExchange": (.info, "会客室：暂无已结束的线索交流"),
+        "UnlockClues": (.info, "会客室：无可解锁的新线索"),
+        "InfrastClueSelfFull": (.info, "会客室：自有线索未满（无需清理）"),
+        "InfrastClearButton": (.info, "基建排班：当前设施无需清空干员"),
+        "InfrastOperListTabSkillUnClicked": (.info, "基建排班：技能排序标签已选中"),
+        "InfrastTrainingCompleted": (.info, "训练室：当前专精尚未完成"),
+        "InfrastTrainingCompleted2": (.info, "训练室：当前专精尚未完成"),
+        "InfrastTrainingMasterybusy": (.info, "训练室：当前空闲（无人正在专精）"),
+        "ShamareThumbnail": (.info, "基建排班：未检测到巫恋排班缩略图"),
+        "MiniGame@MaterialSynthesis@Ingredient1Available": (.info, "加工站合成：检测子材料 1 状态"),
+        "MiniGame@MaterialSynthesis@Ingredient1Unavailable": (.info, "加工站合成：子材料 1 充足，无需拆解"),
+        "MiniGame@MaterialSynthesis@Ingredient2Available": (.info, "加工站合成：检测子材料 2 状态"),
+        "MiniGame@MaterialSynthesis@Ingredient2Unavailable": (.info, "加工站合成：子材料 2 充足，无需拆解"),
+        "MiniGame@MaterialSynthesis@Ingredient3Available": (.info, "加工站合成：检测子材料 3 状态"),
+        "MiniGame@MaterialSynthesis@Ingredient3Unavailable": (.info, "加工站合成：子材料 3 充足，无需拆解"),
+        "MiniGame@MaterialSynthesis@LowMood": (.info, "加工站合成：干员心情正常"),
+        "MiniGame@MaterialSynthesis@NoOperator": (.info, "加工站合成：已配置加工站干员"),
+        "MiniGame@MaterialSynthesis@Satisfied": (.info, "加工站合成：继续检查材料缺口"),
+        "OperProgress@MasteryMaterial1Required": (.info, "专精准备：核对上位材料库存"),
+        "OperProgress@MasteryMaterial2JumpProcessingUnable": (.info, "专精准备：检查是否需要跳转加工站"),
+        "OperProgress@MasteryMaterialMissing": (.info, "专精准备：材料齐全，无需补充合成"),
+        "OperProgress@MasterySelectSkillMaxAlready3": (.info, "专精准备：目标技能尚未满级，继续执行"),
+        "OperProgress@MasterySkillSummaryRequired": (.info, "专精准备：核对技巧概要库存"),
     ]
 
     public static func parse(_ raw: RawRealtimeLogItem) -> RealtimeLogEntry {
@@ -513,15 +574,43 @@ public enum LogLineParser {
             level = LogLevel.normalize(String(match.output.3))
             body = String(match.output.4)
         } else if let fallbackTime, !fallbackTime.isEmpty {
-            if let tMatch = fallbackTime.firstMatch(of: /(\d{2}:\d{2}:\d{2})/) {
-                time = String(tMatch.output.1)
-            } else {
-                time = String(fallbackTime.prefix(8))
-            }
+            time = formatFallbackTime(fallbackTime)
         }
 
         let summary = summarizeIfCallback(body, level: &level) ?? body
         return RealtimeLogEntry(time: time, level: level, message: summary, rawMessage: line)
+    }
+
+    public static func formatFallbackTime(_ raw: String, timeZone: TimeZone = .current) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let date = parseISO8601Date(trimmed) {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            let c = cal.dateComponents([.hour, .minute, .second], from: date)
+            return String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+        }
+        if let tMatch = trimmed.firstMatch(of: /(\d{2}:\d{2}:\d{2})/) {
+            return String(tMatch.output.1)
+        }
+        return String(trimmed.prefix(8))
+    }
+
+    private static func parseISO8601Date(_ raw: String) -> Date? {
+        guard raw.contains("T") else { return nil }
+        if let d = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw) {
+            return d
+        }
+        return try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(raw)
+    }
+
+    private static func formatDropsList(_ raw: Any?) -> String? {
+        guard let drops = raw as? [[String: Any]] else { return nil }
+        let items = drops.compactMap { d -> String? in
+            guard let name = (d["itemName"] as? String) ?? (d["item_name"] as? String), !name.isEmpty else { return nil }
+            let qty = (d["quantity"] as? Int) ?? (d["count"] as? Int)
+            return qty.map { "\(name) ×\($0)" } ?? name
+        }
+        return items.isEmpty ? nil : items.joined(separator: "、")
     }
 
     private static func summarizeIfCallback(_ body: String, level: inout LogLevel) -> String? {
@@ -534,6 +623,8 @@ public enum LogLineParser {
         let rawTask = (json["taskchain"] as? String) ?? (json["subtask"] as? String) ?? (json["class"] as? String) ?? ""
         let taskName = taskNameMap[rawTask] ?? (rawTask.isEmpty ? "任务" : rawTask)
         let details = (json["details"] as? [String: Any]) ?? [:]
+        let firstList = (json["first"] as? [String]) ?? []
+        let firstStep = firstList.first ?? ""
 
         switch event {
         case "TaskChainStart": return "任务开始：\(taskName)"
@@ -544,21 +635,59 @@ public enum LogLineParser {
         case "TaskChainError":
             level = .error
             return "任务失败：\(taskName)"
+        case "ConnectionInfo":
+            let what = json["what"] as? String ?? ""
+            switch what {
+            case "EmulatorFPS":
+                if let fps = details["fps"] as? Int { return "模拟器帧率：\(fps) FPS" }
+                return "模拟器帧率信息已更新"
+            case "ScreencapCost":
+                if let avg = details["avg"] as? Int, let minV = details["min"] as? Int, let maxV = details["max"] as? Int {
+                    return "截图耗时：平均 \(avg) ms（\(minV)–\(maxV) ms）"
+                }
+                if let avg = details["avg"] as? Int { return "截图耗时：平均 \(avg) ms" }
+                return "截图耗时统计完成"
+            default:
+                return what.isEmpty ? "设备连接信息" : "设备连接信息：\(what)"
+            }
+        case "AsyncCallInfo":
+            let what = json["what"] as? String ?? ""
+            if what == "Connect" {
+                let ok = (details["ret"] as? Bool) == true
+                if !ok {
+                    level = .error
+                    return "设备连接失败"
+                }
+                if let cost = details["cost"] as? Int { return "设备连接完成，耗时 \(cost) ms" }
+                return "设备连接完成"
+            }
+            return what.isEmpty ? "异步调用完成" : "异步调用：\(what)"
+        case "SubTaskStart":
+            let subTaskName = details["task"] as? String ?? ""
+            if subTaskName == "StageDrops-Stars-3" { return "三星通关" }
+            if subTaskName == "StageDrops-Adverse" || subTaskName == "StageDrops-Stars-Adverse" { return "险情通关" }
+            if subTaskName == "ClickCornerUntilStartButton" { return "战斗结算完成，返回备战界面" }
+            if subTaskName.hasSuffix("FightMissionFailed") {
+                level = .error
+                return "作战失败"
+            }
+            return subTaskName.isEmpty ? "执行步骤：\(taskName)" : "执行步骤：\(taskName)（\(subTaskName)）"
         case "SubTaskError":
+            if let note = probeSubTaskNotes[firstStep] {
+                level = note.0
+                return note.1
+            }
             level = .error
-            return "执行步骤失败：\(taskName)"
+            return firstStep.isEmpty ? "执行步骤失败：\(taskName)" : "执行步骤失败：\(taskName)（\(firstStep)）"
         case "SubTaskExtraInfo":
             let what = json["what"] as? String ?? ""
             switch what {
             case "StageDrops":
-                if let drops = details["drops"] as? [[String: Any]] {
-                    let items = drops.compactMap { d -> String? in
-                        guard let name = (d["itemName"] as? String) ?? (d["item_name"] as? String) else { return nil }
-                        let qty = (d["quantity"] as? Int) ?? (d["count"] as? Int)
-                        return qty.map { "\(name) ×\($0)" } ?? name
-                    }
-                    if !items.isEmpty { return "掉落：\(items.joined(separator: "、"))" }
-                }
+                if let list = formatDropsList(details["drops"]) { return "掉落：\(list)" }
+                return "关卡结算完成"
+            case "InfrastRecycleProduct":
+                if let list = formatDropsList(details["drops"]) { return "基建收取产物：\(list)" }
+                return "基建收取产物完成"
             case "DepotInfo":
                 return "仓库识别数据已生成"
             case "OperBoxInfo":
@@ -572,10 +701,30 @@ public enum LogLineParser {
                 let rawProd = details["product"] as? String ?? ""
                 let prod = productNameMap[rawProd] ?? rawProd
                 return prod.isEmpty ? "基建产物：\(facLabel)" : "基建产物：\(facLabel) · \(prod)"
+            case "InfrastTrainingTimeLeft":
+                let op = details["operator"] as? String ?? ""
+                let sk = details["skill"] as? String ?? ""
+                let lvl = details["level"] as? Int
+                let rem = details["time"] as? String ?? ""
+                let target = [op, sk].filter { !$0.isEmpty }.joined(separator: "·")
+                let lvlText = lvl.map { " M\($0)" } ?? ""
+                let timeText = rem.isEmpty ? "" : "（剩余 \(rem)）"
+                return target.isEmpty ? "训练室专精进行中\(timeText)" : "训练室专精中：\(target)\(lvlText)\(timeText)"
             case "RecruitTagsDetected":
                 if let tags = details["tags"] as? [String], !tags.isEmpty {
                     return "公招识别标签：\(tags.joined(separator: "、"))"
                 }
+                return "公招标签识别完成"
+            case "RecruitTagsSelected":
+                if let tags = details["tags"] as? [String], !tags.isEmpty {
+                    return "公招已选标签：\(tags.joined(separator: "、"))"
+                }
+                return "公招已选定标签"
+            case "RecruitTagsRefreshed":
+                if let cnt = details["count"] as? Int, let lim = details["refresh_limit"] as? Int {
+                    return "公招：已刷新标签（第 \(cnt)/\(lim) 次）"
+                }
+                return "公招：已刷新标签"
             case "RecruitSpecialTag":
                 level = .warn
                 if let tag = details["tag"] as? String, !tag.isEmpty {
@@ -601,18 +750,116 @@ public enum LogLineParser {
                 let prefix = what == "SanityBeforeStage" ? "战前理智" : "战后理智"
                 if let cur, let maxVal { return "\(prefix)：\(cur)/\(maxVal)" }
                 if let cur { return "\(prefix)：\(cur)" }
+                return prefix
+            case "FightTimes":
+                let series = details["series"] as? Int
+                let sanity = details["sanity_cost"] as? Int
+                let done = details["times_finished"] as? Int
+                var parts: [String] = []
+                if let series { parts.append("连战 \(series) 次") }
+                if let sanity { parts.append("预计消耗 \(sanity) 理智") }
+                if let done, done > 0 { parts.append("已完成 \(done) 次") }
+                return parts.isEmpty ? "理智作战次数已计算" : "理智作战：\(parts.joined(separator: " · "))"
+            case "AnnihilationEntryNotFound":
+                level = .warn
+                return "作战导航：未找到剿灭作战入口"
+            case "CopilotListLoadTaskFileSuccess":
+                let stage = (details["stage_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let idx = details["id"] as? Int
+                let runLabel = idx.map { "（第 \($0 + 1) 轮）" } ?? ""
+                if !stage.isEmpty { return "加载作业：\(stage)\(runLabel)" }
+                if let file = details["file_name"] as? String, !file.isEmpty {
+                    let base = (file as NSString).lastPathComponent
+                    return "加载作业文件：\(base)\(runLabel)"
+                }
+                return "开始加载作业文件\(runLabel)"
+            case "BattleFormation":
+                if let ops = details["formation"] as? [String], !ops.isEmpty {
+                    return "作业编队目标：\(ops.joined(separator: "、"))"
+                }
+                return "开始自动编队"
+            case "BattleFormationSelected":
+                let group = details["group_name"] as? String ?? ""
+                let selected = details["selected"] as? String ?? ""
+                if !selected.isEmpty {
+                    if !group.isEmpty && group != selected {
+                        return "自动编队已选：\(group) → \(selected)"
+                    }
+                    return "自动编队已选：\(selected)"
+                }
+                return "自动编队选择干员"
             case "CopilotAction":
                 let rawAct = details["action"] as? String ?? ""
                 let act = copilotActionNameMap[rawAct] ?? rawAct
                 let target = details["target"] as? String ?? ""
                 let parts = [act, target].filter { !$0.isEmpty }.joined(separator: " ")
                 return parts.isEmpty ? "战斗进行中" : "战斗进行中：\(parts)"
+            case "MaterialSynthesisStart":
+                return "加工站：开始检查并合成材料"
+            case "MaterialSynthesisMaterial":
+                let mat = details["material"] as? String ?? ""
+                let cnt = details["count"] as? Int
+                if !mat.isEmpty, let cnt { return "加工站：准备合成 \(mat) ×\(cnt)" }
+                return mat.isEmpty ? "加工站：核对合成目标" : "加工站：准备合成 \(mat)"
+            case "MaterialSynthesisOperator":
+                let mat = details["material"] as? String ?? ""
+                return mat.isEmpty ? "加工站：配置副产物干员" : "加工站：为合成 \(mat) 配置干员"
+            case "MaterialSynthesisCraft":
+                let mat = details["material"] as? String ?? ""
+                let cnt = details["count"] as? Int
+                if !mat.isEmpty, let cnt { return "加工站：已合成 \(mat) ×\(cnt)" }
+                return mat.isEmpty ? "加工站：已执行材料合成" : "加工站：已合成 \(mat)"
+            case "MaterialSynthesisCompleted":
+                return "加工站：材料合成完成"
+            case "OperProgressDetail":
+                let name = details["name"] as? String ?? ""
+                let res = details["result"] as? String ?? ""
+                let detail = details["result_detail"] as? String ?? ""
+                let statusText: String = {
+                    if detail == "AlreadySatisfied" { return "已达标" }
+                    if res == "Success" { return "成功" }
+                    if res == "Failed" { return "失败" }
+                    return detail.isEmpty ? res : detail
+                }()
+                let masteries = (details["skill_mastery"] as? [Int]) ?? []
+                let masteryText = masteries.isEmpty ? "" : "（专精 \(masteries.map { "M\($0)" }.joined(separator: "/"))）"
+                return name.isEmpty ? "干员专精核验：\(statusText)" : "干员专精核验：\(name) · \(statusText)\(masteryText)"
+            case "OperProgressSummary":
+                let ok = details["success"] as? Int ?? 0
+                let skip = details["skipped"] as? Int ?? 0
+                let fail = details["failed"] as? Int ?? 0
+                return "干员专精汇总：成功 \(ok) · 跳过 \(skip) · 失败 \(fail)"
+            case "ExceededLimit":
+                let sub = details["task"] as? String ?? ""
+                switch sub {
+                case "FullStageNavigation": return "关卡导航：已完成地图横向扫描"
+                case "GoLastBattle": return "作战导航：当前不在上次关卡，切换常规寻关"
+                case "ReturnButton", "StartUp": return "界面检测：当前已在主界面"
+                case "CloseStonePage": return "作战准备：跳过源石弹窗检测"
+                default: return sub.isEmpty ? "步骤检测完成：\(taskName)" : "步骤检测完成：\(taskName)（\(sub)）"
+                }
+            case "RoguelikeSettlement":
+                let floor = details["floor"] as? Int
+                let step = details["step"] as? Int
+                let recruit = details["recruit"] as? Int
+                let score = details["score"] as? Int
+                let prog = [floor.map { "\($0)层" }, step.map { "\($0)步" }].compactMap { $0 }.joined(separator: " ")
+                let parts = [prog.isEmpty ? nil : prog, recruit.map { "招募 \($0)" }, score.map { "得分 \($0)" }].compactMap { $0 }
+                return parts.isEmpty ? "肉鸽结算完成" : "肉鸽结算：\(parts.joined(separator: " · "))"
+            case "RoguelikeInvestment":
+                let cnt = details["count"] as? Int
+                let dep = details["deposit"] as? Int
+                let depTxt = dep.flatMap { $0 >= 0 ? "（存款 \($0)）" : nil } ?? ""
+                if let cnt, cnt >= 0 { return "肉鸽投资：\(cnt)\(depTxt)" }
+                return "肉鸽投资完成\(depTxt)"
+            case "RoguelikeEvent":
+                if let name = details["name"] as? String, !name.isEmpty { return "肉鸽事件：\(name)" }
+                return "肉鸽事件"
             default:
-                break
+                return what.isEmpty ? "任务信息：\(taskName)" : "任务信息：\(taskName)（\(what)）"
             }
-            return nil
         default:
-            return nil
+            return "\(taskName)：\(event)"
         }
     }
 }
@@ -627,6 +874,8 @@ public struct TrainingMaterialNode: Codable, Sendable, Equatable, Identifiable {
     public let have: Int?
     public let needed: Int?
     public let stillNeeded: Int?
+    public let craftable: Bool?
+    public let children: [TrainingMaterialNode]?
 
     public var resolvedIconID: String? {
         if let iconId, !iconId.isEmpty { return iconId }
@@ -634,7 +883,7 @@ public struct TrainingMaterialNode: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, iconId, count, have, needed, stillNeeded
+        case id, name, iconId, count, have, needed, stillNeeded, craftable, children
     }
 
     public init(from decoder: Decoder) throws {
@@ -652,6 +901,8 @@ public struct TrainingMaterialNode: Codable, Sendable, Equatable, Identifiable {
         self.have = (try? c.decode(Double.self, forKey: .have)).map { Int($0.rounded()) }
         self.needed = (try? c.decode(Double.self, forKey: .needed)).map { Int($0.rounded()) }
         self.stillNeeded = (try? c.decode(Double.self, forKey: .stillNeeded)).map { Int($0.rounded()) }
+        self.craftable = try? c.decode(Bool.self, forKey: .craftable)
+        self.children = try? c.decode([TrainingMaterialNode].self, forKey: .children)
     }
 }
 
@@ -679,20 +930,23 @@ public struct TrainingQueueDetailedItem: Codable, Sendable, Equatable, Identifia
 public struct TrainingAutomationSettings: Codable, Sendable, Equatable {
     public var autoSwitch: Bool
     public var notifyOnComplete: Bool
+    public var autoRunMission: Bool
 
-    public init(autoSwitch: Bool = false, notifyOnComplete: Bool = true) {
+    public init(autoSwitch: Bool = false, notifyOnComplete: Bool = true, autoRunMission: Bool = true) {
         self.autoSwitch = autoSwitch
         self.notifyOnComplete = notifyOnComplete
+        self.autoRunMission = autoRunMission
     }
 
     private enum CodingKeys: String, CodingKey {
-        case autoSwitch, notifyOnComplete
+        case autoSwitch, notifyOnComplete, autoRunMission
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.autoSwitch = (try? c.decode(Bool.self, forKey: .autoSwitch)) ?? false
         self.notifyOnComplete = (try? c.decode(Bool.self, forKey: .notifyOnComplete)) ?? true
+        self.autoRunMission = (try? c.decode(Bool.self, forKey: .autoRunMission)) ?? true
     }
 }
 
@@ -1183,7 +1437,7 @@ public struct MasteryCandidate: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-public struct MasteryCandidateListResponse: Decodable, Sendable {
+public struct MasteryCandidateListResponse: Decodable, Sendable, Equatable {
     public let operators: [MasteryCandidate]
     public let total: Int
 
@@ -1353,7 +1607,7 @@ public struct MasteryOperatorDetail: Codable, Sendable, Equatable, Identifiable 
     }
 }
 
-public struct MasteryAddItemInput: Encodable, Sendable {
+public struct MasteryAddItemInput: Encodable, Sendable, Equatable {
     public let operatorId: String
     public let skillIndex: Int
     public let targetLevel: Int
@@ -1467,7 +1721,7 @@ public struct TrainingOperatorCandidate: Codable, Sendable, Equatable, Identifia
     public let disabledReason: String?
 }
 
-public struct TrainingOperatorsListResponse: Decodable, Sendable {
+public struct TrainingOperatorsListResponse: Decodable, Sendable, Equatable {
     public let operators: [TrainingOperatorCandidate]
 
     private enum CodingKeys: String, CodingKey { case operators }
@@ -1574,9 +1828,11 @@ public struct TrainingPlanResponse: Codable, Sendable, Equatable {
     public let estimatedTime: String?
     public let warnings: [String]?
     public let summary: TrainingPlanSummary?
+    public let materialHierarchy: [TrainingMaterialNode]?
+    public let synthesisTree: [TrainingMaterialNode]?
 
     private enum CodingKeys: String, CodingKey {
-        case mode, operators, stages, openStages, closedStages, totalSanity, estimatedTime, warnings, summary
+        case mode, operators, stages, openStages, closedStages, totalSanity, estimatedTime, warnings, summary, materialHierarchy, synthesisTree
     }
 
     public init(from decoder: Decoder) throws {
@@ -1603,6 +1859,8 @@ public struct TrainingPlanResponse: Codable, Sendable, Equatable {
         }
         self.warnings = try? c.decode([String].self, forKey: .warnings)
         self.summary = try? c.decode(TrainingPlanSummary.self, forKey: .summary)
+        self.materialHierarchy = try? c.decode([TrainingMaterialNode].self, forKey: .materialHierarchy)
+        self.synthesisTree = try? c.decode([TrainingMaterialNode].self, forKey: .synthesisTree)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -2029,7 +2287,7 @@ public struct OperBoxDataResponse: Decodable, Sendable, Equatable {
 
         let merged = orderedKeys.compactMap { detailByKey[$0] }
         self.operators = merged
-        self.operCount = (try? c.decode(Int.self, forKey: .operCount)) ?? merged.filter(\.own).count
+        self.operCount = (try? c.decode(Int.self, forKey: .operCount)) ?? merged.count(where: \.own)
         self.totalOperCount = (try? c.decode(Int.self, forKey: .totalOperCount)) ?? merged.count
     }
 }
@@ -2271,5 +2529,365 @@ extension JSONValue {
         default:
             return nil
         }
+    }
+}
+
+// MARK: - Operator Module Training
+
+public struct ModuleMissionState: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let desc: String
+    public let jumpStageId: String?
+    public let jumpStageCode: String?
+    public let status: String
+
+    public var isCompleted: Bool { status == "completed" }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, desc, jumpStageId, jumpStageCode, status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.desc = (try? c.decode(String.self, forKey: .desc)) ?? ""
+        self.jumpStageId = try? c.decode(String.self, forKey: .jumpStageId)
+        self.jumpStageCode = try? c.decode(String.self, forKey: .jumpStageCode)
+        self.status = (try? c.decode(String.self, forKey: .status)) ?? "pending"
+    }
+}
+
+public struct ModuleMaterialCost: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let count: Int
+
+    private enum CodingKeys: String, CodingKey { case id, name, count }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.count = (try? c.decode(Double.self, forKey: .count)).map { Int($0.rounded()) } ?? 0
+    }
+}
+
+public struct ModuleLevelCost: Codable, Sendable, Equatable, Identifiable {
+    public let level: Int
+    public let lmd: Int
+    public let materials: [ModuleMaterialCost]
+
+    public var id: Int { level }
+
+    private enum CodingKeys: String, CodingKey { case level, lmd, materials }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.level = (try? c.decode(Int.self, forKey: .level)) ?? 1
+        self.lmd = (try? c.decode(Double.self, forKey: .lmd)).map { Int($0.rounded()) } ?? 0
+        self.materials = (try? c.decode([ModuleMaterialCost].self, forKey: .materials)) ?? []
+    }
+}
+
+public struct OperatorModuleInfo: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let icon: String?
+    public let typeIcon: String?
+    public let typeName1: String?
+    public let typeName2: String?
+    public let typeLabel: String
+    public let order: Int
+    public let unlockEvolvePhase: Int
+    public let unlockLevel: Int
+    public let unlockFavor: Int
+    public let hasUnlockMission: Bool
+    public let missions: [ModuleMissionState]
+    public let levels: [ModuleLevelCost]
+    public let currentLevel: Int
+    public let locked: Bool
+    public let equipped: Bool
+    public let unlockReady: Bool
+    public let canUpgrade: Bool
+    public let levelKnown: Bool
+
+    public var maxLevel: Int {
+        levels.map(\.level).max() ?? 3
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, icon, typeIcon, typeName1, typeName2, typeLabel, order
+        case unlockEvolvePhase, unlockLevel, unlockFavor, hasUnlockMission, missions, levels
+        case currentLevel, locked, equipped, unlockReady, canUpgrade, levelKnown
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.icon = try? c.decode(String.self, forKey: .icon)
+        self.typeIcon = try? c.decode(String.self, forKey: .typeIcon)
+        self.typeName1 = try? c.decode(String.self, forKey: .typeName1)
+        self.typeName2 = try? c.decode(String.self, forKey: .typeName2)
+        self.typeLabel = (try? c.decode(String.self, forKey: .typeLabel)) ?? "模组"
+        self.order = (try? c.decode(Int.self, forKey: .order)) ?? 0
+        self.unlockEvolvePhase = (try? c.decode(Int.self, forKey: .unlockEvolvePhase)) ?? 2
+        self.unlockLevel = (try? c.decode(Int.self, forKey: .unlockLevel)) ?? 60
+        self.unlockFavor = (try? c.decode(Int.self, forKey: .unlockFavor)) ?? 100
+        self.hasUnlockMission = (try? c.decode(Bool.self, forKey: .hasUnlockMission)) ?? false
+        self.missions = (try? c.decode([ModuleMissionState].self, forKey: .missions)) ?? []
+        self.levels = (try? c.decode([ModuleLevelCost].self, forKey: .levels)) ?? []
+        self.currentLevel = (try? c.decode(Int.self, forKey: .currentLevel)) ?? 0
+        self.locked = (try? c.decode(Bool.self, forKey: .locked)) ?? (self.currentLevel == 0)
+        self.equipped = (try? c.decode(Bool.self, forKey: .equipped)) ?? false
+        self.unlockReady = (try? c.decode(Bool.self, forKey: .unlockReady)) ?? false
+        self.canUpgrade = (try? c.decode(Bool.self, forKey: .canUpgrade)) ?? false
+        self.levelKnown = (try? c.decode(Bool.self, forKey: .levelKnown)) ?? false
+    }
+}
+
+public struct ModuleOperatorCandidate: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let rarity: Int
+    public let profession: String
+    public let professionId: String?
+    public let owned: Bool
+    public let currentElite: Int
+    public let currentLevel: Int
+    public let currentFavor: Int
+    public let modules: [OperatorModuleInfo]
+    public let hasModuleData: Bool
+    public let unlockedCount: Int
+    public let maxedCount: Int
+    public let totalModules: Int
+    public let canTrain: Bool
+    public let disabledReason: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, rarity, profession, professionId, owned
+        case currentElite, currentLevel, currentFavor, modules
+        case hasModuleData, unlockedCount, maxedCount, totalModules, canTrain, disabledReason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.rarity = (try? c.decode(Double.self, forKey: .rarity)).map { Int($0.rounded()) } ?? 6
+        self.profession = (try? c.decode(String.self, forKey: .profession)) ?? ""
+        self.professionId = try? c.decode(String.self, forKey: .professionId)
+        self.owned = (try? c.decode(Bool.self, forKey: .owned)) ?? false
+        self.currentElite = (try? c.decode(Double.self, forKey: .currentElite)).map { Int($0.rounded()) } ?? 0
+        self.currentLevel = (try? c.decode(Double.self, forKey: .currentLevel)).map { Int($0.rounded()) } ?? 0
+        self.currentFavor = (try? c.decode(Double.self, forKey: .currentFavor)).map { Int($0.rounded()) } ?? 0
+        self.modules = (try? c.decode([OperatorModuleInfo].self, forKey: .modules)) ?? []
+        self.hasModuleData = (try? c.decode(Bool.self, forKey: .hasModuleData)) ?? false
+        self.unlockedCount = (try? c.decode(Int.self, forKey: .unlockedCount)) ?? 0
+        self.maxedCount = (try? c.decode(Int.self, forKey: .maxedCount)) ?? 0
+        self.totalModules = (try? c.decode(Int.self, forKey: .totalModules)) ?? self.modules.count
+        self.canTrain = (try? c.decode(Bool.self, forKey: .canTrain)) ?? false
+        self.disabledReason = try? c.decode(String.self, forKey: .disabledReason)
+    }
+}
+
+public struct ModuleOperatorCounts: Codable, Sendable, Equatable {
+    public let upgradable: Int
+    public let owned: Int
+    public let all: Int
+
+    public init(upgradable: Int = 0, owned: Int = 0, all: Int = 0) {
+        self.upgradable = upgradable
+        self.owned = owned
+        self.all = all
+    }
+}
+
+public struct ModuleCatalogResponse: Codable, Sendable, Equatable {
+    public let operators: [ModuleOperatorCandidate]
+    public let count: Int
+    public let counts: ModuleOperatorCounts
+    public let hasModuleData: Bool
+    public let hasSklandEquips: Bool
+    public let missionProgressSupported: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case operators, count, counts, hasModuleData, hasSklandEquips, missionProgressSupported
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.operators = (try? c.decode([ModuleOperatorCandidate].self, forKey: .operators)) ?? []
+        self.count = (try? c.decode(Int.self, forKey: .count)) ?? self.operators.count
+        self.counts = (try? c.decode(ModuleOperatorCounts.self, forKey: .counts)) ?? ModuleOperatorCounts()
+        self.hasModuleData = (try? c.decode(Bool.self, forKey: .hasModuleData)) ?? false
+        self.hasSklandEquips = (try? c.decode(Bool.self, forKey: .hasSklandEquips)) ?? false
+        self.missionProgressSupported = (try? c.decode(Bool.self, forKey: .missionProgressSupported)) ?? false
+    }
+}
+
+public struct ModuleLMDRequirement: Codable, Sendable, Equatable {
+    public let needed: Int
+    public let have: Int
+    public let stillNeeded: Int
+
+    private enum CodingKeys: String, CodingKey { case needed, have, stillNeeded }
+
+    public init(needed: Int = 0, have: Int = 0, stillNeeded: Int = 0) {
+        self.needed = needed
+        self.have = have
+        self.stillNeeded = stillNeeded
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.needed = (try? c.decode(Double.self, forKey: .needed)).map { Int($0.rounded()) } ?? 0
+        self.have = (try? c.decode(Double.self, forKey: .have)).map { Int($0.rounded()) } ?? 0
+        self.stillNeeded = (try? c.decode(Double.self, forKey: .stillNeeded)).map { Int($0.rounded()) } ?? 0
+    }
+}
+
+public struct ModuleQueueItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let operatorId: String
+    public let moduleId: String
+    public let currentLevel: Int
+    public let targetLevel: Int
+    public let priority: Int
+    public let addedAt: String?
+    public let missionCompleted: Bool
+    public let missionStatus: String?
+    public let missionLastError: String?
+    public let missionCopilotUri: String?
+    public let `operator`: TrainingOperatorMeta?
+    public let module: OperatorModuleInfo
+    public let materials: [TrainingMaterialNode]
+    public let lmd: ModuleLMDRequirement
+    public let isComplete: Bool
+    public let progress: Double
+
+    public var displayName: String { `operator`?.name ?? operatorId }
+    public var rarity: Int { `operator`?.rarity ?? 6 }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, operatorId, moduleId, currentLevel, targetLevel, priority, addedAt
+        case missionCompleted, missionStatus, missionLastError, missionCopilotUri
+        case `operator`, module, materials, lmd, isComplete, progress
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.operatorId = (try? c.decode(String.self, forKey: .operatorId)) ?? ""
+        self.moduleId = (try? c.decode(String.self, forKey: .moduleId)) ?? ""
+        self.currentLevel = (try? c.decode(Int.self, forKey: .currentLevel)) ?? 0
+        self.targetLevel = (try? c.decode(Int.self, forKey: .targetLevel)) ?? 3
+        self.priority = (try? c.decode(Int.self, forKey: .priority)) ?? 0
+        self.addedAt = try? c.decode(String.self, forKey: .addedAt)
+        self.missionCompleted = (try? c.decode(Bool.self, forKey: .missionCompleted)) ?? false
+        self.missionStatus = try? c.decode(String.self, forKey: .missionStatus)
+        self.missionLastError = try? c.decode(String.self, forKey: .missionLastError)
+        self.missionCopilotUri = try? c.decode(String.self, forKey: .missionCopilotUri)
+        self.`operator` = try? c.decode(TrainingOperatorMeta.self, forKey: .`operator`)
+        self.module = try c.decode(OperatorModuleInfo.self, forKey: .module)
+        self.materials = (try? c.decode([TrainingMaterialNode].self, forKey: .materials)) ?? []
+        self.lmd = (try? c.decode(ModuleLMDRequirement.self, forKey: .lmd)) ?? ModuleLMDRequirement()
+        self.isComplete = (try? c.decode(Bool.self, forKey: .isComplete)) ?? false
+        self.progress = (try? c.decode(Double.self, forKey: .progress)) ?? 0
+    }
+}
+
+public struct ModuleQueueResponse: Codable, Sendable, Equatable {
+    public let queue: [ModuleQueueItem]
+    public let settings: TrainingAutomationSettings?
+    public let lastUpdated: String?
+    public let plan: TrainingPlanResponse?
+    public let smartStagesSynced: Bool
+    public let smartStageCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case queue, settings, lastUpdated, plan, smartStagesSynced, smartStageCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.queue = (try? c.decode([ModuleQueueItem].self, forKey: .queue)) ?? []
+        self.settings = try? c.decode(TrainingAutomationSettings.self, forKey: .settings)
+        self.lastUpdated = try? c.decode(String.self, forKey: .lastUpdated)
+        self.plan = try? c.decode(TrainingPlanResponse.self, forKey: .plan)
+        self.smartStagesSynced = (try? c.decode(Bool.self, forKey: .smartStagesSynced)) ?? false
+        self.smartStageCount = (try? c.decode(Int.self, forKey: .smartStageCount)) ?? 0
+    }
+}
+
+public struct ModuleMissionCopilotCandidate: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let uri: String
+    public let title: String
+    public let details: String
+    public let uploader: String
+    public let views: Int
+    public let stageName: String
+    public let operators: [String]
+    public let missingOperators: [String]
+    public let canRunWithBox: Bool
+    public let mentionsModule: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, uri, title, details, uploader, views, stageName, operators, missingOperators, canRunWithBox, mentionsModule
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let s = try? c.decode(String.self, forKey: .id) {
+            self.id = s
+        } else if let n = try? c.decode(Int.self, forKey: .id) {
+            self.id = String(n)
+        } else {
+            self.id = UUID().uuidString
+        }
+        self.uri = (try? c.decode(String.self, forKey: .uri)) ?? "prts://\(self.id)"
+        self.title = (try? c.decode(String.self, forKey: .title)) ?? "无标题"
+        self.details = (try? c.decode(String.self, forKey: .details)) ?? ""
+        self.uploader = (try? c.decode(String.self, forKey: .uploader)) ?? ""
+        self.views = (try? c.decode(Double.self, forKey: .views)).map { Int($0.rounded()) } ?? 0
+        self.stageName = (try? c.decode(String.self, forKey: .stageName)) ?? ""
+        self.operators = (try? c.decode([String].self, forKey: .operators)) ?? []
+        self.missingOperators = (try? c.decode([String].self, forKey: .missingOperators)) ?? []
+        self.canRunWithBox = (try? c.decode(Bool.self, forKey: .canRunWithBox)) ?? self.missingOperators.isEmpty
+        self.mentionsModule = (try? c.decode(Bool.self, forKey: .mentionsModule)) ?? false
+    }
+}
+
+public struct ModuleMissionCopilotsResponse: Codable, Sendable, Equatable {
+    public let operatorId: String
+    public let operatorName: String
+    public let moduleId: String
+    public let moduleName: String
+    public let typeLabel: String
+    public let stageId: String
+    public let stageCode: String
+    public let recommendedLoopTimes: Int
+    public let missions: [ModuleMissionState]
+    public let copilots: [ModuleMissionCopilotCandidate]
+    public let recommended: ModuleMissionCopilotCandidate?
+
+    private enum CodingKeys: String, CodingKey {
+        case operatorId, operatorName, moduleId, moduleName, typeLabel, stageId, stageCode, recommendedLoopTimes, missions, copilots, recommended
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.operatorId = (try? c.decode(String.self, forKey: .operatorId)) ?? ""
+        self.operatorName = (try? c.decode(String.self, forKey: .operatorName)) ?? ""
+        self.moduleId = (try? c.decode(String.self, forKey: .moduleId)) ?? ""
+        self.moduleName = (try? c.decode(String.self, forKey: .moduleName)) ?? ""
+        self.typeLabel = (try? c.decode(String.self, forKey: .typeLabel)) ?? "模组"
+        self.stageId = (try? c.decode(String.self, forKey: .stageId)) ?? ""
+        self.stageCode = (try? c.decode(String.self, forKey: .stageCode)) ?? ""
+        self.recommendedLoopTimes = max(1, (try? c.decode(Int.self, forKey: .recommendedLoopTimes)) ?? 1)
+        self.missions = (try? c.decode([ModuleMissionState].self, forKey: .missions)) ?? []
+        self.copilots = (try? c.decode([ModuleMissionCopilotCandidate].self, forKey: .copilots)) ?? []
+        self.recommended = try? c.decode(ModuleMissionCopilotCandidate.self, forKey: .recommended)
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SanityHeroCard: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let skland: SklandStatus
     let liveSanity: LiveSanityReading?
     let baseURL: URL
@@ -44,13 +45,13 @@ struct SanityHeroCard: View {
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
                 .strokeBorder(
                     colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.03),
                     lineWidth: 1
                 )
-        )
+        }
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
             radius: 12,
@@ -99,11 +100,25 @@ struct SanityHeroCard: View {
                         HStack(spacing: 8) {
                             doctorAvatar
                             VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 3) {
+                                HStack(spacing: 4) {
                                     Text(skland.nickname ?? "博士")
                                         .font(.system(size: 13.5, weight: .bold))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
+                                    if let lv = skland.profile?.level, lv > 0 {
+                                        Text("Lv.\(lv)")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let count = skland.accounts?.count, count > 1 {
+                                        Text("×\(count)")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundStyle(Color.accentColor)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                    }
                                     Image(systemName: "chevron.up.chevron.down")
                                         .font(.system(size: 8.5, weight: .bold))
                                         .foregroundStyle(.secondary)
@@ -118,33 +133,56 @@ struct SanityHeroCard: View {
                             }
                         }
                     }
+                    .laPlumaCleanMenu()
                     .disabled(isSyncing)
                 } else {
-                    doctorAvatar
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(skland.nickname ?? "博士")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .lineLimit(1)
-                        let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
-                        if !sub.isEmpty {
-                            Text(sub)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                    Button(action: onBindTap) {
+                        HStack(spacing: 8) {
+                            doctorAvatar
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 4) {
+                                    Text(skland.nickname ?? "博士")
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    if let lv = skland.profile?.level, lv > 0 {
+                                        Text("Lv.\(lv)")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
+                                if !sub.isEmpty {
+                                    Text(sub)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
                 Spacer(minLength: 0)
-                Button(action: onSync) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isSyncing ? 360 : 0))
-                        .animation(isSyncing ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: isSyncing)
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .disabled(isSyncing)
+                Button("刷新森空岛理智", systemImage: "arrow.clockwise", action: onSync)
+                    .labelStyle(.iconOnly)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isSyncing && !reduceMotion ? 360 : 0))
+                    .animation(
+                        isSyncing && !reduceMotion ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default,
+                        value: isSyncing
+                    )
+                    #if os(iOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    #else
+                    .frame(width: 24, height: 24)
+                    #endif
+                    .contentShape(.rect)
+                    .buttonStyle(.plain)
+                    .disabled(isSyncing)
             } else {
                 LaPlumaGlyphView(.sanity, size: 17)
                     .foregroundStyle(Color.accentColor)
@@ -181,14 +219,14 @@ struct SanityHeroCard: View {
     }
 
     private var avatarPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
+        RoundedRectangle(cornerRadius: 9)
             .fill(Color.accentColor.opacity(0.18))
             .frame(width: 30, height: 30)
-            .overlay(
+            .overlay {
                 Text(String((skland.nickname ?? "博").prefix(1)))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.subheadline.bold())
                     .foregroundStyle(Color.accentColor)
-            )
+            }
     }
 
     private func sanityBody(_ sanity: LiveSanityReading) -> some View {
@@ -237,20 +275,16 @@ struct SanityHeroCard: View {
         }
     }
 
-    private enum MicroStatKind: String {
-        case daily, weekly, campaign, drone
-    }
-
     private enum MicroStatTone {
         case muted, bright, warn
     }
 
     private struct MicroStatItem: Identifiable {
-        let kind: MicroStatKind
+        let kind: ArknightsMicroStatKind
         let value: String
         let tone: MicroStatTone
         let label: String
-        var id: String { kind.rawValue }
+        var id: ArknightsMicroStatKind { kind }
     }
 
     @ViewBuilder
@@ -299,7 +333,7 @@ struct SanityHeroCard: View {
 
         if !items.isEmpty {
             HStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                ForEach(items.enumerated(), id: \.element.id) { idx, item in
                     if idx > 0 {
                         Spacer(minLength: 4)
                     }
@@ -331,200 +365,13 @@ struct SanityHeroCard: View {
         Button(action: onBindTap) {
             HStack(spacing: 3) {
                 Text("绑定森空岛")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.caption.weight(.semibold))
             }
             .foregroundStyle(Color.accentColor)
         }
         .buttonStyle(.plain)
         .padding(.bottom, 2)
-    }
-
-    /// Vector Arknights in-game micro glyphs (24x24 design grid): Daily 24, Weekly 7, Annihilation emblem, Base Drone.
-    private struct ArknightsMicroGlyph: View {
-        let kind: MicroStatKind
-        let size: CGFloat
-
-        var body: some View {
-            Canvas { context, canvasSize in
-                let s = min(canvasSize.width, canvasSize.height) / 24.0
-                let p: (CGFloat, CGFloat) -> CGPoint = { CGPoint(x: $0 * s, y: $1 * s) }
-                let roundStroke: (CGFloat) -> StrokeStyle = { StrokeStyle(lineWidth: $0 * s, lineCap: .round, lineJoin: .round) }
-
-                switch kind {
-                case .daily:
-                    var topArc = Path()
-                    topArc.addArc(center: p(12, 12), radius: 8.8 * s, startAngle: .degrees(-88), endAngle: .degrees(-8), clockwise: false)
-                    context.stroke(topArc, with: .foreground, style: roundStroke(2.1))
-
-                    var topHead = Path()
-                    topHead.move(to: p(22.8, 9.6))
-                    topHead.addLine(to: p(20.4, 13.4))
-                    topHead.addLine(to: p(17.6, 10.2))
-                    topHead.closeSubpath()
-                    context.fill(topHead, with: .foreground)
-
-                    var botArc = Path()
-                    botArc.addArc(center: p(12, 12), radius: 8.8 * s, startAngle: .degrees(92), endAngle: .degrees(172), clockwise: false)
-                    context.stroke(botArc, with: .foreground, style: roundStroke(2.1))
-
-                    var botHead = Path()
-                    botHead.move(to: p(1.2, 14.4))
-                    botHead.addLine(to: p(3.6, 10.6))
-                    botHead.addLine(to: p(6.4, 13.8))
-                    botHead.closeSubpath()
-                    context.fill(botHead, with: .foreground)
-
-                    var two = Path()
-                    two.move(to: p(7.2, 10.1))
-                    two.addCurve(to: p(11.1, 10.2), control1: p(7.4, 8.5), control2: p(11.1, 8.6))
-                    two.addCurve(to: p(7.3, 14.3), control1: p(11.1, 11.4), control2: p(8.8, 12.6))
-                    two.addLine(to: p(7.3, 15.3))
-                    two.addLine(to: p(11.3, 15.3))
-                    context.stroke(two, with: .foreground, style: roundStroke(1.8))
-
-                    var four = Path()
-                    four.move(to: p(16.2, 15.3))
-                    four.addLine(to: p(16.2, 8.7))
-                    four.addLine(to: p(12.9, 13.2))
-                    four.addLine(to: p(17.3, 13.2))
-                    context.stroke(four, with: .foreground, style: roundStroke(1.8))
-
-                case .weekly:
-                    let box = Path(roundedRect: CGRect(x: 3.2 * s, y: 5 * s, width: 17.6 * s, height: 15.8 * s), cornerRadius: 3 * s)
-                    context.stroke(box, with: .foreground, style: roundStroke(2.0))
-
-                    var bar = Path()
-                    bar.move(to: p(3.2, 9.4))
-                    bar.addLine(to: p(20.8, 9.4))
-                    context.stroke(bar, with: .foreground, style: roundStroke(2.0))
-
-                    var pins = Path()
-                    pins.move(to: p(8, 2.8))
-                    pins.addLine(to: p(8, 6.2))
-                    pins.move(to: p(16, 2.8))
-                    pins.addLine(to: p(16, 6.2))
-                    context.stroke(pins, with: .foreground, style: roundStroke(2.2))
-
-                    var seven = Path()
-                    seven.move(to: p(9.4, 12.2))
-                    seven.addLine(to: p(14.8, 12.2))
-                    seven.addLine(to: p(11.1, 18))
-                    context.stroke(seven, with: .foreground, style: roundStroke(2.1))
-
-                case .campaign:
-                    var outer = Path()
-                    outer.move(to: p(12, 3.2))
-                    outer.addLine(to: p(20.8, 12))
-                    outer.addLine(to: p(12, 20.8))
-                    outer.addLine(to: p(3.2, 12))
-                    outer.closeSubpath()
-                    context.stroke(outer, with: .foreground, style: roundStroke(1.9))
-
-                    var inner = Path()
-                    inner.move(to: p(12, 8.4))
-                    inner.addLine(to: p(15.6, 12))
-                    inner.addLine(to: p(12, 15.6))
-                    inner.addLine(to: p(8.4, 12))
-                    inner.closeSubpath()
-                    context.stroke(inner, with: .foreground, style: roundStroke(1.6))
-
-                    var hilts = Path()
-                    hilts.move(to: p(3.5, 3.5)); hilts.addLine(to: p(7.6, 7.6))
-                    hilts.move(to: p(20.5, 3.5)); hilts.addLine(to: p(16.4, 7.6))
-                    hilts.move(to: p(3.5, 20.5)); hilts.addLine(to: p(7.6, 16.4))
-                    hilts.move(to: p(20.5, 20.5)); hilts.addLine(to: p(16.4, 16.4))
-                    context.stroke(hilts, with: .foreground, style: roundStroke(1.8))
-
-                    var guards = Path()
-                    guards.move(to: p(4.8, 7.6)); guards.addLine(to: p(7.6, 4.8))
-                    guards.move(to: p(16.4, 4.8)); guards.addLine(to: p(19.2, 7.6))
-                    guards.move(to: p(4.8, 16.4)); guards.addLine(to: p(7.6, 19.2))
-                    guards.move(to: p(16.4, 19.2)); guards.addLine(to: p(19.2, 16.4))
-                    context.stroke(guards, with: .foreground, style: roundStroke(1.7))
-
-                case .drone:
-                    let core = Path(roundedRect: CGRect(x: 8.3 * s, y: 8.3 * s, width: 7.4 * s, height: 7.4 * s), cornerRadius: 1.8 * s)
-                    context.fill(core, with: .foreground)
-
-                    var arms = Path()
-                    arms.move(to: p(9.2, 9.2)); arms.addLine(to: p(4.6, 4.6))
-                    arms.move(to: p(14.8, 9.2)); arms.addLine(to: p(19.4, 4.6))
-                    arms.move(to: p(9.2, 14.8)); arms.addLine(to: p(4.6, 19.4))
-                    arms.move(to: p(14.8, 14.8)); arms.addLine(to: p(19.4, 19.4))
-                    context.stroke(arms, with: .foreground, style: roundStroke(2.1))
-
-                    var rotors = Path()
-                    rotors.move(to: p(2.6, 6.6)); rotors.addLine(to: p(6.6, 2.6))
-                    rotors.move(to: p(17.4, 2.6)); rotors.addLine(to: p(21.4, 6.6))
-                    rotors.move(to: p(2.6, 17.4)); rotors.addLine(to: p(6.6, 21.4))
-                    rotors.move(to: p(17.4, 21.4)); rotors.addLine(to: p(21.4, 17.4))
-                    context.stroke(rotors, with: .foreground, style: roundStroke(2.1))
-                }
-            }
-            .frame(width: size, height: size)
-        }
-    }
-}
-
-/// Smooth GPU-animated bottom-up sinusoidal liquid reservoir driven by SwiftUI TimelineView + Canvas.
-private struct SanityLiquidWaveLayer: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let percent: Double
-    let tone: Color
-    let isFull: Bool
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-            Canvas { context, size in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let clamped = max(0, min(100, percent))
-                let fillFraction: Double = clamped <= 0 ? 0 : (isFull ? 0.74 : max(0.16, min(0.72, 0.14 + clamped * 0.0058)))
-                let waterLineY = size.height * (1.0 - fillFraction)
-
-                let topOpacity = colorScheme == .dark ? 0.24 : 0.17
-                let bottomOpacity = colorScheme == .dark ? 0.09 : 0.05
-                let backOpacity = colorScheme == .dark ? 0.13 : 0.10
-
-                // Back slower wave
-                var backPath = Path()
-                let ampBack: CGFloat = isFull ? 3.2 : 4.5
-                let wavelengthBack = size.width * 1.15
-                backPath.move(to: CGPoint(x: 0, y: size.height))
-                for x in stride(from: 0, through: size.width, by: 4) {
-                    let phase = (Double(x) / Double(wavelengthBack)) * .pi * 2.0 - t * 0.65
-                    let y = waterLineY - 2 + CGFloat(sin(phase)) * ampBack
-                    backPath.addLine(to: CGPoint(x: x, y: y))
-                }
-                backPath.addLine(to: CGPoint(x: size.width, y: size.height))
-                backPath.closeSubpath()
-                context.fill(backPath, with: .color(tone.opacity(backOpacity)))
-
-                // Front primary wave
-                var frontPath = Path()
-                let ampFront: CGFloat = isFull ? 2.4 : 3.5
-                let wavelengthFront = size.width * 0.85
-                frontPath.move(to: CGPoint(x: 0, y: size.height))
-                for x in stride(from: 0, through: size.width, by: 4) {
-                    let phase = (Double(x) / Double(wavelengthFront)) * .pi * 2.0 + t * 1.05
-                    let y = waterLineY + CGFloat(sin(phase)) * ampFront
-                    frontPath.addLine(to: CGPoint(x: x, y: y))
-                }
-                frontPath.addLine(to: CGPoint(x: size.width, y: size.height))
-                frontPath.closeSubpath()
-
-                let gradient = Gradient(colors: [tone.opacity(topOpacity), tone.opacity(bottomOpacity)])
-                context.fill(
-                    frontPath,
-                    with: .linearGradient(
-                        gradient,
-                        startPoint: CGPoint(x: size.width / 2, y: waterLineY),
-                        endPoint: CGPoint(x: size.width / 2, y: size.height)
-                    )
-                )
-            }
-        }
-        .allowsHitTesting(false)
     }
 }

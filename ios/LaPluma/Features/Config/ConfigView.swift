@@ -3,7 +3,49 @@ import SwiftUI
 
 struct ConfigView: View {
     @Environment(AppState.self) private var appState
+    #if os(macOS)
+    @Environment(LocalBackendManager.self) private var backend
+    @State private var openAtLogin = MacDesktopServices.isOpenAtLoginEnabled
+    @State private var isRestartingBackend = false
+    @State private var cachedLANIPs: [String] = []
+    #endif
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.calendar) private var calendar
+
+    private enum ConfigRoute: Hashable {
+        case accountSecurity
+    }
+
+    #if os(macOS)
+    private enum MacConfigTab: String, CaseIterable, Identifiable {
+        case connection = "连接配置"
+        case updates = "组件更新"
+        case system = "系统与安全"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .connection: return "link"
+            case .updates: return "arrow.down.circle"
+            case .system: return PrtsGlyph.shieldCheck.assetName
+            }
+        }
+    }
+    @State private var macTab: MacConfigTab = .connection
+    @State private var isSwitchingCoreChannel = false
+    private let connectionPresets: [(String, String)] = [
+        ("General", "通用配置 (General)"),
+        ("MuMuPlayer12", "MuMu 模拟器 12"),
+        ("PlayCover", "PlayCover (macOS)"),
+        ("LDPlayer", "雷电模拟器"),
+        ("BlueStacks", "蓝叠模拟器"),
+    ]
+    private let touchModes: [(String, String)] = [
+        ("", "自动选择"),
+        ("maatouch", "MaaTouch"),
+        ("minitouch", "MiniTouch"),
+        ("adb", "ADB Input"),
+    ]
+    #endif
 
     private enum SectionTab: String, CaseIterable, Identifiable {
         case connection = "连接"
@@ -92,49 +134,65 @@ struct ConfigView: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    LaPlumaSegmentedBar(
-                        options: SectionTab.allCases,
-                        selection: $activeTab,
-                        label: { $0.rawValue },
-                        icon: { $0.icon }
-                    )
+        LaPlumaTabNavigationContainer {
+            Group {
+                #if os(macOS)
+                macConfigWorkspace
+                #else
+                ScrollView {
+                    VStack(spacing: LaPlumaMetrics.sectionGap) {
+                        LaPlumaSegmentedBar(
+                            options: SectionTab.allCases,
+                            selection: $activeTab,
+                            label: { $0.rawValue },
+                            icon: { $0.icon }
+                        )
 
-                    switch activeTab {
-                    case .connection:
-                        connectionTabContent
-                    case .notifications:
-                        NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty)
-                    case .system:
-                        systemTabContent
+                        switch activeTab {
+                        case .connection:
+                            connectionTabContent
+                        case .notifications:
+                            NotificationSettingsCard(notifications: $notifications, isDirty: $isNotifDirty)
+                        case .system:
+                            systemTabContent
+                        }
                     }
+                    .laPlumaDesktopReadable()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                .scrollEdgeEffectStyle(.soft, for: .all)
+                .refreshable { await loadAll() }
+                #endif
             }
-            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
-            .refreshable { await loadAll() }
             .navigationTitle("配置")
-            .navigationBarTitleDisplayMode(.inline)
-            .task { await loadAll() }
+            .laPlumaInlineNavigationTitle()
+            .task {
+                #if os(macOS)
+                applyPendingConfigSection()
+                #endif
+                await loadAll()
+            }
+            #if os(macOS)
+            .onChange(of: appState.pendingConfigSection) { _, _ in
+                applyPendingConfigSection()
+            }
+            .task(id: backend.lanAccessEnabled) {
+                cachedLANIPs = backend.lanAccessEnabled ? MacDesktopServices.localLANIPv4Addresses() : []
+            }
+            #else
+            .navigationDestination(for: ConfigRoute.self) { route in
+                switch route {
+                case .accountSecurity: AccountSecurityView()
+                }
+            }
+            #endif
             .sheet(isPresented: $showSklandSheet) {
                 SklandBindSheet {
                     Task { await appState.refreshDashboard() }
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             }
-            .alert(
-                "解绑森空岛账号",
-                isPresented: Binding(
-                    get: { pendingUnbindAccount != nil },
-                    set: { if !$0 { pendingUnbindAccount = nil } }
-                ),
-                presenting: pendingUnbindAccount
-            ) { acc in
+            .alert("解绑森空岛账号", item: $pendingUnbindAccount) { acc in
                 Button("解绑", role: .destructive) {
                     Task { await unbindSklandAccount(acc) }
                 }
@@ -142,14 +200,7 @@ struct ConfigView: View {
             } message: { acc in
                 Text("确认移除「\(acc.resolvedDisplayName)」的森空岛凭证？")
             }
-            .alert(
-                pendingUpdateAction?.title ?? "确认更新",
-                isPresented: Binding(
-                    get: { pendingUpdateAction != nil },
-                    set: { if !$0 { pendingUpdateAction = nil } }
-                ),
-                presenting: pendingUpdateAction
-            ) { kind in
+            .alert(pendingUpdateAction?.title ?? "确认更新", item: $pendingUpdateAction) { kind in
                 Button("开始执行") {
                     Task { await runComponentUpdate(kind) }
                 }
@@ -176,7 +227,11 @@ struct ConfigView: View {
     // MARK: - 1. Connection Tab
 
     private var connectionTabContent: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: LaPlumaMetrics.sectionGap) {
+            #if os(macOS)
+            macDesktopServiceCard
+            #endif
+
             // Skland Account Card
             LaPlumaSectionCard(
                 icon: PrtsGlyph.users.assetName,
@@ -211,21 +266,21 @@ struct ConfigView: View {
                                     if let img = phase.image {
                                         img.resizable().scaledToFill()
                                     } else {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 12)
                                             .fill(Color.accentColor.opacity(0.18))
-                                            .overlay(
+                                            .overlay {
                                                 Text(String((appState.snapshot.skland.nickname ?? "博").prefix(1)))
-                                                    .font(.system(size: 16, weight: .bold))
+                                                    .font(.headline)
                                                     .foregroundStyle(Color.accentColor)
-                                            )
+                                            }
                                     }
                                 }
                                 .frame(width: 42, height: 42)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .clipShape(.rect(cornerRadius: 12))
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(appState.snapshot.skland.nickname ?? "已绑定博士")
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.headline)
                                 Text("\(appState.snapshot.skland.channel ?? "官服") · UID \(appState.snapshot.skland.uid ?? "-")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -236,9 +291,9 @@ struct ConfigView: View {
                         if let bindings = appState.snapshot.skland.bindings, bindings.count > 1 {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("切换角色")
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
-                                ScrollView(.horizontal, showsIndicators: false) {
+                                ScrollView(.horizontal) {
                                     HStack(spacing: 6) {
                                         ForEach(bindings) { b in
                                             let isCurrent = b.uid == appState.snapshot.skland.uid
@@ -333,7 +388,19 @@ struct ConfigView: View {
                 tint: .accentColor
             ) {
                 VStack(alignment: .leading, spacing: 12) {
+                    #if os(macOS)
+                    HStack(alignment: .bottom, spacing: 8) {
+                        LaPlumaTextField(label: "ADB 路径", placeholder: "/opt/homebrew/bin/adb", text: $maaConfig.adb_path)
+                        Button("选择…") {
+                            if let picked = MacDesktopServices.pickADBExecutable(initialPath: maaConfig.adb_path) {
+                                maaConfig.adb_path = picked
+                            }
+                        }
+                        .frame(height: 36)
+                    }
+                    #else
                     LaPlumaTextField(label: "ADB 路径", placeholder: "/opt/homebrew/bin/adb", text: $maaConfig.adb_path)
+                    #endif
                     LaPlumaTextField(label: "设备地址", placeholder: "127.0.0.1:16384", text: $maaConfig.address)
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -508,7 +575,7 @@ struct ConfigView: View {
     // MARK: - 3. System Tab
 
     private var systemTabContent: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: LaPlumaMetrics.sectionGap) {
             // La Pluma Server Self-Update Card
             LaPlumaSectionCard(
                 icon: "arrow.down.circle.fill",
@@ -756,7 +823,7 @@ struct ConfigView: View {
                 subtitle: autoUpdate.enabled ? "每天 \(autoUpdate.time) 自动检查更新" : "已关闭定时自动更新",
                 tint: .green
             ) {
-                Toggle("", isOn: Binding(
+                Toggle("启用定时自动更新", isOn: Binding(
                     get: { autoUpdate.enabled },
                     set: {
                         autoUpdate.enabled = $0
@@ -769,14 +836,14 @@ struct ConfigView: View {
                 VStack(spacing: 10) {
                     HStack {
                         Text("每日更新时间")
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(.subheadline.weight(.medium))
                         Spacer()
                         DatePicker(
-                            "",
+                            "每日更新时间",
                             selection: Binding(
-                                get: { Self.parseHHmm(autoUpdate.time) },
+                                get: { parseHHmm(autoUpdate.time) },
                                 set: {
-                                    autoUpdate.time = Self.formatHHmm($0)
+                                    autoUpdate.time = formatHHmm($0)
                                     isAutoUpdateDirty = true
                                 }
                             ),
@@ -786,7 +853,7 @@ struct ConfigView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 11))
 
                     Toggle("自动更新 MaaCore 与资源", isOn: Binding(
                         get: { autoUpdate.updateCore },
@@ -850,22 +917,39 @@ struct ConfigView: View {
                 tint: .orange
             ) {
                 VStack(spacing: 10) {
-                    NavigationLink {
-                        AccountSecurityView()
+                    #if os(macOS)
+                    Button {
+                        appState.activeDesktopNav = .security
                     } label: {
                         HStack {
                             Label("打开会话与 PAT 令牌管理", systemImage: "person.badge.key.fill")
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.subheadline.weight(.semibold))
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
                         .padding(12)
-                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 12))
                         .foregroundStyle(.primary)
                     }
                     .buttonStyle(.plain)
+                    #else
+                    NavigationLink(value: ConfigRoute.accountSecurity) {
+                        HStack {
+                            Label("打开会话与 PAT 令牌管理", systemImage: "person.badge.key.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(12)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 12))
+                        .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.plain)
+                    #endif
 
                     Button {
                         Task { await appState.logout() }
@@ -1041,7 +1125,7 @@ struct ConfigView: View {
         // Poll download/install progress until host starts restarting.
         var restarting = false
         for _ in 0..<240 {
-            try? await Task.sleep(for: .milliseconds(300))
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             do {
                 let p = try await appState.client.fetchAppUpdateProgress()
                 appUpdateProgress = p
@@ -1086,7 +1170,7 @@ struct ConfigView: View {
 
         // Wait for the updated Mac host to come back online.
         for _ in 0..<30 {
-            try? await Task.sleep(for: .seconds(2))
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
             if let st = try? await appState.client.fetchAppUpdate(force: true),
                !st.currentVersion.isEmpty,
                st.currentVersion != oldVersion {
@@ -1112,12 +1196,9 @@ struct ConfigView: View {
         )
         let pollTask = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(800))
-                if Task.isCancelled { break }
+                do { try await Task.sleep(for: .milliseconds(800)) } catch { break }
                 if let p = try? await appState.client.fetchMaaUpdateProgress(), p.active {
-                    await MainActor.run {
-                        maaUpdateProgress = p
-                    }
+                    maaUpdateProgress = p
                 }
             }
         }
@@ -1168,16 +1249,18 @@ struct ConfigView: View {
         }
     }
 
-    private static func parseHHmm(_ str: String) -> Date {
+    private func parseHHmm(_ str: String) -> Date {
         let parts = str.split(separator: ":").compactMap { Int($0) }
         let hour = parts.count >= 2 ? max(0, min(23, parts[0])) : 4
         let minute = parts.count >= 2 ? max(0, min(59, parts[1])) : 0
-        return Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: .now) ?? .now
     }
 
-    private static func formatHHmm(_ date: Date) -> String {
-        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", comps.hour ?? 4, comps.minute ?? 0)
+    private func formatHHmm(_ date: Date) -> String {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let h = (comps.hour ?? 4).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+        let m = (comps.minute ?? 0).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+        return "\(h):\(m)"
     }
 
     private func testConnection() async {
@@ -1205,114 +1288,813 @@ struct ConfigView: View {
             appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
         }
     }
-}
 
-private struct SklandBindSheet: View {
-    @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
-    let onBound: () -> Void
+    #if os(macOS)
+    private var macDesktopServiceCard: some View {
+        let lanIPs = cachedLANIPs
+        return LaPlumaSectionCard(
+            icon: "macbook",
+            title: "macOS 桌面与本机服务",
+            subtitle: backend.connectionMode == .local
+                ? (backend.lanAccessEnabled ? "内嵌 Go 后端运行中 · 已开放局域网供 iOS/浏览器访问" : "内嵌 Go 后端运行中 · 仅监听本机 127.0.0.1")
+                : "当前连接至远程服务器：\(appState.serverURLString)",
+            tint: backend.state.isRunning || backend.connectionMode == .remote ? .green : .orange
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("运行模式")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Picker("运行模式", selection: Binding(
+                        get: { backend.connectionMode },
+                        set: { newMode in
+                            guard newMode != backend.connectionMode else { return }
+                            backend.connectionMode = newMode
+                            Task {
+                                if newMode == .local {
+                                    isRestartingBackend = true
+                                    defer { isRestartingBackend = false }
+                                    if await backend.startIfNeeded() {
+                                        await appState.switchServerURL(backend.localBaseURLString)
+                                    }
+                                } else {
+                                    await backend.stopAsync()
+                                    await appState.logout()
+                                }
+                            }
+                        }
+                    )) {
+                        ForEach(MacConnectionMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                }
 
-    private enum BindMode: String, CaseIterable, Identifiable {
-        case password = "鹰角账号密码"
-        case cred = "Cred & Token"
-        var id: String { rawValue }
+                Divider()
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("登录 macOS 时自动启动")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("通过系统登录项启动，保持定时任务与菜单栏常驻")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("登录 macOS 时自动启动", isOn: Binding(
+                        get: { openAtLogin },
+                        set: { enabled in
+                            do {
+                                try MacDesktopServices.setOpenAtLogin(enabled)
+                                openAtLogin = MacDesktopServices.isOpenAtLoginEnabled
+                                appState.showToast(openAtLogin ? "已开启登录时自动启动" : "已关闭开机自启")
+                            } catch {
+                                openAtLogin = MacDesktopServices.isOpenAtLoginEnabled
+                                appState.showToast("设置开机自启失败：\(error.localizedDescription)", isError: true)
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+
+                if backend.connectionMode == .local {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("允许局域网设备访问（iOS 客户端 / 浏览器）")
+                                .font(.callout.weight(.medium))
+                            Text(backend.lanAccessEnabled ? "监听 0.0.0.0:\(String(backend.localPort))，切换后会自动平滑重启内嵌服务" : "默认仅监听 127.0.0.1:\(String(backend.localPort))，更安全")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("允许局域网设备访问", isOn: Binding(
+                            get: { backend.lanAccessEnabled },
+                            set: { enabled in
+                                backend.lanAccessEnabled = enabled
+                                Task {
+                                    isRestartingBackend = true
+                                    defer { isRestartingBackend = false }
+                                    if await backend.restart() {
+                                        appState.showToast(enabled ? "已开启局域网访问（监听 0.0.0.0:\(String(backend.localPort))）" : "已切换为仅本机访问（127.0.0.1:\(String(backend.localPort))）")
+                                    } else {
+                                        appState.showToast("重启本机服务失败", isError: true)
+                                    }
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(isRestartingBackend)
+                    }
+
+                    if backend.lanAccessEnabled, !lanIPs.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "wifi")
+                                .foregroundStyle(Color.accentColor)
+                            let urlStr = "http://\(lanIPs[0]):\(String(backend.localPort))"
+                            Text("局域网地址：\(urlStr)")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("复制地址") {
+                                PlatformClipboard.copy(urlStr)
+                                appState.showToast("已复制局域网地址：\(urlStr)")
+                            }
+                            .controlSize(.small)
+                        }
+                        .padding(10)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        MacDesktopServices.openDataDirectory()
+                    } label: {
+                        Label("数据目录", systemImage: "folder")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                    }
+                    .buttonStyle(.glass)
+
+                    Button {
+                        MacDesktopServices.openLogsDirectory()
+                    } label: {
+                        Label("日志目录", systemImage: "doc.text")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                    }
+                    .buttonStyle(.glass)
+
+                    Button {
+                        appState.showUpdateSheet = true
+                    } label: {
+                        Label(
+                            appState.appUpdateStatus?.hasUpdate == true ? "安装更新" : "检查更新",
+                            systemImage: "arrow.down.circle"
+                        )
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                    }
+                    .buttonStyle(.glass)
+
+                    if isRestartingBackend {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+        }
     }
 
-    @State private var mode: BindMode = .password
-    @State private var account = ""
-    @State private var password = ""
-    @State private var cred = ""
-    @State private var token = ""
-    @State private var uid = ""
-    @State private var isSubmitting = false
-    @State private var errorMessage: String?
+    // MARK: - macOS Single-Screen 3-Tab 2-Column ConfigManager (1:1 with Web ConfigManager.tsx)
 
-    var body: some View {
-        NavigationStack {
+    private func applyPendingConfigSection() {
+        guard let target = appState.pendingConfigSection else { return }
+        appState.pendingConfigSection = nil
+        switch target {
+        case "system": macTab = .system
+        case "updates": macTab = .updates
+        default: macTab = .connection
+        }
+    }
+
+    private var macConfigWorkspace: some View {
+        let g = LaPlumaMetrics.sectionGap
+        return VStack(alignment: .leading, spacing: g) {
+            LaPlumaSegmentedBar(
+                options: MacConfigTab.allCases,
+                selection: $macTab,
+                label: { $0.rawValue },
+                icon: { $0.icon }
+            )
+
+            GeometryReader { geo in
+                switch macTab {
+                case .connection:
+                    let leftW = floor((geo.size.width - g) * 0.56)
+                    let rightW = geo.size.width - g - leftW
+                    HStack(alignment: .top, spacing: g) {
+                        macConnectionPrimaryCard
+                            .frame(width: leftW, height: geo.size.height)
+                        ScrollView {
+                            VStack(spacing: g) {
+                                macEmulatorDiscoveryCard
+                                macConfigDirectoryCard
+                                macSklandCompactCard
+                            }
+                        }
+                        .scrollIndicators(.never)
+                        .frame(width: rightW, height: geo.size.height)
+                    }
+                case .updates:
+                    let leftW = floor((geo.size.width - g) * 0.42)
+                    let rightW = geo.size.width - g - leftW
+                    HStack(alignment: .top, spacing: g) {
+                        ScrollView {
+                            macAutoUpdateCard
+                        }
+                        .scrollIndicators(.never)
+                        .frame(width: leftW, height: geo.size.height)
+
+                        ScrollView {
+                            VStack(spacing: g) {
+                                macComponentUpdatesCard
+                                macResourceSourceCard
+                            }
+                        }
+                        .scrollIndicators(.never)
+                        .frame(width: rightW, height: geo.size.height)
+                    }
+                case .system:
+                    let leftW = floor((geo.size.width - g) * 0.56)
+                    let rightW = geo.size.width - g - leftW
+                    HStack(alignment: .top, spacing: g) {
+                        AccountSecurityView(embeddedInConfig: true)
+                            .frame(width: leftW, height: geo.size.height)
+
+                        ScrollView {
+                            VStack(spacing: g) {
+                                macDesktopInfoReadoutCard
+                                macDesktopServiceCard
+                                macAppearanceCard
+                            }
+                        }
+                        .scrollIndicators(.never)
+                        .frame(width: rightW, height: geo.size.height)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(g)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var macConnectionPrimaryCard: some View {
+        LaPlumaSectionCard(
+            icon: "cable.connector",
+            title: "连接配置",
+            subtitle: "ADB 路径、设备地址、触控模式与 OCR 推理后端",
+            tint: .accentColor
+        ) {
+            HStack(spacing: 8) {
+                Button("重置") {
+                    Task { await loadAll() }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.glass)
+
+                Button {
+                    hapticTrigger.toggle()
+                    Task { await saveMaaConfig() }
+                } label: {
+                    Text(isSaving ? "保存中…" : "保存")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(isSaving)
+            }
+        } bodyContent: {
             ScrollView {
-                VStack(spacing: 14) {
-                    LaPlumaSegmentedBar(options: BindMode.allCases, selection: $mode, label: { $0.rawValue })
-
-                    LaPlumaSectionCard(
-                        icon: "link.badge.plus",
-                        title: mode == .password ? "鹰角通行证登录" : "森空岛凭据绑定",
-                        tint: .accentColor
-                    ) {
-                        VStack(spacing: 12) {
-                            if mode == .password {
-                                LaPlumaTextField(label: "手机号或邮箱", placeholder: "输入鹰角账号", text: $account)
-                                LaPlumaTextField(label: "密码", placeholder: "输入密码", text: $password, isSecure: true)
-                                LaPlumaTextField(label: "UID（多角色可选）", placeholder: "留空使用默认角色", text: $uid, keyboard: .numberPad)
-                            } else {
-                                LaPlumaTextField(label: "Cred", placeholder: "粘贴森空岛 Cred", text: $cred)
-                                LaPlumaTextField(label: "Token", placeholder: "粘贴森空岛 Token", text: $token)
-                                LaPlumaTextField(label: "UID（可选）", placeholder: "留空使用默认角色", text: $uid, keyboard: .numberPad)
-                            }
-
-                            if let errorMessage {
-                                Text(errorMessage)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-
-                            Button {
-                                Task { await submit() }
-                            } label: {
-                                HStack {
-                                    if isSubmitting { ProgressView().tint(.white).scaleEffect(0.8) }
-                                    Text(isSubmitting ? "绑定中…" : "确认绑定")
-                                        .font(.system(size: 14, weight: .semibold))
+                VStack(alignment: .leading, spacing: 14) {
+                    // Row 1: ADB Path | Device Address
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        HStack(alignment: .bottom, spacing: 6) {
+                            LaPlumaTextField(label: "ADB 路径", placeholder: "/opt/homebrew/bin/adb", text: $maaConfig.adb_path)
+                            Button("选择") {
+                                if let picked = MacDesktopServices.pickADBExecutable(initialPath: maaConfig.adb_path) {
+                                    maaConfig.adb_path = picked
                                 }
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 32)
                             }
-                            .buttonStyle(.glassProminent)
-                            .disabled(isSubmitting)
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.glass)
+                            .frame(height: 36)
+                        }
+                        LaPlumaTextField(label: "连接地址", placeholder: "127.0.0.1:16384", text: $maaConfig.address)
+
+                        // Row 2: Client Type | Connection Preset
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("客户端类型").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Picker("客户端类型", selection: Binding(
+                                get: { maaConfig.client_type ?? "Official" },
+                                set: { maaConfig.client_type = $0 }
+                            )) {
+                                ForEach(clientTypes, id: \.0) { val, title in Text(title).tag(val) }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            let curPreset = (maaConfig.config?.isEmpty == false) ? maaConfig.config! : "General"
+                            let presetOptions: [(String, String)] = connectionPresets.contains(where: { $0.0 == curPreset })
+                                ? connectionPresets
+                                : [(curPreset, curPreset)] + connectionPresets
+                            Text("连接预设").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Picker("连接预设", selection: Binding(
+                                get: { curPreset },
+                                set: { maaConfig.config = $0 }
+                            )) {
+                                ForEach(presetOptions, id: \.0) { val, title in Text(title).tag(val) }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        // Row 3: Touch Mode | OCR Backend
+                        VStack(alignment: .leading, spacing: 5) {
+                            let rawTouch = maaConfig.touch_mode ?? ""
+                            let curTouch = touchModes.first(where: { $0.0.caseInsensitiveCompare(rawTouch) == .orderedSame })?.0 ?? rawTouch
+                            let touchOptions: [(String, String)] = touchModes.contains(where: { $0.0 == curTouch })
+                                ? touchModes
+                                : [(curTouch, curTouch)] + touchModes
+                            Text("触控模式").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Picker("触控模式", selection: Binding(
+                                get: { curTouch },
+                                set: { maaConfig.touch_mode = $0.isEmpty ? nil : $0 }
+                            )) {
+                                ForEach(touchOptions, id: \.0) { val, title in Text(title).tag(val) }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("OCR 推理后端").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Picker("OCR 推理后端", selection: Binding(
+                                get: { maaConfig.gpu_ocr ?? "" },
+                                set: { maaConfig.gpu_ocr = $0 }
+                            )) {
+                                ForEach(gpuOcrOptions, id: \.0) { val, title in Text(title).tag(val) }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+
+                    Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
+
+                    VStack(spacing: 10) {
+                        LaPlumaToggleRow(
+                            title: "自动重连",
+                            subtitle: "ADB 断线后自动尝试重连模拟器",
+                            isOn: Binding(get: { maaConfig.auto_reconnect ?? true }, set: { maaConfig.auto_reconnect = $0 })
+                        )
+                        LaPlumaToggleRow(
+                            title: "部署干员时自动暂停",
+                            subtitle: "高难关卡作业建议开启以提升部署精度",
+                            isOn: Binding(get: { maaConfig.deployment_with_pause == true }, set: { maaConfig.deployment_with_pause = $0 })
+                        )
+                        LaPlumaToggleRow(
+                            title: "启用 AdbLite 控制器",
+                            subtitle: "适用于部分兼容旧版 ADB 协议的模拟器环境",
+                            isOn: Binding(get: { maaConfig.adb_lite_enabled == true }, set: { maaConfig.adb_lite_enabled = $0 })
+                        )
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macEmulatorDiscoveryCard: some View {
+        LaPlumaSectionCard(
+            icon: "antenna.radiowaves.left.and.right",
+            title: "模拟器连接",
+            subtitle: "自动发现设备或测试连接",
+            tint: .blue
+        ) {
+            HStack(spacing: 6) {
+                Button {
+                    Task { await discoverDevices() }
+                } label: {
+                    HStack(spacing: 4) {
+                        if isDiscovering { ProgressView().controlSize(.mini) }
+                        Text("查找模拟器").font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(.glass)
+                .disabled(isDiscovering)
+
+                Button {
+                    Task { await testConnection() }
+                } label: {
+                    HStack(spacing: 4) {
+                        if isTesting { ProgressView().controlSize(.mini) }
+                        Text("测试连接").font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(isTesting)
+            }
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 8) {
+                if let msg = testStatusMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: testStatusSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(testStatusSuccess ? .green : .orange)
+                        Text(msg).font(.caption)
+                    }
+                    .padding(9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background((testStatusSuccess ? Color.green : Color.orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
+                if let msg = discoveryMessage {
+                    Text(msg).font(.caption).foregroundStyle(.secondary)
+                }
+
+                if discoveredDevices.isEmpty {
+                    Text("点击右上角「查找模拟器」自动扫描 MuMu / PlayCover / ADB 设备")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(discoveredDevices) { dev in
+                        Button {
+                            maaConfig.address = dev.address
+                            if let adb = dev.adbPath, !adb.isEmpty { maaConfig.adb_path = adb }
+                            appState.showToast("已填入设备地址：\(dev.address)")
+                        } label: {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(dev.state == "device" ? Color.green : Color.orange)
+                                    .frame(width: 7, height: 7)
+                                Text(dev.address)
+                                    .font(.caption.monospaced().bold())
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text(deviceStateLabel(dev.state))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(dev.state == "device" ? .green : .secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var macConfigDirectoryCard: some View {
+        LaPlumaSectionCard(
+            icon: "folder.fill",
+            title: "配置与数据目录",
+            subtitle: "本机配置、掉落统计与日志存储路径",
+            tint: .secondary
+        ) {
+            Button("打开目录", action: MacDesktopServices.openDataDirectory)
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.glass)
+        } bodyContent: {
+            Text(MacDesktopServices.dataDirectoryURL.path)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(9)
+                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+    }
+
+    private var macSklandCompactCard: some View {
+        LaPlumaSectionCard(
+            icon: PrtsGlyph.users.assetName,
+            title: "森空岛账号",
+            subtitle: appState.snapshot.skland.configured
+                ? "\(appState.snapshot.skland.nickname ?? "博士") · UID \(appState.snapshot.skland.uid ?? "-")"
+                : "未绑定森空岛账号",
+            tint: appState.snapshot.skland.configured ? .green : .accentColor
+        ) {
+            HStack(spacing: 6) {
+                if appState.snapshot.skland.configured {
+                    Button("同步") { Task { await appState.syncSkland() } }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.glass)
+                        .disabled(appState.isSyncingSkland)
+                }
+                Button(appState.snapshot.skland.configured ? "管理" : "绑定") {
+                    appState.showSklandBindSheet = true
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.glassProminent)
+            }
+        } bodyContent: {
+            if let accounts = appState.snapshot.skland.accounts, !accounts.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(accounts) { acc in
+                        let isActive = acc.active == true || acc.id == appState.snapshot.skland.activeAccountId
+                        HStack(spacing: 8) {
+                            Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isActive ? .green : .secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(acc.resolvedDisplayName).font(.caption.bold())
+                                Text([acc.channel, acc.uid.map { "UID \($0)" }].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if !isActive {
+                                Button("切换") { Task { await appState.switchSklandAccount(accountId: acc.id) } }
+                                    .font(.caption2.weight(.semibold))
+                                    .buttonStyle(.glass)
+                            }
+                            Button("解绑", systemImage: "trash") { pendingUnbindAccount = acc }
+                                .labelStyle(.iconOnly)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                }
+            } else {
+                Text("绑定森空岛后可自动同步实时理智、日常/周常进度、干员练度与仓库库存。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var macAutoUpdateCard: some View {
+        LaPlumaSectionCard(
+            icon: "clock.arrow.circlepath",
+            title: "自动更新",
+            subtitle: autoUpdate.enabled ? "每天 \(autoUpdate.time) 自动检查更新" : "已关闭定时自动更新",
+            tint: .green
+        ) {
+            Toggle("启用自动更新", isOn: Binding(
+                get: { autoUpdate.enabled },
+                set: { autoUpdate.enabled = $0; isAutoUpdateDirty = true }
+            ))
+            .labelsHidden()
+            .tint(Color.accentColor)
+        } bodyContent: {
+            VStack(spacing: 12) {
+                HStack {
+                    Text("每日更新时间").font(.subheadline.weight(.medium))
+                    Spacer()
+                    DatePicker(
+                        "每日更新时间",
+                        selection: Binding(
+                            get: { parseHHmm(autoUpdate.time) },
+                            set: { autoUpdate.time = formatHHmm($0); isAutoUpdateDirty = true }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .labelsHidden()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                LaPlumaToggleRow(
+                    title: "自动更新 MaaCore 与资源",
+                    isOn: Binding(get: { autoUpdate.updateCore }, set: { autoUpdate.updateCore = $0; isAutoUpdateDirty = true })
+                )
+                LaPlumaToggleRow(
+                    title: "自动同步游戏资源",
+                    isOn: Binding(get: { autoUpdate.updateResources }, set: { autoUpdate.updateResources = $0; isAutoUpdateDirty = true })
+                )
+
+                Button {
+                    hapticTrigger.toggle()
+                    Task { await saveAutoUpdate() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isSavingAutoUpdate { ProgressView().tint(.white).controlSize(.mini) }
+                        Text(isSavingAutoUpdate ? "保存中…" : (isAutoUpdateDirty ? "保存自动更新" : "已同步自动更新"))
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(isSavingAutoUpdate || !isAutoUpdateDirty)
+            }
+        }
+    }
+
+    private var macComponentUpdatesCard: some View {
+        let isBeta = versionInfo?.core?.contains("beta") == true || versionInfo?.core?.contains("alpha") == true
+        let resStatus = versionInfo?.resource?.status
+        let badgeText = resStatus == "current" ? "最新" : (resStatus == "stale" ? "需要同步" : "未知")
+        let badgeTint: Color = resStatus == "current" ? .green : (resStatus == "stale" ? .orange : .secondary)
+
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.packageBox.assetName,
+            title: "组件更新",
+            subtitle: "管理 La Pluma 应用版本、MaaCore 渠道与游戏资源包",
+            tint: .blue
+        ) {
+            LaPlumaBadge(text: badgeText, dotColor: badgeTint, tint: badgeTint)
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 14) {
+                // La Pluma App Update Row
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("La Pluma \(Self.appVersionLabel)")
+                            .font(.subheadline.bold())
+                        Text(appUpdateStatus?.hasUpdate == true ? "发现新版本 v\(appUpdateStatus?.latestVersion ?? "")" : "当前已是最新版本")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(appUpdateStatus?.hasUpdate == true ? "安装更新…" : "检查更新") {
+                        appState.showUpdateSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.glass)
+                }
+                .padding(10)
+                .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                // MaaCore Version Tiles
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    versionTile(label: "MaaCore", value: versionInfo?.core ?? "-")
+                    versionTile(label: "版本渠道", value: versionInfo?.core != nil ? (isBeta ? "测试版 (Beta)" : "正式版 (Stable)") : "-")
+                    versionTile(label: "资源状态", value: versionInfo?.resource?.status ?? "-")
+                    versionTile(label: "资源更新日", value: versionInfo?.resource?.lastUpdated ?? "-")
+                }
+
+                if activeUpdateKind != nil, let prog = maaUpdateProgress {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(prog.message?.isEmpty == false ? (prog.message ?? "") : "正在更新 MAA 组件…")
+                                .font(.caption.weight(.medium))
+                            Spacer()
+                            if let pct = prog.percent, pct > 0 {
+                                Text("\(min(100, pct))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            Button(isCancelingMaaUpdate ? "取消中…" : "取消") {
+                                Task { await cancelActiveMaaUpdate() }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .disabled(isCancelingMaaUpdate)
+                        }
+                        ProgressView(value: Double(max(6, min(100, prog.percent ?? 12))), total: 100)
+                            .tint(Color.accentColor)
+                    }
+                    .padding(10)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        pendingUpdateAction = .core
+                    } label: {
+                        Text(activeUpdateKind == .core ? "更新中…" : "更新 MaaCore")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(activeUpdateKind != nil || isSwitchingCoreChannel)
+
+                    Button {
+                        Task { await toggleCoreChannel(toBeta: !isBeta) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if isSwitchingCoreChannel { ProgressView().controlSize(.mini) }
+                            Text(isBeta ? "切换正式版" : "切换测试版")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(activeUpdateKind != nil || isSwitchingCoreChannel)
+                }
+
+                Button {
+                    pendingUpdateAction = .resources
+                } label: {
+                    Text(activeUpdateKind == .resources ? "同步中…" : "仅同步游戏资源")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(activeUpdateKind != nil)
+            }
+        }
+    }
+
+    private func toggleCoreChannel(toBeta: Bool) async {
+        isSwitchingCoreChannel = true
+        defer { isSwitchingCoreChannel = false }
+        do {
+            let msg = try await appState.client.updateMaaCore(version: toBeta ? "beta" : "stable")
+            appState.showToast(msg.isEmpty ? (toBeta ? "已切换 MaaCore 测试版" : "已切换 MaaCore 正式版") : msg)
+            if let v = try? await appState.client.fetchMaaVersion() { versionInfo = v }
+        } catch {
+            appState.showToast("切换渠道失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private var macResourceSourceCard: some View {
+        LaPlumaSectionCard(
+            icon: "bolt.horizontal.circle.fill",
+            title: "资源更新源",
+            subtitle: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk
+                ? "已启用 Mirror酱 CDK 高速热更新"
+                : "配置 Mirror酱 CDK 可大幅提升国内资源同步速度",
+            tint: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? .green : .accentColor
+        ) {
+            LaPlumaBadge(
+                text: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? "Mirror酱" : "Git 默认",
+                dotColor: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? .green : .secondary,
+                tint: resourceSource.type == "mirrorchyan" && resourceSource.hasCdk ? .green : .secondary
+            )
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("下载来源").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Picker("更新源", selection: $resourceSourceType) {
+                            Text("Git 官方").tag("git")
+                            Text("Mirror酱 CDK").tag("mirrorchyan")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+
+                    if resourceSourceType == "mirrorchyan" {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("检查间隔").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            HStack {
+                                Text("\(mirrorCheckInterval) 秒").font(.caption.bold()).monospacedDigit()
+                                Spacer()
+                                Stepper("", value: $mirrorCheckInterval, in: 60...86400, step: 60).labelsHidden()
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 28)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
                 }
-                .padding(16)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            .background { LaPlumaBackdrop() }
-            .navigationTitle("绑定森空岛")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+
+                if resourceSourceType == "mirrorchyan" {
+                    LaPlumaTextField(
+                        label: "Mirror酱 CDK",
+                        placeholder: resourceSource.hasCdk ? "已配置（\(resourceSource.cdkMasked ?? "已隐藏")），留空保持不变" : "粘贴 Mirror酱 CDK",
+                        text: $mirrorCdkInput,
+                        isSecure: true
+                    )
+                }
+
+                Button {
+                    hapticTrigger.toggle()
+                    Task { await saveResourceSource() }
+                } label: {
+                    Text(isSavingResourceSource ? "保存中…" : "保存资源更新源")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(isSavingResourceSource)
             }
         }
     }
 
-    private func submit() async {
-        let trimmedAccount = account.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedCred = cred.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        if mode == .password {
-            guard !trimmedAccount.isEmpty, !password.isEmpty else {
-                errorMessage = "请填写鹰角账号和密码"
-                return
+    private var macDesktopInfoReadoutCard: some View {
+        LaPlumaCard(cornerRadius: LaPlumaMetrics.cardCornerRadius, padding: 12) {
+            HStack(spacing: 10) {
+                versionTile(label: "版本", value: Self.appVersionLabel)
+                versionTile(label: "平台", value: "macOS arm64")
+                versionTile(label: "数据目录", value: MacDesktopServices.dataDirectoryURL.lastPathComponent)
             }
-        } else {
-            guard !trimmedCred.isEmpty, !trimmedToken.isEmpty else {
-                errorMessage = "请填写 Cred 和 Token"
-                return
-            }
-        }
-        isSubmitting = true
-        errorMessage = nil
-        defer { isSubmitting = false }
-        do {
-            if mode == .password {
-                _ = try await appState.client.loginSkland(account: trimmedAccount, password: password, uid: uid)
-            } else {
-                _ = try await appState.client.saveSklandCredentials(cred: trimmedCred, token: trimmedToken, uid: uid)
-            }
-            appState.showToast("森空岛账号绑定成功")
-            onBound()
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
+
+    private var macAppearanceCard: some View {
+        LaPlumaSectionCard(
+            icon: "paintbrush.fill",
+            title: "客户端与外观",
+            subtitle: "浅色 / 深色主题实时生效",
+            tint: .accentColor
+        ) {
+            EmptyView()
+        } bodyContent: {
+            Picker("外观模式", selection: Bindable(appState).themePreference) {
+                ForEach(AppThemePreference.allCases) { pref in Text(pref.label).tag(pref) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+    #endif
 }

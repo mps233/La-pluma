@@ -245,8 +245,199 @@ struct RoguelikeView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
+        Group {
+            #if os(macOS)
+            macRoguelikeWorkspace
+            #else
+            ScrollView {
+                VStack(spacing: LaPlumaMetrics.sectionGap) {
+                    LaPlumaSegmentedBar(
+                        options: Mode.allCases,
+                        selection: $mode,
+                        label: { $0.rawValue },
+                        icon: { $0.icon }
+                    )
+
+                    if let prog = taskStatus?.roguelikeProgress, isRoguelikeRunning {
+                        liveProgressCard(prog)
+                    }
+
+                    // 1. Theme Grid Card
+                    LaPlumaSectionCard(
+                        icon: mode == .roguelike ? PrtsGlyph.roguelike.assetName : PrtsGlyph.compass.assetName,
+                        title: "主题选择",
+                        subtitle: mode == .roguelike ? "选择集成战略主题（自动切换专属模式与分队）" : "选择生息演算剧本",
+                        tint: .purple
+                    ) {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                            ForEach(activeThemes) { theme in
+                                let active = activeSelectedTheme == theme.id
+                                Button(theme.label) {
+                                    selectTheme(theme.id)
+                                }
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 12))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(active ? Color.accentColor : LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                                }
+                                .foregroundStyle(active ? .white : .primary)
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    // 2. Mode & Core Parameters Card
+                    LaPlumaSectionCard(
+                        icon: "slider.horizontal.3",
+                        title: "模式与基础参数",
+                        subtitle: "自动记忆上次配置",
+                        tint: .accentColor
+                    ) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("运行模式")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                VStack(spacing: 6) {
+                                    ForEach(activeModes, id: \.0) { val, title in
+                                        let active = activeRunMode == val
+                                        Button {
+                                            if mode == .roguelike {
+                                                runMode = val
+                                            } else {
+                                                reclamationMode = val
+                                            }
+                                            scheduleSaveConfig()
+                                        } label: {
+                                            HStack {
+                                                Text(title)
+                                                    .font(.system(size: 13, weight: active ? .semibold : .medium))
+                                                Spacer()
+                                                if active {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                        .foregroundStyle(Color.accentColor)
+                                                }
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 9)
+                                            .background(
+                                                active ? Color.accentColor.opacity(0.14) : LaPlumaPalette.cardMutedFill(colorScheme),
+                                                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            )
+                                            .foregroundStyle(active ? .primary : .secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+
+                            if mode == .roguelike {
+                                roguelikeCoreControls
+                            } else {
+                                reclamationControls
+                            }
+                        }
+                    }
+
+                    // 3. Theme / Mode Specific Advanced Parameters Card (Roguelike only)
+                    if mode == .roguelike {
+                        roguelikeAdvancedCard
+                    }
+
+                    // 4. Launch CTA
+                    roguelikeLaunchButton
+                }
+                .laPlumaDesktopReadable()
+            }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            #endif
+        }
+        .background { LaPlumaBackdrop() }
+        .navigationTitle("集成战略")
+        .laPlumaInlineNavigationTitle()
+        .task {
+            await loadSavedConfig()
+            while !Task.isCancelled {
+                if let status = try? await appState.client.fetchTaskStatus() {
+                    taskStatus = status
+                }
+                do { try await Task.sleep(for: .seconds(taskStatus?.isRunning == true ? 2.5 : 8)) } catch { break }
+            }
+        }
+        .onChange(of: buildSavedConfigPayload()) { _, _ in
+            scheduleSaveConfig()
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
+    }
+
+    private func selectTheme(_ id: String) {
+        withAnimation(.spring(duration: 0.25)) {
+            if mode == .roguelike {
+                selectedTheme = id
+                if !roguelikeModesForTheme.contains(where: { $0.0 == runMode }) {
+                    runMode = 0
+                }
+                if !roleChoicesForTheme.contains(where: { $0.value == roles }) {
+                    roles = "稳扎稳打"
+                }
+            } else {
+                reclamationTheme = id
+                let valid = id == "RelaunchAnchor" ? relaunchReclamationModes : talesReclamationModes
+                if !valid.contains(where: { $0.0 == reclamationMode }) {
+                    reclamationMode = valid.first?.0 ?? 0
+                }
+            }
+        }
+        scheduleSaveConfig()
+    }
+
+    @ViewBuilder
+    private var roguelikeLaunchButton: some View {
+        if isRoguelikeRunning {
+            Button {
+                hapticTrigger.toggle()
+                Task {
+                    await appState.stopCurrentTask()
+                    if let status = try? await appState.client.fetchTaskStatus() {
+                        taskStatus = status
+                    }
+                }
+            } label: {
+                Label("终止执行", systemImage: "stop.fill")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.red)
+        } else {
+            Button {
+                hapticTrigger.toggle()
+                Task { await startRoguelike() }
+            } label: {
+                HStack(spacing: 6) {
+                    if isLaunching { ProgressView().tint(.white).scaleEffect(0.75) }
+                    Label(isLaunching ? "启动中…" : "立即执行\(mode.rawValue)", systemImage: "play.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(isLaunching || !appState.serviceOnline)
+        }
+    }
+
+    // MARK: - macOS Single-Screen 2-Column Workspace (1:1 with Web RoguelikeTasks.tsx)
+
+    #if os(macOS)
+    private var macRoguelikeWorkspace: some View {
+        let g = LaPlumaMetrics.sectionGap
+        return VStack(alignment: .leading, spacing: g) {
+            HStack(spacing: 12) {
                 LaPlumaSegmentedBar(
                     options: Mode.allCases,
                     selection: $mode,
@@ -254,168 +445,375 @@ struct RoguelikeView: View {
                     icon: { $0.icon }
                 )
 
-                if let prog = taskStatus?.roguelikeProgress, isRoguelikeRunning {
-                    liveProgressCard(prog)
-                }
+                Spacer(minLength: 8)
 
-                // 1. Theme Grid Card
-                LaPlumaSectionCard(
-                    icon: mode == .roguelike ? PrtsGlyph.roguelike.assetName : PrtsGlyph.compass.assetName,
-                    title: "主题选择",
-                    subtitle: mode == .roguelike ? "选择集成战略主题（自动切换专属模式与分队）" : "选择生息演算剧本",
-                    tint: .purple
-                ) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                        ForEach(activeThemes) { theme in
-                            let active = activeSelectedTheme == theme.id
-                            Button(theme.label) {
-                                withAnimation(.spring(duration: 0.25)) {
-                                    if mode == .roguelike {
-                                        selectedTheme = theme.id
-                                        if !roguelikeModesForTheme.contains(where: { $0.0 == runMode }) {
-                                            runMode = 0
-                                        }
-                                        if !roleChoicesForTheme.contains(where: { $0.value == roles }) {
-                                            roles = "稳扎稳打"
-                                        }
-                                    } else {
-                                        reclamationTheme = theme.id
-                                        let valid = theme.id == "RelaunchAnchor" ? relaunchReclamationModes : talesReclamationModes
-                                        if !valid.contains(where: { $0.0 == reclamationMode }) {
-                                            reclamationMode = valid.first?.0 ?? 0
-                                        }
+                if let prog = taskStatus?.roguelikeProgress, isRoguelikeRunning {
+                    HStack(spacing: 10) {
+                        Circle().fill(.green).frame(width: 7, height: 7)
+                        Text("\(prog.theme ?? selectedTheme)")
+                            .font(.caption.bold())
+                        Text("\(prog.floor ?? 0)层 · \(prog.step ?? 0)步")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text("投资 \(prog.investmentCount ?? 0)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text("已完成 \(prog.runsCompleted ?? 0) 局")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .glassEffect(.regular, in: .capsule)
+                }
+            }
+
+            GeometryReader { geo in
+                let leftW = floor(min(max(geo.size.width * 0.34, 280), 370))
+                let rightW = max(340, geo.size.width - g - leftW)
+                HStack(alignment: .top, spacing: g) {
+                    macRoguelikeLeftPanel
+                        .frame(width: leftW, height: geo.size.height)
+                    macRoguelikeRightPanel
+                        .frame(width: rightW, height: geo.size.height)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(g)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var macRoguelikeLeftPanel: some View {
+        LaPlumaSectionCard(
+            icon: mode == .roguelike ? PrtsGlyph.roguelike.assetName : PrtsGlyph.compass.assetName,
+            title: "主题与开关",
+            subtitle: mode == .roguelike ? "选择主题并配置运行开关" : "选择生息演算剧本与开关",
+            tint: .purple
+        ) {
+            LaPlumaBadge(text: "\(activeThemes.count) 个可用", tint: .purple)
+        } bodyContent: {
+            VStack(spacing: 10) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // 2-Column Theme Grid with Chinese label + English ID (matching Web)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                            ForEach(activeThemes) { theme in
+                                let active = activeSelectedTheme == theme.id
+                                Button {
+                                    selectTheme(theme.id)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(theme.label)
+                                            .font(.subheadline.bold())
+                                        Text(theme.id)
+                                            .font(.caption2.monospaced())
+                                            .opacity(active ? 0.85 : 0.6)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 11))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 11)
+                                            .strokeBorder(active ? Color.accentColor : LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                                    }
+                                    .foregroundStyle(active ? .white : .primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        LaPlumaTextField(
+                            label: "自定义主题代号",
+                            placeholder: "如 Sarkaz / BlackFlow",
+                            text: mode == .roguelike ? $selectedTheme : $reclamationTheme
+                        )
+
+                        Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
+
+                        // All Boolean Toggles consolidated in left rail (matching Web .roguelike-toggle-list)
+                        VStack(spacing: 8) {
+                            if mode == .roguelike {
+                                LaPlumaToggleRow(title: "开局干员使用助战", isOn: $useSupport)
+                                LaPlumaToggleRow(title: "允许非好友助战", isOn: $useNonfriendSupport)
+                                LaPlumaToggleRow(title: "投资源石锭", isOn: $investmentEnabled)
+                                LaPlumaToggleRow(title: "投资满后自动停止", isOn: $stopWhenInvestmentFull)
+                                LaPlumaToggleRow(title: "肉鸽等级满后自动停止", isOn: $stopAtMaxLevel)
+                                if runMode == 0 {
+                                    LaPlumaToggleRow(title: "最终 Boss 前停止", isOn: $stopAtBoss)
+                                }
+                                if runMode == 1 {
+                                    LaPlumaToggleRow(title: "投资后顺路购物", isOn: $investmentWithMoreScore)
+                                }
+                                if runMode == 4 {
+                                    LaPlumaToggleRow(title: "凹精二直升", isOn: $startWithEliteTwo)
+                                    if startWithEliteTwo {
+                                        LaPlumaToggleRow(title: "只凹精二直升", isOn: $onlyStartWithEliteTwo)
                                     }
                                 }
-                                scheduleSaveConfig()
+                                if runMode == 4 || runMode == 30003 {
+                                    LaPlumaToggleRow(title: "烧水时购物", isOn: $collectibleModeShopping)
+                                }
+                                if runMode == 6 {
+                                    LaPlumaToggleRow(title: "月度小队自动切换", isOn: $monthlySquadAutoIterate)
+                                    LaPlumaToggleRow(title: "参考月度小队通信", isOn: $monthlySquadCheckComms)
+                                }
+                                if runMode == 7 {
+                                    LaPlumaToggleRow(title: "深入调查自动切换", isOn: $deepExplorationAutoIterate)
+                                }
+                                if selectedTheme == "Mizuki" {
+                                    LaPlumaToggleRow(title: "骰子刷新商店（水月）", isOn: $refreshTraderWithDice)
+                                }
+                                if selectedTheme == "Sami" {
+                                    LaPlumaToggleRow(title: "使用密文板", isOn: $useFoldartal)
+                                    LaPlumaToggleRow(title: "检测坍缩范式", isOn: $checkCollapsalParadigms)
+                                    if checkCollapsalParadigms {
+                                        LaPlumaToggleRow(title: "坍缩范式防漏检测", isOn: $doubleCheckCollapsalParadigms)
+                                    }
+                                }
+                                if selectedTheme == "BlackFlow" && runMode == 30003 {
+                                    LaPlumaToggleRow(title: "凹第一层实托邦（难度 ≥6）", isOn: $blackflowStartUtopia)
+                                }
+                            } else {
+                                if reclamationTheme == "Tales" && reclamationMode == 0 {
+                                    LaPlumaToggleRow(title: "完成后清空商店", isOn: $clearStore)
+                                } else {
+                                    Text("当前剧本无额外开关项")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(active ? Color.accentColor : LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(active ? Color.accentColor : LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-                            )
-                            .foregroundStyle(active ? .white : .primary)
-                            .buttonStyle(.plain)
                         }
                     }
                 }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // 2. Mode & Core Parameters Card
-                LaPlumaSectionCard(
-                    icon: "slider.horizontal.3",
-                    title: "模式与基础参数",
-                    subtitle: "自动记忆上次配置",
-                    tint: .accentColor
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("运行模式")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                            VStack(spacing: 6) {
-                                ForEach(activeModes, id: \.0) { val, title in
-                                    let active = activeRunMode == val
-                                    Button {
-                                        if mode == .roguelike {
-                                            runMode = val
-                                        } else {
-                                            reclamationMode = val
+                Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
+
+                roguelikeLaunchButton
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macRoguelikeRightPanel: some View {
+        LaPlumaSectionCard(
+            icon: "slider.horizontal.3",
+            title: "策略设置",
+            subtitle: "按当前主题与模式自动展示所需字段并实时记忆",
+            tint: .accentColor
+        ) {
+            LaPlumaBadge(text: activeThemes.first(where: { $0.id == activeSelectedTheme })?.label ?? activeSelectedTheme, tint: .accentColor)
+        } bodyContent: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if mode == .roguelike {
+                        // 2-3 Column Field Grid (matching Web .roguelike-field-grid)
+                        LazyVGrid(columns: [
+                            GridItem(.flexible(), spacing: 12),
+                            GridItem(.flexible(), spacing: 12),
+                            GridItem(.flexible(), spacing: 12),
+                        ], spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("运行模式").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Picker("运行模式", selection: $runMode) {
+                                    ForEach(activeModes, id: \.0) { val, title in
+                                        Text(title).tag(val)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("起始分队").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Picker("起始分队", selection: $squad) {
+                                    ForEach(squadChoicesForTheme, id: \.value) { opt in
+                                        Text(opt.label).tag(opt.value)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("职业组").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Picker("职业组", selection: $roles) {
+                                    ForEach(roleChoicesForTheme, id: \.value) { opt in
+                                        Text(opt.label).tag(opt.value)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+
+                            LaPlumaTextField(label: "难度（-1 自动）", placeholder: "-1", text: $difficulty, keyboard: .numbersAndPunctuation)
+                            LaPlumaTextField(label: "运行次数（留空无限）", placeholder: "无限", text: $startCount, keyboard: .numberPad)
+                            if investmentEnabled {
+                                LaPlumaTextField(label: "投资次数上限", placeholder: "无限", text: $investmentsCount, keyboard: .numberPad)
+                            }
+                        }
+
+                        LaPlumaTextField(label: "开局核心干员（逗号分隔最多 3 位，留空自动）", placeholder: "如 维什戴尔,玛恩纳", text: $coreChar)
+
+                        // Theme / Mode Exclusive Strategy Fields (inline, never empty card!)
+                        if hasVisibleThemeAdvancedOptions {
+                            Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
+
+                            if runMode == 4 {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("凹开局目标奖励（命中任一即停）")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
+                                        ForEach(collectibleRewardOptions, id: \.key) { opt in
+                                            let active = collectibleModeStartList.contains(opt.key)
+                                            Button(opt.label) {
+                                                if active { collectibleModeStartList.remove(opt.key) }
+                                                else { collectibleModeStartList.insert(opt.key) }
+                                                scheduleSaveConfig()
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 7)
+                                            .background(active ? Color.orange.opacity(0.22) : LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                            .foregroundStyle(active ? .orange : .secondary)
+                                            .buttonStyle(.plain)
                                         }
-                                        scheduleSaveConfig()
-                                    } label: {
-                                        HStack {
-                                            Text(title)
-                                                .font(.system(size: 13, weight: active ? .semibold : .medium))
-                                            Spacer()
-                                            if active {
-                                                Image(systemName: "checkmark.circle.fill")
-                                                    .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                            }
+
+                            if runMode == 4 || runMode == 30003 {
+                                HStack(spacing: 12) {
+                                    LaPlumaTextField(label: "烧水分队（留空同步）", placeholder: "默认同步", text: $collectibleModeSquad)
+                                    LaPlumaTextField(label: "烧水职业组（留空同步）", placeholder: "默认同步", text: $collectibleModeRoles)
+                                }
+                            }
+
+                            if selectedTheme == "Sami" {
+                                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                                    LaPlumaTextField(label: "第一层目标密文板（萨米）", placeholder: "如 惊讶", text: $firstFloorFoldartal)
+                                    if runMode == 4 {
+                                        LaPlumaTextField(label: "开局目标密文板（逗号分隔）", placeholder: "需生活至上分队", text: $startFoldartalList)
+                                    }
+                                    if runMode == 5 {
+                                        LaPlumaTextField(label: "目标坍缩范式（逗号分隔）", placeholder: "目空一些,睁眼瞎", text: $expectedCollapsalParadigms)
+                                    }
+                                }
+                            }
+
+                            if selectedTheme == "Sarkaz" && runMode == 1 {
+                                LaPlumaTextField(label: "固定种子（萨卡兹）", placeholder: "留空不启用", text: $startWithSeed)
+                            }
+
+                            if selectedTheme == "JieGarden" && runMode == 20001 {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("常乐节点目标（界园）").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    Picker("常乐目标", selection: $findPlayTimeTarget) {
+                                        ForEach(jiePlayTimeTargets, id: \.0) { val, label in Text(label).tag(val) }
+                                    }
+                                    .pickerStyle(.segmented)
+                                }
+                            }
+
+                            if selectedTheme == "BlackFlow" {
+                                if runMode == 0 {
+                                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text("黑流树海策略（模式 0）").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                            Picker("黑流策略", selection: $blackflowStrategy) {
+                                                ForEach(blackflowStrategyOptions, id: \.0) { val, label in Text(label).tag(val) }
+                                            }
+                                            .labelsHidden()
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        if blackflowStrategy == "baby_animal" || blackflowStrategy.isEmpty {
+                                            VStack(alignment: .leading, spacing: 5) {
+                                                Text("培育目标（襁褓动物）").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                                Picker("培育目标", selection: $blackflowCultivationTarget) {
+                                                    ForEach(blackflowCultivationOptions, id: \.0) { val, label in Text(label).tag(val) }
+                                                }
+                                                .labelsHidden()
+                                                .frame(maxWidth: .infinity, alignment: .leading)
                                             }
                                         }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 9)
-                                        .background(
-                                            active ? Color.accentColor.opacity(0.14) : LaPlumaPalette.cardMutedFill(colorScheme),
-                                            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        )
-                                        .foregroundStyle(active ? .primary : .secondary)
                                     }
-                                    .buttonStyle(.plain)
+                                }
+                                if runMode == 30003 {
+                                    LaPlumaTextField(label: "模式 30003 襁褓动物（逗号分隔）", placeholder: "swaddled_cat,swaddled_dog", text: $blackflowStartAnimals)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("模式 30003 开局奖励（命中任一即完成）")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {
+                                            ForEach(blackflowRewardOptions, id: \.value) { opt in
+                                                let active = (blackflowStartRewardsMask & opt.value) != 0
+                                                Button(opt.label) {
+                                                    blackflowStartRewardsMask ^= opt.value
+                                                    scheduleSaveConfig()
+                                                }
+                                                .font(.caption.weight(.semibold))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 7)
+                                                .background(active ? Color.purple.opacity(0.22) : LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                                .foregroundStyle(active ? .purple : .secondary)
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                    if blackflowStartUtopia {
+                                        LaPlumaTextField(label: "实托邦奖励优先级（逗号分隔）", placeholder: "space_lease,unnumbered_item", text: $blackflowStartRewardPriority)
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        // Reclamation Strategy Fields
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("运行模式").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Picker("运行模式", selection: $reclamationMode) {
+                                    ForEach(activeModes, id: \.0) { val, title in Text(title).tag(val) }
+                                }
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("点击方式").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Picker("点击方式", selection: $incrementMode) {
+                                    Text("连点").tag(0)
+                                    Text("长按").tag(1)
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                            }
+                        }
 
-                        if mode == .roguelike {
-                            roguelikeCoreControls
-                        } else {
-                            reclamationControls
+                        if reclamationTheme == "Tales" && reclamationMode == 1 {
+                            HStack(spacing: 12) {
+                                LaPlumaTextField(label: "制作工具名称（逗号分隔）", placeholder: "荧光棒,发电机", text: $toolsToCraft)
+                                LaPlumaPillStepper(title: "制造轮数", value: $numCraftBatches, range: 1...64)
+                            }
                         }
                     }
-                }
-
-                // 3. Theme / Mode Specific Advanced Parameters Card (Roguelike only)
-                if mode == .roguelike {
-                    roguelikeAdvancedCard
-                }
-
-                // 4. Launch CTA
-                if isRoguelikeRunning {
-                    Button {
-                        hapticTrigger.toggle()
-                        Task {
-                            await appState.stopCurrentTask()
-                            taskStatus = try? await appState.client.fetchTaskStatus()
-                        }
-                    } label: {
-                        Label("停止当前肉鸽任务", systemImage: "stop.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.red)
-                } else {
-                    Button {
-                        hapticTrigger.toggle()
-                        Task { await startRoguelike() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isLaunching { ProgressView().tint(.white).scaleEffect(0.8) }
-                            Label(isLaunching ? "启动中…" : "开始运行\(mode.rawValue)", systemImage: "play.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 36)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .disabled(isLaunching || !appState.serviceOnline)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .scrollEdgeEffectStyle(.soft, for: .all)
-        .background { LaPlumaBackdrop() }
-        .navigationTitle("集成战略")
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            await loadSavedConfig()
-            while !Task.isCancelled {
-                taskStatus = try? await appState.client.fetchTaskStatus()
-                try? await Task.sleep(for: .seconds(taskStatus?.isRunning == true ? 2.5 : 8))
-            }
-        }
-        .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
+    #endif
 
     // MARK: - Roguelike Core Controls
 
     @ViewBuilder
     private var roguelikeCoreControls: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: LaPlumaMetrics.sectionGap) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("起始分队")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -425,6 +823,7 @@ struct RoguelikeView: View {
                         Text(opt.label).tag(opt.value)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
@@ -441,6 +840,7 @@ struct RoguelikeView: View {
                         Text(opt.label).tag(opt.value)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
@@ -483,14 +883,21 @@ struct RoguelikeView: View {
             subtitle: "按当前主题（\(roguelikeThemes.first(where: { $0.id == selectedTheme })?.label ?? selectedTheme)）与模式动态展示",
             tint: .orange
         ) {
-            Button {
+            Button(
+                showThemeAdvanced ? "收起专属参数" : "展开专属参数",
+                systemImage: showThemeAdvanced ? "chevron.up" : "chevron.down"
+            ) {
                 withAnimation(.easeInOut(duration: 0.2)) { showThemeAdvanced.toggle() }
-            } label: {
-                Image(systemName: showThemeAdvanced ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .padding(6)
             }
+            .labelStyle(.iconOnly)
+            .font(.caption.bold())
+            .foregroundStyle(.secondary)
+            #if os(iOS)
+            .frame(minWidth: 44, minHeight: 44)
+            #else
+            .padding(6)
+            #endif
+            .contentShape(.rect)
             .buttonStyle(.plain)
         } bodyContent: {
             if showThemeAdvanced {
@@ -713,12 +1120,12 @@ struct RoguelikeView: View {
 
     private func metricBox(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(LaPlumaPalette.cardMutedFill(colorScheme), in: .rect(cornerRadius: 12))
     }
 
     // MARK: - Persistence & Launch
@@ -847,9 +1254,15 @@ struct RoguelikeView: View {
         let payload = buildSavedConfigPayload()
         saveTask?.cancel()
         saveTask = Task {
-            try? await Task.sleep(for: .milliseconds(350))
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard !Task.isCancelled else { return }
-            try? await appState.client.saveRoguelikeConfig(payload)
+            do {
+                try await appState.client.saveRoguelikeConfig(payload)
+            } catch is CancellationError {
+                return
+            } catch {
+                appState.showToast("配置保存失败：\(error.localizedDescription)", isError: true)
+            }
         }
     }
 
@@ -968,7 +1381,9 @@ struct RoguelikeView: View {
         do {
             try await appState.client.runRoguelikeTask(command: cmd, name: mode.rawValue, type: typeName, params: params)
             appState.showToast("已启动\(mode.rawValue)（\(activeSelectedTheme)）")
-            taskStatus = try? await appState.client.fetchTaskStatus()
+            if let status = try? await appState.client.fetchTaskStatus() {
+                taskStatus = status
+            }
             await appState.refreshDashboard()
         } catch {
             appState.showToast("启动失败：\(error.localizedDescription)", isError: true)

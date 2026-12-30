@@ -33,7 +33,7 @@ public enum SanityCalculator {
 
     public static func compute(
         from sanity: SklandSanity?,
-        now: Date = Date(),
+        now: Date = .now,
         calendar: Calendar = .current
     ) -> LiveSanityReading? {
         guard let sanity, sanity.max.isFinite, sanity.max > 0 else { return nil }
@@ -87,17 +87,15 @@ public enum SanityCalculator {
 
     public static func formatClockTarget(target: Date, now: Date, calendar: Calendar = .current) -> String {
         let comps = calendar.dateComponents([.hour, .minute], from: target)
-        let hhmm = String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+        let hour = (comps.hour ?? 0).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+        let minute = (comps.minute ?? 0).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+        let hhmm = "\(hour):\(minute)"
         return calendar.isDate(target, inSameDayAs: now) ? hhmm : "明日 \(hhmm)"
     }
 
     private static func parseISO8601(_ raw: String) -> Date? {
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: raw) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        (try? Date(raw, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(raw, strategy: .iso8601))
     }
 }
 
@@ -112,7 +110,7 @@ public enum ActivityCardTone: String, Sendable, Equatable {
 public enum DashboardFormatter {
     private static let dayMs: Double = 24 * 60 * 60 * 1000
 
-    public static func activityTone(_ activity: ActivityData, now: Date = Date()) -> ActivityCardTone {
+    public static func activityTone(_ activity: ActivityData, now: Date = .now) -> ActivityCardTone {
         guard activity.isAvailable else { return .idle }
         if activity.completion?.complete == true { return .completed }
         if activity.status == "stale" { return .stale }
@@ -124,7 +122,7 @@ public enum DashboardFormatter {
         return .active
     }
 
-    public static func formatActivityCompactBadge(_ activity: ActivityData, now: Date = Date()) -> String {
+    public static func formatActivityCompactBadge(_ activity: ActivityData, now: Date = .now) -> String {
         if activity.status == "unavailable" { return "暂不可用" }
         if !activity.isAvailable { return activity.status == "none" ? "休整期" : "等待数据" }
         let nowMs = now.timeIntervalSince1970 * 1000
@@ -141,18 +139,21 @@ public enum DashboardFormatter {
         return "活动进行中"
     }
 
-    public static func formatActivityEndDate(_ activity: ActivityData, now: Date = Date()) -> String? {
+    public static func formatActivityEndDate(
+        _ activity: ActivityData,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> String? {
         guard activity.isAvailable, let endMs = activity.endTime, endMs.isFinite else { return nil }
         let nowMs = now.timeIntervalSince1970 * 1000
         guard endMs > nowMs else { return nil }
         let date = Date(timeIntervalSince1970: endMs / 1000)
-        let cal = Calendar.current
-        let comps = cal.dateComponents([.month, .day], from: date)
+        let comps = calendar.dateComponents([.month, .day], from: date)
         guard let m = comps.month, let d = comps.day else { return nil }
         return "至 \(m)/\(d)"
     }
 
-    public static func formatActivitySubtitle(_ activity: ActivityData, now: Date = Date()) -> String {
+    public static func formatActivitySubtitle(_ activity: ActivityData, now: Date = .now) -> String {
         if activity.status == "unavailable" { return "活动暂不可用" }
         if !activity.isAvailable { return activity.status == "none" ? "休整期" : "等待活动数据" }
         let stale = activity.status == "stale" ? " · 可能过期" : ""
@@ -170,7 +171,7 @@ public enum DashboardFormatter {
         return "活动进行中\(stale)"
     }
 
-    public static func activityProgressFraction(_ activity: ActivityData, now: Date = Date()) -> Double? {
+    public static func activityProgressFraction(_ activity: ActivityData, now: Date = .now) -> Double? {
         guard activity.isAvailable else { return nil }
         if let start = activity.startTime, let end = activity.endTime, start.isFinite, end.isFinite, end > start {
             let nowMs = now.timeIntervalSince1970 * 1000
@@ -188,14 +189,9 @@ public enum DashboardFormatter {
         if let step, let total, step > 0, total > 0 {
             return "第 \(step) / \(total) 步"
         }
-        if let message, !message.isEmpty {
-            let pattern = #"[（(]\s*(\d+)\s*/\s*(\d+)\s*[）)]"#
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: message, range: NSRange(message.startIndex..., in: message)),
-               let r1 = Range(match.range(at: 1), in: message),
-               let r2 = Range(match.range(at: 2), in: message) {
-                return "第 \(message[r1]) / \(message[r2]) 步"
-            }
+        if let message, !message.isEmpty,
+           let match = message.firstMatch(of: /[（(]\s*(\d+)\s*\/\s*(\d+)\s*[）)]/) {
+            return "第 \(match.output.1) / \(match.output.2) 步"
         }
         return ""
     }

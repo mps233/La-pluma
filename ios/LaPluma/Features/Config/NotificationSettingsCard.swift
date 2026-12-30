@@ -10,6 +10,7 @@ struct NotificationSettingsCard: View {
     @Binding var notifications: NotificationSettingsModel
     @Binding var isDirty: Bool
     var onSaved: (() -> Void)?
+    var fillHeight: Bool = false
 
     @State private var isSaving = false
     @State private var testingChannel: String?
@@ -22,20 +23,29 @@ struct NotificationSettingsCard: View {
         LaPlumaSectionCard(
             icon: "bell.badge.fill",
             title: "通知与 Webhook",
-            subtitle: notifications.enabled ? "支持 Webhook（Grok Bot / 飞书 / 自定义）与 Telegram" : "开启后自动汇报流程完成与异常",
+            subtitle: notifications.enabled ? "Webhook & Telegram 推送" : "自动汇报流程结果与异常",
             tint: .purple
         ) {
-            Toggle("", isOn: Binding(
-                get: { notifications.enabled },
-                set: { newVal in
-                    notifications.enabled = newVal
-                    isDirty = true
-                }
-            ))
-            .labelsHidden()
-            .tint(Color.accentColor)
+            Toggle("启用通知与 Webhook", isOn: dirtyBinding(\.enabled))
+                .labelsHidden()
+                .tint(Color.accentColor)
         } bodyContent: {
-            VStack(alignment: .leading, spacing: 14) {
+            if fillHeight {
+                ScrollView {
+                    cardInnerBody
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                cardInnerBody
+            }
+        }
+        .frame(maxHeight: fillHeight ? .infinity : nil, alignment: .top)
+        .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
+    }
+
+    private var cardInnerBody: some View {
+        VStack(alignment: .leading, spacing: 14) {
                 if notifications.enabled {
                     webhookSection
 
@@ -81,8 +91,6 @@ struct NotificationSettingsCard: View {
                 .buttonStyle(.glassProminent)
                 .disabled(isSaving)
             }
-        }
-        .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
     }
 
     // MARK: - Webhook Section
@@ -92,54 +100,43 @@ struct NotificationSettingsCard: View {
             LaPlumaToggleRow(
                 title: "Webhook 推送",
                 subtitle: "支持标准签名、Bearer 令牌与多行标头",
-                isOn: Binding(
-                    get: { notifications.channels.webhook.enabled },
-                    set: { notifications.channels.webhook.enabled = $0; isDirty = true }
-                )
+                isOn: dirtyBinding(\.channels.webhook.enabled)
             )
 
             if notifications.channels.webhook.enabled {
                 LaPlumaTextField(
                     label: "Webhook URL",
                     placeholder: "https://api2.cursor.sh/automations/webhook/...",
-                    text: Binding(
-                        get: { notifications.channels.webhook.url },
-                        set: { notifications.channels.webhook.url = $0; isDirty = true }
-                    ),
+                    text: dirtyBinding(\.channels.webhook.url),
                     keyboard: .URL
                 )
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text("自定义请求标头（每行一条，如 Authorization: Bearer ...）")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    TextEditor(text: Binding(
-                        get: { notifications.channels.webhook.header },
-                        set: { notifications.channels.webhook.header = $0; isDirty = true }
-                    ))
-                        .font(.system(size: 13, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 62, maxHeight: 100)
-                        .padding(8)
+                    TextField("Authorization: Bearer ...", text: dirtyBinding(\.channels.webhook.header), axis: .vertical)
+                        .lineLimit(3...6)
+                        .textFieldStyle(.plain)
+                        .font(.callout.monospaced())
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
                         .background(
                             LaPlumaPalette.cardMutedFill(colorScheme),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            in: .rect(cornerRadius: 12)
                         )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12)
                                 .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-                        )
-                        .textInputAutocapitalization(.never)
+                        }
+                        .laPlumaAutocapitalization(.never)
                         .autocorrectionDisabled(true)
                 }
 
                 secretField(
                     label: "签名密钥（可选，支持 whsec_ 或 HMAC 密钥）",
                     placeholder: "whsec_... 或 Bearer 密钥",
-                    text: Binding(
-                        get: { notifications.channels.webhook.secret },
-                        set: { notifications.channels.webhook.secret = $0; isDirty = true }
-                    ),
+                    text: dirtyBinding(\.channels.webhook.secret),
                     revealed: $revealWebhookSecret
                 )
 
@@ -173,30 +170,21 @@ struct NotificationSettingsCard: View {
             LaPlumaToggleRow(
                 title: "Telegram Bot 推送",
                 subtitle: "支持文字与截图汇报",
-                isOn: Binding(
-                    get: { notifications.channels.telegram.enabled },
-                    set: { notifications.channels.telegram.enabled = $0; isDirty = true }
-                )
+                isOn: dirtyBinding(\.channels.telegram.enabled)
             )
 
             if notifications.channels.telegram.enabled {
                 secretField(
                     label: "Bot Token",
                     placeholder: "123456:ABC-DEF...",
-                    text: Binding(
-                        get: { notifications.channels.telegram.botToken },
-                        set: { notifications.channels.telegram.botToken = $0; isDirty = true }
-                    ),
+                    text: dirtyBinding(\.channels.telegram.botToken),
                     revealed: $revealTelegramToken
                 )
 
                 LaPlumaTextField(
                     label: "Chat ID",
                     placeholder: "-1001234567890",
-                    text: Binding(
-                        get: { notifications.channels.telegram.chatId },
-                        set: { notifications.channels.telegram.chatId = $0; isDirty = true }
-                    )
+                    text: dirtyBinding(\.channels.telegram.chatId)
                 )
 
                 Button {
@@ -244,30 +232,48 @@ struct NotificationSettingsCard: View {
                         SecureField(placeholder, text: text)
                     }
                 }
+                .textFieldStyle(.plain)
                 .font(.system(size: 13.5, design: .monospaced))
-                .textInputAutocapitalization(.never)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .laPlumaAutocapitalization(.never)
                 .autocorrectionDisabled(true)
 
-                Button {
+                Button(
+                    revealed.wrappedValue ? "隐藏密钥" : "显示密钥",
+                    systemImage: revealed.wrappedValue ? "eye.slash" : "eye"
+                ) {
                     revealed.wrappedValue.toggle()
-                } label: {
-                    Image(systemName: revealed.wrappedValue ? "eye.slash" : "eye")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
                 }
+                .labelStyle(.iconOnly)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                #endif
+                .contentShape(.rect)
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
                 LaPlumaPalette.cardMutedFill(colorScheme),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                in: .rect(cornerRadius: 12)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-            )
+            }
         }
+    }
+
+    private func dirtyBinding<T>(_ keyPath: WritableKeyPath<NotificationSettingsModel, T>) -> Binding<T> {
+        Binding(
+            get: { notifications[keyPath: keyPath] },
+            set: { newValue in
+                notifications[keyPath: keyPath] = newValue
+                isDirty = true
+            }
+        )
     }
 
     // MARK: - Actions

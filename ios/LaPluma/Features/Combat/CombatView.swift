@@ -1,4 +1,3 @@
-import Combine
 import LaPlumaCore
 import SwiftUI
 
@@ -74,10 +73,7 @@ struct CombatView: View {
     @State private var waitingManualRunId: String?
     @State private var waitingManualNextIndex: Int?
     @State private var localSetResults: [AgentRunTaskResult] = []
-    @State private var liveClock = Date()
     @State private var hapticTrigger = false
-
-    private let elapsedTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     // MARK: - Computed Bindings & Derived State
 
@@ -156,49 +152,52 @@ struct CombatView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    LaPlumaSegmentedBar(
-                        options: Mode.allCases,
-                        selection: $mode,
-                        label: { $0.rawValue },
-                        icon: { $0.icon }
-                    )
+        LaPlumaTabNavigationContainer {
+            Group {
+                #if os(macOS)
+                macCombatWorkspace
+                #else
+                ScrollView {
+                    VStack(spacing: LaPlumaMetrics.sectionGap) {
+                        LaPlumaSegmentedBar(
+                            options: Mode.allCases,
+                            selection: $mode,
+                            label: { $0.rawValue },
+                            icon: { $0.icon }
+                        )
 
-                    if isRunningOrWaiting {
-                        liveExecutionHeroCard
-                    }
+                        if isRunningOrWaiting {
+                            liveExecutionHeroCard
+                        }
 
-                    switch mode {
-                    case .copilot:
-                        copilotWorkspace
-                    case .sss:
-                        sssWorkspace
-                    case .paradox:
-                        paradoxWorkspace
+                        switch mode {
+                        case .copilot:
+                            copilotWorkspace
+                        case .sss:
+                            sssWorkspace
+                        case .paradox:
+                            paradoxWorkspace
+                        }
                     }
+                    .laPlumaDesktopReadable()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                .scrollIndicators(.never)
+                .scrollEdgeEffectStyle(.soft, for: .all)
+                #endif
             }
-            .scrollIndicators(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .all)
             .background { LaPlumaBackdrop() }
             .navigationTitle("作业")
-            .navigationBarTitleDisplayMode(.inline)
+            .laPlumaInlineNavigationTitle()
+            #if os(iOS)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                ToolbarItem(placement: .laPlumaTrailing) {
+                    Button("高级执行设置", systemImage: "slider.horizontal.3") {
                         showSettingsSheet = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .symbolVariant(hasAdvancedOverrides ? .circle.fill : .none)
                     }
-                    .accessibilityLabel("高级执行设置")
+                    .symbolVariant(hasAdvancedOverrides ? .circle.fill : .none)
                 }
             }
+            #endif
             .sheet(isPresented: $showSettingsSheet) {
                 CombatSettingsSheet(config: $config) {
                     scheduleConfigSave()
@@ -206,7 +205,7 @@ struct CombatView: View {
                         Task { await loadSetPreview(setId: plan.setId, preserveActivityFlag: true, autoDetectRaid: false) }
                     }
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             }
             .confirmationDialog(
                 "重置作业集进度？",
@@ -240,14 +239,796 @@ struct CombatView: View {
             .onChange(of: currentRun?.effectiveSetId) { _, _ in
                 syncActiveCopilotSetFromRun()
             }
-            .onReceive(elapsedTimer) { now in
-                if appState.isFlowRunning {
-                    liveClock = now
-                }
-            }
             .sensoryFeedback(.impact(weight: .medium), trigger: hapticTrigger)
         }
     }
+
+    // MARK: - macOS Single-Screen Desktop Combat Workspace (1:1 with Web CombatTasks.tsx)
+
+    #if os(macOS)
+    private var macCombatWorkspace: some View {
+        let g = LaPlumaMetrics.sectionGap
+        return VStack(alignment: .leading, spacing: g) {
+            HStack(spacing: 12) {
+                LaPlumaSegmentedBar(
+                    options: Mode.allCases,
+                    selection: $mode,
+                    label: { $0.rawValue },
+                    icon: { $0.icon }
+                )
+
+                if mode == .copilot {
+                    activityQuickPills
+                }
+            }
+
+            macCombatCommandBar
+
+            if isRunningOrWaiting {
+                liveExecutionHeroCard
+            }
+
+            GeometryReader { geo in
+                let leftW = floor(min(max(geo.size.width * 0.36, 290), 390))
+                let rightW = max(320, geo.size.width - g - leftW)
+                HStack(alignment: .top, spacing: g) {
+                    switch mode {
+                    case .copilot:
+                        macCopilotLeftRail
+                            .frame(width: leftW, height: geo.size.height)
+                        macCopilotRightWorkspace
+                            .frame(width: rightW, height: geo.size.height)
+                    case .sss:
+                        macSSSLeftOverview
+                            .frame(width: leftW, height: geo.size.height)
+                        macSSSRightEditor
+                            .frame(width: rightW, height: geo.size.height)
+                    case .paradox:
+                        macParadoxLeftSearch
+                            .frame(width: leftW, height: geo.size.height)
+                        macParadoxRightWorkspace
+                            .frame(width: rightW, height: geo.size.height)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(g)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var macCombatCommandBar: some View {
+        let sssURIs = CopilotInputHelper.splitInputToArgs(config.taskInputs["ssscopilot"] ?? "")
+        let paradoxURIs = CopilotInputHelper.splitInputToArgs(config.taskInputs["paradoxcopilot"] ?? "")
+        let copilotRaw = config.taskInputs["copilot"] ?? ""
+        let copilotTrimmed = copilotRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let copilotIsLink = CopilotInputHelper.isLinkOrPathInput(copilotRaw)
+        let canExecute: Bool = switch mode {
+        case .copilot:
+            !copilotTrimmed.isEmpty && appState.serviceOnline && !isCombatBusy
+        case .sss:
+            sssURIs.count == 1 && appState.serviceOnline && !isCombatBusy
+        case .paradox:
+            !paradoxURIs.isEmpty && appState.serviceOnline && !isCombatBusy
+        }
+
+        return LaPlumaCard(cornerRadius: LaPlumaMetrics.cardCornerRadius, padding: 12) {
+            HStack(spacing: 10) {
+                LaPlumaGlyphView(mode.icon, size: 16)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 30, height: 30)
+                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                Text(mode.rawValue)
+                    .font(.subheadline.bold())
+                    .fixedSize()
+
+                HStack(spacing: 8) {
+                    if mode == .copilot {
+                        Image(systemName: copilotIsLink ? "link" : "magnifyingglass")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(copilotIsLink ? Color.accentColor : .secondary)
+                        TextField("粘贴 prts:// 单作业或 prts://s 作业集，或搜索关卡（如 EX-8）", text: copilotInputBinding)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline.monospaced())
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            .onSubmit { Task { await handleCopilotSubmit() } }
+                        if !copilotRaw.isEmpty {
+                            Button { copilotInputBinding.wrappedValue = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } else if mode == .sss {
+                        Image(systemName: "link")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        TextField("粘贴保全派驻 prts:// 神秘代码或本地作业路径", text: sssInputBinding)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline.monospaced())
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        if !(config.taskInputs["ssscopilot"] ?? "").isEmpty {
+                            Button { sssInputBinding.wrappedValue = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        TextField("搜干员名（如古米、银灰）或粘贴 prts:// 加入队列", text: $paradoxInput)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            .onSubmit { Task { await handleParadoxInputSubmit() } }
+                        if !paradoxInput.isEmpty {
+                            Button { paradoxInput = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                }
+
+                if mode == .copilot {
+                    Button {
+                        Task { await handleCopilotSubmit() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isLoadingPreview || isSearchingCopilot {
+                                ProgressView().controlSize(.mini)
+                            }
+                            Text(copilotIsLink ? "预览" : "搜索")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(copilotTrimmed.isEmpty || isLoadingPreview || isSearchingCopilot)
+                } else if mode == .paradox {
+                    let isLink = CopilotInputHelper.isLinkOrPathInput(paradoxInput.trimmingCharacters(in: .whitespacesAndNewlines))
+                    Button {
+                        Task { await handleParadoxInputSubmit() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isSearchingParadox { ProgressView().controlSize(.mini) }
+                            Text(isLink ? "加入队列" : "搜索干员")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(paradoxInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSearchingParadox)
+                }
+
+                if isRunningOrWaiting {
+                    Button {
+                        hapticTrigger.toggle()
+                        Task { await appState.stopCurrentTask() }
+                    } label: {
+                        Label("终止执行", systemImage: "stop.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.red)
+                } else {
+                    Button {
+                        hapticTrigger.toggle()
+                        Task {
+                            switch mode {
+                            case .copilot: await executeCurrentCopilot()
+                            case .sss: await executeSSS(uris: sssURIs)
+                            case .paradox: await executeParadox(uris: paradoxURIs)
+                            }
+                        }
+                    } label: {
+                        Label(isLaunching ? "启动中…" : "立即执行", systemImage: "play.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(!canExecute)
+                }
+            }
+        }
+    }
+
+    private var macCopilotLeftRail: some View {
+        let title: String = if copilotSearchResult != nil {
+            "搜索结果"
+        } else if case .set = preview {
+            "作业列表"
+        } else if case .single = preview {
+            "单个作业"
+        } else {
+            "支持格式与作业列表"
+        }
+        let subtitle: String = if let res = copilotSearchResult {
+            "找到 \(res.copilots.count) 份作业，点选加载"
+        } else if case .set(let plan) = preview {
+            "\(plan.name) · \(plan.items.count) 关"
+        } else if case .single(let detail) = preview {
+            detail.stage ?? detail.uri
+        } else {
+            "输入链接或关卡名后在此展示"
+        }
+
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.combat.assetName,
+            title: title,
+            subtitle: subtitle,
+            tint: .accentColor
+        ) {
+            if case .set = preview {
+                Button("重置进度") {
+                    showResetConfirm = true
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.glass)
+            }
+        } bodyContent: {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let results = copilotSearchResult, !results.copilots.isEmpty {
+                        copilotSearchResultsCard(results, embedded: true)
+                    } else if case .set(let plan) = preview {
+                        copilotSetQueueCard(plan, embedded: true)
+                    } else if case .single(let detail) = preview {
+                        singleCopilotHeroCard(detail)
+                    } else if activityFallbackReady {
+                        activityFallbackHeroCard
+                    } else {
+                        macEmptyFormatGuide
+                    }
+                }
+                .environment(\.laPlumaSurfaceStyle, .sheet)
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macEmptyFormatGuide: some View {
+        let rows: [(label: String, sample: String, desc: String)] = [
+            ("单作业链接", "prts://123456", "自动解析关卡与干员编队"),
+            ("作业集链接", "prts://s12345", "批量多关连续执行与进度记录"),
+            ("关卡名搜索", "EX-8 / 12-17", "按关卡名检索 PRTS 高赞作业"),
+            ("本地作业", "/path/to/copilot.json", "直接加载本机 JSON 作业文件"),
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(rows, id: \.label) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(row.label)
+                            .font(.caption.bold())
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text(row.sample)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    Text(row.desc)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+    }
+
+    private var macCopilotRightWorkspace: some View {
+        VStack(spacing: LaPlumaMetrics.sectionGap) {
+            macCopilotInfoCard
+            macCopilotInlineSettingsCard
+                .frame(maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macCopilotInfoCard: some View {
+        let copilot = config.advancedParams.copilot
+        let metrics: [(String, String, Color)] = {
+            if case .set(let plan) = preview {
+                let doneCount = plan.items.count(where: { !$0.completedModes.isEmpty })
+                let currentStage = plan.items.first(where: { $0.completedModes.isEmpty })?.stage ?? "全部完成"
+                return [
+                    ("作业数", "\(plan.items.count)", .accentColor),
+                    ("已选", "\(selectedSetIndexes.count)", .blue),
+                    ("已完成", "\(doneCount)", .green),
+                    ("当前关卡", currentStage, .purple),
+                ]
+            } else if case .single(let detail) = preview {
+                return [
+                    ("关卡", detail.stage ?? "--", .accentColor),
+                    ("作业 ID", detail.id, .blue),
+                    ("干员数", "\(detail.operators.count)", .green),
+                    ("循环次数", "\(copilot.loopTimesInt) 次", .purple),
+                ]
+            } else {
+                return [
+                    ("编队策略", config.copilotFormationMode.label, .accentColor),
+                    ("作战模式", copilot.raidMode.label, .blue),
+                    ("循环次数", "\(copilot.loopTimesInt) 次", .green),
+                    ("助战策略", copilot.supportUsageEnum.label, .purple),
+                ]
+            }
+        }()
+
+        return LaPlumaSectionCard(
+            icon: "info.circle.fill",
+            title: "作业信息",
+            subtitle: {
+                if case .set(let plan) = preview { return plan.name }
+                if case .single(let detail) = preview { return detail.title }
+                return "当前默认执行参数概览"
+            }(),
+            tint: .blue
+        ) {
+            if preview != nil {
+                Button("清除预览") {
+                    preview = nil
+                    copilotSearchResult = nil
+                    copilotInputBinding.wrappedValue = ""
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.glass)
+            }
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    ForEach(metrics, id: \.0) { label, value, tint in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(label)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Text(value)
+                                .font(.subheadline.bold())
+                                .foregroundStyle(tint)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+
+                if case .single(let detail) = preview, !detail.operators.isEmpty {
+                    FlowWrapLayout() {
+                        ForEach(Array(detail.operators.prefix(12)), id: \.self) { opName in
+                            let owned = !boxLoaded || ownedOperatorNames.contains(opName)
+                            Text(opName)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(owned ? Color.primary : Color.orange)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(
+                                    (owned ? LaPlumaPalette.cardMutedFill(colorScheme) : Color.orange.opacity(0.16)),
+                                    in: Capsule()
+                                )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var macCopilotInlineSettingsCard: some View {
+        let onChange = {
+            scheduleConfigSave()
+            if case .set(let plan) = preview {
+                Task { await loadSetPreview(setId: plan.setId, preserveActivityFlag: true, autoDetectRaid: false) }
+            }
+        }
+
+        return LaPlumaSectionCard(
+            icon: "slider.horizontal.3",
+            title: "执行设置",
+            subtitle: "所有选项实时保存并作用于普通作业与作业集",
+            tint: .indigo
+        ) {
+            EmptyView()
+        } bodyContent: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                    ], spacing: 10) {
+                        macSettingPicker("编队策略", selection: Binding(
+                            get: { config.copilotFormationMode },
+                            set: { config.copilotFormationMode = $0; onChange() }
+                        )) {
+                            ForEach(CombatFormationMode.allCases) { m in Text(m.label).tag(m) }
+                        }
+
+                        macSettingPicker("作战模式", selection: Binding(
+                            get: { config.advancedParams.copilot.raidMode },
+                            set: { config.advancedParams.copilot.raidMode = $0; onChange() }
+                        )) {
+                            ForEach(CombatRaidMode.allCases) { r in Text(r.fullLabel).tag(r) }
+                        }
+
+                        macSettingPicker("作业集模式", selection: Binding(
+                            get: { config.setExecutionMode },
+                            set: { config.setExecutionMode = $0; onChange() }
+                        )) {
+                            ForEach(CopilotSetExecutionMode.allCases) { m in Text(m.label).tag(m) }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("循环次数")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            HStack {
+                                Text("\(config.advancedParams.copilot.loopTimesInt) 次")
+                                    .font(.subheadline.bold())
+                                    .monospacedDigit()
+                                Spacer()
+                                Stepper("", value: Binding(
+                                    get: { config.advancedParams.copilot.loopTimesInt },
+                                    set: { config.advancedParams.copilot.loopTimesInt = $0; onChange() }
+                                ), in: 1...30)
+                                .labelsHidden()
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+
+                        macSettingPicker("编队槽位", selection: Binding(
+                            get: { config.advancedParams.copilot.formationIndex },
+                            set: { config.advancedParams.copilot.formationIndex = $0; onChange() }
+                        )) {
+                            Text("当前编队").tag("")
+                            ForEach(["1", "2", "3", "4"], id: \.self) { idx in Text("编队 \(idx)").tag(idx) }
+                        }
+
+                        macSettingPicker("助战使用模式", selection: Binding(
+                            get: { config.advancedParams.copilot.supportUsageEnum },
+                            set: { config.advancedParams.copilot.supportUsageEnum = $0; onChange() }
+                        )) {
+                            ForEach(CombatSupportUsage.allCases) { u in Text(u.label).tag(u) }
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        LaPlumaTextField(
+                            label: "指定助战干员名称",
+                            placeholder: "留空自动匹配缺失干员",
+                            text: Binding(
+                                get: { config.advancedParams.copilot.supportName },
+                                set: { config.advancedParams.copilot.supportName = $0; onChange() }
+                            )
+                        )
+                        LaPlumaTextField(
+                            label: "追加干员",
+                            placeholder: "干员名:技能，逗号分隔",
+                            text: Binding(
+                                get: { config.advancedParams.copilot.userAdditional },
+                                set: { config.advancedParams.copilot.userAdditional = $0; onChange() }
+                            )
+                        )
+                    }
+
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                    ], spacing: 8) {
+                        macSettingToggle("忽略等级/技能要求", isOn: Binding(
+                            get: { config.advancedParams.copilot.ignoreRequirements },
+                            set: { config.advancedParams.copilot.ignoreRequirements = $0; onChange() }
+                        ))
+                        macSettingToggle("理智不足时使用理智药", isOn: Binding(
+                            get: { config.advancedParams.copilot.useSanityPotion },
+                            set: { config.advancedParams.copilot.useSanityPotion = $0; onChange() }
+                        ))
+                        macSettingToggle("按信赖值填充空位", isOn: Binding(
+                            get: { config.advancedParams.copilot.addTrust },
+                            set: { config.advancedParams.copilot.addTrust = $0; onChange() }
+                        ))
+                        macSettingToggle("缺 1 名干员时允许助战补位", isOn: Binding(
+                            get: { config.advancedParams.copilot.allowOneMissingOperator },
+                            set: { config.advancedParams.copilot.allowOneMissingOperator = $0; onChange() }
+                        ))
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func macSettingPicker<T: Hashable, Content: View>(
+        _ label: String,
+        selection: Binding<T>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Picker(label, selection: selection, content: content)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 32)
+        }
+    }
+
+    private func macSettingToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .tint(Color.accentColor)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var macSSSLeftOverview: some View {
+        let uris = CopilotInputHelper.splitInputToArgs(config.taskInputs["ssscopilot"] ?? "")
+        let loops = config.advancedParams.ssscopilot.loopTimesInt
+        let tiles: [(String, String, Color)] = [
+            ("作业数量", "\(uris.count)/1", uris.count == 1 ? .green : (uris.count > 1 ? .red : .secondary)),
+            ("循环次数", "\(loops) 次", .purple),
+            ("当前状态", isRunningOrWaiting ? "运行中" : (uris.count == 1 ? "就绪" : "待输入"), isRunningOrWaiting ? .green : .accentColor),
+            ("执行命令", "ssscopilot", .blue),
+        ]
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.shieldCheck.assetName,
+            title: "执行概览",
+            subtitle: "保全派驻单作业循环执行",
+            tint: .purple
+        ) {
+            EmptyView()
+        } bodyContent: {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                ForEach(tiles, id: \.0) { label, val, tint in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(label).font(.caption2).foregroundStyle(.secondary)
+                        Text(val).font(.subheadline.bold()).foregroundStyle(tint).lineLimit(1)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macSSSRightEditor: some View {
+        let uris = CopilotInputHelper.splitInputToArgs(config.taskInputs["ssscopilot"] ?? "")
+        let loops = config.advancedParams.ssscopilot.loopTimesInt
+        return LaPlumaSectionCard(
+            icon: "doc.text.fill",
+            title: "作业输入",
+            subtitle: "仅支持填写单个保全派驻 prts:// 神秘代码或本地路径",
+            tint: .purple
+        ) {
+            HStack(spacing: 8) {
+                LaPlumaBadge(text: "\(uris.count)/1 URI", tint: uris.count == 1 ? .green : .secondary)
+                if !(config.taskInputs["ssscopilot"] ?? "").isEmpty {
+                    Button("清空") { sssInputBinding.wrappedValue = "" }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.glass)
+                }
+            }
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("粘贴保全派驻 prts:// 链接或本地作业路径", text: sssInputBinding, axis: .vertical)
+                    .lineLimit(4...10)
+                    .textFieldStyle(.plain)
+                    .font(.callout.monospaced())
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                    .padding(12)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                    }
+
+                Spacer(minLength: 0)
+
+                HStack {
+                    Text("循环次数")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("\(loops) 次")
+                        .font(.subheadline.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Stepper("", value: Binding(
+                        get: { config.advancedParams.ssscopilot.loopTimesInt },
+                        set: { config.advancedParams.ssscopilot.loopTimesInt = $0; scheduleConfigSave() }
+                    ), in: 1...30)
+                    .labelsHidden()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macParadoxLeftSearch: some View {
+        let uris = CopilotInputHelper.splitInputToArgs(config.taskInputs["paradoxcopilot"] ?? "")
+        return LaPlumaSectionCard(
+            icon: PrtsGlyph.operatorDossier.assetName,
+            title: "干员搜索结果",
+            subtitle: paradoxSearchResult.map { "找到 \($0.copilots.count) 份悖论模拟作业" } ?? "在顶部输入干员名搜索作业",
+            tint: .accentColor
+        ) {
+            if paradoxSearchResult != nil {
+                Button("清空结果") { paradoxSearchResult = nil }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.glass)
+            }
+        } bodyContent: {
+            ScrollView {
+                if let res = paradoxSearchResult, !res.copilots.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(Array(res.copilots.prefix(14).enumerated()), id: \.element.id) { idx, entry in
+                            let inQueue = uris.contains(entry.uri)
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(entry.uri)
+                                            .font(.caption.monospaced().bold())
+                                            .foregroundStyle(Color.accentColor)
+                                        if idx == 0 {
+                                            LaPlumaBadge(text: "推荐", tint: .green)
+                                        }
+                                    }
+                                    if let views = entry.views {
+                                        Text("浏览 \(views)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button(inQueue ? "已在队列" : "加入") {
+                                    guard !inQueue else { return }
+                                    let existing = config.taskInputs["paradoxcopilot"] ?? ""
+                                    config.taskInputs["paradoxcopilot"] = existing.isEmpty ? entry.uri : "\(existing)\n\(entry.uri)"
+                                    scheduleConfigSave()
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.glass)
+                                .disabled(inQueue)
+                            }
+                            .padding(9)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                    }
+                } else {
+                    VStack(spacing: 8) {
+                        LaPlumaGlyphView(.operatorDossier, size: 26)
+                            .foregroundStyle(.tertiary)
+                        Text("在上方输入干员名（如古米、银灰）搜索高赞悖论作业")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var macParadoxRightWorkspace: some View {
+        let uris = CopilotInputHelper.splitInputToArgs(config.taskInputs["paradoxcopilot"] ?? "")
+        let rawBinding = Binding<String>(
+            get: { config.taskInputs["paradoxcopilot"] ?? "" },
+            set: { config.taskInputs["paradoxcopilot"] = $0; scheduleConfigSave() }
+        )
+
+        return VStack(spacing: LaPlumaMetrics.sectionGap) {
+            LaPlumaSectionCard(
+                icon: "text.alignleft",
+                title: "多行 URI 编辑器",
+                subtitle: "每行一条 prts:// 神秘代码，支持批量粘贴",
+                tint: .blue
+            ) {
+                if !uris.isEmpty {
+                    Button("清空") {
+                        config.taskInputs["paradoxcopilot"] = ""
+                        scheduleConfigSave()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.glass)
+                }
+            } bodyContent: {
+                TextField("prts://123456\nprts://234567", text: rawBinding, axis: .vertical)
+                    .lineLimit(3...6)
+                    .textFieldStyle(.plain)
+                    .font(.callout.monospaced())
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                    .padding(10)
+                    .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+                    }
+            }
+
+            LaPlumaSectionCard(
+                icon: "list.number",
+                title: "已识别队列",
+                subtitle: "共 \(uris.count) 项悖论模拟待执行",
+                tint: .accentColor
+            ) {
+                LaPlumaBadge(text: "\(uris.count) 项", tint: .accentColor)
+            } bodyContent: {
+                ScrollView {
+                    if uris.isEmpty {
+                        Text("队列为空，请从左侧搜索加入或在上方粘贴 URI")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                    } else {
+                        VStack(spacing: 6) {
+                            ForEach(uris.enumerated(), id: \.element) { idx, uri in
+                                HStack(spacing: 8) {
+                                    Text("\(idx + 1)")
+                                        .font(.caption.bold())
+                                        .monospacedDigit()
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 22, alignment: .leading)
+                                    Text(uri)
+                                        .font(.callout.monospaced())
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Button("移除 \(uri)", systemImage: "xmark") {
+                                        removeParadoxURI(at: idx, currentURIs: uris)
+                                    }
+                                    .labelStyle(.iconOnly)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.secondary)
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    #endif
 
     // MARK: - iOS 27 Hero Running Spotlight (Sole Stop Surface)
 
@@ -259,7 +1040,6 @@ struct CombatView: View {
         let stage = prog?.currentStage?.trimmingCharacters(in: .whitespacesAndNewlines)
         let runMode = prog?.currentMode
         let isStopping = run?.state == "stopping"
-        let elapsedText = formatElapsed(since: run?.startedAt)
         let tint: Color = isManualWaiting ? .accentColor : (isStopping ? .orange : .green)
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -300,10 +1080,12 @@ struct CombatView: View {
                             Text("第 \(step)/\(total) 项")
                                 .monospacedDigit()
                         }
-                        if let elapsedText, !isManualWaiting {
+                        if let startedAt = run?.startedAt, !startedAt.isEmpty, !isManualWaiting {
                             if step != nil && (total ?? 0) > 0 { Text("·").foregroundStyle(.tertiary) }
-                            Text("已用时 \(elapsedText)")
-                                .monospacedDigit()
+                            HStack(spacing: 3) {
+                                Text("已用时")
+                                CombatElapsedTimerView(startedAtISO: startedAt)
+                            }
                         }
                     }
                     .font(.system(size: 12.5, weight: .medium))
@@ -462,7 +1244,7 @@ struct CombatView: View {
 
             TextField("粘贴 prts:// 链接，或搜索关卡（如 EX-8）", text: copilotInputBinding)
                 .font(.system(size: 14.5, design: isLink ? .monospaced : .default))
-                .textInputAutocapitalization(.never)
+                .laPlumaAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Task { await handleCopilotSubmit() } }
@@ -504,11 +1286,11 @@ struct CombatView: View {
     private var activityQuickPills: some View {
         let activity = appState.snapshot.activity
         if activity.isAvailable && (!activitySets.isEmpty || preview == nil) {
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         if !activitySets.isEmpty {
-                            ForEach(Array(activitySets.prefix(4).enumerated()), id: \.element.id) { idx, set in
+                            ForEach(activitySets.prefix(4).enumerated(), id: \.element.id) { idx, set in
                                 let isLoaded = preview?.setId == set.id
                                 Button {
                                     hapticTrigger.toggle()
@@ -556,6 +1338,7 @@ struct CombatView: View {
                     }
                 }
             }
+            .scrollIndicators(.never)
         }
     }
 
@@ -565,7 +1348,7 @@ struct CombatView: View {
         let total = plan.items.count
         let liveResults = runBelongsToPreviewSet ? (currentRun?.allTaskResults ?? []) : localSetResults
         let completedCount = total - selectedSetIndexes.count
-        let failedCount = liveResults.filter { $0.status == "failed" }.count
+        let failedCount = liveResults.count { $0.status == "failed" }
         let pendingCount = selectedSetIndexes.count
         let pct = total > 0 ? Int((Double(completedCount) / Double(total) * 100).rounded()) : 0
         let sortedSelected = selectedSetIndexes.sorted()
@@ -724,7 +1507,7 @@ struct CombatView: View {
 
     // MARK: - Clean Apple-style Inset-Divider Stage Queue Card (Zero Nested Boxes!)
 
-    private func copilotSetQueueCard(_ plan: CopilotSetPlan) -> some View {
+    private func copilotSetQueueCard(_ plan: CopilotSetPlan, embedded: Bool = false) -> some View {
         let liveResults = runBelongsToPreviewSet ? (currentRun?.allTaskResults ?? []) : localSetResults
         let activeItems = plan.items.filter { item in
             let matching = liveResults.filter { $0.itemIndex == item.index }
@@ -817,14 +1600,14 @@ struct CombatView: View {
             }
         }
         .background(
-            LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            embedded ? Color.clear : LaPlumaPalette.cardFill(colorScheme),
+            in: RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+            RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
+                .strokeBorder(embedded ? Color.clear : LaPlumaPalette.cardBorder(colorScheme), lineWidth: embedded ? 0 : 1)
         )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+        .shadow(color: embedded ? .clear : LaPlumaPalette.cardShadow(colorScheme), radius: embedded ? 0 : 14, y: embedded ? 0 : 6)
     }
 
     private func setStageRow(
@@ -1185,7 +1968,7 @@ struct CombatView: View {
 
     // MARK: - Search Results Card (Clean Inset-Divider List)
 
-    private func copilotSearchResultsCard(_ result: CopilotSearchResponse) -> some View {
+    private func copilotSearchResultsCard(_ result: CopilotSearchResponse, embedded: Bool = false) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(result.stage.map { "关卡 \($0) 作业" } ?? "搜索结果")
@@ -1264,14 +2047,14 @@ struct CombatView: View {
             }
         }
         .background(
-            LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            embedded ? Color.clear : LaPlumaPalette.cardFill(colorScheme),
+            in: RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+            RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
+                .strokeBorder(embedded ? Color.clear : LaPlumaPalette.cardBorder(colorScheme), lineWidth: embedded ? 0 : 1)
         )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+        .shadow(color: embedded ? .clear : LaPlumaPalette.cardShadow(colorScheme), radius: embedded ? 0 : 14, y: embedded ? 0 : 6)
     }
 
     // MARK: - iOS 27 Native Liquid Glass Quick Options Menu (Replaces Ugly Multi-Pill Bar)
@@ -1359,7 +2142,7 @@ struct CombatView: View {
                     .foregroundStyle(.secondary)
                 TextField("粘贴保全派驻 prts:// 链接或本地路径", text: sssInputBinding)
                     .font(.system(size: 14.5, design: .monospaced))
-                    .textInputAutocapitalization(.never)
+                    .laPlumaAutocapitalization(.never)
                     .autocorrectionDisabled()
                 if !(config.taskInputs["ssscopilot"] ?? "").isEmpty {
                     Button { sssInputBinding.wrappedValue = "" } label: {
@@ -1458,7 +2241,7 @@ struct CombatView: View {
                     .foregroundStyle(.secondary)
                 TextField("搜干员名（如古米、银灰）或粘贴 prts://", text: $paradoxInput)
                     .font(.system(size: 14.5, design: isDirectLink ? .monospaced : .default))
-                    .textInputAutocapitalization(.never)
+                    .laPlumaAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(isDirectLink ? .done : .search)
                     .onSubmit { Task { await handleParadoxInputSubmit() } }
@@ -1603,25 +2386,29 @@ struct CombatView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 22)
                 } else {
-                    ForEach(Array(uris.enumerated()), id: \.offset) { idx, uri in
+                    ForEach(uris.enumerated(), id: \.element) { idx, uri in
                         HStack(spacing: 10) {
                             Text("\(idx + 1)")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .font(.caption.weight(.semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(.tertiary)
                                 .frame(width: 22, alignment: .leading)
                             Text(uri)
-                                .font(.system(size: 13.5, design: .monospaced))
+                                .font(.subheadline.monospaced())
                                 .lineLimit(1)
                             Spacer()
-                            Button {
+                            Button("移除 \(uri)", systemImage: "xmark") {
                                 removeParadoxURI(at: idx, currentURIs: uris)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 26, height: 26)
                             }
+                            .labelStyle(.iconOnly)
+                            .font(.caption.bold())
+                            .foregroundStyle(.secondary)
+                            #if os(iOS)
+                            .frame(minWidth: 44, minHeight: 44)
+                            #else
+                            .frame(width: 26, height: 26)
+                            #endif
+                            .contentShape(.rect)
                             .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 16)
@@ -1820,8 +2607,8 @@ struct CombatView: View {
     }
 
     private func operatorChipsView(operators: [String], limit: Int) -> some View {
-        CombatFlowWrapLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-            ForEach(Array(operators.prefix(limit).enumerated()), id: \.offset) { _, op in
+        FlowWrapLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+            ForEach(operators.prefix(limit).enumerated(), id: \.offset) { _, op in
                 let trimmed = op.trimmingCharacters(in: .whitespacesAndNewlines)
                 let isRole = (trimmed.hasPrefix("[") && trimmed.hasSuffix("]"))
                     || (trimmed.hasPrefix("【") && trimmed.hasSuffix("】"))
@@ -1856,21 +2643,6 @@ struct CombatView: View {
                     .background(LaPlumaPalette.cardMutedFill(colorScheme), in: Capsule())
             }
         }
-    }
-
-    private func formatElapsed(since iso: String?) -> String? {
-        guard let iso, !iso.isEmpty else { return nil }
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let start = withFrac.date(from: iso) ?? plain.date(from: iso) else { return nil }
-        let secs = max(0, Int(liveClock.timeIntervalSince(start)))
-        let h = secs / 3600
-        let m = (secs % 3600) / 60
-        let s = secs % 60
-        if h > 0 { return String(format: "%02d:%02d:%02d", h, m, s) }
-        return String(format: "%02d:%02d", m, s)
     }
 
     // MARK: - Data Loading & Config Sync
@@ -1911,9 +2683,15 @@ struct CombatView: View {
         let snapshot = config
         saveTask?.cancel()
         saveTask = Task {
-            try? await Task.sleep(for: .milliseconds(350))
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard !Task.isCancelled else { return }
-            try? await appState.client.saveCombatConfig(snapshot)
+            do {
+                try await appState.client.saveCombatConfig(snapshot)
+            } catch is CancellationError {
+                return
+            } catch {
+                appState.showToast("作业配置保存失败：\(error.localizedDescription)", isError: true)
+            }
         }
     }
 
@@ -2234,97 +3012,102 @@ struct CombatView: View {
         }
 
         isLaunching = true
+        defer { isLaunching = false }
         localSetResults = []
         appState.showToast(overrideIndexes != nil ? "已启动单关执行" : "已启动作业集连续执行")
         let options = config.buildExecutionOptions(
             forceSanityPotion: useActivityNav,
             nativeDelegation: useActivityNav ? false : nil
         )
-        Task {
-            defer { isLaunching = false }
-            do {
-                let res: CopilotSetExecutionResult
-                if useActivityNav {
-                    res = try await appState.client.runActivityBattle(
-                        setId: plan.setId,
-                        raid: raid,
-                        selectedIndexes: selected,
-                        options: options
-                    )
-                } else {
-                    res = try await appState.client.executeCopilotSetPlan(
-                        setId: plan.setId,
-                        raid: raid,
-                        selectedIndexes: selected,
-                        options: options
-                    )
-                }
-                if overrideIndexes == nil {
-                    applySetSelection(Set(res.pendingIndexes), setId: plan.setId)
-                }
-                if res.skippedCount > 0 {
-                    appState.showToast("作业集完成，\(res.skippedCount) 关无兼容作业已跳过")
-                } else if res.substitutionsCount > 0 {
-                    appState.showToast("作业集完成，已自动替换 \(res.substitutionsCount) 关")
-                } else if res.pendingIndexes.isEmpty {
-                    appState.showToast("作业集执行完成")
-                } else {
-                    appState.showToast("已完成部分关卡，剩余 \(res.pendingIndexes.count) 关")
-                }
-                await loadSetPreview(setId: plan.setId, preserveActivityFlag: true, silentError: true)
-                await appState.refreshDashboard(forceSklandSync: true)
-            } catch {
-                appState.showToast("作业集执行失败：\(error.localizedDescription)", isError: true)
-                await appState.refreshDashboard()
-            }
-        }
-    }
-
-    private func startManualSet(plan: CopilotSetPlan, raid: String, selected: [Int], isActivityPrefilled: Bool) async {
-        isLaunching = true
-        localSetResults = []
-        waitingManualRunId = nil
-        appState.showToast("已启动手动作业集")
-        let options = config.buildExecutionOptions(forceSanityPotion: isActivityPrefilled)
-        Task {
-            defer { isLaunching = false }
-            do {
-                let res = try await appState.client.startManualCopilotSet(
+        do {
+            let res: CopilotSetExecutionResult
+            if useActivityNav {
+                res = try await appState.client.runActivityBattle(
                     setId: plan.setId,
                     raid: raid,
                     selectedIndexes: selected,
                     options: options
                 )
-                handleManualSetResult(res, setId: plan.setId)
-                await appState.refreshDashboard(forceSklandSync: true)
-            } catch {
-                appState.showToast("手动作业集失败：\(error.localizedDescription)", isError: true)
-                await appState.refreshDashboard()
+            } else {
+                res = try await appState.client.executeCopilotSetPlan(
+                    setId: plan.setId,
+                    raid: raid,
+                    selectedIndexes: selected,
+                    options: options
+                )
             }
+            if overrideIndexes == nil {
+                applySetSelection(Set(res.pendingIndexes), setId: plan.setId)
+            }
+            if res.skippedCount > 0 {
+                appState.showToast("作业集完成，\(res.skippedCount) 关无兼容作业已跳过")
+            } else if res.substitutionsCount > 0 {
+                appState.showToast("作业集完成，已自动替换 \(res.substitutionsCount) 关")
+            } else if res.pendingIndexes.isEmpty {
+                appState.showToast("作业集执行完成")
+            } else {
+                appState.showToast("已完成部分关卡，剩余 \(res.pendingIndexes.count) 关")
+            }
+            await loadSetPreview(setId: plan.setId, preserveActivityFlag: true, silentError: true)
+            await appState.refreshDashboard(forceSklandSync: true)
+        } catch is CancellationError {
+            return
+        } catch {
+            appState.showToast("作业集执行失败：\(error.localizedDescription)", isError: true)
+            await appState.refreshDashboard()
+        }
+    }
+
+    private func startManualSet(plan: CopilotSetPlan, raid: String, selected: [Int], isActivityPrefilled: Bool) async {
+        isLaunching = true
+        defer { isLaunching = false }
+        localSetResults = []
+        waitingManualRunId = nil
+        appState.showToast("已启动手动作业集")
+        let options = config.buildExecutionOptions(forceSanityPotion: isActivityPrefilled)
+        do {
+            let res = try await appState.client.startManualCopilotSet(
+                setId: plan.setId,
+                raid: raid,
+                selectedIndexes: selected,
+                options: options
+            )
+            handleManualSetResult(res, setId: plan.setId)
+            await appState.refreshDashboard(forceSklandSync: true)
+        } catch is CancellationError {
+            return
+        } catch {
+            appState.showToast("手动作业集失败：\(error.localizedDescription)", isError: true)
+            await appState.refreshDashboard()
         }
     }
 
     private func continueManualSet() async {
         guard let runId = activeManualRunId else { return }
         isLaunching = true
+        defer { isLaunching = false }
         let setId = preview?.setId ?? currentRun?.progress?.setId
         let options = config.buildExecutionOptions(forceSanityPotion: activityPrefillSetId != nil && activityPrefillSetId == setId)
-        Task {
-            defer { isLaunching = false }
-            do {
-                let res = try await appState.client.continueManualCopilotSet(runId: runId, options: options)
-                handleManualSetResult(res, setId: setId)
-                await appState.refreshDashboard(forceSklandSync: true)
-            } catch {
-                appState.showToast("继续失败：\(error.localizedDescription)", isError: true)
-                await appState.refreshDashboard()
-            }
+        do {
+            let res = try await appState.client.continueManualCopilotSet(runId: runId, options: options)
+            handleManualSetResult(res, setId: setId)
+            await appState.refreshDashboard(forceSklandSync: true)
+        } catch is CancellationError {
+            return
+        } catch {
+            appState.showToast("继续失败：\(error.localizedDescription)", isError: true)
+            await appState.refreshDashboard()
         }
     }
 
     private func cancelManualSet() async {
         if let runId = activeManualRunId {
-            try? await appState.client.stopTask(runId: runId)
+            do {
+                try await appState.client.stopTask(runId: runId)
+            } catch {
+                appState.showToast("取消手动作业集失败：\(error.localizedDescription)", isError: true)
+                return
+            }
         }
         waitingManualRunId = nil
         waitingManualNextIndex = nil
@@ -2355,23 +3138,23 @@ struct CombatView: View {
 
     private func runActivityFallback() async {
         isLaunching = true
+        defer { isLaunching = false }
         appState.showToast("已启动当前活动逐关作业")
         let options = config.buildExecutionOptions(forceSanityPotion: true)
-        Task {
-            defer { isLaunching = false }
-            do {
-                _ = try await appState.client.runActivityBattle(
-                    setId: nil,
-                    raid: config.advancedParams.copilot.raidMode.rawValue,
-                    selectedIndexes: [],
-                    options: options
-                )
-                appState.showToast("当前活动逐关作业执行完成")
-                await appState.refreshDashboard(forceSklandSync: true)
-            } catch {
-                appState.showToast("活动作业失败：\(error.localizedDescription)", isError: true)
-                await appState.refreshDashboard()
-            }
+        do {
+            _ = try await appState.client.runActivityBattle(
+                setId: nil,
+                raid: config.advancedParams.copilot.raidMode.rawValue,
+                selectedIndexes: [],
+                options: options
+            )
+            appState.showToast("当前活动逐关作业执行完成")
+            await appState.refreshDashboard(forceSklandSync: true)
+        } catch is CancellationError {
+            return
+        } catch {
+            appState.showToast("活动作业失败：\(error.localizedDescription)", isError: true)
+            await appState.refreshDashboard()
         }
     }
 
@@ -2457,166 +3240,6 @@ struct CombatView: View {
             await appState.refreshDashboard()
         } catch {
             appState.showToast("启动失败：\(error.localizedDescription)", isError: true)
-        }
-    }
-}
-
-// MARK: - Streamlined Native iOS Execution Settings Sheet
-
-private struct CombatSettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Binding var config: CombatUserConfig
-    var onChanged: () -> Void
-    @State private var showAdvanced = false
-
-    private var unifiedSupportBinding: Binding<CombatSupportUsage> {
-        Binding(
-            get: { config.advancedParams.copilot.supportUsageEnum },
-            set: { newMode in
-                config.advancedParams.copilot.supportUsageEnum = newMode
-                config.advancedParams.copilot.allowOneMissingOperator = (newMode != .none)
-            }
-        )
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("作战模式", selection: $config.advancedParams.copilot.raidMode) {
-                        ForEach(CombatRaidMode.allCases) { r in
-                            Text(r.fullLabel).tag(r)
-                        }
-                    }
-
-                    Picker("助战策略", selection: unifiedSupportBinding) {
-                        ForEach(CombatSupportUsage.allCases) { u in
-                            Text(u.label).tag(u)
-                        }
-                    }
-
-                    if config.advancedParams.copilot.supportUsageEnum != .none {
-                        HStack {
-                            Text("指定助战干员")
-                            TextField("留空自动匹配缺失干员", text: $config.advancedParams.copilot.supportName)
-                                .multilineTextAlignment(.trailing)
-                                .autocorrectionDisabled()
-                        }
-                    }
-
-                    Toggle("忽略等级/技能要求", isOn: $config.advancedParams.copilot.ignoreRequirements)
-                    Toggle("理智不足时使用理智药", isOn: $config.advancedParams.copilot.useSanityPotion)
-                    Toggle("按信赖值填充空位", isOn: $config.advancedParams.copilot.addTrust)
-                } header: {
-                    Text("常用设置")
-                } footer: {
-                    Text("开启助战策略后，作业集预检与 MAA 编队将同步允许缺 1 名干员时自动借助战补位；忽略练度时仍会校验精英化阶段。")
-                }
-
-                Section {
-                    DisclosureGroup("高级选项", isExpanded: $showAdvanced) {
-                        Stepper(value: $config.advancedParams.copilot.loopTimesInt, in: 1...30) {
-                            HStack {
-                                Text("单关循环次数")
-                                Spacer()
-                                Text("\(config.advancedParams.copilot.loopTimesInt) 次")
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
-                        }
-
-                        Picker("作业集执行方式", selection: $config.setExecutionMode) {
-                            ForEach(CopilotSetExecutionMode.allCases) { m in
-                                Text(m.label).tag(m)
-                            }
-                        }
-
-                        Picker("编队策略", selection: $config.copilotFormationMode) {
-                            ForEach(CombatFormationMode.allCases) { m in
-                                Text(m.label).tag(m)
-                            }
-                        }
-
-                        Picker("编队槽位", selection: $config.advancedParams.copilot.formationIndex) {
-                            Text("当前编队").tag("")
-                            ForEach(["1", "2", "3", "4"], id: \.self) { idx in
-                                Text("编队 \(idx)").tag(idx)
-                            }
-                        }
-
-                        HStack {
-                            Text("追加干员")
-                            TextField("干员名:技能，逗号分隔", text: $config.advancedParams.copilot.userAdditional)
-                                .multilineTextAlignment(.trailing)
-                                .autocorrectionDisabled()
-                        }
-                    }
-                } footer: {
-                    Text("设置会自动同步到服务器。")
-                }
-            }
-            .tint(Color.accentColor)
-            .scrollIndicators(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            .navigationTitle("执行设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
-                        onChanged()
-                        dismiss()
-                    }
-                }
-            }
-            .onChange(of: config) { _, _ in
-                onChanged()
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-}
-
-// MARK: - Operator Chips Flow Layout
-
-private struct CombatFlowWrapLayout: Layout {
-    var horizontalSpacing: CGFloat = 6
-    var verticalSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxW = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowH: CGFloat = 0
-        var maxX: CGFloat = 0
-        for sub in subviews {
-            let sz = sub.sizeThatFits(.unspecified)
-            if x > 0 && x + sz.width > maxW {
-                x = 0
-                y += rowH + verticalSpacing
-                rowH = 0
-            }
-            maxX = max(maxX, x + sz.width)
-            rowH = max(rowH, sz.height)
-            x += sz.width + horizontalSpacing
-        }
-        return CGSize(width: maxW.isFinite ? maxW : maxX, height: y + rowH)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowH: CGFloat = 0
-        for sub in subviews {
-            let sz = sub.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + sz.width > bounds.maxX {
-                x = bounds.minX
-                y += rowH + verticalSpacing
-                rowH = 0
-            }
-            sub.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
-            rowH = max(rowH, sz.height)
-            x += sz.width + horizontalSpacing
         }
     }
 }

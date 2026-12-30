@@ -1,7 +1,6 @@
-import LaPlumaCore
-import SwiftUI
+import Foundation
 
-struct MoreMenuItem: Identifiable {
+struct MoreMenuItem: Identifiable, Sendable {
     let dest: MoreDestination
     let title: String
     let icon: String
@@ -16,27 +15,4 @@ struct MoreMenuItem: Identifiable {
         .init(dest: .tools, title: "小工具", icon: PrtsGlyph.tools.assetName),
         .init(dest: .security, title: "账号安全", icon: PrtsGlyph.shieldCheck.assetName),
     ]
-}
-
-struct MoreDestinationTabHost: View {
-    let destination: MoreDestination
-
-    var body: some View {
-        NavigationStack {
-            destinationContent
-        }
-        .id(destination)
-    }
-
-    @ViewBuilder
-    private var destinationContent: some View {
-        switch destination {
-        case .roguelike: RoguelikeView()
-        case .training: TrainingView()
-        case .statistics: StatisticsView()
-        case .logs: LogsView()
-        case .tools: CustomToolsView()
-        case .security: AccountSecurityView()
-        }
-    }
 }

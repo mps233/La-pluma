@@ -142,6 +142,32 @@ struct LaPlumaCoreTests {
             "[2026-12-29 20:05:01][INFO] Assistant::append_callback | SubTaskExtraInfo {\"what\":\"SanityBeforeStage\",\"details\":{\"current_sanity\":69,\"max_sanity\":210}}"
         )
         #expect(sanityCallback.message == "战前理智：69/210")
+
+        let notUsePrts = LogLineParser.parseLine(
+            "[2026-12-30 17:58:05][ERROR] Assistant::append_callback | SubTaskError {\"first\":[\"NotUsePrts\"],\"taskchain\":\"Copilot\"}"
+        )
+        #expect(notUsePrts.level == .info)
+        #expect(notUsePrts.message.contains("检查代理指挥"))
+
+        let formation = LogLineParser.parseLine(
+            "[2026-12-30 17:58:08][INFO] Assistant::append_callback | SubTaskExtraInfo {\"what\":\"BattleFormation\",\"details\":{\"formation\":[\"维什戴尔\",\"棘刺\"]}}"
+        )
+        #expect(formation.message == "作业编队目标：维什戴尔、棘刺")
+
+        let trainingLeft = LogLineParser.parseLine(
+            "[2026-12-30 17:58:08][INFO] Assistant::append_callback | SubTaskExtraInfo {\"what\":\"InfrastTrainingTimeLeft\",\"details\":{\"level\":3,\"operator\":\"歌蕾蒂娅\",\"skill\":\"缺水的碎漩狂舞\",\"time\":\"07:35:32\"}}"
+        )
+        #expect(trainingLeft.message == "训练室专精中：歌蕾蒂娅·缺水的碎漩狂舞 M3（剩余 07:35:32）")
+
+        let fps = LogLineParser.parseLine(
+            "[2026-12-30 17:58:08][INFO] Assistant::append_callback | ConnectionInfo {\"what\":\"EmulatorFPS\",\"details\":{\"fps\":60}}"
+        )
+        #expect(fps.message == "模拟器帧率：60 FPS")
+
+        let shanghai = TimeZone(identifier: "Asia/Shanghai")!
+        #expect(LogLineParser.formatFallbackTime("2026-12-30T09:57:10Z", timeZone: shanghai) == "17:57:10")
+        #expect(LogLineParser.formatFallbackTime("2026-12-30T09:57:10.456Z", timeZone: shanghai) == "17:57:10")
+        #expect(LogLineParser.formatFallbackTime("17:57:10", timeZone: shanghai) == "17:57:10")
     }
 
     @Test("AutomationConfigPayload decodes task flow and produces concise param summaries")
@@ -652,5 +678,205 @@ struct LaPlumaCoreTests {
         #expect(CopilotInputHelper.defaultRaidMode(name: "未许之地EX1-8摆完挂机") == .both)
         #expect(CopilotInputHelper.defaultRaidMode(name: "单核挂机", stages: ["EX-8"]) == .both)
         #expect(CopilotInputHelper.defaultRaidMode(name: "Next Stage Index", stages: ["1-7"]) == .normal)
+    }
+
+    @Test("AppUpdateStatus and AppUpdateInstallResponse decode cleanly")
+    func appUpdateModelsDecoding() throws {
+        let statusJSON = """
+        {
+          "currentVersion": "1.2.1",
+          "latestVersion": "1.3.0",
+          "hasUpdate": true,
+          "releaseName": "v1.3.0",
+          "releaseUrl": "https://github.com/mps233/La-pluma/releases/tag/v1.3.0",
+          "installUrl": "https://github.com/mps233/La-pluma/releases/download/v1.3.0/La-Pluma-macos-arm64.zip",
+          "installAssetName": "La-Pluma-macos-arm64.zip",
+          "installAssetSize": 52428800,
+          "checksumsUrl": "https://github.com/mps233/La-pluma/releases/download/v1.3.0/SHA256SUMS.txt",
+          "notes": "Native SwiftUI macOS app",
+          "platform": "darwin",
+          "arch": "arm64",
+          "canAutoInstall": true,
+          "canRemoteInstall": true
+        }
+        """.data(using: .utf8)!
+        let status = try JSONDecoder().decode(AppUpdateStatus.self, from: statusJSON)
+        #expect(status.currentVersion == "1.2.1")
+        #expect(status.latestVersion == "1.3.0")
+        #expect(status.hasUpdate == true)
+        #expect(status.canAutoInstall == true)
+        #expect(status.canRemoteInstall == true)
+        #expect(status.installAssetName == "La-Pluma-macos-arm64.zip")
+
+        let installJSON = """
+        {
+          "started": true,
+          "targetVersion": "1.3.0",
+          "assetName": "La-Pluma-macos-arm64.zip",
+          "progress": {
+            "active": true,
+            "phase": "downloading",
+            "downloaded": 1048576,
+            "total": 52428800,
+            "percent": 2,
+            "message": "正在下载更新包"
+          }
+        }
+        """.data(using: .utf8)!
+        let resp = try JSONDecoder().decode(AppUpdateInstallResponse.self, from: installJSON)
+        #expect(resp.started == true)
+        #expect(resp.targetVersion == "1.3.0")
+        #expect(resp.progress?.active == true)
+        #expect(resp.progress?.phase == "downloading")
+        #expect(resp.progress?.percent == 2)
+    }
+
+    @Test("ModuleCatalogResponse and ModuleQueueResponse decode operator modules, missions, and auto-synced plan")
+    func moduleTrainingResponsesDecode() throws {
+        let catalogJSON = """
+        {
+          "operators": [
+            {
+              "id": "char_svrash",
+              "name": "银灰",
+              "rarity": 6,
+              "profession": "近卫",
+              "professionId": "WARRIOR",
+              "owned": true,
+              "currentElite": 2,
+              "currentLevel": 90,
+              "currentFavor": 200,
+              "hasModuleData": true,
+              "unlockedCount": 1,
+              "maxedCount": 0,
+              "totalModules": 2,
+              "canTrain": true,
+              "modules": [
+                {
+                  "id": "uniequip_002_svrash",
+                  "name": "雪境",
+                  "typeLabel": "X",
+                  "order": 1,
+                  "unlockEvolvePhase": 2,
+                  "unlockLevel": 60,
+                  "unlockFavor": 100,
+                  "hasUnlockMission": true,
+                  "missions": [
+                    { "id": "m1", "desc": "3星通关 BI-7", "jumpStageCode": "BI-7", "status": "pending" }
+                  ],
+                  "levels": [
+                    { "level": 1, "lmd": 80000, "materials": [{ "id": "30013", "name": "固源岩组", "count": 4 }] }
+                  ],
+                  "currentLevel": 0,
+                  "locked": true,
+                  "equipped": false,
+                  "unlockReady": true,
+                  "canUpgrade": true,
+                  "levelKnown": true
+                }
+              ]
+            }
+          ],
+          "count": 1,
+          "counts": { "upgradable": 1, "owned": 1, "all": 1 },
+          "hasModuleData": true,
+          "hasSklandEquips": true,
+          "missionProgressSupported": false
+        }
+        """.data(using: .utf8)!
+        let catalog = try JSONDecoder().decode(ModuleCatalogResponse.self, from: catalogJSON)
+        #expect(catalog.operators.count == 1)
+        #expect(catalog.operators[0].modules[0].typeLabel == "X")
+        #expect(catalog.operators[0].modules[0].missions[0].jumpStageCode == "BI-7")
+        #expect(catalog.missionProgressSupported == false)
+
+        let queueJSON = """
+        {
+          "queue": [
+            {
+              "id": "char_svrash:uniequip_002_svrash",
+              "operatorId": "char_svrash",
+              "moduleId": "uniequip_002_svrash",
+              "currentLevel": 0,
+              "targetLevel": 3,
+              "priority": 1,
+              "operator": { "name": "银灰", "rarity": 6, "profession": "近卫" },
+              "module": {
+                "id": "uniequip_002_svrash",
+                "name": "雪境",
+                "typeLabel": "X",
+                "currentLevel": 0,
+                "locked": true
+              },
+              "materials": [
+                { "id": "30013", "name": "固源岩组", "needed": 6, "have": 1, "stillNeeded": 5, "craftable": true }
+              ],
+              "lmd": { "needed": 300000, "have": 500000, "stillNeeded": 0 },
+              "isComplete": false,
+              "progress": 17
+            }
+          ],
+          "settings": { "autoSwitch": true, "notifyOnComplete": true },
+          "smartStagesSynced": true,
+          "smartStageCount": 1,
+          "plan": {
+            "mode": "all",
+            "totalSanity": 48,
+            "warnings": ["缺少 20 个数据增补仪，请通过保全派驻或活动获取"],
+            "stages": [{ "stage": "1-7", "totalTimes": 8, "isOpen": true, "materials": [{ "name": "固源岩", "count": 25 }] }],
+            "synthesisTree": [{ "id": "30013", "name": "固源岩组", "needed": 6, "have": 1, "stillNeeded": 5, "children": [] }]
+          }
+        }
+        """.data(using: .utf8)!
+        let queue = try JSONDecoder().decode(ModuleQueueResponse.self, from: queueJSON)
+        #expect(queue.queue.count == 1)
+        #expect(queue.queue[0].materials[0].craftable == true)
+        #expect(queue.smartStagesSynced == true)
+        #expect(queue.smartStageCount == 1)
+        #expect(queue.plan?.stages?.first?.resolvedTimes == 8)
+        #expect(queue.plan?.synthesisTree?.count == 1)
+
+        let missionJSON = """
+        {
+          "operatorId": "char_102_texas",
+          "operatorName": "德克萨斯",
+          "moduleId": "uniequip_003_texas",
+          "moduleName": "外勤私人补给包",
+          "typeLabel": "Y",
+          "stageId": "act5d0_03",
+          "stageCode": "CB-3",
+          "recommendedLoopTimes": 5,
+          "missions": [
+            { "id": "m1", "desc": "完成5次战斗", "status": "pending" }
+          ],
+          "copilots": [
+            {
+              "id": 20863,
+              "uri": "prts://20863",
+              "title": "德克萨斯模组摆完挂机-外勤私人补给包",
+              "views": 8849,
+              "operators": ["德克萨斯"],
+              "missingOperators": [],
+              "canRunWithBox": true,
+              "mentionsModule": true
+            }
+          ],
+          "recommended": {
+            "id": 20863,
+            "uri": "prts://20863",
+            "title": "德克萨斯模组摆完挂机-外勤私人补给包",
+            "views": 8849,
+            "operators": ["德克萨斯"],
+            "missingOperators": [],
+            "canRunWithBox": true,
+            "mentionsModule": true
+          }
+        }
+        """.data(using: .utf8)!
+        let missionResp = try JSONDecoder().decode(ModuleMissionCopilotsResponse.self, from: missionJSON)
+        #expect(missionResp.recommendedLoopTimes == 5)
+        #expect(missionResp.stageCode == "CB-3")
+        #expect(missionResp.recommended?.uri == "prts://20863")
+        #expect(missionResp.recommended?.canRunWithBox == true)
     }
 }
