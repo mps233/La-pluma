@@ -18,14 +18,15 @@ const modulePrefix = "github.com/mps233/la-pluma/go/"
 // import. Dependencies only point downward: transport -> app -> infra/domain
 // -> util/config. A layer not listed here may import anything (cmd, main).
 var allowedInternalDeps = map[string][]string{
-	"internal/archguard": nil,
-	"internal/domain":    nil,
-	"internal/config":    nil,
-	"internal/contract":  nil,
-	"internal/util":      {"internal/util"},
-	"internal/infra":     {"internal/infra", "internal/util", "internal/config", "internal/domain"},
-	"internal/app":       {"internal/app", "internal/config", "internal/domain", "internal/infra", "internal/util"},
-	"internal/transport": {"internal"},
+	"internal/archguard":     nil,
+	"internal/domain":        nil,
+	"internal/config":        nil,
+	"internal/contract":      nil,
+	"internal/util":          {"internal/util"},
+	"internal/infra":         {"internal/infra", "internal/util", "internal/config", "internal/domain"},
+	"internal/app":           {"internal/app", "internal/config", "internal/domain", "internal/infra", "internal/util"},
+	"internal/desktophelper": {"internal/app", "internal/config", "internal/infra", "internal/util"},
+	"internal/transport":     {"internal"},
 }
 
 func moduleRoot(t *testing.T) string {
