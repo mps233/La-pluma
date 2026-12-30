@@ -265,9 +265,39 @@ curl -X POST http://localhost:3000/api/agent/runs/<runId>/stop
 
 设置用户账号或 `LA_PLUMA_TOKEN` 后，建议在 Web 界面 **配置 → 账号与安全 → 个人访问令牌** 创建 PAT（`lp_...`），并通过 `Authorization: Bearer <token>` 或 `X-La-Pluma-Token` 携带。`/health` 与只读的 `/api/maa-assets` 图片路由保持公开，以便界面加载物品和干员头像。
 
+### 一键让 AI 接入 La Pluma（复制发给你的 AI）
+
+不想手改配置？先在 La Pluma 的 **配置 → 账号与安全 → 个人访问令牌** 生成一个 PAT（`lp_...`），然后点击下方代码块右上角的 **复制**，把地址和令牌替换后直接发给 Claude Code、Cursor、Antigravity、Codex 等 AI Agent：
+
+```text
+请帮我接入并配置 La Pluma 的 Skill 和 MCP，让我以后可以直接用自然语言让你控制《明日方舟》自动化：
+
+- La Pluma 地址：http://127.0.0.1:32123（如果我是 Docker / 命令行启动则改为 http://127.0.0.1:3000）
+- 个人访问令牌（PAT）：lp_替换为你的令牌
+
+请按以下步骤完成：
+1. 安装 La Pluma Skill：从 https://github.com/mps233/La-pluma 获取 `.agents/skills/la-pluma`（若当前机器已有仓库则直接软链），安装到 `~/.agents/skills/la-pluma`（如使用 Claude Code 也同步到 `~/.claude/skills/la-pluma`），并阅读其中的 `SKILL.md`。
+2. 配置 MCP Server：
+   - 如果当前客户端支持 Streamable HTTP MCP，直接添加 `la-pluma`：URL 为 `<La Pluma 地址>/api/mcp`，请求头 `Authorization: Bearer <PAT>`。
+   - 如果当前客户端仅支持 stdio MCP，用仓库里的 `cd go && go build -o /usr/local/bin/la-pluma-mcp ./cmd/mcp` 编译桥接器，并以 `LA_PLUMA_URL`、`LA_PLUMA_TOKEN` 环境变量注册为 stdio MCP。
+   - 若无法注册 MCP，则配置环境变量并通过 Skill 自带的 `scripts/la_pluma_ctl.py` 调用 Agent API。
+3. 只读连通性验收：调用 `la_pluma_get_status`（`slim: true`）或 `GET /api/agent/status?slim=true`，向我汇报当前服务状态、MAA 版本和任务状态。
+4. 安全规则：以后凡是涉及启动战斗、消耗理智/理智药/源石/材料、执行日常流程、跑活动作业或启动专精的操作，必须先 `dryRun: true` 或预检并把计划报给我，等我明确确认后再执行。
+```
+
+接入完成后，可以直接这样和 AI 对话（点击复制即可发送）：
+
+```text
+用 la-pluma 帮我看看现在模拟器连接正常吗、还有多少理智、今天开放了哪些本，以及当前活动有什么可刷的。
+```
+
+```text
+用 la-pluma 先预演（dryRun）一下我的日常流程，把要执行的步骤和消耗列给我，等我确认再跑。
+```
+
 ### MCP 接入（Claude Desktop / Cursor / Claude Code 等）
 
-La Pluma 后端启动后即原生提供 MCP Streamable HTTP 端点 `/api/mcp`（复用同一套鉴权与角色权限），动态暴露全部 40 个 `la_pluma_*` 工具与 3 个只读资源：
+La Pluma 后端启动后即原生提供 MCP Streamable HTTP 端点 `/api/mcp`（复用同一套鉴权与角色权限；macOS 桌面端默认端口 `32123`，headless / Docker 默认端口 `3000`），动态暴露全部 40 个 `la_pluma_*` 工具与 3 个只读资源：
 
 **方式 A：Streamable HTTP（推荐，适用于 Cursor / Claude Code / 现代 MCP 客户端）**
 

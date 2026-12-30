@@ -265,9 +265,39 @@ curl -X POST http://localhost:3000/api/agent/runs/<runId>/stop
 
 When user accounts or `LA_PLUMA_TOKEN` are enabled, create a Personal Access Token (`lp_...`) in **Settings → Account Security → Personal Access Tokens** and send `Authorization: Bearer <token>` or `X-La-Pluma-Token`. `/health` and the read-only `/api/maa-assets` image routes stay public so the UI can load item and avatar images.
 
+### One-Click Prompt: Teach Your AI to Install & Use La Pluma
+
+Create a Personal Access Token (`lp_...`) under **Settings → Account Security → Personal Access Tokens**, click **Copy** on the block below, replace the URL and token, and paste it straight to Claude Code, Cursor, Antigravity, Codex, or another AI agent:
+
+```text
+Please set up La Pluma's Skill and MCP integration so I can control my Arknights / MAA automation in natural language:
+
+- La Pluma URL: http://127.0.0.1:32123 (use http://127.0.0.1:3000 for headless/Docker)
+- Personal Access Token (PAT): lp_replace_with_your_token
+
+Steps:
+1. Install the La Pluma Skill: get `.agents/skills/la-pluma` from https://github.com/mps233/La-pluma (or symlink from the local checkout) into `~/.agents/skills/la-pluma` (and `~/.claude/skills/la-pluma` if using Claude Code), then read its `SKILL.md`.
+2. Configure the MCP Server:
+   - If this client supports Streamable HTTP MCP, register `la-pluma` at `<La Pluma URL>/api/mcp` with header `Authorization: Bearer <PAT>`.
+   - If this client only supports stdio MCP, build `cd go && go build -o /usr/local/bin/la-pluma-mcp ./cmd/mcp` and register it with `LA_PLUMA_URL` and `LA_PLUMA_TOKEN`.
+   - If MCP is unavailable, set `LA_PLUMA_URL` and `LA_PLUMA_TOKEN` and use the bundled `scripts/la_pluma_ctl.py` helper from the skill.
+3. Read-only verification: call `la_pluma_get_status` (`slim: true`) or `GET /api/agent/status?slim=true` and report server health, MAA version, and current task state.
+4. Safety rule: before running any consequential action (combat, spending sanity/medicine/originium/materials, daily flow, activity copilots, or mastery campaigns), ALWAYS run `dryRun: true` or preflight first, summarize the plan, and wait for my explicit confirmation.
+```
+
+Example prompts once connected:
+
+```text
+Use la-pluma to check emulator status, current sanity, today's open resource stages, and current event preflight.
+```
+
+```text
+Use la-pluma to dry-run my saved daily flow first, summarize the steps, and wait for my confirmation before executing.
+```
+
 ### MCP Integration (Claude Desktop / Cursor / Claude Code)
 
-La Pluma natively serves an MCP Streamable HTTP endpoint at `/api/mcp` behind the same authentication and RBAC layer, dynamically exposing all 40 `la_pluma_*` tools and 3 read-only resources:
+La Pluma natively serves an MCP Streamable HTTP endpoint at `/api/mcp` behind the same authentication and RBAC layer (macOS desktop defaults to port `32123`; headless / Docker defaults to `3000`), dynamically exposing all 40 `la_pluma_*` tools and 3 read-only resources:
 
 **Option A: Streamable HTTP (recommended for Cursor / Claude Code / modern MCP clients)**
 
