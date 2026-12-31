@@ -1176,7 +1176,7 @@ struct TrainingView: View {
     }
 
     func cleanSettingToggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
@@ -1184,10 +1184,17 @@ struct TrainingView: View {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(Color.accentColor)
         }
-        .tint(Color.accentColor)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
     }
