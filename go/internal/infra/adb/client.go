@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/mps233/la-pluma/go/internal/infra/process"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
@@ -204,6 +205,7 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, path, args...)
+	process.HideWindow(cmd)
 	cmd.WaitDelay = commandWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -445,7 +447,9 @@ func DiscoverEmulatorADBs(ctx context.Context) []EmulatorInstallation {
 	cmd := "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter \"" + strings.Join(filters, " OR ") + "\" | Select-Object Name, ExecutablePath | ConvertTo-Json -Compress"
 	runCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).Output(); err == nil {
+	psCmd := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd)
+	process.HideWindow(psCmd)
+	if out, err := psCmd.Output(); err == nil {
 		procs = parseWindowsProcesses(out)
 	}
 	found := emulatorInstallations(procs, isReg)

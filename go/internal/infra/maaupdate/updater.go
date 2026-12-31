@@ -17,6 +17,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/infra/httpclient"
 	"github.com/mps233/la-pluma/go/internal/infra/maacore"
+	"github.com/mps233/la-pluma/go/internal/infra/process"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 )
 
@@ -667,16 +668,20 @@ func (i *Installer) updateViaGitCLI(ctx context.Context, gitBin, repoURL, branch
 	emit("downloading", 0, 0, "正在通过 Git 同步游戏资源...")
 	reuseExisting := false
 	if _, err := os.Stat(filepath.Join(repoDir, ".git")); err == nil {
-		if out, err := exec.CommandContext(ctx, gitBin, "-C", repoDir, "remote", "get-url", "origin").Output(); err == nil && strings.TrimSpace(string(out)) == strings.TrimSpace(repoURL) {
+		checkCmd := exec.CommandContext(ctx, gitBin, "-C", repoDir, "remote", "get-url", "origin")
+		process.HideWindow(checkCmd)
+		if out, err := checkCmd.Output(); err == nil && strings.TrimSpace(string(out)) == strings.TrimSpace(repoURL) {
 			reuseExisting = true
 		}
 	}
 	if reuseExisting {
 		cmd := exec.CommandContext(ctx, gitBin, "-C", repoDir, "fetch", "--depth", "1", "origin", "--", branch)
+		process.HideWindow(cmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("git fetch: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
 		reset := exec.CommandContext(ctx, gitBin, "-C", repoDir, "reset", "--hard", "FETCH_HEAD")
+		process.HideWindow(reset)
 		if out, err := reset.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("git reset: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
@@ -686,6 +691,7 @@ func (i *Installer) updateViaGitCLI(ctx context.Context, gitBin, repoURL, branch
 			return "", err
 		}
 		cmd := exec.CommandContext(ctx, gitBin, "clone", "--depth", "1", "--branch", branch, "--", repoURL, repoDir)
+		process.HideWindow(cmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("git clone: %w (%s)", err, strings.TrimSpace(string(out)))
 		}

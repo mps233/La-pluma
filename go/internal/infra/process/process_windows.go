@@ -8,11 +8,28 @@ import (
 	"syscall"
 )
 
-const createNewProcessGroup = 0x00000200
+const (
+	createNewProcessGroup = 0x00000200
+	createNoWindow        = 0x08000000
+)
+
+// HideWindow prevents Windows GUI builds (-H=windowsgui) from flashing a black
+// console window whenever spawning console executables such as adb.exe or git.exe.
+func HideWindow(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.HideWindow = true
+	cmd.SysProcAttr.CreationFlags |= createNoWindow
+}
 
 func configure(cmd *exec.Cmd, detached bool) {
+	HideWindow(cmd)
 	if detached {
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
+		cmd.SysProcAttr.CreationFlags |= createNewProcessGroup
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/infra/maacore"
+	"github.com/mps233/la-pluma/go/internal/infra/process"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 )
 
@@ -65,6 +66,7 @@ func DefaultSpawner() (Transport, error) {
 		return nil, fmt.Errorf("maaworker: resolve executable: %w", err)
 	}
 	cmd := exec.Command(exe, WorkerFlag)
+	process.HideWindow(cmd)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
