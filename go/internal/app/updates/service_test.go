@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -238,4 +239,56 @@ func TestUpdateCoreRejectsOverlapAndSupportsCancel(t *testing.T) {
 		t.Fatalf("expected progress Active=false after cancel")
 	}
 	close(blockCh)
+}
+
+func TestEnsureBundledCoreInstallsOfflineArchive(t *testing.T) {
+	resRoot := t.TempDir()
+	bundleDir := filepath.Join(resRoot, "maa")
+	if err := os.MkdirAll(bundleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zipData := testZipArchive(t, map[string]string{
+		"MaaCore.dll":           "fake-win-dll",
+		"resource/version.json": `{"last_updated":"2026-12-30 10:00:00"}`,
+	})
+	if err := os.WriteFile(filepath.Join(bundleDir, "maa-bundle.zip"), zipData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, "maa-bundle.json"), []byte(`{"version":"v6.23.5","channel":"Stable","asset":"MAA-v6.23.5-win-x64.zip"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dataDir := t.TempDir()
+	coreReloaded, resReloaded := false, false
+	svc := NewWithOptions(Options{
+		Paths:              config.Paths{DataDir: dataDir, CacheDir: filepath.Join(dataDir, "cache")},
+		GOOS:               "windows",
+		GOARCH:             "amd64",
+		OnCoreUpdated:      func(context.Context) { coreReloaded = true },
+		OnResourcesUpdated: func() { resReloaded = true },
+	})
+
+	installed, err := svc.EnsureBundledCore(context.Background(), resRoot)
+	if err != nil {
+		t.Fatalf("EnsureBundledCore failed: %v", err)
+	}
+	if !installed || !coreReloaded || !resReloaded {
+		t.Fatalf("expected installed=true coreReloaded=true resReloaded=true, got %v/%v/%v", installed, coreReloaded, resReloaded)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "maa", "core", "MaaCore.dll")); err != nil {
+		t.Fatalf("expected MaaCore.dll installed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "maa", "resource", "version.json")); err != nil {
+		t.Fatalf("expected resource/version.json installed: %v", err)
+	}
+	ver, err := svc.GetVersion(context.Background())
+	if err != nil || ver.Core != "v6.23.5" {
+		t.Fatalf("GetVersion = %+v, err=%v; want v6.23.5", ver, err)
+	}
+
+	// Second call is a fast no-op once installed.
+	installedAgain, err := svc.EnsureBundledCore(context.Background(), resRoot)
+	if err != nil || installedAgain {
+		t.Fatalf("second EnsureBundledCore = (%v, %v), want (false, nil)", installedAgain, err)
+	}
 }

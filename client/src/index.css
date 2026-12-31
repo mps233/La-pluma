@@ -2031,7 +2031,7 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
 }
 .la-pluma-login-shell { position: relative; min-height: 100dvh; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--app-bg); }
 .la-pluma-login-topbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; align-items: center; padding: calc(var(--app-safe-top, 0px) + 1rem) 1.25rem 0.5rem; }
-.is-desktop-shell .la-pluma-login-topbar { padding-top: 2.75rem; }
+.is-desktop-shell .la-pluma-login-topbar { padding-top: 2.75rem; padding-right: calc(1.25rem + var(--mygo-titlebar-right, 0px)); }
 .la-pluma-login-main { position: relative; z-index: 10; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 1rem 1.25rem calc(var(--app-safe-bottom, 0px) + 2.5rem); }
 .la-pluma-login-card-wrap { width: 100%; max-width: 25rem; }
 .la-pluma-login-card { width: 100%; }
@@ -2276,7 +2276,8 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
   .la-pluma-app .la-pluma-navbar-title { display: none; }
   .la-pluma-app .la-pluma-navbar .left, .la-pluma-app .la-pluma-navbar .right { min-width: 0; margin-left: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .la-pluma-app .la-pluma-navbar .navbar-inner { z-index: 1; padding-right: max(1rem, env(safe-area-inset-right)); padding-left: max(1rem, env(safe-area-inset-left)); pointer-events: none; }
-  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-left: var(--la-pluma-window-controls-width); }
+  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-right: calc(max(1rem, env(safe-area-inset-right)) + var(--mygo-titlebar-right, 0px)); padding-left: var(--la-pluma-window-controls-width); }
+  .la-pluma-app.is-desktop-shell[data-desktop-platform='windows'] .la-pluma-navbar .navbar-inner { padding-left: max(1rem, env(safe-area-inset-left)); }
   @media (max-width: 479px) {
     .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { grid-template-columns: minmax(0, 1fr) auto; }
     .la-pluma-app.is-desktop-shell .la-pluma-navbar .left { display: none; }
@@ -2436,7 +2437,7 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control, .la-pluma-app.dar
 .la-pluma-app.is-desktop-shell .la-pluma-navbar { z-index: var(--app-z-chrome); }
 .la-pluma-app.is-desktop-shell .la-pluma-window-controls { pointer-events: none; }
 .la-pluma-app.is-desktop-shell .la-pluma-sidebar-toggle { pointer-events: auto; }
-.la-pluma-app.is-desktop-shell .desktop-titlebar { position: fixed; top: 0; right: 0; left: 0; z-index: var(--app-z-titlebar-drag); display: block; height: 28px; --app-region: drag; background: transparent; }
+.la-pluma-app.is-desktop-shell .desktop-titlebar { position: fixed; top: 0; right: 0; left: 0; z-index: var(--app-z-titlebar-drag); display: block; height: var(--mygo-titlebar-height, 48px); --app-region: drag; background: transparent; }
 .lg-button.lg-host { height: var(--lg-h); min-width: var(--lg-h); padding-inline: var(--app-space-3); color: var(--app-text); font-family: var(--app-font-family, inherit); font-weight: 600; touch-action: manipulation; }
 .lg-button.lg-host.h-9 { --lg-h: var(--app-control-height-sm, 2.25rem); padding-inline: var(--app-space-3); font-size: 0.8125rem; }
 .lg-button.lg-host.h-11 { --lg-h: var(--app-control-height-md, 2.75rem); padding-inline: var(--app-space-4); font-size: var(--app-font-body, 0.875rem); }
@@ -2560,8 +2561,10 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control, .la-pluma-app.dar
   .la-pluma-app .app-page-header { display: none; }
   .la-pluma-app .app-page { padding-bottom: 0; }
   .la-pluma-app .la-pluma-navbar .navbar-inner { padding-right: var(--app-workspace-gap); padding-left: var(--la-pluma-sidebar-width); transition: padding-left var(--app-duration-slow) var(--app-ease-emphasized); }
+  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-right: calc(var(--app-workspace-gap) + var(--mygo-titlebar-right, 0px)); }
   html, body, #root, #app-root, .la-pluma-app, .la-pluma-app .view, .la-pluma-app .page, .la-pluma-app .la-pluma-page-body { height: var(--la-pluma-viewport-height); max-height: var(--la-pluma-viewport-height); overflow: hidden; }
   .la-pluma-app .la-pluma-island-layer { right: var(--app-workspace-gap); left: var(--la-pluma-sidebar-width); transition: left var(--app-duration-slow) var(--app-ease-emphasized); }
+  .la-pluma-app.is-desktop-shell .la-pluma-island-layer { right: calc(var(--app-workspace-gap) + var(--mygo-titlebar-right, 0px)); }
   .la-pluma-app .la-pluma-scroll-host { height: var(--la-pluma-viewport-height); max-height: var(--la-pluma-viewport-height); overflow: visible; contain: none; }
   .la-pluma-app .la-pluma-content {
     box-sizing: border-box;
@@ -2603,6 +2606,8 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control, .la-pluma-app.dar
   .la-pluma-sidebar-toggle:focus-visible { outline: 2px solid var(--app-focus-ring-soft); outline-offset: 2px; }
   .la-pluma-app.is-desktop-shell .la-pluma-window-controls { height: 58px; }
   .la-pluma-app.is-desktop-shell .la-pluma-window-lights { visibility: hidden; }
+  .la-pluma-app.is-desktop-shell[data-desktop-platform='windows'] .la-pluma-window-controls { height: var(--mygo-titlebar-height, 56px); padding-left: 1rem; gap: 0; }
+  .la-pluma-app.is-desktop-shell[data-desktop-platform='windows'] .la-pluma-window-lights { display: none; }
   .la-pluma-app.is-desktop-shell .la-pluma-sidebar-toggle { margin-bottom: 0; }
   .la-pluma-page[data-sidebar-collapsed='true'] .la-pluma-page-body { grid-template-columns: var(--la-pluma-sidebar-rail-width) minmax(0, 1fr); }
   .la-pluma-app .la-pluma-page-body { transition: grid-template-columns var(--app-duration-slow) var(--app-ease-emphasized); }

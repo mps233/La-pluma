@@ -129,11 +129,77 @@ func (i *Installer) InstallOrUpdateCore(ctx context.Context, opts CoreUpdateOpti
 		return CoreUpdateResult{}, err
 	}
 
+	return i.installCoreFromArchiveInWork(ctx, opts, tmpWork, archivePath, totalSize, CoreMeta{
+		Version: rel.TagName,
+		Channel: channel,
+		Asset:   assetName,
+	}, true)
+}
+
+// InstallCoreFromArchive extracts a local MaaCore archive (e.g. a bundled release zip)
+// into opts.CoreDir and opts.ResourceDir without requiring network access.
+func (i *Installer) InstallCoreFromArchive(ctx context.Context, opts CoreUpdateOptions, archivePath string, meta CoreMeta) (CoreUpdateResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	coreDir := strings.TrimSpace(opts.CoreDir)
+	if coreDir == "" {
+		return CoreUpdateResult{}, errors.New("maaupdate: coreDir is required")
+	}
+	info, err := os.Stat(archivePath)
+	if err != nil {
+		return CoreUpdateResult{}, fmt.Errorf("maaupdate: bundled archive %s: %w", archivePath, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(coreDir), 0o755); err != nil {
+		return CoreUpdateResult{}, err
+	}
+	tmpWork, err := os.MkdirTemp(filepath.Dir(coreDir), ".maacore-stage-*")
+	if err != nil {
+		return CoreUpdateResult{}, err
+	}
+	defer os.RemoveAll(tmpWork)
+
+	return i.installCoreFromArchiveInWork(ctx, opts, tmpWork, archivePath, info.Size(), meta, false)
+}
+
+func (i *Installer) installCoreFromArchiveInWork(ctx context.Context, opts CoreUpdateOptions, tmpWork, archivePath string, totalSize int64, meta CoreMeta, refreshActivity bool) (CoreUpdateResult, error) {
+	coreDir := strings.TrimSpace(opts.CoreDir)
+	goos := opts.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	channel := normalizeChannel(meta.Channel)
+	if strings.TrimSpace(meta.Channel) == "" {
+		channel = normalizeChannel(opts.Channel)
+	}
+	assetName := strings.TrimSpace(meta.Asset)
+	if assetName == "" {
+		assetName = filepath.Base(archivePath)
+	}
+	version := strings.TrimSpace(meta.Version)
+	if version == "" {
+		version = "bundled"
+	}
+
+	emit := func(phase string, pct int, msg string) {
+		if opts.OnProgress == nil {
+			return
+		}
+		opts.OnProgress(Progress{
+			Phase:           phase,
+			Kind:            "core",
+			BytesDownloaded: totalSize,
+			TotalBytes:      totalSize,
+			Percent:         pct,
+			Message:         msg,
+		})
+	}
+
 	extractDir := filepath.Join(tmpWork, "extracted")
 	if err := os.MkdirAll(extractDir, 0o755); err != nil {
 		return CoreUpdateResult{}, err
 	}
-	emit("extracting", totalSize, totalSize, "正在解压 MaaCore...")
+	emit("extracting", 35, "正在解压 MaaCore...")
 	if err := extractArchive(archivePath, extractDir); err != nil {
 		return CoreUpdateResult{}, err
 	}
@@ -148,45 +214,46 @@ func (i *Installer) InstallOrUpdateCore(ctx context.Context, opts CoreUpdateOpti
 	resDir := strings.TrimSpace(opts.ResourceDir)
 	if resDir != "" {
 		if bundledRes := findBundledResourceDir(root); bundledRes != "" {
-			emit("installing", totalSize, totalSize, "正在更新随包游戏资源...")
+			emit("installing", 70, "正在更新随包游戏资源...")
 			if err := copyDirMerge(bundledRes, resDir); err != nil {
 				return CoreUpdateResult{}, fmt.Errorf("maaupdate: install bundled resource: %w", err)
 			}
+			_ = os.RemoveAll(bundledRes)
 			resourceUpdated = true
 		}
 	}
 
-	emit("installing", totalSize, totalSize, "正在切换 MaaCore 版本...")
+	emit("installing", 90, "正在切换 MaaCore 版本...")
 	stageCore := filepath.Join(tmpWork, "core-ready")
 	if err := os.Rename(root, stageCore); err != nil {
 		if err := copyDirMerge(root, stageCore); err != nil {
 			return CoreUpdateResult{}, err
 		}
 	}
-	meta := CoreMeta{
-		Version:     rel.TagName,
+	writtenMeta := CoreMeta{
+		Version:     version,
 		Channel:     channel,
 		Asset:       assetName,
 		InstalledAt: i.now().UTC().Format(time.RFC3339),
 	}
-	if err := jsonstore.Write(coreMetaPath(stageCore), meta, true); err != nil {
+	if err := jsonstore.Write(coreMetaPath(stageCore), writtenMeta, true); err != nil {
 		return CoreUpdateResult{}, err
 	}
 	if err := swapDir(stageCore, coreDir); err != nil {
 		return CoreUpdateResult{}, err
 	}
 
-	if strings.TrimSpace(opts.CacheDir) != "" {
+	if refreshActivity && strings.TrimSpace(opts.CacheDir) != "" {
 		_, _ = i.RefreshStageActivity(ctx, opts.CacheDir, opts.ActivityURL)
 	}
 
-	emit("done", totalSize, totalSize, fmt.Sprintf("MaaCore %s 安装完成", rel.TagName))
+	emit("done", 100, fmt.Sprintf("MaaCore %s 安装完成", version))
 	return CoreUpdateResult{
-		Version:         rel.TagName,
+		Version:         version,
 		Channel:         channel,
 		Asset:           assetName,
 		ResourceUpdated: resourceUpdated,
-		Output:          fmt.Sprintf("已安装 MaaCore %s (%s)", rel.TagName, assetName),
+		Output:          fmt.Sprintf("已安装 MaaCore %s (%s)", version, assetName),
 	}, nil
 }
 

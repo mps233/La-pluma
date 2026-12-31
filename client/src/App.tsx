@@ -5,7 +5,8 @@ import { SPRING_SHELL } from './components/shellMotion'
 import Dashboard from './components/Dashboard'
 import Layout from './components/Layout'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
-import { isDesktopRuntime } from './desktop/bridge'
+import { desktopBridge, isDesktopRuntime } from './desktop/bridge'
+import { getDesktopPlatform } from './desktop/desktopMode'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
 import { useRunStatusMonitor } from './hooks/useRunStatusMonitor'
 import { useMasteryStatusMonitor } from './hooks/useMasteryStatusMonitor'
@@ -162,6 +163,7 @@ function AuthenticatedWorkspace() {
 
 function App() {
   const desktopShell = isDesktopRuntime()
+  const desktopPlatform = desktopShell ? getDesktopPlatform() : ''
   const theme = useUIStore(state => state.theme)
   const checked = useAuthStore(state => state.checked)
   const initialized = useAuthStore(state => state.initialized)
@@ -176,7 +178,10 @@ function App() {
 
   useEffect(() => {
     document.getElementById('app-root')?.classList.toggle('dark', isDark)
-  }, [isDark])
+    if (desktopShell) {
+      void desktopBridge.setWindowTheme(isDark).catch(() => undefined)
+    }
+  }, [desktopShell, isDark])
 
   useEffect(() => {
     void checkAuth()
@@ -240,7 +245,11 @@ function App() {
   return (
     <MotionConfig reducedMotion="user" transition={SPRING_SHELL}>
       <RoundedDrawerProvider underToolbar={!desktopShell}>
-        <div id="app-root" className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}>
+        <div
+          id="app-root"
+          className={`la-pluma-app${desktopShell ? ' is-desktop-shell' : ''}`}
+          data-desktop-platform={desktopPlatform || undefined}
+        >
           {!checked ? (
             bootShell
           ) : inSetupWizard ? (

@@ -467,4 +467,16 @@ describe('ConfigManager layout surfaces', () => {
     expect(managedCard?.querySelector('select')).toBeNull()
     expect(Array.from(managedCard?.querySelectorAll('button') ?? []).some(button => button.textContent?.trim() === '保存')).toBe(false)
   })
+
+  it('shows uninstalled MaaCore status instead of stuck skeletons when version lookup fails', async () => {
+    mocks.getVersion.mockResolvedValue({ success: false, error: 'MAA_CORE_NOT_FOUND' })
+
+    const { container } = render(<ConfigManager />)
+    await flush()
+    await openSection('组件更新')
+
+    expect(container.textContent).toContain('未安装')
+    expect(container.textContent).toContain('需要安装')
+    expect(container.querySelector('[aria-label="正在读取 MaaCore 版本"]')).toBeNull()
+  })
 })

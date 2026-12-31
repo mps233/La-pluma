@@ -159,6 +159,8 @@ export default function ConfigManager() {
   const [autoUpdateFeedback, setAutoUpdateFeedback] = useState<SettingsFeedback | null>(null)
   const [configFeedback, setConfigFeedback] = useState<SettingsFeedback | null>(null)
   const [versionInfo, setVersionInfo] = useState<MaaVersionInfo | null>(null)
+  const [versionLoading, setVersionLoading] = useState(true)
+  const [versionMissing, setVersionMissing] = useState(false)
   const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateStatus | null>(null)
   const [checkingAppUpdate, setCheckingAppUpdate] = useState(false)
   const [updateFeedback, setUpdateFeedback] = useState<UpdateFeedback | null>(null)
@@ -206,8 +208,17 @@ export default function ConfigManager() {
   const loadVersion = useCallback(async () => {
     try {
       const res = await maaApi.getVersion()
-      if (res.success && res.data) setVersionInfo(res.data)
-    } catch { /* silent */ }
+      if (res.success && res.data) {
+        setVersionInfo(res.data)
+        setVersionMissing(false)
+      } else {
+        setVersionMissing(true)
+      }
+    } catch {
+      setVersionMissing(true)
+    } finally {
+      setVersionLoading(false)
+    }
   }, [])
 
   const loadAppUpdate = useCallback(async (force = false) => {
@@ -393,6 +404,34 @@ export default function ConfigManager() {
       setResourceSourceSaving(false)
     }
   }
+
+  useEffect(() => {
+    if (updateOperation?.state === 'success') {
+      void loadVersion()
+    }
+  }, [loadVersion, updateOperation?.state])
+
+  useEffect(() => {
+    if (!versionMissing || versionLoading || typeof maaApi.getUpdateProgress !== 'function') return undefined
+    let active = true
+    let timer: number | undefined
+    const poll = async () => {
+      try {
+        const res = await maaApi.getUpdateProgress()
+        if (!active) return
+        if (res.success && res.data?.active) {
+          timer = window.setTimeout(poll, 1200)
+          return
+        }
+        await loadVersion()
+      } catch { /* silent */ }
+    }
+    timer = window.setTimeout(poll, 1200)
+    return () => {
+      active = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [loadVersion, versionLoading, versionMissing])
 
   useEffect(() => {
     if (didInitRef.current) return
@@ -874,24 +913,28 @@ export default function ConfigManager() {
                     <div className="flex min-h-7 flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-primary">MaaCore</h3>
                       <SkeletonGate
-                        loading={!versionInfo}
+                        loading={versionLoading}
                         className="inline-flex min-h-6 items-center"
                         skeleton={<ConfigVersionSkeleton variant="core" />}
                         label="正在读取 MaaCore 版本"
                       >
-                        {versionInfo ? (
+                        {versionInfo?.core ? (
                           <span className="inline-flex items-center gap-2">
                             <span className="text-sm tabular-nums brand-text">{versionInfo.core}</span>
                             <span className={`rounded-[var(--app-radius-pill)] px-2 py-1 text-xs ${coreIsBeta ? 'status-warning' : 'status-success'}`}>
                               {coreIsBeta ? '测试版' : '正式版'}
                             </span>
                           </span>
-                        ) : null}
+                        ) : (
+                          <span className="rounded-[var(--app-radius-pill)] px-2 py-1 text-xs status-warning">
+                            未安装
+                          </span>
+                        )}
                       </SkeletonGate>
                     </div>
                     <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2 text-xs">
                       <SkeletonGate
-                        loading={!versionInfo}
+                        loading={versionLoading}
                         className="inline-flex min-h-6 items-center"
                         skeleton={<ConfigVersionSkeleton variant="resource" />}
                         label="正在读取资源状态"
@@ -905,7 +948,16 @@ export default function ConfigManager() {
                               {versionInfo.resource.status === 'current' ? '资源正常' : '需要同步'}
                             </span>
                           </span>
-                        ) : null}
+                        ) : (
+                          <span className="inline-flex flex-wrap items-center gap-2">
+                            <span className="text-tertiary">
+                              {versionMissing ? '尚未检测到本地 MaaCore 与游戏资源' : '资源状态未知'}
+                            </span>
+                            <span className="rounded-[var(--app-radius-pill)] px-2 py-1 font-medium status-warning">
+                              需要安装
+                            </span>
+                          </span>
+                        )}
                       </SkeletonGate>
                     </div>
                     <SpringPresence show={Boolean(versionInfo?.resource && versionInfo.resource.status !== 'current')} preset="collapse">

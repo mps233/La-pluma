@@ -50,6 +50,7 @@ export const desktopBridge = {
   getAutostart: () => desktopCall<boolean>('DesktopBridge.GetAutostart'),
   setAutostart: (enabled: boolean) => desktopCall<void>('DesktopBridge.SetAutostart', enabled),
   openExternal: (url: string) => desktopCall<void>('DesktopBridge.OpenExternal', url),
+  setWindowTheme: (dark: boolean) => desktopCall<void>('DesktopBridge.SetWindowTheme', dark),
   downloadAndOpenUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>
     desktopCall<string>('DesktopBridge.DownloadAndOpenUpdate', downloadUrl, assetName, checksumsUrl),
   installAndRestartUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>

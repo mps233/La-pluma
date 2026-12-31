@@ -13,6 +13,7 @@ import (
 
 	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/maacore"
 	"github.com/mps233/la-pluma/go/internal/infra/maaupdate"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
@@ -257,6 +258,83 @@ func (s *Service) reportProgressFor(token uint64, keepActive bool) func(maaupdat
 		}
 		s.progressMu.Unlock()
 	}
+}
+
+// EnsureBundledCore unpacks an offline bundled MaaCore archive from <resourcesDir>/maa/maa-bundle.zip
+// when no local MaaCore library or game resource has been installed yet.
+func (s *Service) EnsureBundledCore(ctx context.Context, resourcesDir string) (bool, error) {
+	resRoot := strings.TrimSpace(resourcesDir)
+	if resRoot == "" {
+		return false, nil
+	}
+	bundlePath := filepath.Join(resRoot, "maa", "maa-bundle.zip")
+	if info, err := os.Stat(bundlePath); err != nil || info.IsDir() {
+		return false, nil
+	}
+	hasCore := false
+	if _, err := maacore.FindLibraryForOS(s.paths.MaaCoreDir(), s.goos); err == nil {
+		hasCore = true
+	}
+	hasRes := false
+	if info, err := os.Stat(filepath.Join(s.paths.MaaResourceDir(), "version.json")); err == nil && !info.IsDir() {
+		hasRes = true
+	}
+	if hasCore && hasRes {
+		return false, nil
+	}
+
+	s.updateMu.Lock()
+	if s.opActive {
+		s.updateMu.Unlock()
+		return false, nil
+	}
+	s.opActive = true
+	s.opKind = "core"
+	s.updateMu.Unlock()
+	defer func() {
+		s.updateMu.Lock()
+		s.opActive = false
+		s.opKind = ""
+		s.updateMu.Unlock()
+	}()
+
+	var meta maaupdate.CoreMeta
+	metaPath := filepath.Join(resRoot, "maa", "maa-bundle.json")
+	if raw, err := jsonstore.Read(metaPath, nil); err == nil {
+		rec := jsval.Record(raw)
+		meta.Version = jsval.Text(rec["version"])
+		meta.Channel = jsval.Text(rec["channel"])
+		meta.Asset = jsval.Text(rec["asset"])
+	}
+	if meta.Channel == "" {
+		meta.Channel = "Stable"
+	}
+
+	opCtx, token, done := s.beginProgress(ctx, "core")
+	defer done()
+
+	targetResDir := ""
+	if !hasRes {
+		targetResDir = s.paths.MaaResourceDir()
+	}
+	if _, err := s.installer.InstallCoreFromArchive(opCtx, maaupdate.CoreUpdateOptions{
+		CoreDir:     s.paths.MaaCoreDir(),
+		ResourceDir: targetResDir,
+		CacheDir:    s.paths.CacheDir,
+		Channel:     meta.Channel,
+		GOOS:        s.goos,
+		GOARCH:      s.goarch,
+		OnProgress:  s.reportProgressFor(token, false),
+	}, bundlePath, meta); err != nil {
+		return false, err
+	}
+	if s.onCoreUpdated != nil {
+		s.onCoreUpdated(ctx)
+	}
+	if targetResDir != "" && s.onResUpdated != nil {
+		s.onResUpdated()
+	}
+	return true, nil
 }
 
 func (s *Service) UpdateCoreAction(ctx context.Context, version string, dryRun bool) (ActionOutcome, error) {

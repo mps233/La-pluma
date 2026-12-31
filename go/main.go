@@ -170,6 +170,15 @@ func startDesktop() {
 	activeDesktop = rt
 	rt.showWindow()
 	rt.setupTray(logger)
+	if application.Updates != nil && strings.TrimSpace(resources) != "" {
+		go func() {
+			if installed, err := application.Updates.EnsureBundledCore(context.Background(), resources); err != nil {
+				logger.Warn("seed bundled maa core", "error", err)
+			} else if installed {
+				logger.Info("bundled maa core installed", "resources", resources)
+			}
+		}()
+	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { rt.close(logger) })
 }
 
@@ -251,7 +260,7 @@ func (r *desktopRuntime) close(logger *slog.Logger) {
 }
 
 func preloadScript() string {
-	return "try {\n  localStorage.removeItem('laPlumaToken');\n  window.__LA_PLUMA_DESKTOP__ = true;\n} catch (error) {}"
+	return fmt.Sprintf("try {\n  localStorage.removeItem('laPlumaToken');\n  window.__LA_PLUMA_DESKTOP__ = true;\n  window.__LA_PLUMA_PLATFORM__ = %q;\n} catch (error) {}", runtime.GOOS)
 }
 
 func fileExists(path string) bool { info, err := os.Stat(path); return err == nil && !info.IsDir() }
@@ -325,6 +334,17 @@ func (DesktopBridge) AppInfo() map[string]any {
 	return map[string]any{"name": "La Pluma", "version": ver, "platform": runtime.GOOS, "userData": userData}
 }
 
+func (DesktopBridge) SetWindowTheme(dark bool) {
+	src := mygo.ThemeLight
+	if dark {
+		src = mygo.ThemeDark
+	}
+	mygo.Theme.SetSource(src)
+	if activeDesktop != nil && activeDesktop.window != nil {
+		activeDesktop.window.SetWindowButtonsTheme(src)
+	}
+}
+
 func (DesktopBridge) OpenExternal(rawURL string) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
@@ -340,19 +360,27 @@ func (r *desktopRuntime) showWindow() {
 		return
 	}
 	style := mygo.TitleBarDefault
+	titleBarHeight := 0
 	var tlPos *mygo.Point
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		style, tlPos = mygo.TitleBarHiddenInset, &mygo.Point{X: 22, Y: 22}
+	case "windows":
+		style, titleBarHeight = mygo.TitleBarHidden, 56
+		mygo.Theme.SetSource(mygo.ThemeDark)
 	}
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: "La Pluma", URL: fmt.Sprintf("%s?desktop=%d", r.baseURL, time.Now().UnixMilli()),
 		Width: 1180, Height: 800, MinWidth: 980, MinHeight: 680, BackgroundColor: "#101318", StateKey: "main",
-		TitleBarStyle: style, TrafficLightPosition: tlPos,
+		TitleBarStyle: style, TitleBarHeight: titleBarHeight, TrafficLightPosition: tlPos,
 		Page: mygo.PageOptions{
 			TrustedOrigins: []string{r.baseURL[:len(r.baseURL)-1]}, BackgroundThrottling: mygo.ThrottlingOff,
 			Autoplay: mygo.AutoplayAllow, HighRefreshRate: true, PreloadScript: preloadScript(),
 		},
 	})
+	if runtime.GOOS == "windows" {
+		win.SetWindowButtonsTheme(mygo.ThemeDark)
+	}
 	if runtime.GOOS == "darwin" {
 		roundWindowCorners(win, 28)
 	}
