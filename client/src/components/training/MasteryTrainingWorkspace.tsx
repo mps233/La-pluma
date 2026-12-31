@@ -20,7 +20,7 @@ import { notifyTrainingPlanApplied } from '../../utils/trainingPlanSync'
 import { useMasteryStore, useSklandStore, useStatusStore } from '@/state'
 import { getOperatorAvatarUrl } from '../../services/operatorQuotes'
 import {
-  addMasteryTargets, applyTrainingPlan, generateTrainingPlan, getMasteryCatalog, getMasteryOperator, getMasteryPreflight, getMasteryStatus,
+  addMasteryTargets, applyTrainingPlan, fetchOperatorMaterials, generateTrainingPlan, getMasteryCatalog, getMasteryOperator, getMasteryPreflight, getMasteryStatus,
   pauseMasteryCampaign, removeMasteryTarget, reorderMasteryTargets, resumeMasteryCampaign, retryMasteryTarget,
   updateMasterySettings, updateMasteryTarget, getItemIconUrl,
 } from '../../services/api'
@@ -738,6 +738,7 @@ export default function MasteryTrainingWorkspace() {
   const [catalog, setCatalog] = useState<MasteryCandidate[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [syncingMasteryData, setSyncingMasteryData] = useState(false)
   const [search, setSearch] = useState('')
   const [rarity, setRarity] = useState('')
   const [statusFilter, setStatusFilter] = useState<'eligible' | 'owned' | 'all'>('eligible')
@@ -782,7 +783,7 @@ export default function MasteryTrainingWorkspace() {
     try {
       const res = await getMasteryCatalog({ search: search.trim() || undefined, rarity: rarity ? Number(rarity) : null, status: statusFilter, limit: 500 })
       if (reqId !== catalogRequestRef.current) return
-      if (!res.success || !res.data) { setCatalogError(res.message || '可专精干员加载失败'); setCatalog([]); return }
+      if (!res.success || !res.data) { setCatalogError(res.message || res.errorInfo?.message || res.error || '可专精干员加载失败'); setCatalog([]); return }
       setCatalog(res.data.operators || [])
       setCatalogError(null)
     } catch (e) {
@@ -1026,7 +1027,33 @@ export default function MasteryTrainingWorkspace() {
               {catalogLoading && !catalog.length ? null : catalogError && !catalog.length ? (
                 <div className="rounded-xl px-4 py-4 text-sm status-danger">
                   <div className="flex items-center gap-2"><AlertTriangle size={16} aria-hidden="true" />{catalogError}</div>
-                  <Button variant="secondary" size="sm" className="mt-3" onClick={() => void loadCatalog()}>重新加载</Button>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={syncingMasteryData}
+                      loadingText="同步中…"
+                      onClick={async () => {
+                        setSyncingMasteryData(true)
+                        try {
+                          const res = await fetchOperatorMaterials()
+                          if (!res.success) {
+                            setStatusMessage(res.message || res.errorInfo?.message || res.error || '同步专精数据失败', 'error')
+                            return
+                          }
+                          setStatusMessage('游戏静态数据已同步', 'success')
+                          await Promise.all([loadCatalog(), loadStatus()])
+                        } catch (e) {
+                          setStatusMessage(getApiErrorMessage(e), 'error')
+                        } finally {
+                          setSyncingMasteryData(false)
+                        }
+                      }}
+                    >
+                      同步游戏数据
+                    </Button>
+                    <Button variant="secondary" size="sm" disabled={syncingMasteryData} onClick={() => void loadCatalog()}>重新加载</Button>
+                  </div>
                 </div>
               ) : !filteredCatalog.length ? (
                 <EmptyState

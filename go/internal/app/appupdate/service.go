@@ -315,18 +315,11 @@ func (s *Service) Check(ctx context.Context, force bool) Status {
 		status.InstallURL = strings.TrimSpace(installAsset.BrowserDownloadURL)
 		status.InstallAssetName = strings.TrimSpace(installAsset.Name)
 		status.InstallAssetSize = installAsset.Size
-		lowerInstall := strings.ToLower(status.InstallAssetName)
-		status.CanAutoInstall = s.goos == "darwin" && (strings.HasSuffix(lowerInstall, ".zip") || strings.HasSuffix(lowerInstall, ".dmg"))
+		status.CanAutoInstall = isAutoInstallableAsset(s.goos, status.InstallAssetName)
 	} else if status.AssetName != "" {
-		lowerAsset := strings.ToLower(status.AssetName)
-		status.CanAutoInstall = s.goos == "darwin" && (strings.HasSuffix(lowerAsset, ".zip") || strings.HasSuffix(lowerAsset, ".dmg"))
+		status.CanAutoInstall = isAutoInstallableAsset(s.goos, status.AssetName)
 	}
-	for _, a := range rel.Assets {
-		if strings.EqualFold(strings.TrimSpace(a.Name), "SHA256SUMS.txt") {
-			status.ChecksumsURL = strings.TrimSpace(a.BrowserDownloadURL)
-			break
-		}
-	}
+	status.ChecksumsURL = pickChecksumsURL(rel.Assets, s.goos)
 
 	status.CanRemoteInstall = s.canRemoteInstall(status.CanAutoInstall)
 
@@ -373,6 +366,36 @@ func (s *Service) fetchLatestRelease(ctx context.Context, current string) (githu
 	return rel, nil
 }
 
+func isAutoInstallableAsset(goos, assetName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(assetName))
+	switch goos {
+	case "darwin":
+		return strings.HasSuffix(lower, ".zip") || strings.HasSuffix(lower, ".dmg")
+	case "windows":
+		return strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".zip")
+	default:
+		return false
+	}
+}
+
+func pickChecksumsURL(assets []githubAsset, goos string) string {
+	var fallback string
+	for _, a := range assets {
+		name := strings.TrimSpace(a.Name)
+		url := strings.TrimSpace(a.BrowserDownloadURL)
+		if url == "" {
+			continue
+		}
+		if goos == "windows" && strings.EqualFold(name, "SHA256SUMS-Windows.txt") {
+			return url
+		}
+		if strings.EqualFold(name, "SHA256SUMS.txt") && fallback == "" {
+			fallback = url
+		}
+	}
+	return fallback
+}
+
 func pickPlatformAsset(assets []githubAsset, goos, goarch string) (githubAsset, bool) {
 	return pickScoredAsset(assets, func(name string) int {
 		return scoreAsset(name, goos, goarch, false)
@@ -380,7 +403,7 @@ func pickPlatformAsset(assets []githubAsset, goos, goarch string) (githubAsset, 
 }
 
 func pickAutoInstallAsset(assets []githubAsset, goos, goarch string) (githubAsset, bool) {
-	if goos != "darwin" {
+	if goos != "darwin" && goos != "windows" {
 		return githubAsset{}, false
 	}
 	return pickScoredAsset(assets, func(name string) int {
@@ -448,11 +471,23 @@ func scoreAsset(name, goos, goarch string, preferAutoInstall bool) int {
 		score := 10
 		if strings.Contains(name, goarch) || (goarch == "amd64" && strings.Contains(name, "x64")) {
 			score += 20
+		} else if strings.Contains(name, "arm64") || strings.Contains(name, "amd64") || strings.Contains(name, "x64") || strings.Contains(name, "386") {
+			return 0
 		}
-		if strings.HasSuffix(name, ".exe") || strings.HasSuffix(name, ".msi") {
-			score += 10
-		} else if strings.HasSuffix(name, ".zip") {
-			score += 5
+		if preferAutoInstall {
+			if strings.HasSuffix(name, ".exe") {
+				score += 15
+			} else if strings.HasSuffix(name, ".zip") {
+				score += 10
+			} else {
+				return 0
+			}
+		} else {
+			if strings.HasSuffix(name, ".exe") || strings.HasSuffix(name, ".msi") {
+				score += 10
+			} else if strings.HasSuffix(name, ".zip") {
+				score += 5
+			}
 		}
 		return score
 	case "linux":

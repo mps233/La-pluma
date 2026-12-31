@@ -113,7 +113,34 @@ func (w *RotatingFileWriter) Close() error {
 	return err
 }
 
-// SeedDataDir copies bundled seed JSON files into dataDir when missing or newer.
+// RequiredSeedFiles lists the static Arknights gamedata JSON files needed for
+// training, mastery, module planning, paradox lookup, and stage schedules.
+var RequiredSeedFiles = []string{
+	"material-formulas.json",
+	"materials.json",
+	"operator-mastery.json",
+	"operator-materials.json",
+	"operator-modules.json",
+	"paradox-operators.json",
+	"stages.json",
+}
+
+// MissingSeedFiles returns the names of any required seed JSON files missing or empty in dataDir.
+func MissingSeedFiles(dataDir string) []string {
+	if strings.TrimSpace(dataDir) == "" {
+		return nil
+	}
+	var missing []string
+	for _, name := range RequiredSeedFiles {
+		info, err := os.Stat(filepath.Join(dataDir, name))
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// SeedDataDir copies bundled seed JSON files into dataDir when missing, empty, or newer.
 func SeedDataDir(resourcesDir, dataDir string) {
 	if strings.TrimSpace(resourcesDir) == "" || strings.TrimSpace(dataDir) == "" {
 		return
@@ -130,7 +157,7 @@ func SeedDataDir(resourcesDir, dataDir string) {
 		}
 		src := filepath.Join(seedDir, e.Name())
 		dst := filepath.Join(dataDir, e.Name())
-		if _, err := os.Stat(dst); err == nil {
+		if info, err := os.Stat(dst); err == nil && info.Size() > 0 {
 			if !seedFileHasNewerVersion(src, dst) {
 				continue
 			}

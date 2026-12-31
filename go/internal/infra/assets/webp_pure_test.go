@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	webp "github.com/SeriousBug/webp-go-pure/std"
@@ -93,8 +94,19 @@ func TestPureGoWebPEncoderOptionsFollowPath(t *testing.T) {
 		t.Fatal("item icons should use lossless WebP by default")
 	}
 	avatarOptions := encoder.optionsFor("/tmp/template/avatar/char_002_amiya.png")
-	if avatarOptions.Lossless || avatarOptions.Quality != 90 {
-		t.Fatalf("avatar options = %+v, want lossy quality 90", avatarOptions)
+	wantAvatarLossless := runtime.GOARCH == "amd64"
+	if avatarOptions.Lossless != wantAvatarLossless || avatarOptions.Quality != 90 {
+		t.Fatalf("avatar options = %+v, want lossless=%v quality=90", avatarOptions, wantAvatarLossless)
+	}
+}
+
+func TestNewDefaultWebPEncoderDisablesOnAMD64(t *testing.T) {
+	enc := NewDefaultWebPEncoder()
+	if runtime.GOARCH == "amd64" && enc != nil {
+		t.Fatalf("expected nil default encoder on amd64, got %T", enc)
+	}
+	if runtime.GOARCH != "amd64" && enc == nil {
+		t.Fatalf("expected non-nil default encoder on %s", runtime.GOARCH)
 	}
 }
 

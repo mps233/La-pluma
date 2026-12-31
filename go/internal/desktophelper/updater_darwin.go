@@ -184,14 +184,6 @@ func (u *SelfUpdater) installAndRestartPlatform(downloadURL, assetName, checksum
 	}, nil
 }
 
-func (u *SelfUpdater) resolveLogPath() string {
-	if strings.TrimSpace(u.cfg.LogsDir) != "" {
-		_ = os.MkdirAll(u.cfg.LogsDir, 0o755)
-		return filepath.Join(u.cfg.LogsDir, "self-update.log")
-	}
-	return filepath.Join(os.TempDir(), "la-pluma-self-update.log")
-}
-
 func validateAppBundlePath(bundlePath string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(strings.TrimSpace(bundlePath))
 	if err != nil {
@@ -230,17 +222,6 @@ func resolveAppBundleFromExecutable(exePath string) (string, error) {
 		return "", errors.New("当前并非从 .app 应用包启动")
 	}
 	return validateAppBundlePath(bundle)
-}
-
-func verifyDirWritable(dir string) error {
-	probe, err := os.CreateTemp(dir, ".la-pluma-update-probe-*")
-	if err != nil {
-		return err
-	}
-	name := probe.Name()
-	_ = probe.Close()
-	_ = os.Remove(name)
-	return nil
 }
 
 func extractAppBundleDarwin(archivePath, extractDir, preferredAppName string) (string, error) {

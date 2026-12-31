@@ -151,6 +151,25 @@ func (u *SelfUpdater) runTrackedInstall(downloadURL, assetName, checksumsURL str
 	return res, nil
 }
 
+func (u *SelfUpdater) resolveLogPath() string {
+	if strings.TrimSpace(u.cfg.LogsDir) != "" {
+		_ = os.MkdirAll(u.cfg.LogsDir, 0o755)
+		return filepath.Join(u.cfg.LogsDir, "self-update.log")
+	}
+	return filepath.Join(os.TempDir(), "la-pluma-self-update.log")
+}
+
+func verifyDirWritable(dir string) error {
+	probe, err := os.CreateTemp(dir, ".la-pluma-update-probe-*")
+	if err != nil {
+		return err
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
 func isAllowedUpdateHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	return h == "github.com" || strings.HasSuffix(h, ".githubusercontent.com")

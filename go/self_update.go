@@ -103,7 +103,11 @@ func fallbackToManualInstaller(downloadURL, safeName, checksumsURL string, reaso
 	}
 	msg := fmt.Sprintf("安装包已下载并打开（%s），请按提示完成安装。", filepath.Base(targetPath))
 	if reason != nil {
-		msg = fmt.Sprintf("当前位置无法自动替换（%v），已为你打开安装包 %s，请拖入「应用程序」完成更新。", reason, safeName)
+		if runtime.GOOS == "darwin" {
+			msg = fmt.Sprintf("当前位置无法自动替换（%v），已为你打开安装包 %s，请拖入「应用程序」完成更新。", reason, safeName)
+		} else {
+			msg = fmt.Sprintf("当前位置无法自动替换（%v），已为你打开安装包 %s，请按提示完成更新。", reason, safeName)
+		}
 	}
 	return UpdateInstallResult{Mode: "opened_installer", Path: targetPath, Message: msg}, nil
 }

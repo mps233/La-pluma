@@ -1,0 +1,4408 @@
+{
+  "materials": {
+    "30011": {
+      "id": "30011",
+      "name": "源岩",
+      "rarity": 0
+    },
+    "30012": {
+      "id": "30012",
+      "name": "固源岩",
+      "rarity": 0
+    },
+    "30013": {
+      "id": "30013",
+      "name": "固源岩组",
+      "rarity": 0
+    },
+    "30014": {
+      "id": "30014",
+      "name": "提纯源岩",
+      "rarity": 0
+    },
+    "30021": {
+      "id": "30021",
+      "name": "代糖",
+      "rarity": 0
+    },
+    "30022": {
+      "id": "30022",
+      "name": "糖",
+      "rarity": 0
+    },
+    "30023": {
+      "id": "30023",
+      "name": "糖组",
+      "rarity": 0
+    },
+    "30024": {
+      "id": "30024",
+      "name": "糖聚块",
+      "rarity": 0
+    },
+    "30031": {
+      "id": "30031",
+      "name": "酯原料",
+      "rarity": 0
+    },
+    "30032": {
+      "id": "30032",
+      "name": "聚酸酯",
+      "rarity": 0
+    },
+    "30033": {
+      "id": "30033",
+      "name": "聚酸酯组",
+      "rarity": 0
+    },
+    "30034": {
+      "id": "30034",
+      "name": "聚酸酯块",
+      "rarity": 0
+    },
+    "30041": {
+      "id": "30041",
+      "name": "异铁碎片",
+      "rarity": 0
+    },
+    "30042": {
+      "id": "30042",
+      "name": "异铁",
+      "rarity": 0
+    },
+    "30043": {
+      "id": "30043",
+      "name": "异铁组",
+      "rarity": 0
+    },
+    "30044": {
+      "id": "30044",
+      "name": "异铁块",
+      "rarity": 0
+    },
+    "30051": {
+      "id": "30051",
+      "name": "双酮",
+      "rarity": 0
+    },
+    "30052": {
+      "id": "30052",
+      "name": "酮凝集",
+      "rarity": 0
+    },
+    "30053": {
+      "id": "30053",
+      "name": "酮凝集组",
+      "rarity": 0
+    },
+    "30054": {
+      "id": "30054",
+      "name": "酮阵列",
+      "rarity": 0
+    },
+    "30061": {
+      "id": "30061",
+      "name": "破损装置",
+      "rarity": 0
+    },
+    "30062": {
+      "id": "30062",
+      "name": "装置",
+      "rarity": 0
+    },
+    "30063": {
+      "id": "30063",
+      "name": "全新装置",
+      "rarity": 0
+    },
+    "30064": {
+      "id": "30064",
+      "name": "改量装置",
+      "rarity": 0
+    },
+    "30073": {
+      "id": "30073",
+      "name": "扭转醇",
+      "rarity": 0
+    },
+    "30074": {
+      "id": "30074",
+      "name": "白马醇",
+      "rarity": 0
+    },
+    "30083": {
+      "id": "30083",
+      "name": "轻锰矿",
+      "rarity": 0
+    },
+    "30084": {
+      "id": "30084",
+      "name": "三水锰矿",
+      "rarity": 0
+    },
+    "30093": {
+      "id": "30093",
+      "name": "研磨石",
+      "rarity": 0
+    },
+    "30094": {
+      "id": "30094",
+      "name": "五水研磨石",
+      "rarity": 0
+    },
+    "30103": {
+      "id": "30103",
+      "name": "RMA70-12",
+      "rarity": 0
+    },
+    "30104": {
+      "id": "30104",
+      "name": "RMA70-24",
+      "rarity": 0
+    },
+    "30115": {
+      "id": "30115",
+      "name": "聚合剂",
+      "rarity": 0
+    },
+    "30125": {
+      "id": "30125",
+      "name": "双极纳米片",
+      "rarity": 0
+    },
+    "30135": {
+      "id": "30135",
+      "name": "D32钢",
+      "rarity": 0
+    },
+    "30145": {
+      "id": "30145",
+      "name": "晶体电子单元",
+      "rarity": 0
+    },
+    "30155": {
+      "id": "30155",
+      "name": "烧结核凝晶",
+      "rarity": 0
+    },
+    "30165": {
+      "id": "30165",
+      "name": "重相位对映体",
+      "rarity": 0
+    },
+    "31013": {
+      "id": "31013",
+      "name": "凝胶",
+      "rarity": 0
+    },
+    "31014": {
+      "id": "31014",
+      "name": "聚合凝胶",
+      "rarity": 0
+    },
+    "31023": {
+      "id": "31023",
+      "name": "炽合金",
+      "rarity": 0
+    },
+    "31024": {
+      "id": "31024",
+      "name": "炽合金块",
+      "rarity": 0
+    },
+    "31033": {
+      "id": "31033",
+      "name": "晶体元件",
+      "rarity": 0
+    },
+    "31034": {
+      "id": "31034",
+      "name": "晶体电路",
+      "rarity": 0
+    },
+    "31043": {
+      "id": "31043",
+      "name": "半自然溶剂",
+      "rarity": 0
+    },
+    "31044": {
+      "id": "31044",
+      "name": "精炼溶剂",
+      "rarity": 0
+    },
+    "31053": {
+      "id": "31053",
+      "name": "化合切削液",
+      "rarity": 0
+    },
+    "31054": {
+      "id": "31054",
+      "name": "切削原液",
+      "rarity": 0
+    },
+    "31063": {
+      "id": "31063",
+      "name": "转质盐组",
+      "rarity": 0
+    },
+    "31064": {
+      "id": "31064",
+      "name": "转质盐聚块",
+      "rarity": 0
+    },
+    "31073": {
+      "id": "31073",
+      "name": "褐素纤维",
+      "rarity": 0
+    },
+    "31074": {
+      "id": "31074",
+      "name": "固化纤维板",
+      "rarity": 0
+    },
+    "31083": {
+      "id": "31083",
+      "name": "环烃聚质",
+      "rarity": 0
+    },
+    "31084": {
+      "id": "31084",
+      "name": "环烃预制体",
+      "rarity": 0
+    },
+    "31093": {
+      "id": "31093",
+      "name": "类凝结核",
+      "rarity": 0
+    },
+    "31094": {
+      "id": "31094",
+      "name": "手性屈光体",
+      "rarity": 0
+    },
+    "31103": {
+      "id": "31103",
+      "name": "液化高能气体",
+      "rarity": 0
+    },
+    "31104": {
+      "id": "31104",
+      "name": "液化醚吸聚体",
+      "rarity": 0
+    },
+    "31113": {
+      "id": "31113",
+      "name": "电极单元",
+      "rarity": 0
+    },
+    "31114": {
+      "id": "31114",
+      "name": "聚能动力单元",
+      "rarity": 0
+    },
+    "32001": {
+      "id": "32001",
+      "name": "芯片助剂",
+      "rarity": 0
+    },
+    "3211": {
+      "id": "3211",
+      "name": "先锋芯片",
+      "rarity": 0
+    },
+    "3212": {
+      "id": "3212",
+      "name": "先锋芯片组",
+      "rarity": 0
+    },
+    "3213": {
+      "id": "3213",
+      "name": "先锋双芯片",
+      "rarity": 0
+    },
+    "3221": {
+      "id": "3221",
+      "name": "近卫芯片",
+      "rarity": 0
+    },
+    "3222": {
+      "id": "3222",
+      "name": "近卫芯片组",
+      "rarity": 0
+    },
+    "3223": {
+      "id": "3223",
+      "name": "近卫双芯片",
+      "rarity": 0
+    },
+    "3231": {
+      "id": "3231",
+      "name": "重装芯片",
+      "rarity": 0
+    },
+    "3232": {
+      "id": "3232",
+      "name": "重装芯片组",
+      "rarity": 0
+    },
+    "3233": {
+      "id": "3233",
+      "name": "重装双芯片",
+      "rarity": 0
+    },
+    "3241": {
+      "id": "3241",
+      "name": "狙击芯片",
+      "rarity": 0
+    },
+    "3242": {
+      "id": "3242",
+      "name": "狙击芯片组",
+      "rarity": 0
+    },
+    "3243": {
+      "id": "3243",
+      "name": "狙击双芯片",
+      "rarity": 0
+    },
+    "3251": {
+      "id": "3251",
+      "name": "术师芯片",
+      "rarity": 0
+    },
+    "3252": {
+      "id": "3252",
+      "name": "术师芯片组",
+      "rarity": 0
+    },
+    "3253": {
+      "id": "3253",
+      "name": "术师双芯片",
+      "rarity": 0
+    },
+    "3261": {
+      "id": "3261",
+      "name": "医疗芯片",
+      "rarity": 0
+    },
+    "3262": {
+      "id": "3262",
+      "name": "医疗芯片组",
+      "rarity": 0
+    },
+    "3263": {
+      "id": "3263",
+      "name": "医疗双芯片",
+      "rarity": 0
+    },
+    "3271": {
+      "id": "3271",
+      "name": "辅助芯片",
+      "rarity": 0
+    },
+    "3272": {
+      "id": "3272",
+      "name": "辅助芯片组",
+      "rarity": 0
+    },
+    "3273": {
+      "id": "3273",
+      "name": "辅助双芯片",
+      "rarity": 0
+    },
+    "3281": {
+      "id": "3281",
+      "name": "特种芯片",
+      "rarity": 0
+    },
+    "3282": {
+      "id": "3282",
+      "name": "特种芯片组",
+      "rarity": 0
+    },
+    "3283": {
+      "id": "3283",
+      "name": "特种双芯片",
+      "rarity": 0
+    },
+    "3301": {
+      "id": "3301",
+      "name": "技巧概要·卷1",
+      "rarity": 0
+    },
+    "3302": {
+      "id": "3302",
+      "name": "技巧概要·卷2",
+      "rarity": 0
+    },
+    "3303": {
+      "id": "3303",
+      "name": "技巧概要·卷3",
+      "rarity": 0
+    },
+    "class_p_char_003_kalts": {
+      "id": "class_p_char_003_kalts",
+      "name": "凯尔希的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_010_chen": {
+      "id": "class_p_char_010_chen",
+      "name": "陈的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_017_huang": {
+      "id": "class_p_char_017_huang",
+      "name": "煌的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_101_sora": {
+      "id": "class_p_char_101_sora",
+      "name": "空的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_1024_hbisc2": {
+      "id": "class_p_char_1024_hbisc2",
+      "name": "濯尘芙蓉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_1027_greyy2": {
+      "id": "class_p_char_1027_greyy2",
+      "name": "承曦格雷伊的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_102_texas": {
+      "id": "class_p_char_102_texas",
+      "name": "德克萨斯的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_103_angel": {
+      "id": "class_p_char_103_angel",
+      "name": "能天使的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_106_franka": {
+      "id": "class_p_char_106_franka",
+      "name": "芙兰卡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_107_liskam": {
+      "id": "class_p_char_107_liskam",
+      "name": "雷蛇的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_108_silent": {
+      "id": "class_p_char_108_silent",
+      "name": "赫默的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_109_fmout": {
+      "id": "class_p_char_109_fmout",
+      "name": "远山的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_110_deepcl": {
+      "id": "class_p_char_110_deepcl",
+      "name": "深海色的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_112_siege": {
+      "id": "class_p_char_112_siege",
+      "name": "推进之王的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_115_headbr": {
+      "id": "class_p_char_115_headbr",
+      "name": "凛冬的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_117_myrrh": {
+      "id": "class_p_char_117_myrrh",
+      "name": "末药的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_118_yuki": {
+      "id": "class_p_char_118_yuki",
+      "name": "白雪的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_120_hibisc": {
+      "id": "class_p_char_120_hibisc",
+      "name": "芙蓉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_121_lava": {
+      "id": "class_p_char_121_lava",
+      "name": "炎熔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_122_beagle": {
+      "id": "class_p_char_122_beagle",
+      "name": "米格鲁的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_123_fang": {
+      "id": "class_p_char_123_fang",
+      "name": "芬的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_124_kroos": {
+      "id": "class_p_char_124_kroos",
+      "name": "克洛丝的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_126_shotst": {
+      "id": "class_p_char_126_shotst",
+      "name": "流星的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_128_plosis": {
+      "id": "class_p_char_128_plosis",
+      "name": "白面鸮的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_129_bluep": {
+      "id": "class_p_char_129_bluep",
+      "name": "蓝毒的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_130_doberm": {
+      "id": "class_p_char_130_doberm",
+      "name": "杜宾的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_133_mm": {
+      "id": "class_p_char_133_mm",
+      "name": "梅的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_134_ifrit": {
+      "id": "class_p_char_134_ifrit",
+      "name": "伊芙利特的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_136_hsguma": {
+      "id": "class_p_char_136_hsguma",
+      "name": "星熊的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_137_brownb": {
+      "id": "class_p_char_137_brownb",
+      "name": "猎蜂的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_140_whitew": {
+      "id": "class_p_char_140_whitew",
+      "name": "拉普兰德的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_141_nights": {
+      "id": "class_p_char_141_nights",
+      "name": "夜烟的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_143_ghost": {
+      "id": "class_p_char_143_ghost",
+      "name": "幽灵鲨的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_144_red": {
+      "id": "class_p_char_144_red",
+      "name": "红的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_145_prove": {
+      "id": "class_p_char_145_prove",
+      "name": "普罗旺斯的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_147_shining": {
+      "id": "class_p_char_147_shining",
+      "name": "闪灵的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_148_nearl": {
+      "id": "class_p_char_148_nearl",
+      "name": "临光的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_149_scave": {
+      "id": "class_p_char_149_scave",
+      "name": "清道夫的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_150_snakek": {
+      "id": "class_p_char_150_snakek",
+      "name": "蛇屠箱的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_151_myrtle": {
+      "id": "class_p_char_151_myrtle",
+      "name": "桃金娘的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_158_milu": {
+      "id": "class_p_char_158_milu",
+      "name": "守林人的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_164_nightm": {
+      "id": "class_p_char_164_nightm",
+      "name": "夜魔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_166_skfire": {
+      "id": "class_p_char_166_skfire",
+      "name": "天火的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_171_bldsk": {
+      "id": "class_p_char_171_bldsk",
+      "name": "华法琳的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_172_svrash": {
+      "id": "class_p_char_172_svrash",
+      "name": "银灰的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_173_slchan": {
+      "id": "class_p_char_173_slchan",
+      "name": "崖心的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_174_slbell": {
+      "id": "class_p_char_174_slbell",
+      "name": "初雪的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_179_cgbird": {
+      "id": "class_p_char_179_cgbird",
+      "name": "夜莺的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_180_amgoat": {
+      "id": "class_p_char_180_amgoat",
+      "name": "艾雅法拉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_181_flower": {
+      "id": "class_p_char_181_flower",
+      "name": "调香师的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_183_skgoat": {
+      "id": "class_p_char_183_skgoat",
+      "name": "地灵的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_185_frncat": {
+      "id": "class_p_char_185_frncat",
+      "name": "慕斯的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_188_helage": {
+      "id": "class_p_char_188_helage",
+      "name": "赫拉格的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_190_clour": {
+      "id": "class_p_char_190_clour",
+      "name": "红云的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_192_falco": {
+      "id": "class_p_char_192_falco",
+      "name": "翎羽的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_193_frostl": {
+      "id": "class_p_char_193_frostl",
+      "name": "霜叶的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_195_glassb": {
+      "id": "class_p_char_195_glassb",
+      "name": "真理的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_196_sunbr": {
+      "id": "class_p_char_196_sunbr",
+      "name": "古米的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_197_poca": {
+      "id": "class_p_char_197_poca",
+      "name": "早露的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_199_yak": {
+      "id": "class_p_char_199_yak",
+      "name": "角峰的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_2013_cerber": {
+      "id": "class_p_char_2013_cerber",
+      "name": "刻俄柏的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_201_moeshd": {
+      "id": "class_p_char_201_moeshd",
+      "name": "可颂的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_202_demkni": {
+      "id": "class_p_char_202_demkni",
+      "name": "塞雷娅的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_204_platnm": {
+      "id": "class_p_char_204_platnm",
+      "name": "白金的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_206_gnosis": {
+      "id": "class_p_char_206_gnosis",
+      "name": "灵知的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_208_melan": {
+      "id": "class_p_char_208_melan",
+      "name": "玫兰莎的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_209_ardign": {
+      "id": "class_p_char_209_ardign",
+      "name": "卡缇的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_210_stward": {
+      "id": "class_p_char_210_stward",
+      "name": "史都华德的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_212_ansel": {
+      "id": "class_p_char_212_ansel",
+      "name": "安赛尔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_213_mostma": {
+      "id": "class_p_char_213_mostma",
+      "name": "莫斯提马的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_214_kafka": {
+      "id": "class_p_char_214_kafka",
+      "name": "卡夫卡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_215_mantic": {
+      "id": "class_p_char_215_mantic",
+      "name": "狮蝎的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_218_cuttle": {
+      "id": "class_p_char_218_cuttle",
+      "name": "安哲拉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_219_meteo": {
+      "id": "class_p_char_219_meteo",
+      "name": "陨星的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_222_bpipe": {
+      "id": "class_p_char_222_bpipe",
+      "name": "风笛的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_225_haak": {
+      "id": "class_p_char_225_haak",
+      "name": "阿的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_226_hmau": {
+      "id": "class_p_char_226_hmau",
+      "name": "吽的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_235_jesica": {
+      "id": "class_p_char_235_jesica",
+      "name": "杰西卡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_236_rope": {
+      "id": "class_p_char_236_rope",
+      "name": "暗索的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_237_gravel": {
+      "id": "class_p_char_237_gravel",
+      "name": "砾的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_240_wyvern": {
+      "id": "class_p_char_240_wyvern",
+      "name": "香草的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_241_panda": {
+      "id": "class_p_char_241_panda",
+      "name": "食铁兽的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_242_otter": {
+      "id": "class_p_char_242_otter",
+      "name": "梅尔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_243_waaifu": {
+      "id": "class_p_char_243_waaifu",
+      "name": "槐琥的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_248_mgllan": {
+      "id": "class_p_char_248_mgllan",
+      "name": "麦哲伦的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_250_phatom": {
+      "id": "class_p_char_250_phatom",
+      "name": "傀影的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_253_greyy": {
+      "id": "class_p_char_253_greyy",
+      "name": "格雷伊的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_254_vodfox": {
+      "id": "class_p_char_254_vodfox",
+      "name": "巫恋的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_258_podego": {
+      "id": "class_p_char_258_podego",
+      "name": "波登可的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_261_sddrag": {
+      "id": "class_p_char_261_sddrag",
+      "name": "苇草的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_263_skadi": {
+      "id": "class_p_char_263_skadi",
+      "name": "斯卡蒂的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_264_f12yin": {
+      "id": "class_p_char_264_f12yin",
+      "name": "山的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_271_spikes": {
+      "id": "class_p_char_271_spikes",
+      "name": "芳汀的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_272_strong": {
+      "id": "class_p_char_272_strong",
+      "name": "孑的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_274_astesi": {
+      "id": "class_p_char_274_astesi",
+      "name": "星极的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_277_sqrrel": {
+      "id": "class_p_char_277_sqrrel",
+      "name": "阿消的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_278_orchid": {
+      "id": "class_p_char_278_orchid",
+      "name": "梓兰的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_279_excu": {
+      "id": "class_p_char_279_excu",
+      "name": "送葬人的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_281_popka": {
+      "id": "class_p_char_281_popka",
+      "name": "泡普卡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_282_catap": {
+      "id": "class_p_char_282_catap",
+      "name": "空爆的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_283_midn": {
+      "id": "class_p_char_283_midn",
+      "name": "月见夜的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_284_spot": {
+      "id": "class_p_char_284_spot",
+      "name": "斑点的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_289_gyuki": {
+      "id": "class_p_char_289_gyuki",
+      "name": "缠丸的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_290_vigna": {
+      "id": "class_p_char_290_vigna",
+      "name": "红豆的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_291_aglina": {
+      "id": "class_p_char_291_aglina",
+      "name": "安洁莉娜的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_293_thorns": {
+      "id": "class_p_char_293_thorns",
+      "name": "棘刺的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_294_ayer": {
+      "id": "class_p_char_294_ayer",
+      "name": "断崖的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_298_susuro": {
+      "id": "class_p_char_298_susuro",
+      "name": "苏苏洛的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_300_phenxi": {
+      "id": "class_p_char_300_phenxi",
+      "name": "菲亚梅塔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_301_cutter": {
+      "id": "class_p_char_301_cutter",
+      "name": "刻刀的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_302_glaze": {
+      "id": "class_p_char_302_glaze",
+      "name": "安比尔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_306_leizi": {
+      "id": "class_p_char_306_leizi",
+      "name": "惊蛰的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_308_swire": {
+      "id": "class_p_char_308_swire",
+      "name": "诗怀雅的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_311_mudrok": {
+      "id": "class_p_char_311_mudrok",
+      "name": "泥岩的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_322_lmlee": {
+      "id": "class_p_char_322_lmlee",
+      "name": "老鲤的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_326_glacus": {
+      "id": "class_p_char_326_glacus",
+      "name": "格劳克斯的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_328_cammou": {
+      "id": "class_p_char_328_cammou",
+      "name": "卡达的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_332_archet": {
+      "id": "class_p_char_332_archet",
+      "name": "空弦的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_337_utage": {
+      "id": "class_p_char_337_utage",
+      "name": "宴的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_338_iris": {
+      "id": "class_p_char_338_iris",
+      "name": "爱丽丝的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_340_shwaz": {
+      "id": "class_p_char_340_shwaz",
+      "name": "黑的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_343_tknogi": {
+      "id": "class_p_char_343_tknogi",
+      "name": "月禾的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_344_beewax": {
+      "id": "class_p_char_344_beewax",
+      "name": "蜜蜡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_346_aosta": {
+      "id": "class_p_char_346_aosta",
+      "name": "奥斯塔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_347_jaksel": {
+      "id": "class_p_char_347_jaksel",
+      "name": "杰克的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_349_chiave": {
+      "id": "class_p_char_349_chiave",
+      "name": "贾维的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_350_surtr": {
+      "id": "class_p_char_350_surtr",
+      "name": "史尔特尔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_356_broca": {
+      "id": "class_p_char_356_broca",
+      "name": "布洛卡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_358_lisa": {
+      "id": "class_p_char_358_lisa",
+      "name": "铃兰的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_362_saga": {
+      "id": "class_p_char_362_saga",
+      "name": "嵯峨的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_363_toddi": {
+      "id": "class_p_char_363_toddi",
+      "name": "熔泉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_365_aprl": {
+      "id": "class_p_char_365_aprl",
+      "name": "四月的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_366_acdrop": {
+      "id": "class_p_char_366_acdrop",
+      "name": "酸糖的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_367_swllow": {
+      "id": "class_p_char_367_swllow",
+      "name": "灰喉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_373_lionhd": {
+      "id": "class_p_char_373_lionhd",
+      "name": "莱恩哈特的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_377_gdglow": {
+      "id": "class_p_char_377_gdglow",
+      "name": "澄闪的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_378_asbest": {
+      "id": "class_p_char_378_asbest",
+      "name": "石棉的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_379_sesa": {
+      "id": "class_p_char_379_sesa",
+      "name": "慑砂的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_381_bubble": {
+      "id": "class_p_char_381_bubble",
+      "name": "泡泡的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4009_irene": {
+      "id": "class_p_char_4009_irene",
+      "name": "艾丽妮的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_400_weedy": {
+      "id": "class_p_char_400_weedy",
+      "name": "温蒂的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4016_kazema": {
+      "id": "class_p_char_4016_kazema",
+      "name": "风丸的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_401_elysm": {
+      "id": "class_p_char_401_elysm",
+      "name": "极境的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4039_horn": {
+      "id": "class_p_char_4039_horn",
+      "name": "号角的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4040_rockr": {
+      "id": "class_p_char_4040_rockr",
+      "name": "洛洛的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4041_chnut": {
+      "id": "class_p_char_4041_chnut",
+      "name": "褐果的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4046_ebnhlz": {
+      "id": "class_p_char_4046_ebnhlz",
+      "name": "黑键的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4048_doroth": {
+      "id": "class_p_char_4048_doroth",
+      "name": "多萝西的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4062_totter": {
+      "id": "class_p_char_4062_totter",
+      "name": "铅踝的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4107_vrdant": {
+      "id": "class_p_char_4107_vrdant",
+      "name": "维荻的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_4130_luton": {
+      "id": "class_p_char_4130_luton",
+      "name": "露托的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_415_flint": {
+      "id": "class_p_char_415_flint",
+      "name": "燧石的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_416_zumama": {
+      "id": "class_p_char_416_zumama",
+      "name": "森蚺的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_420_flamtl": {
+      "id": "class_p_char_420_flamtl",
+      "name": "焰尾的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_421_crow": {
+      "id": "class_p_char_421_crow",
+      "name": "羽毛笔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_422_aurora": {
+      "id": "class_p_char_422_aurora",
+      "name": "极光的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_423_blemsh": {
+      "id": "class_p_char_423_blemsh",
+      "name": "瑕光的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_426_billro": {
+      "id": "class_p_char_426_billro",
+      "name": "卡涅利安的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_430_fartth": {
+      "id": "class_p_char_430_fartth",
+      "name": "远牙的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_431_ashlok": {
+      "id": "class_p_char_431_ashlok",
+      "name": "灰毫的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_433_windft": {
+      "id": "class_p_char_433_windft",
+      "name": "掠风的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_436_whispr": {
+      "id": "class_p_char_436_whispr",
+      "name": "絮雨的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_437_mizuki": {
+      "id": "class_p_char_437_mizuki",
+      "name": "水月的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_440_pinecn": {
+      "id": "class_p_char_440_pinecn",
+      "name": "松果的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_452_bstalk": {
+      "id": "class_p_char_452_bstalk",
+      "name": "豆苗的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_455_nothin": {
+      "id": "class_p_char_455_nothin",
+      "name": "乌有的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_469_indigo": {
+      "id": "class_p_char_469_indigo",
+      "name": "深靛的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_472_pasngr": {
+      "id": "class_p_char_472_pasngr",
+      "name": "异客的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_473_mberry": {
+      "id": "class_p_char_473_mberry",
+      "name": "桑葚的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_475_akafyu": {
+      "id": "class_p_char_475_akafyu",
+      "name": "赤冬的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_476_blkngt": {
+      "id": "class_p_char_476_blkngt",
+      "name": "夜半的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_478_kirara": {
+      "id": "class_p_char_478_kirara",
+      "name": "绮良的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_479_sleach": {
+      "id": "class_p_char_479_sleach",
+      "name": "琴柳的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_484_robrta": {
+      "id": "class_p_char_484_robrta",
+      "name": "罗比菈塔的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_485_pallas": {
+      "id": "class_p_char_485_pallas",
+      "name": "帕拉斯的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_489_serum": {
+      "id": "class_p_char_489_serum",
+      "name": "蚀清的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_491_humus": {
+      "id": "class_p_char_491_humus",
+      "name": "休谟斯的中坚信物",
+      "rarity": 0
+    },
+    "class_p_char_492_quercu": {
+      "id": "class_p_char_492_quercu",
+      "name": "夏栎的中坚信物",
+      "rarity": 0
+    },
+    "mod_unlock_token": {
+      "id": "mod_unlock_token",
+      "name": "模组数据块",
+      "rarity": 0
+    },
+    "mod_update_token_1": {
+      "id": "mod_update_token_1",
+      "name": "数据增补条",
+      "rarity": 0
+    },
+    "mod_update_token_2": {
+      "id": "mod_update_token_2",
+      "name": "数据增补仪",
+      "rarity": 0
+    },
+    "p_char_002_amiya": {
+      "id": "p_char_002_amiya",
+      "name": "阿米娅的信物",
+      "rarity": 0
+    },
+    "p_char_003_kalts": {
+      "id": "p_char_003_kalts",
+      "name": "凯尔希的信物",
+      "rarity": 0
+    },
+    "p_char_009_12fce": {
+      "id": "p_char_009_12fce",
+      "name": "12F的信物",
+      "rarity": 0
+    },
+    "p_char_010_chen": {
+      "id": "p_char_010_chen",
+      "name": "陈的信物",
+      "rarity": 0
+    },
+    "p_char_017_huang": {
+      "id": "p_char_017_huang",
+      "name": "煌的信物",
+      "rarity": 0
+    },
+    "p_char_1011_lava2": {
+      "id": "p_char_1011_lava2",
+      "name": "炎狱炎熔的信物",
+      "rarity": 0
+    },
+    "p_char_1012_skadi2": {
+      "id": "p_char_1012_skadi2",
+      "name": "浊心斯卡蒂的信物",
+      "rarity": 0
+    },
+    "p_char_1013_chen2": {
+      "id": "p_char_1013_chen2",
+      "name": "假日威龙陈的信物",
+      "rarity": 0
+    },
+    "p_char_1014_nearl2": {
+      "id": "p_char_1014_nearl2",
+      "name": "耀骑士临光的信物",
+      "rarity": 0
+    },
+    "p_char_1015_aglna2": {
+      "id": "p_char_1015_aglna2",
+      "name": "予愿安洁莉娜的信物",
+      "rarity": 0
+    },
+    "p_char_1016_agoat2": {
+      "id": "p_char_1016_agoat2",
+      "name": "纯烬艾雅法拉的信物",
+      "rarity": 0
+    },
+    "p_char_1019_siege2": {
+      "id": "p_char_1019_siege2",
+      "name": "维娜·维多利亚的信物",
+      "rarity": 0
+    },
+    "p_char_101_sora": {
+      "id": "p_char_101_sora",
+      "name": "空的信物",
+      "rarity": 0
+    },
+    "p_char_1020_reed2": {
+      "id": "p_char_1020_reed2",
+      "name": "焰影苇草的信物",
+      "rarity": 0
+    },
+    "p_char_1021_kroos2": {
+      "id": "p_char_1021_kroos2",
+      "name": "寒芒克洛丝的信物",
+      "rarity": 0
+    },
+    "p_char_1022_flwr2": {
+      "id": "p_char_1022_flwr2",
+      "name": "撷英调香师的信物",
+      "rarity": 0
+    },
+    "p_char_1023_ghost2": {
+      "id": "p_char_1023_ghost2",
+      "name": "归溟幽灵鲨的信物",
+      "rarity": 0
+    },
+    "p_char_1024_hbisc2": {
+      "id": "p_char_1024_hbisc2",
+      "name": "濯尘芙蓉的信物",
+      "rarity": 0
+    },
+    "p_char_1026_gvial2": {
+      "id": "p_char_1026_gvial2",
+      "name": "百炼嘉维尔的信物",
+      "rarity": 0
+    },
+    "p_char_1027_greyy2": {
+      "id": "p_char_1027_greyy2",
+      "name": "承曦格雷伊的信物",
+      "rarity": 0
+    },
+    "p_char_1028_texas2": {
+      "id": "p_char_1028_texas2",
+      "name": "缄默德克萨斯的信物",
+      "rarity": 0
+    },
+    "p_char_1029_yato2": {
+      "id": "p_char_1029_yato2",
+      "name": "麒麟R夜刀的信物",
+      "rarity": 0
+    },
+    "p_char_102_texas": {
+      "id": "p_char_102_texas",
+      "name": "德克萨斯的信物",
+      "rarity": 0
+    },
+    "p_char_1030_noirc2": {
+      "id": "p_char_1030_noirc2",
+      "name": "火龙S黑角的信物",
+      "rarity": 0
+    },
+    "p_char_1031_slent2": {
+      "id": "p_char_1031_slent2",
+      "name": "淬羽赫默的信物",
+      "rarity": 0
+    },
+    "p_char_1032_excu2": {
+      "id": "p_char_1032_excu2",
+      "name": "圣约送葬人的信物",
+      "rarity": 0
+    },
+    "p_char_1033_swire2": {
+      "id": "p_char_1033_swire2",
+      "name": "琳琅诗怀雅的信物",
+      "rarity": 0
+    },
+    "p_char_1034_jesca2": {
+      "id": "p_char_1034_jesca2",
+      "name": "涤火杰西卡的信物",
+      "rarity": 0
+    },
+    "p_char_1035_wisdel": {
+      "id": "p_char_1035_wisdel",
+      "name": "维什戴尔的信物",
+      "rarity": 0
+    },
+    "p_char_1036_fang2": {
+      "id": "p_char_1036_fang2",
+      "name": "历阵锐枪芬的信物",
+      "rarity": 0
+    },
+    "p_char_1038_whitw2": {
+      "id": "p_char_1038_whitw2",
+      "name": "荒芜拉普兰德的信物",
+      "rarity": 0
+    },
+    "p_char_1039_thorn2": {
+      "id": "p_char_1039_thorn2",
+      "name": "引星棘刺的信物",
+      "rarity": 0
+    },
+    "p_char_103_angel": {
+      "id": "p_char_103_angel",
+      "name": "能天使的信物",
+      "rarity": 0
+    },
+    "p_char_1040_blaze2": {
+      "id": "p_char_1040_blaze2",
+      "name": "烛煌的信物",
+      "rarity": 0
+    },
+    "p_char_1041_angel2": {
+      "id": "p_char_1041_angel2",
+      "name": "新约能天使的信物",
+      "rarity": 0
+    },
+    "p_char_1042_phatm2": {
+      "id": "p_char_1042_phatm2",
+      "name": "酒神的信物",
+      "rarity": 0
+    },
+    "p_char_1043_leizi2": {
+      "id": "p_char_1043_leizi2",
+      "name": "司霆惊蛰的信物",
+      "rarity": 0
+    },
+    "p_char_1044_hsgma2": {
+      "id": "p_char_1044_hsgma2",
+      "name": "斩业星熊的信物",
+      "rarity": 0
+    },
+    "p_char_1045_svash2": {
+      "id": "p_char_1045_svash2",
+      "name": "凛御银灰的信物",
+      "rarity": 0
+    },
+    "p_char_1046_sbell2": {
+      "id": "p_char_1046_sbell2",
+      "name": "圣聆初雪的信物",
+      "rarity": 0
+    },
+    "p_char_1047_halo2": {
+      "id": "p_char_1047_halo2",
+      "name": "溯光星源的信物",
+      "rarity": 0
+    },
+    "p_char_1048_orchd2": {
+      "id": "p_char_1048_orchd2",
+      "name": "焰狐龙梓兰的信物",
+      "rarity": 0
+    },
+    "p_char_1049_catap2": {
+      "id": "p_char_1049_catap2",
+      "name": "雷狼龙S空爆的信物",
+      "rarity": 0
+    },
+    "p_char_1050_chen3": {
+      "id": "p_char_1050_chen3",
+      "name": "赤刃明霄陈的信物",
+      "rarity": 0
+    },
+    "p_char_1051_headb2": {
+      "id": "p_char_1051_headb2",
+      "name": "怒潮凛冬的信物",
+      "rarity": 0
+    },
+    "p_char_1052_kalts2": {
+      "id": "p_char_1052_kalts2",
+      "name": "凯尔希·思衡托的信物",
+      "rarity": 0
+    },
+    "p_char_106_franka": {
+      "id": "p_char_106_franka",
+      "name": "芙兰卡的信物",
+      "rarity": 0
+    },
+    "p_char_107_liskam": {
+      "id": "p_char_107_liskam",
+      "name": "雷蛇的信物",
+      "rarity": 0
+    },
+    "p_char_108_silent": {
+      "id": "p_char_108_silent",
+      "name": "赫默的信物",
+      "rarity": 0
+    },
+    "p_char_109_fmout": {
+      "id": "p_char_109_fmout",
+      "name": "远山的信物",
+      "rarity": 0
+    },
+    "p_char_110_deepcl": {
+      "id": "p_char_110_deepcl",
+      "name": "深海色的信物",
+      "rarity": 0
+    },
+    "p_char_112_siege": {
+      "id": "p_char_112_siege",
+      "name": "推进之王的信物",
+      "rarity": 0
+    },
+    "p_char_113_cqbw": {
+      "id": "p_char_113_cqbw",
+      "name": "W的信物",
+      "rarity": 0
+    },
+    "p_char_115_headbr": {
+      "id": "p_char_115_headbr",
+      "name": "凛冬的信物",
+      "rarity": 0
+    },
+    "p_char_117_myrrh": {
+      "id": "p_char_117_myrrh",
+      "name": "末药的信物",
+      "rarity": 0
+    },
+    "p_char_118_yuki": {
+      "id": "p_char_118_yuki",
+      "name": "白雪的信物",
+      "rarity": 0
+    },
+    "p_char_120_hibisc": {
+      "id": "p_char_120_hibisc",
+      "name": "芙蓉的信物",
+      "rarity": 0
+    },
+    "p_char_121_lava": {
+      "id": "p_char_121_lava",
+      "name": "炎熔的信物",
+      "rarity": 0
+    },
+    "p_char_122_beagle": {
+      "id": "p_char_122_beagle",
+      "name": "米格鲁的信物",
+      "rarity": 0
+    },
+    "p_char_123_fang": {
+      "id": "p_char_123_fang",
+      "name": "芬的信物",
+      "rarity": 0
+    },
+    "p_char_124_kroos": {
+      "id": "p_char_124_kroos",
+      "name": "克洛丝的信物",
+      "rarity": 0
+    },
+    "p_char_126_shotst": {
+      "id": "p_char_126_shotst",
+      "name": "流星的信物",
+      "rarity": 0
+    },
+    "p_char_127_estell": {
+      "id": "p_char_127_estell",
+      "name": "艾丝黛尔的信物",
+      "rarity": 0
+    },
+    "p_char_128_plosis": {
+      "id": "p_char_128_plosis",
+      "name": "白面鸮的信物",
+      "rarity": 0
+    },
+    "p_char_129_bluep": {
+      "id": "p_char_129_bluep",
+      "name": "蓝毒的信物",
+      "rarity": 0
+    },
+    "p_char_130_doberm": {
+      "id": "p_char_130_doberm",
+      "name": "杜宾的信物",
+      "rarity": 0
+    },
+    "p_char_131_flameb": {
+      "id": "p_char_131_flameb",
+      "name": "炎客的信物",
+      "rarity": 0
+    },
+    "p_char_133_mm": {
+      "id": "p_char_133_mm",
+      "name": "梅的信物",
+      "rarity": 0
+    },
+    "p_char_134_ifrit": {
+      "id": "p_char_134_ifrit",
+      "name": "伊芙利特的信物",
+      "rarity": 0
+    },
+    "p_char_135_halo": {
+      "id": "p_char_135_halo",
+      "name": "星源的信物",
+      "rarity": 0
+    },
+    "p_char_136_hsguma": {
+      "id": "p_char_136_hsguma",
+      "name": "星熊的信物",
+      "rarity": 0
+    },
+    "p_char_137_brownb": {
+      "id": "p_char_137_brownb",
+      "name": "猎蜂的信物",
+      "rarity": 0
+    },
+    "p_char_140_whitew": {
+      "id": "p_char_140_whitew",
+      "name": "拉普兰德的信物",
+      "rarity": 0
+    },
+    "p_char_141_nights": {
+      "id": "p_char_141_nights",
+      "name": "夜烟的信物",
+      "rarity": 0
+    },
+    "p_char_143_ghost": {
+      "id": "p_char_143_ghost",
+      "name": "幽灵鲨的信物",
+      "rarity": 0
+    },
+    "p_char_144_red": {
+      "id": "p_char_144_red",
+      "name": "红的信物",
+      "rarity": 0
+    },
+    "p_char_145_prove": {
+      "id": "p_char_145_prove",
+      "name": "普罗旺斯的信物",
+      "rarity": 0
+    },
+    "p_char_147_shining": {
+      "id": "p_char_147_shining",
+      "name": "闪灵的信物",
+      "rarity": 0
+    },
+    "p_char_148_nearl": {
+      "id": "p_char_148_nearl",
+      "name": "临光的信物",
+      "rarity": 0
+    },
+    "p_char_149_scave": {
+      "id": "p_char_149_scave",
+      "name": "清道夫的信物",
+      "rarity": 0
+    },
+    "p_char_1502_crosly": {
+      "id": "p_char_1502_crosly",
+      "name": "弑君者的信物",
+      "rarity": 0
+    },
+    "p_char_150_snakek": {
+      "id": "p_char_150_snakek",
+      "name": "蛇屠箱的信物",
+      "rarity": 0
+    },
+    "p_char_151_myrtle": {
+      "id": "p_char_151_myrtle",
+      "name": "桃金娘的信物",
+      "rarity": 0
+    },
+    "p_char_154_morgan": {
+      "id": "p_char_154_morgan",
+      "name": "摩根的信物",
+      "rarity": 0
+    },
+    "p_char_155_tiger": {
+      "id": "p_char_155_tiger",
+      "name": "因陀罗的信物",
+      "rarity": 0
+    },
+    "p_char_157_dagda": {
+      "id": "p_char_157_dagda",
+      "name": "达格达的信物",
+      "rarity": 0
+    },
+    "p_char_158_milu": {
+      "id": "p_char_158_milu",
+      "name": "守林人的信物",
+      "rarity": 0
+    },
+    "p_char_163_hpsts": {
+      "id": "p_char_163_hpsts",
+      "name": "火神的信物",
+      "rarity": 0
+    },
+    "p_char_164_nightm": {
+      "id": "p_char_164_nightm",
+      "name": "夜魔的信物",
+      "rarity": 0
+    },
+    "p_char_166_skfire": {
+      "id": "p_char_166_skfire",
+      "name": "天火的信物",
+      "rarity": 0
+    },
+    "p_char_171_bldsk": {
+      "id": "p_char_171_bldsk",
+      "name": "华法琳的信物",
+      "rarity": 0
+    },
+    "p_char_172_svrash": {
+      "id": "p_char_172_svrash",
+      "name": "银灰的信物",
+      "rarity": 0
+    },
+    "p_char_173_slchan": {
+      "id": "p_char_173_slchan",
+      "name": "崖心的信物",
+      "rarity": 0
+    },
+    "p_char_174_slbell": {
+      "id": "p_char_174_slbell",
+      "name": "初雪的信物",
+      "rarity": 0
+    },
+    "p_char_179_cgbird": {
+      "id": "p_char_179_cgbird",
+      "name": "夜莺的信物",
+      "rarity": 0
+    },
+    "p_char_180_amgoat": {
+      "id": "p_char_180_amgoat",
+      "name": "艾雅法拉的信物",
+      "rarity": 0
+    },
+    "p_char_181_flower": {
+      "id": "p_char_181_flower",
+      "name": "调香师的信物",
+      "rarity": 0
+    },
+    "p_char_183_skgoat": {
+      "id": "p_char_183_skgoat",
+      "name": "地灵的信物",
+      "rarity": 0
+    },
+    "p_char_185_frncat": {
+      "id": "p_char_185_frncat",
+      "name": "慕斯的信物",
+      "rarity": 0
+    },
+    "p_char_187_ccheal": {
+      "id": "p_char_187_ccheal",
+      "name": "嘉维尔的信物",
+      "rarity": 0
+    },
+    "p_char_188_helage": {
+      "id": "p_char_188_helage",
+      "name": "赫拉格的信物",
+      "rarity": 0
+    },
+    "p_char_190_clour": {
+      "id": "p_char_190_clour",
+      "name": "红云的信物",
+      "rarity": 0
+    },
+    "p_char_192_falco": {
+      "id": "p_char_192_falco",
+      "name": "翎羽的信物",
+      "rarity": 0
+    },
+    "p_char_193_frostl": {
+      "id": "p_char_193_frostl",
+      "name": "霜叶的信物",
+      "rarity": 0
+    },
+    "p_char_194_leto": {
+      "id": "p_char_194_leto",
+      "name": "烈夏的信物",
+      "rarity": 0
+    },
+    "p_char_195_glassb": {
+      "id": "p_char_195_glassb",
+      "name": "真理的信物",
+      "rarity": 0
+    },
+    "p_char_196_sunbr": {
+      "id": "p_char_196_sunbr",
+      "name": "古米的信物",
+      "rarity": 0
+    },
+    "p_char_197_poca": {
+      "id": "p_char_197_poca",
+      "name": "早露的信物",
+      "rarity": 0
+    },
+    "p_char_198_blackd": {
+      "id": "p_char_198_blackd",
+      "name": "讯使的信物",
+      "rarity": 0
+    },
+    "p_char_199_yak": {
+      "id": "p_char_199_yak",
+      "name": "角峰的信物",
+      "rarity": 0
+    },
+    "p_char_2012_typhon": {
+      "id": "p_char_2012_typhon",
+      "name": "提丰的信物",
+      "rarity": 0
+    },
+    "p_char_2013_cerber": {
+      "id": "p_char_2013_cerber",
+      "name": "刻俄柏的信物",
+      "rarity": 0
+    },
+    "p_char_2014_nian": {
+      "id": "p_char_2014_nian",
+      "name": "年的信物",
+      "rarity": 0
+    },
+    "p_char_2015_dusk": {
+      "id": "p_char_2015_dusk",
+      "name": "夕的信物",
+      "rarity": 0
+    },
+    "p_char_201_moeshd": {
+      "id": "p_char_201_moeshd",
+      "name": "可颂的信物",
+      "rarity": 0
+    },
+    "p_char_2023_ling": {
+      "id": "p_char_2023_ling",
+      "name": "令的信物",
+      "rarity": 0
+    },
+    "p_char_2024_chyue": {
+      "id": "p_char_2024_chyue",
+      "name": "重岳的信物",
+      "rarity": 0
+    },
+    "p_char_2025_shu": {
+      "id": "p_char_2025_shu",
+      "name": "黍的信物",
+      "rarity": 0
+    },
+    "p_char_2026_yu": {
+      "id": "p_char_2026_yu",
+      "name": "余的信物",
+      "rarity": 0
+    },
+    "p_char_2027_wang": {
+      "id": "p_char_2027_wang",
+      "name": "望的信物",
+      "rarity": 0
+    },
+    "p_char_202_demkni": {
+      "id": "p_char_202_demkni",
+      "name": "塞雷娅的信物",
+      "rarity": 0
+    },
+    "p_char_204_platnm": {
+      "id": "p_char_204_platnm",
+      "name": "白金的信物",
+      "rarity": 0
+    },
+    "p_char_206_gnosis": {
+      "id": "p_char_206_gnosis",
+      "name": "灵知的信物",
+      "rarity": 0
+    },
+    "p_char_208_melan": {
+      "id": "p_char_208_melan",
+      "name": "玫兰莎的信物",
+      "rarity": 0
+    },
+    "p_char_209_ardign": {
+      "id": "p_char_209_ardign",
+      "name": "卡缇的信物",
+      "rarity": 0
+    },
+    "p_char_210_stward": {
+      "id": "p_char_210_stward",
+      "name": "史都华德的信物",
+      "rarity": 0
+    },
+    "p_char_211_adnach": {
+      "id": "p_char_211_adnach",
+      "name": "安德切尔的信物",
+      "rarity": 0
+    },
+    "p_char_212_ansel": {
+      "id": "p_char_212_ansel",
+      "name": "安赛尔的信物",
+      "rarity": 0
+    },
+    "p_char_213_mostma": {
+      "id": "p_char_213_mostma",
+      "name": "莫斯提马的信物",
+      "rarity": 0
+    },
+    "p_char_214_kafka": {
+      "id": "p_char_214_kafka",
+      "name": "卡夫卡的信物",
+      "rarity": 0
+    },
+    "p_char_215_mantic": {
+      "id": "p_char_215_mantic",
+      "name": "狮蝎的信物",
+      "rarity": 0
+    },
+    "p_char_218_cuttle": {
+      "id": "p_char_218_cuttle",
+      "name": "安哲拉的信物",
+      "rarity": 0
+    },
+    "p_char_219_meteo": {
+      "id": "p_char_219_meteo",
+      "name": "陨星的信物",
+      "rarity": 0
+    },
+    "p_char_220_grani": {
+      "id": "p_char_220_grani",
+      "name": "格拉尼的信物",
+      "rarity": 0
+    },
+    "p_char_222_bpipe": {
+      "id": "p_char_222_bpipe",
+      "name": "风笛的信物",
+      "rarity": 0
+    },
+    "p_char_225_haak": {
+      "id": "p_char_225_haak",
+      "name": "阿的信物",
+      "rarity": 0
+    },
+    "p_char_226_hmau": {
+      "id": "p_char_226_hmau",
+      "name": "吽的信物",
+      "rarity": 0
+    },
+    "p_char_230_savage": {
+      "id": "p_char_230_savage",
+      "name": "暴行的信物",
+      "rarity": 0
+    },
+    "p_char_235_jesica": {
+      "id": "p_char_235_jesica",
+      "name": "杰西卡的信物",
+      "rarity": 0
+    },
+    "p_char_236_rope": {
+      "id": "p_char_236_rope",
+      "name": "暗索的信物",
+      "rarity": 0
+    },
+    "p_char_237_gravel": {
+      "id": "p_char_237_gravel",
+      "name": "砾的信物",
+      "rarity": 0
+    },
+    "p_char_240_wyvern": {
+      "id": "p_char_240_wyvern",
+      "name": "香草的信物",
+      "rarity": 0
+    },
+    "p_char_241_panda": {
+      "id": "p_char_241_panda",
+      "name": "食铁兽的信物",
+      "rarity": 0
+    },
+    "p_char_242_otter": {
+      "id": "p_char_242_otter",
+      "name": "梅尔的信物",
+      "rarity": 0
+    },
+    "p_char_243_waaifu": {
+      "id": "p_char_243_waaifu",
+      "name": "槐琥的信物",
+      "rarity": 0
+    },
+    "p_char_245_cello": {
+      "id": "p_char_245_cello",
+      "name": "塑心的信物",
+      "rarity": 0
+    },
+    "p_char_248_mgllan": {
+      "id": "p_char_248_mgllan",
+      "name": "麦哲伦的信物",
+      "rarity": 0
+    },
+    "p_char_249_mlyss": {
+      "id": "p_char_249_mlyss",
+      "name": "缪尔赛思的信物",
+      "rarity": 0
+    },
+    "p_char_250_phatom": {
+      "id": "p_char_250_phatom",
+      "name": "傀影的信物",
+      "rarity": 0
+    },
+    "p_char_252_bibeak": {
+      "id": "p_char_252_bibeak",
+      "name": "柏喙的信物",
+      "rarity": 0
+    },
+    "p_char_253_greyy": {
+      "id": "p_char_253_greyy",
+      "name": "格雷伊的信物",
+      "rarity": 0
+    },
+    "p_char_254_vodfox": {
+      "id": "p_char_254_vodfox",
+      "name": "巫恋的信物",
+      "rarity": 0
+    },
+    "p_char_258_podego": {
+      "id": "p_char_258_podego",
+      "name": "波登可的信物",
+      "rarity": 0
+    },
+    "p_char_260_durnar": {
+      "id": "p_char_260_durnar",
+      "name": "坚雷的信物",
+      "rarity": 0
+    },
+    "p_char_261_sddrag": {
+      "id": "p_char_261_sddrag",
+      "name": "苇草的信物",
+      "rarity": 0
+    },
+    "p_char_263_skadi": {
+      "id": "p_char_263_skadi",
+      "name": "斯卡蒂的信物",
+      "rarity": 0
+    },
+    "p_char_264_f12yin": {
+      "id": "p_char_264_f12yin",
+      "name": "山的信物",
+      "rarity": 0
+    },
+    "p_char_265_sophia": {
+      "id": "p_char_265_sophia",
+      "name": "鞭刃的信物",
+      "rarity": 0
+    },
+    "p_char_271_spikes": {
+      "id": "p_char_271_spikes",
+      "name": "芳汀的信物",
+      "rarity": 0
+    },
+    "p_char_272_strong": {
+      "id": "p_char_272_strong",
+      "name": "孑的信物",
+      "rarity": 0
+    },
+    "p_char_274_astesi": {
+      "id": "p_char_274_astesi",
+      "name": "星极的信物",
+      "rarity": 0
+    },
+    "p_char_275_breeze": {
+      "id": "p_char_275_breeze",
+      "name": "微风的信物",
+      "rarity": 0
+    },
+    "p_char_277_sqrrel": {
+      "id": "p_char_277_sqrrel",
+      "name": "阿消的信物",
+      "rarity": 0
+    },
+    "p_char_278_orchid": {
+      "id": "p_char_278_orchid",
+      "name": "梓兰的信物",
+      "rarity": 0
+    },
+    "p_char_279_excu": {
+      "id": "p_char_279_excu",
+      "name": "送葬人的信物",
+      "rarity": 0
+    },
+    "p_char_281_popka": {
+      "id": "p_char_281_popka",
+      "name": "泡普卡的信物",
+      "rarity": 0
+    },
+    "p_char_282_catap": {
+      "id": "p_char_282_catap",
+      "name": "空爆的信物",
+      "rarity": 0
+    },
+    "p_char_283_midn": {
+      "id": "p_char_283_midn",
+      "name": "月见夜的信物",
+      "rarity": 0
+    },
+    "p_char_284_spot": {
+      "id": "p_char_284_spot",
+      "name": "斑点的信物",
+      "rarity": 0
+    },
+    "p_char_285_medic2": {
+      "id": "p_char_285_medic2",
+      "name": "Lancet-2的信物",
+      "rarity": 0
+    },
+    "p_char_286_cast3": {
+      "id": "p_char_286_cast3",
+      "name": "Castle-3的信物",
+      "rarity": 0
+    },
+    "p_char_289_gyuki": {
+      "id": "p_char_289_gyuki",
+      "name": "缠丸的信物",
+      "rarity": 0
+    },
+    "p_char_290_vigna": {
+      "id": "p_char_290_vigna",
+      "name": "红豆的信物",
+      "rarity": 0
+    },
+    "p_char_291_aglina": {
+      "id": "p_char_291_aglina",
+      "name": "安洁莉娜的信物",
+      "rarity": 0
+    },
+    "p_char_293_thorns": {
+      "id": "p_char_293_thorns",
+      "name": "棘刺的信物",
+      "rarity": 0
+    },
+    "p_char_294_ayer": {
+      "id": "p_char_294_ayer",
+      "name": "断崖的信物",
+      "rarity": 0
+    },
+    "p_char_297_hamoni": {
+      "id": "p_char_297_hamoni",
+      "name": "和弦的信物",
+      "rarity": 0
+    },
+    "p_char_298_susuro": {
+      "id": "p_char_298_susuro",
+      "name": "苏苏洛的信物",
+      "rarity": 0
+    },
+    "p_char_300_phenxi": {
+      "id": "p_char_300_phenxi",
+      "name": "菲亚梅塔的信物",
+      "rarity": 0
+    },
+    "p_char_301_cutter": {
+      "id": "p_char_301_cutter",
+      "name": "刻刀的信物",
+      "rarity": 0
+    },
+    "p_char_302_glaze": {
+      "id": "p_char_302_glaze",
+      "name": "安比尔的信物",
+      "rarity": 0
+    },
+    "p_char_304_zebra": {
+      "id": "p_char_304_zebra",
+      "name": "暴雨的信物",
+      "rarity": 0
+    },
+    "p_char_306_leizi": {
+      "id": "p_char_306_leizi",
+      "name": "惊蛰的信物",
+      "rarity": 0
+    },
+    "p_char_308_swire": {
+      "id": "p_char_308_swire",
+      "name": "诗怀雅的信物",
+      "rarity": 0
+    },
+    "p_char_311_mudrok": {
+      "id": "p_char_311_mudrok",
+      "name": "泥岩的信物",
+      "rarity": 0
+    },
+    "p_char_322_lmlee": {
+      "id": "p_char_322_lmlee",
+      "name": "老鲤的信物",
+      "rarity": 0
+    },
+    "p_char_325_bison": {
+      "id": "p_char_325_bison",
+      "name": "拜松的信物",
+      "rarity": 0
+    },
+    "p_char_326_glacus": {
+      "id": "p_char_326_glacus",
+      "name": "格劳克斯的信物",
+      "rarity": 0
+    },
+    "p_char_328_cammou": {
+      "id": "p_char_328_cammou",
+      "name": "卡达的信物",
+      "rarity": 0
+    },
+    "p_char_332_archet": {
+      "id": "p_char_332_archet",
+      "name": "空弦的信物",
+      "rarity": 0
+    },
+    "p_char_333_sidero": {
+      "id": "p_char_333_sidero",
+      "name": "铸铁的信物",
+      "rarity": 0
+    },
+    "p_char_336_folivo": {
+      "id": "p_char_336_folivo",
+      "name": "稀音的信物",
+      "rarity": 0
+    },
+    "p_char_337_utage": {
+      "id": "p_char_337_utage",
+      "name": "宴的信物",
+      "rarity": 0
+    },
+    "p_char_338_iris": {
+      "id": "p_char_338_iris",
+      "name": "爱丽丝的信物",
+      "rarity": 0
+    },
+    "p_char_340_shwaz": {
+      "id": "p_char_340_shwaz",
+      "name": "黑的信物",
+      "rarity": 0
+    },
+    "p_char_341_sntlla": {
+      "id": "p_char_341_sntlla",
+      "name": "寒檀的信物",
+      "rarity": 0
+    },
+    "p_char_343_tknogi": {
+      "id": "p_char_343_tknogi",
+      "name": "月禾的信物",
+      "rarity": 0
+    },
+    "p_char_344_beewax": {
+      "id": "p_char_344_beewax",
+      "name": "蜜蜡的信物",
+      "rarity": 0
+    },
+    "p_char_345_folnic": {
+      "id": "p_char_345_folnic",
+      "name": "亚叶的信物",
+      "rarity": 0
+    },
+    "p_char_346_aosta": {
+      "id": "p_char_346_aosta",
+      "name": "奥斯塔的信物",
+      "rarity": 0
+    },
+    "p_char_347_jaksel": {
+      "id": "p_char_347_jaksel",
+      "name": "杰克的信物",
+      "rarity": 0
+    },
+    "p_char_348_ceylon": {
+      "id": "p_char_348_ceylon",
+      "name": "锡兰的信物",
+      "rarity": 0
+    },
+    "p_char_349_chiave": {
+      "id": "p_char_349_chiave",
+      "name": "贾维的信物",
+      "rarity": 0
+    },
+    "p_char_350_surtr": {
+      "id": "p_char_350_surtr",
+      "name": "史尔特尔的信物",
+      "rarity": 0
+    },
+    "p_char_355_ethan": {
+      "id": "p_char_355_ethan",
+      "name": "伊桑的信物",
+      "rarity": 0
+    },
+    "p_char_356_broca": {
+      "id": "p_char_356_broca",
+      "name": "布洛卡的信物",
+      "rarity": 0
+    },
+    "p_char_358_lisa": {
+      "id": "p_char_358_lisa",
+      "name": "铃兰的信物",
+      "rarity": 0
+    },
+    "p_char_362_saga": {
+      "id": "p_char_362_saga",
+      "name": "嵯峨的信物",
+      "rarity": 0
+    },
+    "p_char_363_toddi": {
+      "id": "p_char_363_toddi",
+      "name": "熔泉的信物",
+      "rarity": 0
+    },
+    "p_char_365_aprl": {
+      "id": "p_char_365_aprl",
+      "name": "四月的信物",
+      "rarity": 0
+    },
+    "p_char_366_acdrop": {
+      "id": "p_char_366_acdrop",
+      "name": "酸糖的信物",
+      "rarity": 0
+    },
+    "p_char_367_swllow": {
+      "id": "p_char_367_swllow",
+      "name": "灰喉的信物",
+      "rarity": 0
+    },
+    "p_char_369_bena": {
+      "id": "p_char_369_bena",
+      "name": "贝娜的信物",
+      "rarity": 0
+    },
+    "p_char_373_lionhd": {
+      "id": "p_char_373_lionhd",
+      "name": "莱恩哈特的信物",
+      "rarity": 0
+    },
+    "p_char_376_therex": {
+      "id": "p_char_376_therex",
+      "name": "THRM-EX的信物",
+      "rarity": 0
+    },
+    "p_char_377_gdglow": {
+      "id": "p_char_377_gdglow",
+      "name": "澄闪的信物",
+      "rarity": 0
+    },
+    "p_char_378_asbest": {
+      "id": "p_char_378_asbest",
+      "name": "石棉的信物",
+      "rarity": 0
+    },
+    "p_char_379_sesa": {
+      "id": "p_char_379_sesa",
+      "name": "慑砂的信物",
+      "rarity": 0
+    },
+    "p_char_381_bubble": {
+      "id": "p_char_381_bubble",
+      "name": "泡泡的信物",
+      "rarity": 0
+    },
+    "p_char_383_snsant": {
+      "id": "p_char_383_snsant",
+      "name": "雪雉的信物",
+      "rarity": 0
+    },
+    "p_char_385_finlpp": {
+      "id": "p_char_385_finlpp",
+      "name": "清流的信物",
+      "rarity": 0
+    },
+    "p_char_388_mint": {
+      "id": "p_char_388_mint",
+      "name": "薄绿的信物",
+      "rarity": 0
+    },
+    "p_char_391_rosmon": {
+      "id": "p_char_391_rosmon",
+      "name": "迷迭香的信物",
+      "rarity": 0
+    },
+    "p_char_393_toledo": {
+      "id": "p_char_393_toledo",
+      "name": "德·托莱多的信物",
+      "rarity": 0
+    },
+    "p_char_394_hadiya": {
+      "id": "p_char_394_hadiya",
+      "name": "哈蒂娅的信物",
+      "rarity": 0
+    },
+    "p_char_4000_jnight": {
+      "id": "p_char_4000_jnight",
+      "name": "正义骑士号的信物",
+      "rarity": 0
+    },
+    "p_char_4004_pudd": {
+      "id": "p_char_4004_pudd",
+      "name": "布丁的信物",
+      "rarity": 0
+    },
+    "p_char_4006_melnte": {
+      "id": "p_char_4006_melnte",
+      "name": "玫拉的信物",
+      "rarity": 0
+    },
+    "p_char_4009_irene": {
+      "id": "p_char_4009_irene",
+      "name": "艾丽妮的信物",
+      "rarity": 0
+    },
+    "p_char_400_weedy": {
+      "id": "p_char_400_weedy",
+      "name": "温蒂的信物",
+      "rarity": 0
+    },
+    "p_char_4010_etlchi": {
+      "id": "p_char_4010_etlchi",
+      "name": "隐德来希的信物",
+      "rarity": 0
+    },
+    "p_char_4011_lessng": {
+      "id": "p_char_4011_lessng",
+      "name": "止颂的信物",
+      "rarity": 0
+    },
+    "p_char_4013_kjera": {
+      "id": "p_char_4013_kjera",
+      "name": "耶拉的信物",
+      "rarity": 0
+    },
+    "p_char_4014_lunacu": {
+      "id": "p_char_4014_lunacu",
+      "name": "子月的信物",
+      "rarity": 0
+    },
+    "p_char_4015_spuria": {
+      "id": "p_char_4015_spuria",
+      "name": "空构的信物",
+      "rarity": 0
+    },
+    "p_char_4016_kazema": {
+      "id": "p_char_4016_kazema",
+      "name": "风丸的信物",
+      "rarity": 0
+    },
+    "p_char_4017_puzzle": {
+      "id": "p_char_4017_puzzle",
+      "name": "谜图的信物",
+      "rarity": 0
+    },
+    "p_char_401_elysm": {
+      "id": "p_char_401_elysm",
+      "name": "极境的信物",
+      "rarity": 0
+    },
+    "p_char_4023_rfalcn": {
+      "id": "p_char_4023_rfalcn",
+      "name": "红隼的信物",
+      "rarity": 0
+    },
+    "p_char_4025_aprot2": {
+      "id": "p_char_4025_aprot2",
+      "name": "暮落的信物",
+      "rarity": 0
+    },
+    "p_char_4026_vulpis": {
+      "id": "p_char_4026_vulpis",
+      "name": "忍冬的信物",
+      "rarity": 0
+    },
+    "p_char_4027_heyak": {
+      "id": "p_char_4027_heyak",
+      "name": "霍尔海雅的信物",
+      "rarity": 0
+    },
+    "p_char_402_tuye": {
+      "id": "p_char_402_tuye",
+      "name": "图耶的信物",
+      "rarity": 0
+    },
+    "p_char_4031_liesel": {
+      "id": "p_char_4031_liesel",
+      "name": "复奏的信物",
+      "rarity": 0
+    },
+    "p_char_4032_provs": {
+      "id": "p_char_4032_provs",
+      "name": "但书的信物",
+      "rarity": 0
+    },
+    "p_char_4036_forcer": {
+      "id": "p_char_4036_forcer",
+      "name": "见行者的信物",
+      "rarity": 0
+    },
+    "p_char_4037_demetr": {
+      "id": "p_char_4037_demetr",
+      "name": "贝洛内的信物",
+      "rarity": 0
+    },
+    "p_char_4039_horn": {
+      "id": "p_char_4039_horn",
+      "name": "号角的信物",
+      "rarity": 0
+    },
+    "p_char_4040_rockr": {
+      "id": "p_char_4040_rockr",
+      "name": "洛洛的信物",
+      "rarity": 0
+    },
+    "p_char_4041_chnut": {
+      "id": "p_char_4041_chnut",
+      "name": "褐果的信物",
+      "rarity": 0
+    },
+    "p_char_4042_lumen": {
+      "id": "p_char_4042_lumen",
+      "name": "流明的信物",
+      "rarity": 0
+    },
+    "p_char_4043_erato": {
+      "id": "p_char_4043_erato",
+      "name": "埃拉托的信物",
+      "rarity": 0
+    },
+    "p_char_4045_heidi": {
+      "id": "p_char_4045_heidi",
+      "name": "海蒂的信物",
+      "rarity": 0
+    },
+    "p_char_4046_ebnhlz": {
+      "id": "p_char_4046_ebnhlz",
+      "name": "黑键的信物",
+      "rarity": 0
+    },
+    "p_char_4047_pianst": {
+      "id": "p_char_4047_pianst",
+      "name": "车尔尼的信物",
+      "rarity": 0
+    },
+    "p_char_4048_doroth": {
+      "id": "p_char_4048_doroth",
+      "name": "多萝西的信物",
+      "rarity": 0
+    },
+    "p_char_4051_akkord": {
+      "id": "p_char_4051_akkord",
+      "name": "协律的信物",
+      "rarity": 0
+    },
+    "p_char_4052_surfer": {
+      "id": "p_char_4052_surfer",
+      "name": "寻澜的信物",
+      "rarity": 0
+    },
+    "p_char_4054_malist": {
+      "id": "p_char_4054_malist",
+      "name": "至简的信物",
+      "rarity": 0
+    },
+    "p_char_4055_bgsnow": {
+      "id": "p_char_4055_bgsnow",
+      "name": "鸿雪的信物",
+      "rarity": 0
+    },
+    "p_char_4056_titi": {
+      "id": "p_char_4056_titi",
+      "name": "缇缇的信物",
+      "rarity": 0
+    },
+    "p_char_4058_pepe": {
+      "id": "p_char_4058_pepe",
+      "name": "佩佩的信物",
+      "rarity": 0
+    },
+    "p_char_405_absin": {
+      "id": "p_char_405_absin",
+      "name": "苦艾的信物",
+      "rarity": 0
+    },
+    "p_char_4062_totter": {
+      "id": "p_char_4062_totter",
+      "name": "铅踝的信物",
+      "rarity": 0
+    },
+    "p_char_4063_quartz": {
+      "id": "p_char_4063_quartz",
+      "name": "石英的信物",
+      "rarity": 0
+    },
+    "p_char_4064_mlynar": {
+      "id": "p_char_4064_mlynar",
+      "name": "玛恩纳的信物",
+      "rarity": 0
+    },
+    "p_char_4065_judge": {
+      "id": "p_char_4065_judge",
+      "name": "斥罪的信物",
+      "rarity": 0
+    },
+    "p_char_4066_highmo": {
+      "id": "p_char_4066_highmo",
+      "name": "海沫的信物",
+      "rarity": 0
+    },
+    "p_char_4071_peper": {
+      "id": "p_char_4071_peper",
+      "name": "明椒的信物",
+      "rarity": 0
+    },
+    "p_char_4072_ironmn": {
+      "id": "p_char_4072_ironmn",
+      "name": "白铁的信物",
+      "rarity": 0
+    },
+    "p_char_4077_palico": {
+      "id": "p_char_4077_palico",
+      "name": "泰拉大陆调查团的信物",
+      "rarity": 0
+    },
+    "p_char_4078_bdhkgt": {
+      "id": "p_char_4078_bdhkgt",
+      "name": "截云的信物",
+      "rarity": 0
+    },
+    "p_char_4079_haini": {
+      "id": "p_char_4079_haini",
+      "name": "海霓的信物",
+      "rarity": 0
+    },
+    "p_char_4080_lin": {
+      "id": "p_char_4080_lin",
+      "name": "林的信物",
+      "rarity": 0
+    },
+    "p_char_4081_warmy": {
+      "id": "p_char_4081_warmy",
+      "name": "温米的信物",
+      "rarity": 0
+    },
+    "p_char_4082_qiubai": {
+      "id": "p_char_4082_qiubai",
+      "name": "仇白的信物",
+      "rarity": 0
+    },
+    "p_char_4083_chimes": {
+      "id": "p_char_4083_chimes",
+      "name": "铎铃的信物",
+      "rarity": 0
+    },
+    "p_char_4087_ines": {
+      "id": "p_char_4087_ines",
+      "name": "伊内丝的信物",
+      "rarity": 0
+    },
+    "p_char_4088_hodrer": {
+      "id": "p_char_4088_hodrer",
+      "name": "赫德雷的信物",
+      "rarity": 0
+    },
+    "p_char_4093_frston": {
+      "id": "p_char_4093_frston",
+      "name": "Friston-3的信物",
+      "rarity": 0
+    },
+    "p_char_4098_vvana": {
+      "id": "p_char_4098_vvana",
+      "name": "薇薇安娜的信物",
+      "rarity": 0
+    },
+    "p_char_4100_caper": {
+      "id": "p_char_4100_caper",
+      "name": "跃跃的信物",
+      "rarity": 0
+    },
+    "p_char_4102_threye": {
+      "id": "p_char_4102_threye",
+      "name": "凛视的信物",
+      "rarity": 0
+    },
+    "p_char_4104_coldst": {
+      "id": "p_char_4104_coldst",
+      "name": "冰酿的信物",
+      "rarity": 0
+    },
+    "p_char_4105_almond": {
+      "id": "p_char_4105_almond",
+      "name": "杏仁的信物",
+      "rarity": 0
+    },
+    "p_char_4106_bryota": {
+      "id": "p_char_4106_bryota",
+      "name": "苍苔的信物",
+      "rarity": 0
+    },
+    "p_char_4107_vrdant": {
+      "id": "p_char_4107_vrdant",
+      "name": "维荻的信物",
+      "rarity": 0
+    },
+    "p_char_4109_baslin": {
+      "id": "p_char_4109_baslin",
+      "name": "深律的信物",
+      "rarity": 0
+    },
+    "p_char_4110_delphn": {
+      "id": "p_char_4110_delphn",
+      "name": "戴菲恩的信物",
+      "rarity": 0
+    },
+    "p_char_4114_harold": {
+      "id": "p_char_4114_harold",
+      "name": "哈洛德的信物",
+      "rarity": 0
+    },
+    "p_char_4116_blkkgt": {
+      "id": "p_char_4116_blkkgt",
+      "name": "锏的信物",
+      "rarity": 0
+    },
+    "p_char_4117_ray": {
+      "id": "p_char_4117_ray",
+      "name": "莱伊的信物",
+      "rarity": 0
+    },
+    "p_char_4119_wanqin": {
+      "id": "p_char_4119_wanqin",
+      "name": "万顷的信物",
+      "rarity": 0
+    },
+    "p_char_411_tomimi": {
+      "id": "p_char_411_tomimi",
+      "name": "特米米的信物",
+      "rarity": 0
+    },
+    "p_char_4121_zuole": {
+      "id": "p_char_4121_zuole",
+      "name": "左乐的信物",
+      "rarity": 0
+    },
+    "p_char_4122_grabds": {
+      "id": "p_char_4122_grabds",
+      "name": "小满的信物",
+      "rarity": 0
+    },
+    "p_char_4123_ela": {
+      "id": "p_char_4123_ela",
+      "name": "艾拉的信物",
+      "rarity": 0
+    },
+    "p_char_4124_iana": {
+      "id": "p_char_4124_iana",
+      "name": "双月的信物",
+      "rarity": 0
+    },
+    "p_char_4125_rdoc": {
+      "id": "p_char_4125_rdoc",
+      "name": "医生的信物",
+      "rarity": 0
+    },
+    "p_char_4126_fuze": {
+      "id": "p_char_4126_fuze",
+      "name": "导火索的信物",
+      "rarity": 0
+    },
+    "p_char_4130_luton": {
+      "id": "p_char_4130_luton",
+      "name": "露托的信物",
+      "rarity": 0
+    },
+    "p_char_4131_odda": {
+      "id": "p_char_4131_odda",
+      "name": "奥达的信物",
+      "rarity": 0
+    },
+    "p_char_4132_ascln": {
+      "id": "p_char_4132_ascln",
+      "name": "阿斯卡纶的信物",
+      "rarity": 0
+    },
+    "p_char_4133_logos": {
+      "id": "p_char_4133_logos",
+      "name": "逻各斯的信物",
+      "rarity": 0
+    },
+    "p_char_4134_cetsyr": {
+      "id": "p_char_4134_cetsyr",
+      "name": "魔王的信物",
+      "rarity": 0
+    },
+    "p_char_4136_phonor": {
+      "id": "p_char_4136_phonor",
+      "name": "PhonoR-0的信物",
+      "rarity": 0
+    },
+    "p_char_4137_udflow": {
+      "id": "p_char_4137_udflow",
+      "name": "深巡的信物",
+      "rarity": 0
+    },
+    "p_char_4138_narant": {
+      "id": "p_char_4138_narant",
+      "name": "娜仁图亚的信物",
+      "rarity": 0
+    },
+    "p_char_4139_papyrs": {
+      "id": "p_char_4139_papyrs",
+      "name": "莎草的信物",
+      "rarity": 0
+    },
+    "p_char_4140_lasher": {
+      "id": "p_char_4140_lasher",
+      "name": "衡沙的信物",
+      "rarity": 0
+    },
+    "p_char_4141_marcil": {
+      "id": "p_char_4141_marcil",
+      "name": "玛露西尔的信物",
+      "rarity": 0
+    },
+    "p_char_4142_laios": {
+      "id": "p_char_4142_laios",
+      "name": "莱欧斯的信物",
+      "rarity": 0
+    },
+    "p_char_4143_sensi": {
+      "id": "p_char_4143_sensi",
+      "name": "森西的信物",
+      "rarity": 0
+    },
+    "p_char_4144_chilc": {
+      "id": "p_char_4144_chilc",
+      "name": "齐尔查克的信物",
+      "rarity": 0
+    },
+    "p_char_4145_ulpia": {
+      "id": "p_char_4145_ulpia",
+      "name": "乌尔比安的信物",
+      "rarity": 0
+    },
+    "p_char_4146_nymph": {
+      "id": "p_char_4146_nymph",
+      "name": "妮芙的信物",
+      "rarity": 0
+    },
+    "p_char_4147_mitm": {
+      "id": "p_char_4147_mitm",
+      "name": "渡桥的信物",
+      "rarity": 0
+    },
+    "p_char_4148_philae": {
+      "id": "p_char_4148_philae",
+      "name": "菲莱的信物",
+      "rarity": 0
+    },
+    "p_char_4151_tinman": {
+      "id": "p_char_4151_tinman",
+      "name": "锡人的信物",
+      "rarity": 0
+    },
+    "p_char_4152_morphs": {
+      "id": "p_char_4152_morphs",
+      "name": "莫菲丝的信物",
+      "rarity": 0
+    },
+    "p_char_4155_talr": {
+      "id": "p_char_4155_talr",
+      "name": "裁度的信物",
+      "rarity": 0
+    },
+    "p_char_415_flint": {
+      "id": "p_char_415_flint",
+      "name": "燧石的信物",
+      "rarity": 0
+    },
+    "p_char_4162_cathy": {
+      "id": "p_char_4162_cathy",
+      "name": "凯瑟琳的信物",
+      "rarity": 0
+    },
+    "p_char_4163_rosesa": {
+      "id": "p_char_4163_rosesa",
+      "name": "瑰盐的信物",
+      "rarity": 0
+    },
+    "p_char_4164_tecno": {
+      "id": "p_char_4164_tecno",
+      "name": "特克诺的信物",
+      "rarity": 0
+    },
+    "p_char_4165_ctrail": {
+      "id": "p_char_4165_ctrail",
+      "name": "云迹的信物",
+      "rarity": 0
+    },
+    "p_char_4166_varkis": {
+      "id": "p_char_4166_varkis",
+      "name": "摆渡人的信物",
+      "rarity": 0
+    },
+    "p_char_4169_caledo": {
+      "id": "p_char_4169_caledo",
+      "name": "镜匠的信物",
+      "rarity": 0
+    },
+    "p_char_416_zumama": {
+      "id": "p_char_416_zumama",
+      "name": "森蚺的信物",
+      "rarity": 0
+    },
+    "p_char_4170_hdbell": {
+      "id": "p_char_4170_hdbell",
+      "name": "行铃的信物",
+      "rarity": 0
+    },
+    "p_char_4171_wulfen": {
+      "id": "p_char_4171_wulfen",
+      "name": "钼铅的信物",
+      "rarity": 0
+    },
+    "p_char_4172_xingzh": {
+      "id": "p_char_4172_xingzh",
+      "name": "行箸的信物",
+      "rarity": 0
+    },
+    "p_char_4173_nowell": {
+      "id": "p_char_4173_nowell",
+      "name": "诺威尔的信物",
+      "rarity": 0
+    },
+    "p_char_4177_brigid": {
+      "id": "p_char_4177_brigid",
+      "name": "水灯心的信物",
+      "rarity": 0
+    },
+    "p_char_4178_alanna": {
+      "id": "p_char_4178_alanna",
+      "name": "阿兰娜的信物",
+      "rarity": 0
+    },
+    "p_char_4179_monstr": {
+      "id": "p_char_4179_monstr",
+      "name": "Mon3tr的信物",
+      "rarity": 0
+    },
+    "p_char_4182_oblvns": {
+      "id": "p_char_4182_oblvns",
+      "name": "丰川祥子的信物",
+      "rarity": 0
+    },
+    "p_char_4183_mortis": {
+      "id": "p_char_4183_mortis",
+      "name": "若叶睦的信物",
+      "rarity": 0
+    },
+    "p_char_4184_dolris": {
+      "id": "p_char_4184_dolris",
+      "name": "三角初华的信物",
+      "rarity": 0
+    },
+    "p_char_4185_amoris": {
+      "id": "p_char_4185_amoris",
+      "name": "祐天寺若麦的信物",
+      "rarity": 0
+    },
+    "p_char_4186_tmoris": {
+      "id": "p_char_4186_tmoris",
+      "name": "八幡海铃的信物",
+      "rarity": 0
+    },
+    "p_char_4187_graceb": {
+      "id": "p_char_4187_graceb",
+      "name": "聆音的信物",
+      "rarity": 0
+    },
+    "p_char_4188_confes": {
+      "id": "p_char_4188_confes",
+      "name": "CONFESS-47的信物",
+      "rarity": 0
+    },
+    "p_char_4191_tippi": {
+      "id": "p_char_4191_tippi",
+      "name": "蒂比的信物",
+      "rarity": 0
+    },
+    "p_char_4193_lemuen": {
+      "id": "p_char_4193_lemuen",
+      "name": "蕾缪安的信物",
+      "rarity": 0
+    },
+    "p_char_4194_rmixer": {
+      "id": "p_char_4194_rmixer",
+      "name": "信仰搅拌机的信物",
+      "rarity": 0
+    },
+    "p_char_4195_radian": {
+      "id": "p_char_4195_radian",
+      "name": "电弧的信物",
+      "rarity": 0
+    },
+    "p_char_4196_reckpr": {
+      "id": "p_char_4196_reckpr",
+      "name": "录武官的信物",
+      "rarity": 0
+    },
+    "p_char_4198_christ": {
+      "id": "p_char_4198_christ",
+      "name": "Miss.Christine的信物",
+      "rarity": 0
+    },
+    "p_char_4199_makiri": {
+      "id": "p_char_4199_makiri",
+      "name": "松桐的信物",
+      "rarity": 0
+    },
+    "p_char_4202_haruka": {
+      "id": "p_char_4202_haruka",
+      "name": "遥的信物",
+      "rarity": 0
+    },
+    "p_char_4203_kichi": {
+      "id": "p_char_4203_kichi",
+      "name": "吉星的信物",
+      "rarity": 0
+    },
+    "p_char_4204_mantra": {
+      "id": "p_char_4204_mantra",
+      "name": "真言的信物",
+      "rarity": 0
+    },
+    "p_char_4207_branch": {
+      "id": "p_char_4207_branch",
+      "name": "折桠的信物",
+      "rarity": 0
+    },
+    "p_char_4208_wintim": {
+      "id": "p_char_4208_wintim",
+      "name": "冬时的信物",
+      "rarity": 0
+    },
+    "p_char_420_flamtl": {
+      "id": "p_char_420_flamtl",
+      "name": "焰尾的信物",
+      "rarity": 0
+    },
+    "p_char_4211_snhunt": {
+      "id": "p_char_4211_snhunt",
+      "name": "雪猎的信物",
+      "rarity": 0
+    },
+    "p_char_4212_nasti": {
+      "id": "p_char_4212_nasti",
+      "name": "娜斯提的信物",
+      "rarity": 0
+    },
+    "p_char_4213_skybx": {
+      "id": "p_char_4213_skybx",
+      "name": "天空盒的信物",
+      "rarity": 0
+    },
+    "p_char_4214_cairn": {
+      "id": "p_char_4214_cairn",
+      "name": "响石的信物",
+      "rarity": 0
+    },
+    "p_char_4215_buddy": {
+      "id": "p_char_4215_buddy",
+      "name": "罗德岛隐秘队的信物",
+      "rarity": 0
+    },
+    "p_char_4217_makoto": {
+      "id": "p_char_4217_makoto",
+      "name": "结城理的信物",
+      "rarity": 0
+    },
+    "p_char_4218_aigis": {
+      "id": "p_char_4218_aigis",
+      "name": "埃癸斯的信物",
+      "rarity": 0
+    },
+    "p_char_4219_yukari": {
+      "id": "p_char_4219_yukari",
+      "name": "岳羽由加莉的信物",
+      "rarity": 0
+    },
+    "p_char_421_crow": {
+      "id": "p_char_421_crow",
+      "name": "羽毛笔的信物",
+      "rarity": 0
+    },
+    "p_char_4220_kormr": {
+      "id": "p_char_4220_kormr",
+      "name": "虎狼丸的信物",
+      "rarity": 0
+    },
+    "p_char_4221_ju": {
+      "id": "p_char_4221_ju",
+      "name": "矩的信物",
+      "rarity": 0
+    },
+    "p_char_4222_taraxa": {
+      "id": "p_char_4222_taraxa",
+      "name": "风絮的信物",
+      "rarity": 0
+    },
+    "p_char_4223_botany": {
+      "id": "p_char_4223_botany",
+      "name": "伯塔尼的信物",
+      "rarity": 0
+    },
+    "p_char_4224_turdus": {
+      "id": "p_char_4224_turdus",
+      "name": "乌啾的信物",
+      "rarity": 0
+    },
+    "p_char_4225_tanya": {
+      "id": "p_char_4225_tanya",
+      "name": "裂响的信物",
+      "rarity": 0
+    },
+    "p_char_4226_veen": {
+      "id": "p_char_4226_veen",
+      "name": "维伊的信物",
+      "rarity": 0
+    },
+    "p_char_4227_gallus": {
+      "id": "p_char_4227_gallus",
+      "name": "GALLUS²的信物",
+      "rarity": 0
+    },
+    "p_char_4228_closur": {
+      "id": "p_char_4228_closur",
+      "name": "可露希尔的信物",
+      "rarity": 0
+    },
+    "p_char_4229_aphris": {
+      "id": "p_char_4229_aphris",
+      "name": "谬因的信物",
+      "rarity": 0
+    },
+    "p_char_422_aurora": {
+      "id": "p_char_422_aurora",
+      "name": "极光的信物",
+      "rarity": 0
+    },
+    "p_char_4230_mcnist": {
+      "id": "p_char_4230_mcnist",
+      "name": "机械师的信物",
+      "rarity": 0
+    },
+    "p_char_4231_clemnt": {
+      "id": "p_char_4231_clemnt",
+      "name": "克莱门莎的信物",
+      "rarity": 0
+    },
+    "p_char_4232_hbound": {
+      "id": "p_char_4232_hbound",
+      "name": "旅骨的信物",
+      "rarity": 0
+    },
+    "p_char_4234_pedro": {
+      "id": "p_char_4234_pedro",
+      "name": "佩德洛的信物",
+      "rarity": 0
+    },
+    "p_char_4235_thumpy": {
+      "id": "p_char_4235_thumpy",
+      "name": "珊比的信物",
+      "rarity": 0
+    },
+    "p_char_4236_tmslot": {
+      "id": "p_char_4236_tmslot",
+      "name": "时隙的信物",
+      "rarity": 0
+    },
+    "p_char_4237_jcinta": {
+      "id": "p_char_4237_jcinta",
+      "name": "嘉辛塔的信物",
+      "rarity": 0
+    },
+    "p_char_423_blemsh": {
+      "id": "p_char_423_blemsh",
+      "name": "瑕光的信物",
+      "rarity": 0
+    },
+    "p_char_4240_roland": {
+      "id": "p_char_4240_roland",
+      "name": "罗兰的信物",
+      "rarity": 0
+    },
+    "p_char_4241_renatu": {
+      "id": "p_char_4241_renatu",
+      "name": "初旬的信物",
+      "rarity": 0
+    },
+    "p_char_4244_tocka": {
+      "id": "p_char_4244_tocka",
+      "name": "冻河的信物",
+      "rarity": 0
+    },
+    "p_char_4245_alga": {
+      "id": "p_char_4245_alga",
+      "name": "奥尔佳的信物",
+      "rarity": 0
+    },
+    "p_char_4246_dminon": {
+      "id": "p_char_4246_dminon",
+      "name": "国度的信物",
+      "rarity": 0
+    },
+    "p_char_4247_oxi": {
+      "id": "p_char_4247_oxi",
+      "name": "塔露拉的信物",
+      "rarity": 0
+    },
+    "p_char_426_billro": {
+      "id": "p_char_426_billro",
+      "name": "卡涅利安的信物",
+      "rarity": 0
+    },
+    "p_char_430_fartth": {
+      "id": "p_char_430_fartth",
+      "name": "远牙的信物",
+      "rarity": 0
+    },
+    "p_char_431_ashlok": {
+      "id": "p_char_431_ashlok",
+      "name": "灰毫的信物",
+      "rarity": 0
+    },
+    "p_char_433_windft": {
+      "id": "p_char_433_windft",
+      "name": "掠风的信物",
+      "rarity": 0
+    },
+    "p_char_436_whispr": {
+      "id": "p_char_436_whispr",
+      "name": "絮雨的信物",
+      "rarity": 0
+    },
+    "p_char_437_mizuki": {
+      "id": "p_char_437_mizuki",
+      "name": "水月的信物",
+      "rarity": 0
+    },
+    "p_char_440_pinecn": {
+      "id": "p_char_440_pinecn",
+      "name": "松果的信物",
+      "rarity": 0
+    },
+    "p_char_445_wscoot": {
+      "id": "p_char_445_wscoot",
+      "name": "骋风的信物",
+      "rarity": 0
+    },
+    "p_char_446_aroma": {
+      "id": "p_char_446_aroma",
+      "name": "阿罗玛的信物",
+      "rarity": 0
+    },
+    "p_char_449_glider": {
+      "id": "p_char_449_glider",
+      "name": "蜜莓的信物",
+      "rarity": 0
+    },
+    "p_char_450_necras": {
+      "id": "p_char_450_necras",
+      "name": "死芒的信物",
+      "rarity": 0
+    },
+    "p_char_451_robin": {
+      "id": "p_char_451_robin",
+      "name": "罗宾的信物",
+      "rarity": 0
+    },
+    "p_char_452_bstalk": {
+      "id": "p_char_452_bstalk",
+      "name": "豆苗的信物",
+      "rarity": 0
+    },
+    "p_char_455_nothin": {
+      "id": "p_char_455_nothin",
+      "name": "乌有的信物",
+      "rarity": 0
+    },
+    "p_char_456_ash": {
+      "id": "p_char_456_ash",
+      "name": "灰烬的信物",
+      "rarity": 0
+    },
+    "p_char_457_blitz": {
+      "id": "p_char_457_blitz",
+      "name": "闪击的信物",
+      "rarity": 0
+    },
+    "p_char_458_rfrost": {
+      "id": "p_char_458_rfrost",
+      "name": "霜华的信物",
+      "rarity": 0
+    },
+    "p_char_459_tachak": {
+      "id": "p_char_459_tachak",
+      "name": "战车的信物",
+      "rarity": 0
+    },
+    "p_char_464_cement": {
+      "id": "p_char_464_cement",
+      "name": "洋灰的信物",
+      "rarity": 0
+    },
+    "p_char_466_qanik": {
+      "id": "p_char_466_qanik",
+      "name": "雪绒的信物",
+      "rarity": 0
+    },
+    "p_char_469_indigo": {
+      "id": "p_char_469_indigo",
+      "name": "深靛的信物",
+      "rarity": 0
+    },
+    "p_char_472_pasngr": {
+      "id": "p_char_472_pasngr",
+      "name": "异客的信物",
+      "rarity": 0
+    },
+    "p_char_473_mberry": {
+      "id": "p_char_473_mberry",
+      "name": "桑葚的信物",
+      "rarity": 0
+    },
+    "p_char_474_glady": {
+      "id": "p_char_474_glady",
+      "name": "歌蕾蒂娅的信物",
+      "rarity": 0
+    },
+    "p_char_475_akafyu": {
+      "id": "p_char_475_akafyu",
+      "name": "赤冬的信物",
+      "rarity": 0
+    },
+    "p_char_476_blkngt": {
+      "id": "p_char_476_blkngt",
+      "name": "夜半的信物",
+      "rarity": 0
+    },
+    "p_char_478_kirara": {
+      "id": "p_char_478_kirara",
+      "name": "绮良的信物",
+      "rarity": 0
+    },
+    "p_char_479_sleach": {
+      "id": "p_char_479_sleach",
+      "name": "琴柳的信物",
+      "rarity": 0
+    },
+    "p_char_484_robrta": {
+      "id": "p_char_484_robrta",
+      "name": "罗比菈塔的信物",
+      "rarity": 0
+    },
+    "p_char_485_pallas": {
+      "id": "p_char_485_pallas",
+      "name": "帕拉斯的信物",
+      "rarity": 0
+    },
+    "p_char_486_takila": {
+      "id": "p_char_486_takila",
+      "name": "龙舌兰的信物",
+      "rarity": 0
+    },
+    "p_char_487_bobb": {
+      "id": "p_char_487_bobb",
+      "name": "波卜的信物",
+      "rarity": 0
+    },
+    "p_char_488_buildr": {
+      "id": "p_char_488_buildr",
+      "name": "青枳的信物",
+      "rarity": 0
+    },
+    "p_char_489_serum": {
+      "id": "p_char_489_serum",
+      "name": "蚀清的信物",
+      "rarity": 0
+    },
+    "p_char_491_humus": {
+      "id": "p_char_491_humus",
+      "name": "休谟斯的信物",
+      "rarity": 0
+    },
+    "p_char_492_quercu": {
+      "id": "p_char_492_quercu",
+      "name": "夏栎的信物",
+      "rarity": 0
+    },
+    "p_char_493_firwhl": {
+      "id": "p_char_493_firwhl",
+      "name": "火哨的信物",
+      "rarity": 0
+    },
+    "p_char_494_vendla": {
+      "id": "p_char_494_vendla",
+      "name": "刺玫的信物",
+      "rarity": 0
+    },
+    "p_char_496_wildmn": {
+      "id": "p_char_496_wildmn",
+      "name": "野鬃的信物",
+      "rarity": 0
+    },
+    "p_char_497_ctable": {
+      "id": "p_char_497_ctable",
+      "name": "晓歌的信物",
+      "rarity": 0
+    },
+    "p_char_498_inside": {
+      "id": "p_char_498_inside",
+      "name": "隐现的信物",
+      "rarity": 0
+    },
+    "p_char_499_kaitou": {
+      "id": "p_char_499_kaitou",
+      "name": "折光的信物",
+      "rarity": 0
+    },
+    "p_char_500_noirc": {
+      "id": "p_char_500_noirc",
+      "name": "黑角的信物",
+      "rarity": 0
+    },
+    "p_char_501_durin": {
+      "id": "p_char_501_durin",
+      "name": "杜林的信物",
+      "rarity": 0
+    },
+    "p_char_502_nblade": {
+      "id": "p_char_502_nblade",
+      "name": "夜刀的信物",
+      "rarity": 0
+    },
+    "p_char_503_rang": {
+      "id": "p_char_503_rang",
+      "name": "巡林者的信物",
+      "rarity": 0
+    },
+    "tier1_caster": {
+      "id": "tier1_caster",
+      "name": "术师信物复制品",
+      "rarity": 0
+    },
+    "tier1_guard": {
+      "id": "tier1_guard",
+      "name": "近卫信物复制品",
+      "rarity": 0
+    },
+    "tier1_medic": {
+      "id": "tier1_medic",
+      "name": "医疗信物复制品",
+      "rarity": 0
+    },
+    "tier1_pioneer": {
+      "id": "tier1_pioneer",
+      "name": "先锋信物复制品",
+      "rarity": 0
+    },
+    "tier1_sniper": {
+      "id": "tier1_sniper",
+      "name": "狙击信物复制品",
+      "rarity": 0
+    },
+    "tier1_special": {
+      "id": "tier1_special",
+      "name": "特种信物复制品",
+      "rarity": 0
+    },
+    "tier1_supporter": {
+      "id": "tier1_supporter",
+      "name": "辅助信物复制品",
+      "rarity": 0
+    },
+    "tier1_tank": {
+      "id": "tier1_tank",
+      "name": "重装信物复制品",
+      "rarity": 0
+    },
+    "tier2_caster": {
+      "id": "tier2_caster",
+      "name": "术师信物原件",
+      "rarity": 0
+    },
+    "tier2_guard": {
+      "id": "tier2_guard",
+      "name": "近卫信物原件",
+      "rarity": 0
+    },
+    "tier2_medic": {
+      "id": "tier2_medic",
+      "name": "医疗信物原件",
+      "rarity": 0
+    },
+    "tier2_pioneer": {
+      "id": "tier2_pioneer",
+      "name": "先锋信物原件",
+      "rarity": 0
+    },
+    "tier2_sniper": {
+      "id": "tier2_sniper",
+      "name": "狙击信物原件",
+      "rarity": 0
+    },
+    "tier2_special": {
+      "id": "tier2_special",
+      "name": "特种信物原件",
+      "rarity": 0
+    },
+    "tier2_supporter": {
+      "id": "tier2_supporter",
+      "name": "辅助信物原件",
+      "rarity": 0
+    },
+    "tier2_tank": {
+      "id": "tier2_tank",
+      "name": "重装信物原件",
+      "rarity": 0
+    },
+    "tier3_caster": {
+      "id": "tier3_caster",
+      "name": "术师信物藏品",
+      "rarity": 0
+    },
+    "tier3_guard": {
+      "id": "tier3_guard",
+      "name": "近卫信物藏品",
+      "rarity": 0
+    },
+    "tier3_medic": {
+      "id": "tier3_medic",
+      "name": "医疗信物藏品",
+      "rarity": 0
+    },
+    "tier3_pioneer": {
+      "id": "tier3_pioneer",
+      "name": "先锋信物藏品",
+      "rarity": 0
+    },
+    "tier3_sniper": {
+      "id": "tier3_sniper",
+      "name": "狙击信物藏品",
+      "rarity": 0
+    },
+    "tier3_special": {
+      "id": "tier3_special",
+      "name": "特种信物藏品",
+      "rarity": 0
+    },
+    "tier3_supporter": {
+      "id": "tier3_supporter",
+      "name": "辅助信物藏品",
+      "rarity": 0
+    },
+    "tier3_tank": {
+      "id": "tier3_tank",
+      "name": "重装信物藏品",
+      "rarity": 0
+    },
+    "tier4_caster": {
+      "id": "tier4_caster",
+      "name": "术师传承信物",
+      "rarity": 0
+    },
+    "tier4_guard": {
+      "id": "tier4_guard",
+      "name": "近卫传承信物",
+      "rarity": 0
+    },
+    "tier4_medic": {
+      "id": "tier4_medic",
+      "name": "医疗传承信物",
+      "rarity": 0
+    },
+    "tier4_pioneer": {
+      "id": "tier4_pioneer",
+      "name": "先锋传承信物",
+      "rarity": 0
+    },
+    "tier4_sniper": {
+      "id": "tier4_sniper",
+      "name": "狙击传承信物",
+      "rarity": 0
+    },
+    "tier4_special": {
+      "id": "tier4_special",
+      "name": "特种传承信物",
+      "rarity": 0
+    },
+    "tier4_supporter": {
+      "id": "tier4_supporter",
+      "name": "辅助传承信物",
+      "rarity": 0
+    },
+    "tier4_tank": {
+      "id": "tier4_tank",
+      "name": "重装传承信物",
+      "rarity": 0
+    },
+    "tier5_caster": {
+      "id": "tier5_caster",
+      "name": "术师遗产信物",
+      "rarity": 0
+    },
+    "tier5_guard": {
+      "id": "tier5_guard",
+      "name": "近卫遗产信物",
+      "rarity": 0
+    },
+    "tier5_medic": {
+      "id": "tier5_medic",
+      "name": "医疗遗产信物",
+      "rarity": 0
+    },
+    "tier5_pioneer": {
+      "id": "tier5_pioneer",
+      "name": "先锋遗产信物",
+      "rarity": 0
+    },
+    "tier5_sniper": {
+      "id": "tier5_sniper",
+      "name": "狙击遗产信物",
+      "rarity": 0
+    },
+    "tier5_special": {
+      "id": "tier5_special",
+      "name": "特种遗产信物",
+      "rarity": 0
+    },
+    "tier5_supporter": {
+      "id": "tier5_supporter",
+      "name": "辅助遗产信物",
+      "rarity": 0
+    },
+    "tier5_tank": {
+      "id": "tier5_tank",
+      "name": "重装遗产信物",
+      "rarity": 0
+    },
+    "tier6_caster": {
+      "id": "tier6_caster",
+      "name": "术师皇家信物",
+      "rarity": 0
+    },
+    "tier6_guard": {
+      "id": "tier6_guard",
+      "name": "近卫皇家信物",
+      "rarity": 0
+    },
+    "tier6_medic": {
+      "id": "tier6_medic",
+      "name": "医疗皇家信物",
+      "rarity": 0
+    },
+    "tier6_pioneer": {
+      "id": "tier6_pioneer",
+      "name": "先锋皇家信物",
+      "rarity": 0
+    },
+    "tier6_sniper": {
+      "id": "tier6_sniper",
+      "name": "狙击皇家信物",
+      "rarity": 0
+    },
+    "tier6_special": {
+      "id": "tier6_special",
+      "name": "特种皇家信物",
+      "rarity": 0
+    },
+    "tier6_supporter": {
+      "id": "tier6_supporter",
+      "name": "辅助皇家信物",
+      "rarity": 0
+    },
+    "tier6_tank": {
+      "id": "tier6_tank",
+      "name": "重装皇家信物",
+      "rarity": 0
+    }
+  },
+  "recipes": {
+    "30012": {
+      "id": "30012",
+      "name": "固源岩",
+      "type": "craft",
+      "materials": {
+        "30011": 3
+      }
+    },
+    "30013": {
+      "id": "30013",
+      "name": "固源岩组",
+      "type": "craft",
+      "materials": {
+        "30012": 5
+      }
+    },
+    "30014": {
+      "id": "30014",
+      "name": "提纯源岩",
+      "type": "craft",
+      "materials": {
+        "30013": 4
+      }
+    },
+    "30022": {
+      "id": "30022",
+      "name": "糖",
+      "type": "craft",
+      "materials": {
+        "30021": 3
+      }
+    },
+    "30023": {
+      "id": "30023",
+      "name": "糖组",
+      "type": "craft",
+      "materials": {
+        "30022": 4
+      }
+    },
+    "30024": {
+      "id": "30024",
+      "name": "糖聚块",
+      "type": "craft",
+      "materials": {
+        "30023": 2,
+        "30043": 1,
+        "30083": 1
+      }
+    },
+    "30032": {
+      "id": "30032",
+      "name": "聚酸酯",
+      "type": "craft",
+      "materials": {
+        "30031": 3
+      }
+    },
+    "30033": {
+      "id": "30033",
+      "name": "聚酸酯组",
+      "type": "craft",
+      "materials": {
+        "30032": 4
+      }
+    },
+    "30034": {
+      "id": "30034",
+      "name": "聚酸酯块",
+      "type": "craft",
+      "materials": {
+        "30033": 2,
+        "30053": 1,
+        "30073": 1
+      }
+    },
+    "30042": {
+      "id": "30042",
+      "name": "异铁",
+      "type": "craft",
+      "materials": {
+        "30041": 3
+      }
+    },
+    "30043": {
+      "id": "30043",
+      "name": "异铁组",
+      "type": "craft",
+      "materials": {
+        "30042": 4
+      }
+    },
+    "30044": {
+      "id": "30044",
+      "name": "异铁块",
+      "type": "craft",
+      "materials": {
+        "30033": 1,
+        "30043": 2,
+        "30063": 1
+      }
+    },
+    "30052": {
+      "id": "30052",
+      "name": "酮凝集",
+      "type": "craft",
+      "materials": {
+        "30051": 3
+      }
+    },
+    "30053": {
+      "id": "30053",
+      "name": "酮凝集组",
+      "type": "craft",
+      "materials": {
+        "30052": 4
+      }
+    },
+    "30054": {
+      "id": "30054",
+      "name": "酮阵列",
+      "type": "craft",
+      "materials": {
+        "30023": 1,
+        "30053": 2,
+        "30083": 1
+      }
+    },
+    "30062": {
+      "id": "30062",
+      "name": "装置",
+      "type": "craft",
+      "materials": {
+        "30061": 3
+      }
+    },
+    "30063": {
+      "id": "30063",
+      "name": "全新装置",
+      "type": "craft",
+      "materials": {
+        "30062": 4
+      }
+    },
+    "30064": {
+      "id": "30064",
+      "name": "改量装置",
+      "type": "craft",
+      "materials": {
+        "30013": 2,
+        "30063": 1,
+        "30093": 1
+      }
+    },
+    "30074": {
+      "id": "30074",
+      "name": "白马醇",
+      "type": "craft",
+      "materials": {
+        "30023": 1,
+        "30073": 1,
+        "30103": 1
+      }
+    },
+    "30084": {
+      "id": "30084",
+      "name": "三水锰矿",
+      "type": "craft",
+      "materials": {
+        "30033": 1,
+        "30073": 1,
+        "30083": 2
+      }
+    },
+    "30094": {
+      "id": "30094",
+      "name": "五水研磨石",
+      "type": "craft",
+      "materials": {
+        "30043": 1,
+        "30063": 1,
+        "30093": 1
+      }
+    },
+    "30104": {
+      "id": "30104",
+      "name": "RMA70-24",
+      "type": "craft",
+      "materials": {
+        "30013": 2,
+        "30053": 1,
+        "30103": 1
+      }
+    },
+    "30115": {
+      "id": "30115",
+      "name": "聚合剂",
+      "type": "craft",
+      "materials": {
+        "30014": 1,
+        "30044": 1,
+        "30054": 1
+      }
+    },
+    "30125": {
+      "id": "30125",
+      "name": "双极纳米片",
+      "type": "craft",
+      "materials": {
+        "30064": 1,
+        "30074": 2
+      }
+    },
+    "30135": {
+      "id": "30135",
+      "name": "D32钢",
+      "type": "craft",
+      "materials": {
+        "30084": 1,
+        "30094": 1,
+        "30104": 1
+      }
+    },
+    "30145": {
+      "id": "30145",
+      "name": "晶体电子单元",
+      "type": "craft",
+      "materials": {
+        "31014": 2,
+        "31024": 1,
+        "31034": 1
+      }
+    },
+    "30155": {
+      "id": "30155",
+      "name": "烧结核凝晶",
+      "type": "craft",
+      "materials": {
+        "31044": 2,
+        "31054": 1,
+        "31064": 1
+      }
+    },
+    "30165": {
+      "id": "30165",
+      "name": "重相位对映体",
+      "type": "craft",
+      "materials": {
+        "31074": 1,
+        "31084": 1,
+        "31094": 2
+      }
+    },
+    "31014": {
+      "id": "31014",
+      "name": "聚合凝胶",
+      "type": "craft",
+      "materials": {
+        "30043": 1,
+        "31013": 1,
+        "31023": 1
+      }
+    },
+    "31024": {
+      "id": "31024",
+      "name": "炽合金块",
+      "type": "craft",
+      "materials": {
+        "30063": 1,
+        "30093": 1,
+        "31023": 1
+      }
+    },
+    "31034": {
+      "id": "31034",
+      "name": "晶体电路",
+      "type": "craft",
+      "materials": {
+        "31013": 1,
+        "31023": 1,
+        "31033": 2
+      }
+    },
+    "31044": {
+      "id": "31044",
+      "name": "精炼溶剂",
+      "type": "craft",
+      "materials": {
+        "31013": 1,
+        "31043": 1,
+        "31053": 1
+      }
+    },
+    "31054": {
+      "id": "31054",
+      "name": "切削原液",
+      "type": "craft",
+      "materials": {
+        "30103": 1,
+        "31033": 1,
+        "31053": 1
+      }
+    },
+    "31064": {
+      "id": "31064",
+      "name": "转质盐聚块",
+      "type": "craft",
+      "materials": {
+        "30023": 1,
+        "31043": 1,
+        "31063": 1
+      }
+    },
+    "31074": {
+      "id": "31074",
+      "name": "固化纤维板",
+      "type": "craft",
+      "materials": {
+        "30013": 1,
+        "30033": 2,
+        "31073": 1
+      }
+    },
+    "31084": {
+      "id": "31084",
+      "name": "环烃预制体",
+      "type": "craft",
+      "materials": {
+        "31063": 1,
+        "31073": 1,
+        "31083": 1
+      }
+    },
+    "31094": {
+      "id": "31094",
+      "name": "手性屈光体",
+      "type": "craft",
+      "materials": {
+        "30023": 1,
+        "31083": 1,
+        "31093": 1
+      }
+    },
+    "31104": {
+      "id": "31104",
+      "name": "液化醚吸聚体",
+      "type": "craft",
+      "materials": {
+        "30053": 1,
+        "31093": 1,
+        "31103": 1
+      }
+    },
+    "31114": {
+      "id": "31114",
+      "name": "聚能动力单元",
+      "type": "craft",
+      "materials": {
+        "30063": 1,
+        "31103": 1,
+        "31113": 1
+      }
+    },
+    "3113": {
+      "id": "3113",
+      "name": "碳素",
+      "type": "craft",
+      "materials": {
+        "3112": 3
+      }
+    },
+    "3114": {
+      "id": "3114",
+      "name": "碳素组",
+      "type": "craft",
+      "materials": {
+        "3113": 3
+      }
+    },
+    "3131": {
+      "id": "3131",
+      "name": "基础加固建材",
+      "type": "craft",
+      "materials": {
+        "3112": 2
+      }
+    },
+    "3132": {
+      "id": "3132",
+      "name": "进阶加固建材",
+      "type": "craft",
+      "materials": {
+        "3113": 2
+      }
+    },
+    "3133": {
+      "id": "3133",
+      "name": "高级加固建材",
+      "type": "craft",
+      "materials": {
+        "3114": 2
+      }
+    },
+    "3141": {
+      "id": "3141",
+      "name": "源石碎片",
+      "type": "manufacture",
+      "materials": {
+        "30012": 2,
+        "4001": 1600
+      }
+    },
+    "3211": {
+      "id": "3211",
+      "name": "先锋芯片",
+      "type": "craft",
+      "materials": {
+        "3271": 3
+      }
+    },
+    "3212": {
+      "id": "3212",
+      "name": "先锋芯片组",
+      "type": "craft",
+      "materials": {
+        "3272": 3
+      }
+    },
+    "3213": {
+      "id": "3213",
+      "name": "先锋双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3212": 2
+      }
+    },
+    "3221": {
+      "id": "3221",
+      "name": "近卫芯片",
+      "type": "craft",
+      "materials": {
+        "3281": 3
+      }
+    },
+    "3222": {
+      "id": "3222",
+      "name": "近卫芯片组",
+      "type": "craft",
+      "materials": {
+        "3282": 3
+      }
+    },
+    "3223": {
+      "id": "3223",
+      "name": "近卫双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3222": 2
+      }
+    },
+    "3231": {
+      "id": "3231",
+      "name": "重装芯片",
+      "type": "craft",
+      "materials": {
+        "3261": 3
+      }
+    },
+    "3232": {
+      "id": "3232",
+      "name": "重装芯片组",
+      "type": "craft",
+      "materials": {
+        "3262": 3
+      }
+    },
+    "3233": {
+      "id": "3233",
+      "name": "重装双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3232": 2
+      }
+    },
+    "3241": {
+      "id": "3241",
+      "name": "狙击芯片",
+      "type": "craft",
+      "materials": {
+        "3251": 3
+      }
+    },
+    "3242": {
+      "id": "3242",
+      "name": "狙击芯片组",
+      "type": "craft",
+      "materials": {
+        "3252": 3
+      }
+    },
+    "3243": {
+      "id": "3243",
+      "name": "狙击双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3242": 2
+      }
+    },
+    "3251": {
+      "id": "3251",
+      "name": "术师芯片",
+      "type": "craft",
+      "materials": {
+        "3241": 3
+      }
+    },
+    "3252": {
+      "id": "3252",
+      "name": "术师芯片组",
+      "type": "craft",
+      "materials": {
+        "3242": 3
+      }
+    },
+    "3253": {
+      "id": "3253",
+      "name": "术师双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3252": 2
+      }
+    },
+    "3261": {
+      "id": "3261",
+      "name": "医疗芯片",
+      "type": "craft",
+      "materials": {
+        "3231": 3
+      }
+    },
+    "3262": {
+      "id": "3262",
+      "name": "医疗芯片组",
+      "type": "craft",
+      "materials": {
+        "3232": 3
+      }
+    },
+    "3263": {
+      "id": "3263",
+      "name": "医疗双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3262": 2
+      }
+    },
+    "3271": {
+      "id": "3271",
+      "name": "辅助芯片",
+      "type": "craft",
+      "materials": {
+        "3211": 3
+      }
+    },
+    "3272": {
+      "id": "3272",
+      "name": "辅助芯片组",
+      "type": "craft",
+      "materials": {
+        "3212": 3
+      }
+    },
+    "3273": {
+      "id": "3273",
+      "name": "辅助双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3272": 2
+      }
+    },
+    "3281": {
+      "id": "3281",
+      "name": "特种芯片",
+      "type": "craft",
+      "materials": {
+        "3221": 3
+      }
+    },
+    "3282": {
+      "id": "3282",
+      "name": "特种芯片组",
+      "type": "craft",
+      "materials": {
+        "3222": 3
+      }
+    },
+    "3283": {
+      "id": "3283",
+      "name": "特种双芯片",
+      "type": "manufacture",
+      "materials": {
+        "32001": 1,
+        "3282": 2
+      }
+    },
+    "3302": {
+      "id": "3302",
+      "name": "技巧概要·卷2",
+      "type": "craft",
+      "materials": {
+        "3301": 3
+      }
+    },
+    "3303": {
+      "id": "3303",
+      "name": "技巧概要·卷3",
+      "type": "craft",
+      "materials": {
+        "3302": 3
+      }
+    },
+    "3401": {
+      "id": "3401",
+      "name": "家具零件",
+      "type": "craft",
+      "materials": {
+        "3112": 1
+      }
+    }
+  },
+  "stageSchedule": {}
+}

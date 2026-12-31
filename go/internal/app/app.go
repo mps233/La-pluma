@@ -147,7 +147,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		CurrentMapPreparer: activityCurrentMapPreparer{}, LeaseRunner: activityLeaseRunner{},
 		NavigationLog: asstLog{path: asstLogPath(cfg.Paths)},
 	})
-	assetCfg := assets.Config{Logger: logger, WebPEncoder: assets.NewPureGoWebPEncoder(), WebPConcurrency: cfg.Tuning.AssetWebPConcurrency}
+	assetCfg := assets.Config{Logger: logger, WebPEncoder: assets.NewDefaultWebPEncoder(), WebPConcurrency: cfg.Tuning.AssetWebPConcurrency}
 	if cfg.Tuning.AssetWebPDisabled {
 		assetCfg.WebPEncoder = nil
 	}

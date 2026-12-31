@@ -91,7 +91,7 @@ export default function AppUpdateDialog({
           setInstalling(false)
           setFeedback({
             kind: 'success',
-            text: p.message || 'Mac 端更新已就绪，正在自动重启，稍后将自动重连…',
+            text: p.message || '桌面端更新已就绪，正在自动重启，稍后将自动重连…',
           })
           return
         }

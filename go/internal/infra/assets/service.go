@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -429,7 +430,25 @@ type PureGoWebPEncoder struct {
 }
 
 func NewPureGoWebPEncoder() *PureGoWebPEncoder {
-	return &PureGoWebPEncoder{ItemLossless: true, ItemQuality: 90, AvatarQuality: 90}
+	// webp-go-pure v1.2.0's amd64 lossy assembly (disto_amd64.s / sse_amd64.s)
+	// uses Plan 9 MOVD -> 8-byte MOVQ on 4-byte rows, causing fatal page-boundary
+	// access violations (0xc0000005 / SIGSEGV) on x86_64. Avoid lossy on amd64.
+	return &PureGoWebPEncoder{
+		ItemLossless:   true,
+		AvatarLossless: runtime.GOARCH == "amd64",
+		ItemQuality:    90,
+		AvatarQuality:  90,
+	}
+}
+
+// NewDefaultWebPEncoder returns the default production WebP encoder for the
+// current architecture. On amd64 it returns nil (serving original PNGs) to
+// avoid webp-go-pure v1.2.0's x86_64 assembly memory-safety bug.
+func NewDefaultWebPEncoder() WebPEncoder {
+	if runtime.GOARCH == "amd64" {
+		return nil
+	}
+	return NewPureGoWebPEncoder()
 }
 
 func (e *PureGoWebPEncoder) Encode(sourcePath string) ([]byte, error) {

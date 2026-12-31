@@ -108,3 +108,33 @@ func TestResolveBundledADB(t *testing.T) {
 		t.Fatalf("darwin bundled adb = %q, want %q", got, macADB)
 	}
 }
+
+func TestMissingSeedFilesAndZeroByteRepair(t *testing.T) {
+	root := t.TempDir()
+	resDir := filepath.Join(root, "Resources")
+	seedDir := filepath.Join(resDir, "seed")
+	dataDir := filepath.Join(root, "data")
+	if err := os.MkdirAll(seedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if missing := MissingSeedFiles(dataDir); len(missing) != len(RequiredSeedFiles) {
+		t.Fatalf("expected all %d seed files missing, got %v", len(RequiredSeedFiles), missing)
+	}
+	for _, name := range RequiredSeedFiles {
+		if err := os.WriteFile(filepath.Join(seedDir, name), []byte(`{"ok":true}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Create a 0-byte corrupted file that SeedDataDir must overwrite.
+	if err := os.WriteFile(filepath.Join(dataDir, "operator-mastery.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SeedDataDir(resDir, dataDir)
+	if missing := MissingSeedFiles(dataDir); len(missing) != 0 {
+		t.Fatalf("expected zero missing seed files after SeedDataDir, got %v", missing)
+	}
+}

@@ -146,3 +146,36 @@ func TestServiceRemoteInstallUsesZipAsset(t *testing.T) {
 		t.Fatalf("unexpected remote install state: prog=%+v updater=%+v", prog, updater)
 	}
 }
+
+func TestServiceCheckEnablesWindowsAutoInstallAndChecksums(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(githubRelease{
+			TagName: "v1.3.9",
+			Assets: []githubAsset{
+				{Name: "La-Pluma-1.3.9-Windows-amd64-Setup.exe", Size: 28000000, BrowserDownloadURL: "https://github.com/mps233/La-pluma/releases/download/v1.3.9/La-Pluma-1.3.9-Windows-amd64-Setup.exe"},
+				{Name: "La-Pluma-1.3.9-Windows-amd64.zip", Size: 49000000, BrowserDownloadURL: "https://github.com/mps233/La-pluma/releases/download/v1.3.9/La-Pluma-1.3.9-Windows-amd64.zip"},
+				{Name: "SHA256SUMS.txt", Size: 100, BrowserDownloadURL: "https://github.com/mps233/La-pluma/releases/download/v1.3.9/SHA256SUMS.txt"},
+				{Name: "SHA256SUMS-Windows.txt", Size: 120, BrowserDownloadURL: "https://github.com/mps233/La-pluma/releases/download/v1.3.9/SHA256SUMS-Windows.txt"},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	svc := New(Options{
+		CurrentVersion: func() string { return "1.3.8" },
+		Endpoint:       srv.URL,
+		HTTPClient:     srv.Client(),
+		GOOS:           "windows",
+		GOARCH:         "amd64",
+	})
+	status := svc.Check(context.Background(), false)
+	if !status.HasUpdate || !status.CanAutoInstall {
+		t.Fatalf("expected Windows HasUpdate & CanAutoInstall, got %+v", status)
+	}
+	if status.InstallAssetName != "La-Pluma-1.3.9-Windows-amd64-Setup.exe" {
+		t.Fatalf("expected Windows Setup.exe auto-install asset, got %q", status.InstallAssetName)
+	}
+	if status.ChecksumsURL != "https://github.com/mps233/La-pluma/releases/download/v1.3.9/SHA256SUMS-Windows.txt" {
+		t.Fatalf("expected SHA256SUMS-Windows.txt, got %q", status.ChecksumsURL)
+	}
+}

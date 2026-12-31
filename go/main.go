@@ -213,6 +213,18 @@ func startDesktop() {
 			}
 		}()
 	}
+	if missing := desktophelper.MissingSeedFiles(cfg.Paths.DataDir); len(missing) > 0 && application.Training != nil {
+		go func(files []string) {
+			logger.Info("bootstrapping missing static gamedata", "missing", files)
+			seedCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			if _, err := application.Training.FetchOperatorMaterials(seedCtx); err != nil {
+				logger.Warn("bootstrap missing gamedata failed", "error", err)
+			} else {
+				logger.Info("bootstrapped missing static gamedata", "count", len(files))
+			}
+		}(missing)
+	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { rt.close(logger) })
 }
 
@@ -485,6 +497,21 @@ func (r *desktopRuntime) showWindow() {
 	}
 	if runtime.GOOS == "darwin" {
 		roundWindowCorners(win, 28)
+	}
+	if page := win.Page(); page != nil {
+		page.OnRenderProcessGone(func(reason string) {
+			slog.Default().Error("webview render process gone", "reason", reason)
+			if reason == "crashed" || reason == "unresponsive" {
+				go func() {
+					time.Sleep(500 * time.Millisecond)
+					if r.window == win {
+						if p := win.Page(); p != nil {
+							p.LoadURL(fmt.Sprintf("%s?desktop=%d", r.baseURL, time.Now().UnixMilli()))
+						}
+					}
+				}()
+			}
+		})
 	}
 	win.OnClosed(func() {
 		if r.window == win {

@@ -241,6 +241,18 @@ func serve(cfg config.Config, logger *slog.Logger, desktopOpts *desktophelper.Op
 			stop()
 		})
 	}
+	if missing := desktophelper.MissingSeedFiles(cfg.Paths.DataDir); len(missing) > 0 && application.Training != nil {
+		go func(files []string) {
+			logger.Info("bootstrapping missing static gamedata", "missing", files)
+			seedCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			defer cancel()
+			if _, err := application.Training.FetchOperatorMaterials(seedCtx); err != nil {
+				logger.Warn("bootstrap missing gamedata failed", "error", err)
+			} else {
+				logger.Info("bootstrapped missing static gamedata", "count", len(files))
+			}
+		}(missing)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
