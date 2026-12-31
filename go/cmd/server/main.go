@@ -206,9 +206,7 @@ func serve(cfg config.Config, logger *slog.Logger, desktopOpts *desktophelper.Op
 			ParentPID: desktopOpts.ParentPID,
 			LogsDir:   desktopOpts.LogsDir,
 			OnRequestRestart: func() {
-				if desktopOpts.ParentPID > 1 {
-					_ = syscall.Kill(desktopOpts.ParentPID, syscall.SIGTERM)
-				}
+				desktophelper.TerminateProcess(desktopOpts.ParentPID)
 				stop()
 			},
 		})

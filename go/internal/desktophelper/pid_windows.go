@@ -2,7 +2,11 @@
 
 package desktophelper
 
-import "golang.org/x/sys/windows"
+import (
+	"os"
+
+	"golang.org/x/sys/windows"
+)
 
 func isProcessAlive(pid int) bool {
 	if pid <= 0 {
@@ -18,4 +22,14 @@ func isProcessAlive(pid int) bool {
 		return true
 	}
 	return code == 259 // STILL_ACTIVE
+}
+
+// TerminateProcess requests termination of the given process ID.
+func TerminateProcess(pid int) {
+	if pid <= 1 {
+		return
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		_ = p.Kill()
+	}
 }
