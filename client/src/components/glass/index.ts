@@ -33,16 +33,6 @@ export {
   type GlassActionSweep,
 } from './GlassActionButton'
 export {
-  GlassButtonGroup,
-  GlassButtonGroupItem,
-  GlassButtonGroupSeparator,
-  GlassButtonGroupText,
-  type GlassButtonGroupItemProps,
-  type GlassButtonGroupOrientation,
-  type GlassButtonGroupProps,
-  type GlassButtonGroupSize,
-} from './GlassButtonGroup'
-export {
   GlassTabs,
   type GlassTabOption,
   type GlassTabsProps,
@@ -59,37 +49,11 @@ export {
   type GlassInputProps,
   type GlassInputSize,
 } from './GlassInput'
-export {
-  GlassNav,
-  type GlassNavItem,
-  type GlassNavProps,
-} from './GlassNav'
+export { type GlassNavItem } from './ReactBitsDock'
 export {
   GlassMenu,
-  GlassMenuCheckboxItem,
-  GlassMenuContent,
-  GlassMenuGroup,
-  GlassMenuItem,
-  GlassMenuLabel,
-  GlassMenuRadioGroup,
-  GlassMenuRadioItem,
-  GlassMenuSeparator,
-  GlassMenuShortcut,
-  GlassMenuSub,
-  GlassMenuSubContent,
-  GlassMenuSubTrigger,
-  GlassMenuTrigger,
-  type GlassMenuCheckboxItemProps,
-  type GlassMenuCompoundProps,
-  type GlassMenuContentProps,
   type GlassMenuEntry,
-  type GlassMenuItemProps,
   type GlassMenuProps,
-  type GlassMenuRadioGroupProps,
-  type GlassMenuRadioItemProps,
-  type GlassMenuShorthandProps,
-  type GlassMenuSubTriggerProps,
-  type GlassMenuTriggerProps,
 } from './GlassMenu'
 export {
   GlassSelect,
@@ -108,13 +72,10 @@ export {
   GlassDialogContent,
   GlassDialogDescription,
   GlassDialogFooter,
-  GlassDialogIcon,
   GlassDialogTitle,
-  GlassDialogTrigger,
   type GlassDialogCloseProps,
   type GlassDialogContentProps,
   type GlassDialogProps,
-  type GlassDialogTriggerProps,
 } from './GlassDialog'
 export {
   GlassDateReel,

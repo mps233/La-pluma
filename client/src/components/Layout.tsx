@@ -434,6 +434,24 @@ export default function Layout({ children }: { children: (props: { activeTab: st
   const shellTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_SHELL
   const snappyTransition = prefersReducedMotion ? SPRING_REDUCED : SPRING_SNAPPY
 
+  const renderUpdateButton = (extraClassName?: string) => (
+    appUpdate?.hasUpdate && appUpdate.latestVersion ? (
+      <motion.button
+        type="button"
+        className={extraClassName ? `la-pluma-sidebar-update-circle ${extraClassName}` : 'la-pluma-sidebar-update-circle'}
+        aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
+        title={`发现新版本 v${appUpdate.latestVersion}`}
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
+        animate={{ opacity: 1, scale: 1 }}
+        whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+        transition={snappyTransition}
+        onClick={openUpdateDialog}
+      >
+        <UpdateDownloadGlyph />
+      </motion.button>
+    ) : null
+  )
+
   return (
     <div className="view view-main la-pluma-view">
       <div
@@ -520,21 +538,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                 >
                   <FloatingStatusIndicator floating={false} className="w-full" textClassName="truncate whitespace-nowrap" />
                 </motion.div>
-                {!isDesktop && appUpdate?.hasUpdate && appUpdate.latestVersion && (
-                  <motion.button
-                    type="button"
-                    className="la-pluma-sidebar-update-circle is-navbar"
-                    aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
-                    title={`发现新版本 v${appUpdate.latestVersion}`}
-                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                    transition={snappyTransition}
-                    onClick={openUpdateDialog}
-                  >
-                    <UpdateDownloadGlyph />
-                  </motion.button>
-                )}
+                {!isDesktop && renderUpdateButton('is-navbar')}
                 <ThemeToggle />
                 <UserAccountMenu />
               </div>
@@ -610,21 +614,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
             </SidebarContent>
 
             <SidebarFooter className="la-pluma-sidebar-footer">
-              {appUpdate?.hasUpdate && appUpdate.latestVersion && sidebarCollapsed && (
-                <motion.button
-                  type="button"
-                  className="la-pluma-sidebar-update-circle is-rail"
-                  aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
-                  title={`发现新版本 v${appUpdate.latestVersion}`}
-                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                  transition={snappyTransition}
-                  onClick={openUpdateDialog}
-                >
-                  <UpdateDownloadGlyph />
-                </motion.button>
-              )}
+              {sidebarCollapsed && renderUpdateButton('is-rail')}
               <SidebarMenu>
                 <SidebarMenuItem className="la-pluma-sidebar-brand-row" data-has-update={appUpdate?.hasUpdate ? 'true' : undefined}>
                   <SidebarMenuButton
@@ -647,21 +637,7 @@ export default function Layout({ children }: { children: (props: { activeTab: st
                       )}
                     </span>
                   </SidebarMenuButton>
-                  {appUpdate?.hasUpdate && appUpdate.latestVersion && !sidebarCollapsed && (
-                    <motion.button
-                      type="button"
-                      className="la-pluma-sidebar-update-circle"
-                      aria-label={`发现新版本 v${appUpdate.latestVersion}，点击更新`}
-                      title={`发现新版本 v${appUpdate.latestVersion}`}
-                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                      transition={snappyTransition}
-                      onClick={openUpdateDialog}
-                    >
-                      <UpdateDownloadGlyph />
-                    </motion.button>
-                  )}
+                  {!sidebarCollapsed && renderUpdateButton()}
                 </SidebarMenuItem>
               </SidebarMenu>
             </SidebarFooter>

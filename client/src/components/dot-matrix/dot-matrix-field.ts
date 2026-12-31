@@ -71,27 +71,3 @@ export function hash(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43_758.5453;
   return x - Math.floor(x);
 }
-
-function corner(x: number, y: number, z: number): number {
-  return hash(x * 57 + y * 113 + z * 199);
-}
-
-function fade(k: number): number {
-  return 0.5 - Math.cos(Math.PI * k) / 2;
-}
-
-export function noise(x: number, y: number, z: number, period = 0): number {
-  const fx = Math.floor(x);
-  const fy = Math.floor(y);
-  const fz = Math.floor(z);
-  const sx = fade(x - fx);
-  const sy = fade(y - fy);
-  const z0 = period > 0 ? wrap(fz, period) : fz;
-  const z1 = period > 0 ? wrap(fz + 1, period) : fz + 1;
-  const layer = (w: number) => {
-    const top = mix(corner(fx, fy, w), corner(fx + 1, fy, w), sx);
-    const bottom = mix(corner(fx, fy + 1, w), corner(fx + 1, fy + 1, w), sx);
-    return mix(top, bottom, sy);
-  };
-  return mix(layer(z0), layer(z1), fade(z - fz));
-}

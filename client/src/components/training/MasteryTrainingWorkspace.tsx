@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd'
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Crown, GripVertical, GraduationCap, LockKeyhole, Package, Pause, Play, Plus, RotateCcw, RefreshCw, Search, Sparkles, Trash2 } from '@/icons'
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Crown, GripVertical, GraduationCap, LockKeyhole, Package, Pause, Play, Plus, RotateCcw, Search, Sparkles, Trash2 } from '@/icons'
 import { Button, IconButton, Input, Select, Checkbox, Switch, EmptyState, Loading, CjkText } from '../common'
 import { ConfirmDialog, Modal } from '../common/Modal'
 import { SkeletonGate, TrainingCatalogSkeleton } from '@/components/skeleton'
@@ -10,6 +10,7 @@ import {
   MasteryOperatorRow,
   TrainingCatalogPagination,
   TrainingQueueItemRow,
+  TrainingSklandSyncButton,
   TrainingWorkspaceLayout,
 } from './TrainingWorkspaceShell'
 import { TRAINING_RARITY_OPTIONS, resolveProfessionKey } from './trainingUtils'
@@ -988,20 +989,12 @@ export default function MasteryTrainingWorkspace() {
         catalogTitleId="mastery-operator-title"
         catalogTitle="添加专精目标"
         catalogHeaderExtra={(
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={sklandPending === 'sync'}
-            loadingText="同步中"
-            disabled={sklandPending !== null}
-            onClick={() => {
-              if (sklandStatus?.configured) void syncSkland()
-              else setSklandModalOpen(true)
-            }}
-            icon={<RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />}
-          >
-            {sklandStatus?.configured ? '同步森空岛' : '森空岛'}
-          </Button>
+          <TrainingSklandSyncButton
+            configured={sklandStatus?.configured}
+            pending={sklandPending}
+            onSync={() => { void syncSkland() }}
+            onOpenModal={() => setSklandModalOpen(true)}
+          />
         )}
         catalogCountText={catalogLoading ? '读取中' : `${filteredCatalog.length} 名可专精`}
         filterBarRef={catalogTopRef}

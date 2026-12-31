@@ -21,15 +21,24 @@ import (
 	appversion "github.com/mps233/la-pluma/go/internal/util/version"
 )
 
-// SelfUpdaterConfig configures the headless helper self-updater.
+// InstallResult describes how an in-app desktop update was applied.
+type InstallResult struct {
+	Mode    string `json:"mode"` // "restarting" | "opened_installer"
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
+// SelfUpdaterConfig configures the desktop self-updater.
 type SelfUpdaterConfig struct {
 	AppBundle        string
 	ParentPID        int
 	LogsDir          string
 	OnRequestRestart func()
+	// OnFallback handles manual installer download/open when in-place replacement is unavailable.
+	OnFallback func(downloadURL, safeName, checksumsURL string, reason error) (InstallResult, error)
 }
 
-// SelfUpdater implements appupdate.SelfUpdater for embedded desktop helpers.
+// SelfUpdater implements appupdate.SelfUpdater for embedded helpers and desktop shells.
 type SelfUpdater struct {
 	cfg      SelfUpdaterConfig
 	mu       sync.Mutex
@@ -60,7 +69,8 @@ func (u *SelfUpdater) tryBegin() bool {
 	return true
 }
 
-func (u *SelfUpdater) set(p appupdate.InstallProgress) {
+// SetProgress updates the live progress while an update is active.
+func (u *SelfUpdater) SetProgress(p appupdate.InstallProgress) {
 	u.mu.Lock()
 	p.Active = u.active
 	u.progress = p
@@ -89,42 +99,56 @@ func (u *SelfUpdater) CanInstall() bool {
 	return u.canInstallPlatform()
 }
 
+// Install synchronously downloads, verifies, and applies an update, tracking progress.
+func (u *SelfUpdater) Install(downloadURL, assetName, checksumsURL string) (InstallResult, error) {
+	if !u.tryBegin() {
+		return InstallResult{}, appupdate.ErrUpdateInProgress
+	}
+	return u.runTrackedInstall(downloadURL, assetName, checksumsURL)
+}
+
 // StartInstall kicks off an asynchronous verified download, replacement, and restart.
 func (u *SelfUpdater) StartInstall(downloadURL, assetName, checksumsURL string) error {
 	if !u.tryBegin() {
 		return appupdate.ErrUpdateInProgress
 	}
 	go func() {
-		restarting := false
-		defer func() {
-			if !restarting {
-				cur := u.Progress()
-				if cur.Phase != "error" && cur.Phase != "idle" {
-					u.finish(appupdate.InstallProgress{Phase: "idle"})
-				}
-			}
-		}()
-
-		mode, msg, err := u.installAndRestartPlatform(downloadURL, assetName, checksumsURL)
-		if err != nil {
-			slog.Default().Warn("helper self-update failed", "error", err)
-			u.finish(appupdate.InstallProgress{Phase: "error", Message: err.Error(), Error: err.Error()})
-			return
-		}
-		if mode == "restarting" {
-			restarting = true
-			u.set(appupdate.InstallProgress{Phase: "restarting", Percent: 100, Mode: mode, Message: msg})
-			go func() {
-				time.Sleep(300 * time.Millisecond)
-				if u.cfg.OnRequestRestart != nil {
-					u.cfg.OnRequestRestart()
-				}
-			}()
-		} else {
-			u.finish(appupdate.InstallProgress{Phase: "idle", Mode: mode, Message: msg})
+		if _, err := u.runTrackedInstall(downloadURL, assetName, checksumsURL); err != nil {
+			slog.Default().Warn("self-update failed", "error", err)
 		}
 	}()
 	return nil
+}
+
+func (u *SelfUpdater) runTrackedInstall(downloadURL, assetName, checksumsURL string) (InstallResult, error) {
+	restarting := false
+	defer func() {
+		if !restarting {
+			cur := u.Progress()
+			if cur.Phase != "error" && cur.Phase != "idle" {
+				u.finish(appupdate.InstallProgress{Phase: "idle"})
+			}
+		}
+	}()
+
+	res, err := u.installAndRestartPlatform(downloadURL, assetName, checksumsURL)
+	if err != nil {
+		u.finish(appupdate.InstallProgress{Phase: "error", Message: err.Error(), Error: err.Error()})
+		return InstallResult{}, err
+	}
+	if res.Mode == "restarting" {
+		restarting = true
+		u.SetProgress(appupdate.InstallProgress{Phase: "restarting", Percent: 100, Mode: res.Mode, Message: res.Message})
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			if u.cfg.OnRequestRestart != nil {
+				u.cfg.OnRequestRestart()
+			}
+		}()
+	} else {
+		u.finish(appupdate.InstallProgress{Phase: "idle", Mode: res.Mode, Message: res.Message})
+	}
+	return res, nil
 }
 
 func isAllowedUpdateHost(host string) bool {
@@ -132,7 +156,8 @@ func isAllowedUpdateHost(host string) bool {
 	return h == "github.com" || strings.HasSuffix(h, ".githubusercontent.com")
 }
 
-func sanitizeUpdateAssetName(name string) (string, error) {
+// SanitizeUpdateAssetName validates a release asset filename and its extension.
+func SanitizeUpdateAssetName(name string) (string, error) {
 	base := filepath.Base(strings.TrimSpace(name))
 	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\`) {
 		return "", errors.New("无效的安装包文件名")
@@ -146,7 +171,8 @@ func sanitizeUpdateAssetName(name string) (string, error) {
 	return "", errors.New("不支持的安装包格式")
 }
 
-func newUpdateHTTPClient() *http.Client {
+// NewUpdateHTTPClient returns an HTTPS-only HTTP client for release downloads.
+func NewUpdateHTTPClient() *http.Client {
 	client := httpclient.New(10 * time.Minute)
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
@@ -160,7 +186,8 @@ func newUpdateHTTPClient() *http.Client {
 	return client
 }
 
-func downloadVerifiedUpdateFile(
+// DownloadVerifiedUpdateFile downloads a GitHub Releases asset and verifies its SHA256 when available.
+func DownloadVerifiedUpdateFile(
 	ctx context.Context,
 	client *http.Client,
 	downloadURL, safeName, checksumsURL, targetPath string,
@@ -212,12 +239,9 @@ func downloadVerifiedUpdateFile(
 		lastReport = now
 		pct := 0
 		if total > 0 {
-			pct = int(downloaded * 100 / total)
+			pct = min(int(downloaded*100/total), 100)
 			if pct > 99 && downloaded < total {
 				pct = 99
-			}
-			if pct > 100 {
-				pct = 100
 			}
 		}
 		onProgress("downloading", downloaded, total, pct, "正在下载更新…")

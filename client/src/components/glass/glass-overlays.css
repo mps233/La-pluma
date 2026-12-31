@@ -201,9 +201,7 @@
   }
 
   .lg-menu-scroll > .lg-menu-row:last-child,
-  .lg-select-scroll > .lg-select-option:last-child,
-  .lg-menu-scroll > [role='group']:last-child > .lg-menu-row:last-child,
-  .lg-menu-scroll > [role='group']:last-child > [role='group']:last-child > .lg-menu-row:last-child {
+  .lg-select-scroll > .lg-select-option:last-child {
     border-end-start-radius: var(--lg-menu-edge, var(--app-radius-lg));
     border-end-end-radius: var(--lg-menu-edge, var(--app-radius-lg));
   }
@@ -237,21 +235,6 @@
   .lg-select-option[aria-selected='true'] {
     font-weight: 600;
     color: var(--app-accent-strong);
-  }
-
-  .lg-menu-separator {
-    height: 1px;
-    margin: 0.25rem 0.75rem;
-    background: var(--app-border);
-  }
-
-  .lg-menu-label {
-    padding: 0.375rem 0.875rem 0.2rem;
-    color: var(--app-text-soft);
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    user-select: none;
   }
 
   .lg-select-trigger {

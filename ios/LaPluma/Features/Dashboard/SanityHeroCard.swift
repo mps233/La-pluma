@@ -97,71 +97,14 @@ struct SanityHeroCard: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 8) {
-                            doctorAvatar
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 4) {
-                                    Text(skland.nickname ?? "博士")
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    if let lv = skland.profile?.level, lv > 0 {
-                                        Text("Lv.\(lv)")
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if let count = skland.accounts?.count, count > 1 {
-                                        Text("×\(count)")
-                                            .font(.system(size: 9.5, weight: .bold))
-                                            .foregroundStyle(Color.accentColor)
-                                            .padding(.horizontal, 4)
-                                            .padding(.vertical, 1)
-                                            .background(Color.accentColor.opacity(0.14), in: Capsule())
-                                    }
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 8.5, weight: .bold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
-                                if !sub.isEmpty {
-                                    Text(sub)
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
+                        doctorIdentityLabel(skland: skland, showSwitcherChrome: true)
                     }
                     .laPlumaCleanMenu()
                     .disabled(isSyncing)
                 } else {
                     Button(action: onBindTap) {
-                        HStack(spacing: 8) {
-                            doctorAvatar
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 4) {
-                                    Text(skland.nickname ?? "博士")
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    if let lv = skland.profile?.level, lv > 0 {
-                                        Text("Lv.\(lv)")
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
-                                if !sub.isEmpty {
-                                    Text(sub)
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        .contentShape(Rectangle())
+                        doctorIdentityLabel(skland: skland, showSwitcherChrome: false)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -348,6 +291,46 @@ struct SanityHeroCard: View {
                     .opacity(item.tone == .muted ? 0.7 : 1)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(item.label)
+                }
+            }
+        }
+    }
+
+    private func doctorIdentityLabel(skland: SklandStatus, showSwitcherChrome: Bool) -> some View {
+        HStack(spacing: 8) {
+            doctorAvatar
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(skland.nickname ?? "博士")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let lv = skland.profile?.level, lv > 0 {
+                        Text("Lv.\(lv)")
+                            .font(.system(size: 10, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    if showSwitcherChrome {
+                        if let count = skland.accounts?.count, count > 1 {
+                            Text("×\(count)")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                let sub = [skland.channel, skland.profile?.cleanMainStageProgress].compactMap { $0 }.joined(separator: " · ")
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
         }

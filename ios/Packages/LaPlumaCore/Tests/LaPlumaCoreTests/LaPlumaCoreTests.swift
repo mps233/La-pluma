@@ -840,48 +840,5 @@ struct LaPlumaCoreTests {
         let snapB = DashboardSnapshot(moduleQueue: [])
         #expect(snapA != snapB)
         #expect(snapA.moduleQueue.count == 1)
-
-        let missionJSON = """
-        {
-          "operatorId": "char_102_texas",
-          "operatorName": "德克萨斯",
-          "moduleId": "uniequip_003_texas",
-          "moduleName": "外勤私人补给包",
-          "typeLabel": "Y",
-          "stageId": "act5d0_03",
-          "stageCode": "CB-3",
-          "recommendedLoopTimes": 5,
-          "missions": [
-            { "id": "m1", "desc": "完成5次战斗", "status": "pending" }
-          ],
-          "copilots": [
-            {
-              "id": 20863,
-              "uri": "prts://20863",
-              "title": "德克萨斯模组摆完挂机-外勤私人补给包",
-              "views": 8849,
-              "operators": ["德克萨斯"],
-              "missingOperators": [],
-              "canRunWithBox": true,
-              "mentionsModule": true
-            }
-          ],
-          "recommended": {
-            "id": 20863,
-            "uri": "prts://20863",
-            "title": "德克萨斯模组摆完挂机-外勤私人补给包",
-            "views": 8849,
-            "operators": ["德克萨斯"],
-            "missingOperators": [],
-            "canRunWithBox": true,
-            "mentionsModule": true
-          }
-        }
-        """.data(using: .utf8)!
-        let missionResp = try JSONDecoder().decode(ModuleMissionCopilotsResponse.self, from: missionJSON)
-        #expect(missionResp.recommendedLoopTimes == 5)
-        #expect(missionResp.stageCode == "CB-3")
-        #expect(missionResp.recommended?.uri == "prts://20863")
-        #expect(missionResp.recommended?.canRunWithBox == true)
     }
 }

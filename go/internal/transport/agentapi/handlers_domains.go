@@ -368,14 +368,8 @@ func (h *Handler) runCustomTool(w http.ResponseWriter, r *http.Request) {
 		writeError(w, apperrors.Validation("AGENT_VALIDATION_TOOL_ID_REQUIRED", "缺少 toolId", nil))
 		return
 	}
-	wait, err := parseWaitForCompletion(body, true)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	conn, err := h.resolveRequestConnection(r, body)
-	if err != nil {
-		writeError(w, err)
+	wait, conn, ok := h.parseWaitAndConnection(w, r, body)
+	if !ok {
 		return
 	}
 	if dryRun, _ := body["dryRun"].(bool); dryRun {

@@ -25,14 +25,6 @@ export function masteryActiveItem(status: MasteryQueueStatus | null): MasteryQue
   return status.items.find(i => i.enabled && (ACTIVE_PHASES.has(i.phase) || i.phase === 'queued' || i.phase === 'blocked')) || null
 }
 
-export function masteryTone(status: MasteryQueueStatus | null): 'running' | 'success' | 'warning' | 'paused' | 'neutral' {
-  const c = status?.campaign.status
-  if (c === 'completed') return 'success'
-  if (c === 'blocked' || c === 'interrupted') return 'warning'
-  if (c === 'paused') return 'paused'
-  return c === 'running' ? 'running' : 'neutral'
-}
-
 export function masteryTitle(status: MasteryQueueStatus | null): string {
   const item = masteryActiveItem(status)
   return item ? `${item.operatorName} · ${item.skillName}` : '技能专精'

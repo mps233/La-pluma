@@ -580,15 +580,7 @@ extension TrainingView {
             }
             .buttonStyle(.plain)
         }
-        .background(
-            LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-        )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+        .laPlumaCardSurface(colorScheme: colorScheme)
     }
 
     private func moduleBacklogCard(backlog: [ModuleQueueItem]) -> some View {
@@ -676,15 +668,7 @@ extension TrainingView {
                 .padding(.vertical, 10)
             }
         }
-        .background(
-            LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-        )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+        .laPlumaCardSurface(colorScheme: colorScheme)
     }
 
     private var moduleEmptyStateCard: some View {
@@ -731,64 +715,44 @@ extension TrainingView {
                 .fill(LaPlumaPalette.divider(colorScheme))
                 .frame(height: 1)
 
-            cleanSettingToggleRow(
+            moduleSettingToggleRow(
                 title: "自动打解锁任务",
                 subtitle: "日常流程自动导航到指定关卡并抄作业完成解锁任务",
-                isOn: Binding(
-                    get: { moduleSettings.autoRunMission },
-                    set: { v in
-                        var next = moduleSettings
-                        next.autoRunMission = v
-                        Task { await updateModuleAutomationSettings(next) }
-                    }
-                )
+                keyPath: \.autoRunMission
             )
-
-            Rectangle()
-                .fill(LaPlumaPalette.divider(colorScheme))
-                .frame(height: 0.75)
-                .padding(.leading, 16)
-
-            cleanSettingToggleRow(
+            settingsDivider
+            moduleSettingToggleRow(
                 title: "自动切换",
                 subtitle: "模组达到目标等级后自动移出并推进下一项",
-                isOn: Binding(
-                    get: { moduleSettings.autoSwitch },
-                    set: { v in
-                        var next = moduleSettings
-                        next.autoSwitch = v
-                        Task { await updateModuleAutomationSettings(next) }
-                    }
-                )
+                keyPath: \.autoSwitch
             )
-
-            Rectangle()
-                .fill(LaPlumaPalette.divider(colorScheme))
-                .frame(height: 0.75)
-                .padding(.leading, 16)
-
-            cleanSettingToggleRow(
+            settingsDivider
+            moduleSettingToggleRow(
                 title: "完成通知",
                 subtitle: "模组材料集齐或达到目标等级时通知",
-                isOn: Binding(
-                    get: { moduleSettings.notifyOnComplete },
-                    set: { v in
-                        var next = moduleSettings
-                        next.notifyOnComplete = v
-                        Task { await updateModuleAutomationSettings(next) }
-                    }
-                )
+                keyPath: \.notifyOnComplete
             )
         }
-        .background(
-            LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        .laPlumaCardSurface(colorScheme: colorScheme)
+    }
+
+    private func moduleSettingToggleRow(
+        title: String,
+        subtitle: String,
+        keyPath: WritableKeyPath<TrainingAutomationSettings, Bool>
+    ) -> some View {
+        cleanSettingToggleRow(
+            title: title,
+            subtitle: subtitle,
+            isOn: Binding(
+                get: { moduleSettings[keyPath: keyPath] },
+                set: { v in
+                    var next = moduleSettings
+                    next[keyPath: keyPath] = v
+                    Task { await updateModuleAutomationSettings(next) }
+                }
+            )
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
-        )
-        .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
     }
 
     // MARK: - Module Data Loading & Mutations

@@ -32,7 +32,7 @@
     --rounded-drawer-scrim-opacity: 0.48;
   }
 
-  :where(.rd-drawer, .rd-drawer-layer, .rd-drawer-layer *, .rd-haptic-switch, .rd-haptic-switch *) {
+  :where(.rd-drawer, .rd-drawer-layer, .rd-drawer-layer *) {
     box-sizing: border-box;
   }
 
@@ -61,35 +61,6 @@
       var(--rd-compact-expanded-bottom) - var(--rd-visible-bottom) + env(safe-area-inset-bottom, 0px)
     );
     --rd-sheet-size: min(calc(var(--rd-half-screen) + var(--rd-extra-toolbar-height)), calc(100dvh - 32px));
-  }
-
-  /* Optional directly tapped native switch for haptic Trigger and Close. */
-  .rd-haptic-switch {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .rd-haptic-switch input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    appearance: auto;
-    -webkit-appearance: auto;
-    clip-path: inset(0 round var(--app-radius-pill));
-    cursor: pointer;
-    pointer-events: auto;
-  }
-
-  .rd-haptic-switch:has(input:focus-visible) {
-    outline: 2px solid var(--rd-system-blue);
-    outline-offset: 3px;
   }
 
   .rd-drawer-layer {
@@ -199,32 +170,11 @@
     vector-effect: non-scaling-stroke;
   }
 
-  .rd-drawer-header {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
-
   .rd-drawer-title {
     margin: 0;
     font-size: 17px;
     font-weight: 600;
     line-height: 1.3;
-  }
-
-  .rd-drawer-footer {
-    position: absolute;
-    inset-inline: 24px;
-    bottom: 24px;
-  }
-
-  .rd-screen-aligned .rd-drawer-footer {
-    inset-inline: max(0px, calc(var(--rd-toolbar-side-inset, 32px) - var(--rd-inset)));
-    bottom: max(
-      0px,
-      var(--rd-screen-bottom) - var(--rd-inset) - var(--rd-visible-bottom) + env(safe-area-inset-bottom, 0px)
-    );
   }
 
   /* La Pluma adaptive flex sheet layout: auto height up to viewport cap,
@@ -451,15 +401,6 @@
     padding-inline: calc(var(--la-rd-inline-pad) + var(--rd-left-rail)) calc(var(--la-rd-inline-pad) + var(--rd-right-rail));
   }
 
-  :root.drawer-under-toolbar:is([data-duo-mode='cover-portrait'], [data-duo-mode='cover-landscape']) .rd-screen-aligned .rd-drawer-footer {
-    inset-inline: calc(max(0px, var(--rd-toolbar-side-inset, 32px) - var(--rd-inset)) + var(--rd-left-rail))
-      calc(max(0px, var(--rd-toolbar-side-inset, 32px) - var(--rd-inset)) + var(--rd-right-rail));
-  }
-
-  :root.drawer-under-toolbar[data-duo-mode='cover-landscape'][data-safari-toolbar-mode='bottom'] .rd-screen-aligned .rd-drawer-footer {
-    inset-inline: calc(var(--rd-toolbar-side-inset) - var(--rd-inset));
-  }
-
   /* Horizontal cover Safari uses the same bottom bar on a shorter panel. */
   :root.drawer-under-toolbar[data-duo-mode='cover-landscape'] .rd-screen-aligned {
     --rd-sheet-size: min(calc(var(--rd-half-screen) + 46px), calc(100dvh - 32px));
@@ -473,15 +414,6 @@
 
   :root[data-duo-left-rail] body {
     direction: ltr;
-  }
-
-  /* Safari's outer side controls are 48px circles with a 24px screen inset. */
-  .rd-drawer .rd-rail-close-button {
-    position: absolute;
-    top: 13px;
-    right: calc(24px - var(--rd-inset));
-    width: 48px;
-    height: 48px;
   }
 
   /* Base UI supplies swipe movement and snap-point offsets. */

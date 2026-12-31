@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package desktophelper
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestResolveCurrentAppBundle(t *testing.T) {
+func TestResolveAppBundleFromExecutable(t *testing.T) {
 	root := t.TempDir()
 	appDir := filepath.Join(root, "La Pluma.app")
 	exePath := filepath.Join(appDir, "Contents", "MacOS", "La Pluma")
@@ -20,20 +20,20 @@ func TestResolveCurrentAppBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := resolveCurrentAppBundle(exePath)
+	got, err := resolveAppBundleFromExecutable(exePath)
 	if err != nil {
-		t.Fatalf("resolveCurrentAppBundle failed: %v", err)
+		t.Fatalf("resolveAppBundleFromExecutable failed: %v", err)
 	}
 	want, _ := filepath.EvalSymlinks(appDir)
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 
-	if _, err := resolveCurrentAppBundle(filepath.Join(root, "la-pluma")); err == nil {
+	if _, err := resolveAppBundleFromExecutable(filepath.Join(root, "la-pluma")); err == nil {
 		t.Fatal("expected error for non-bundle binary")
 	}
 
-	if _, err := resolveCurrentAppBundle("/private/var/folders/xx/AppTranslocation/ABC/d/La Pluma.app/Contents/MacOS/La Pluma"); err == nil {
+	if _, err := resolveAppBundleFromExecutable("/private/var/folders/xx/AppTranslocation/ABC/d/La Pluma.app/Contents/MacOS/La Pluma"); err == nil {
 		t.Fatal("expected error for translocated app bundle")
 	}
 }
@@ -67,7 +67,7 @@ func TestExtractAppBundleDarwinFromZip(t *testing.T) {
 	if filepath.Base(extracted) != "La Pluma.app" {
 		t.Fatalf("unexpected bundle name: %q", extracted)
 	}
-	if !fileExists(filepath.Join(extracted, "Contents", "Info.plist")) {
+	if _, err := os.Stat(filepath.Join(extracted, "Contents", "Info.plist")); err != nil {
 		t.Fatal("expected Info.plist in extracted bundle")
 	}
 }

@@ -6,12 +6,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GlassActionButton } from './GlassActionButton'
 import { GlassButton } from './GlassButton'
-import {
-  GlassButtonGroup,
-  GlassButtonGroupItem,
-  GlassButtonGroupSeparator,
-  GlassButtonGroupText,
-} from './GlassButtonGroup'
 import { GlassCheckbox } from './GlassCheckbox'
 import { GlassInput } from './GlassInput'
 import { GlassSegmented } from './GlassSegmented'
@@ -23,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('GlassButton, GlassActionButton & GlassButtonGroup', () => {
+describe('GlassButton & GlassActionButton', () => {
   it('defaults GlassButton to card press physics and supports chrome mode', () => {
     render(
       <div>
@@ -71,31 +65,6 @@ describe('GlassButton, GlassActionButton & GlassButtonGroup', () => {
 
     resolveAction()
     await waitFor(() => expect(button.getAttribute('data-state')).toBe('success'))
-  })
-
-  it('supports keyboard arrow navigation inside GlassButtonGroup toolbar', async () => {
-    const user = userEvent.setup()
-    render(
-      <GlassButtonGroup aria-label="视图工具">
-        <GlassButtonGroupItem>日</GlassButtonGroupItem>
-        <GlassButtonGroupSeparator />
-        <GlassButtonGroupItem>周</GlassButtonGroupItem>
-        <GlassButtonGroupText>24h</GlassButtonGroupText>
-        <GlassButtonGroupItem>月</GlassButtonGroupItem>
-      </GlassButtonGroup>,
-    )
-
-    const day = screen.getByRole('button', { name: '日' })
-    const week = screen.getByRole('button', { name: '周' })
-    const month = screen.getByRole('button', { name: '月' })
-
-    day.focus()
-    await user.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(week)
-    await user.keyboard('{End}')
-    expect(document.activeElement).toBe(month)
-    await user.keyboard('{Home}')
-    expect(document.activeElement).toBe(day)
   })
 })
 

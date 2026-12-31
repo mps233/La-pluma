@@ -97,40 +97,6 @@ export function computeMilkyFrost(lift: number, releasing: boolean): number {
   return Math.sin(t * Math.PI)
 }
 
-/**
- * Builds an even-odd CSS `clip-path: path(...)` that punches an exact stadium
- * pill cutout `(holeX, holeY, holeW, holeH)` out of a box `(boxW, boxH)` so
- * base tab/nav labels underneath a crystal-clear lifted droplet are cleanly
- * hidden inside the lens without ghosting or double-vision.
- */
-export function buildInvertedStadiumClipPath(
-  boxW: number,
-  boxH: number,
-  holeX: number,
-  holeY: number,
-  holeW: number,
-  holeH: number,
-): string {
-  const pad = 12
-  const r = Math.max(0.5, Math.min(holeW, holeH) * 0.5)
-  const x0 = holeX
-  const y0 = holeY
-  const x1 = holeX + holeW
-  const y1 = holeY + holeH
-  const f = (n: number) => n.toFixed(1)
-  return (
-    `path(evenodd, "M ${-pad} ${-pad} H ${f(boxW + pad)} V ${f(boxH + pad)} H ${-pad} Z `
-    + `M ${f(x0 + r)} ${f(y0)} H ${f(x1 - r)} `
-    + `A ${f(r)} ${f(r)} 0 0 1 ${f(x1)} ${f(y0 + r)} `
-    + `V ${f(y1 - r)} `
-    + `A ${f(r)} ${f(r)} 0 0 1 ${f(x1 - r)} ${f(y1)} `
-    + `H ${f(x0 + r)} `
-    + `A ${f(r)} ${f(r)} 0 0 1 ${f(x0)} ${f(y1 - r)} `
-    + `V ${f(y0 + r)} `
-    + `A ${f(r)} ${f(r)} 0 0 1 ${f(x0 + r)} ${f(y0)} Z")`
-  )
-}
-
 // ============================================================================
 // 1. usePressBloom — Authentic iOS 27 Chrome vs Card Press Physics
 // ============================================================================
@@ -613,81 +579,6 @@ export function useSlidingDroplet(options: UseSlidingDropletOptions): UseSliding
   const getState = useCallback(() => ({ ...stateRef.current }), [])
 
   return { lift, settle, dragTo, glideTo, getState }
-}
-
-// ============================================================================
-// 2b. useBarEdgeStretch — Elastic Rubber-Band Bar Pull (unzoid/liquid-glass)
-// ============================================================================
-
-export interface UseBarEdgeStretchResult {
-  press: () => void
-  pull: (overshootPx: number) => void
-  release: () => void
-}
-
-const BAR_STRETCH_SPRING = springFrom(0.24, 0.74)
-
-export function useBarEdgeStretch(trackRef: RefObject<HTMLElement | null>): UseBarEdgeStretchResult {
-  const pullSpringRef = useRef<Spring | null>(null)
-  const pressSpringRef = useRef<Spring | null>(null)
-  const stateRef = useRef({ pull: 0, press: 0 })
-
-  const flush = useCallback(() => {
-    const el = trackRef.current
-    if (!el) return
-    const { pull: tx, press: pr } = stateRef.current
-    const absTx = Math.abs(tx)
-    const sx = 1 + pr * 0.012 + absTx * 0.0055
-    const sy = 1 + pr * 0.008 - absTx * 0.0025
-    el.style.setProperty('--lg-bar-tx', `${tx.toFixed(2)}px`)
-    el.style.setProperty('--lg-bar-sx', sx.toFixed(4))
-    el.style.setProperty('--lg-bar-sy', sy.toFixed(4))
-  }, [trackRef])
-
-  useEffect(() => {
-    const pullSpring = createSpring(0, BAR_STRETCH_SPRING, (v) => {
-      stateRef.current.pull = v
-      flush()
-    })
-    const pressSpring = createSpring(0, GLASS_SPRINGS.dropletLift, (v) => {
-      stateRef.current.press = v
-      flush()
-    })
-    pullSpringRef.current = pullSpring
-    pressSpringRef.current = pressSpring
-    flush()
-    return () => {
-      pullSpring.stop()
-      pressSpring.stop()
-      pullSpringRef.current = null
-      pressSpringRef.current = null
-    }
-  }, [flush])
-
-  const press = useCallback(() => {
-    if (prefersReducedMotion()) return
-    pressSpringRef.current?.set(1, false)
-  }, [])
-
-  const pull = useCallback(
-    (overshootPx: number) => {
-      if (prefersReducedMotion()) return
-      const damped = overshootPx === 0 ? 0 : Math.tanh(overshootPx / 68) * 9
-      pullSpringRef.current?.stop()
-      pullSpringRef.current?.jump(damped, true)
-      stateRef.current.pull = damped
-      flush()
-    },
-    [flush],
-  )
-
-  const release = useCallback(() => {
-    const reduced = prefersReducedMotion()
-    pullSpringRef.current?.set(0, reduced)
-    pressSpringRef.current?.set(0, reduced)
-  }, [])
-
-  return { press, pull, release }
 }
 
 /** Updates `data-scroll-top` / `data-scroll-bottom` edge-fade cues on a scroll container. */

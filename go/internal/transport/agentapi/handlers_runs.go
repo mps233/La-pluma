@@ -14,6 +14,7 @@ import (
 
 	"github.com/mps233/la-pluma/go/internal/app"
 	runapp "github.com/mps233/la-pluma/go/internal/app/agentrun"
+	appconfig "github.com/mps233/la-pluma/go/internal/app/config"
 	maaapp "github.com/mps233/la-pluma/go/internal/app/maa"
 	"github.com/mps233/la-pluma/go/internal/app/scheduler"
 	"github.com/mps233/la-pluma/go/internal/app/updates"
@@ -269,19 +270,27 @@ func (h *Handler) openapi(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(contract.OpenAPI())
 }
 
+func (h *Handler) parseWaitAndConnection(w http.ResponseWriter, r *http.Request, body map[string]any) (bool, appconfig.ResolvedConnection, bool) {
+	wait, err := parseWaitForCompletion(body, true)
+	if err != nil {
+		writeError(w, err)
+		return false, appconfig.ResolvedConnection{}, false
+	}
+	conn, err := h.resolveRequestConnection(r, body)
+	if err != nil {
+		writeError(w, err)
+		return false, appconfig.ResolvedConnection{}, false
+	}
+	return wait, conn, true
+}
+
 func (h *Handler) startGame(w http.ResponseWriter, r *http.Request) {
 	body, ok := decodeJSONObject(w, r)
 	if !ok {
 		return
 	}
-	wait, err := parseWaitForCompletion(body, true)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	conn, err := h.resolveRequestConnection(r, body)
-	if err != nil {
-		writeError(w, err)
+	wait, conn, ok := h.parseWaitAndConnection(w, r, body)
+	if !ok {
 		return
 	}
 	accountName := stringField(body, "accountName")
@@ -308,14 +317,8 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	wait, err := parseWaitForCompletion(body, true)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	conn, err := h.resolveRequestConnection(r, body)
-	if err != nil {
-		writeError(w, err)
+	wait, conn, ok := h.parseWaitAndConnection(w, r, body)
+	if !ok {
 		return
 	}
 	if taskConfig := body["taskConfig"]; taskConfig != nil {
@@ -371,14 +374,8 @@ func (h *Handler) fight(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	wait, err := parseWaitForCompletion(body, true)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	conn, err := h.resolveRequestConnection(r, body)
-	if err != nil {
-		writeError(w, err)
+	wait, conn, ok := h.parseWaitAndConnection(w, r, body)
+	if !ok {
 		return
 	}
 	stages := normalizeFightStages(body)

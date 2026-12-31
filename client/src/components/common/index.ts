@@ -28,4 +28,3 @@ export { default as EmptyState } from './EmptyState.tsx'
 // library into every chunk that uses this barrel.
 export { default as ActivityIndicator } from './ActivityIndicator.tsx'
 export { default as Tooltip } from './Tooltip.tsx'
-export { GlassLiveCardButton } from './GlassLiveCardButton.tsx'

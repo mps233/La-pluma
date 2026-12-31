@@ -3,22 +3,6 @@ import Foundation
 import Security
 #endif
 
-public struct ServerProfile: Codable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public var name: String
-    public var baseURLString: String
-
-    public init(id: String = UUID().uuidString, name: String, baseURLString: String) {
-        self.id = id
-        self.name = name
-        self.baseURLString = baseURLString
-    }
-
-    public var normalizedBaseURL: URL? {
-        ServerURLNormalizer.normalize(baseURLString)
-    }
-}
-
 public enum ServerURLNormalizer {
     public static func normalize(_ raw: String) -> URL? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

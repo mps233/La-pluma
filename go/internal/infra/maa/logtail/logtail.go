@@ -42,29 +42,39 @@ func ParseOffset(checkpoint string) (int64, bool) {
 	return value, true
 }
 
-// ReadHeadSince returns up to maxBytes appended to path since checkpoint,
-// keeping the beginning of the new window when growth exceeds maxBytes.
-func ReadHeadSince(path, checkpoint string, maxBytes int64) (string, error) {
+func openAppendedWindow(path, checkpoint string, maxBytes int64) (*os.File, int64, int64, error) {
 	offset, ok := ParseOffset(checkpoint)
 	if !ok {
-		return "", nil
+		return nil, 0, 0, nil
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return nil, 0, 0, err
 	}
-	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return "", err
+		file.Close()
+		return nil, 0, 0, err
 	}
 	if info.Size() <= offset {
-		return "", nil
+		file.Close()
+		return nil, 0, 0, nil
 	}
 	length := info.Size() - offset
 	if maxBytes > 0 && length > maxBytes {
 		length = maxBytes
 	}
+	return file, offset, length, nil
+}
+
+// ReadHeadSince returns up to maxBytes appended to path since checkpoint,
+// keeping the beginning of the new window when growth exceeds maxBytes.
+func ReadHeadSince(path, checkpoint string, maxBytes int64) (string, error) {
+	file, offset, length, err := openAppendedWindow(path, checkpoint, maxBytes)
+	if err != nil || file == nil {
+		return "", err
+	}
+	defer file.Close()
 	data, err := readExactWindow(file, offset, length)
 	if err != nil {
 		return "", err
@@ -88,28 +98,13 @@ func ReadMatchingLinesSince(path, checkpoint, needle string, maxScanBytes, maxOu
 // to maxScanBytes when positive) and returns lines containing any needle in
 // needles (or all lines when needles is empty), capped at maxOutBytes.
 func ReadAnyMatchingLinesSince(path, checkpoint string, needles []string, maxScanBytes, maxOutBytes int64) (string, error) {
-	offset, ok := ParseOffset(checkpoint)
-	if !ok {
-		return "", nil
-	}
-	file, err := os.Open(path)
-	if err != nil {
+	file, offset, limit, err := openAppendedWindow(path, checkpoint, maxScanBytes)
+	if err != nil || file == nil {
 		return "", err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	if info.Size() <= offset {
-		return "", nil
-	}
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
 		return "", err
-	}
-	limit := info.Size() - offset
-	if maxScanBytes > 0 && limit > maxScanBytes {
-		limit = maxScanBytes
 	}
 	reader := bufio.NewReaderSize(io.LimitReader(file, limit), 64*1024)
 	var out strings.Builder

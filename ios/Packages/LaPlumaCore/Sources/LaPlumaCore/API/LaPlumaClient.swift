@@ -1,17 +1,5 @@
 import Foundation
 
-public struct AuthCredentials: Sendable, Equatable {
-    public var baseURL: URL
-    public var bearerToken: String?
-    public var csrfToken: String?
-
-    public init(baseURL: URL, bearerToken: String? = nil, csrfToken: String? = nil) {
-        self.baseURL = baseURL
-        self.bearerToken = bearerToken
-        self.csrfToken = csrfToken
-    }
-}
-
 public actor LaPlumaClient {
     private let session: URLSession
     private let longRunningSession: URLSession
@@ -64,12 +52,6 @@ public actor LaPlumaClient {
     }
 
     public func currentBaseURL() -> URL { baseURL }
-    public func currentBearerToken() -> String? { bearerToken }
-    public func currentCSRFToken() -> String? { csrfToken }
-
-    public func cookiesForWebView() -> [HTTPCookie] {
-        cookieStorage.cookies(for: baseURL) ?? []
-    }
 
     public func clearCookies() {
         for cookie in cookieStorage.cookies(for: baseURL) ?? [] {
@@ -255,10 +237,6 @@ public actor LaPlumaClient {
 
     // MARK: - WebRTC & Preview
 
-    public func webrtcStatus() async throws -> WebRTCStatus {
-        try await requestJSON(method: "GET", path: "/api/agent/webrtc/status")
-    }
-
     public func startWebRTC(maxSize: Int = 1280, maxFPS: Int = 60, bitrate: Int = 8_000_000) async throws -> WebRTCStatus {
         struct StartBody: Encodable {
             let profileId: String
@@ -277,10 +255,6 @@ public actor LaPlumaClient {
 
     public func stopWebRTC() async throws {
         let _: EmptyPayload = try await requestJSON(method: "POST", path: "/api/agent/webrtc/stop", body: EmptyPayload())
-    }
-
-    public func webrtcSnapshot() async throws -> WebRTCSnapshot {
-        try await requestJSON(method: "GET", path: "/api/agent/webrtc/snapshot")
     }
 
     public func sendPreviewKeyEvent(keycode: Int) async throws {
@@ -803,15 +777,6 @@ public actor LaPlumaClient {
         )
     }
 
-    public func fetchModuleMissionCopilots(operatorId: String, moduleId: String) async throws -> ModuleMissionCopilotsResponse {
-        let op = operatorId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? operatorId
-        let mod = moduleId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? moduleId
-        return try await requestJSON(
-            method: "GET",
-            path: "/api/agent/training/modules/mission-copilots?operatorId=\(op)&moduleId=\(mod)"
-        )
-    }
-
     public func fetchMasteryPreflight() async throws -> MasteryPreflightResponse {
         try await requestJSON(method: "GET", path: "/api/agent/operator-mastery/preflight")
     }
@@ -883,21 +848,12 @@ public actor LaPlumaClient {
         let _: EmptyPayload = try await requestJSON(method: "PUT", path: "/api/agent/operator-mastery/settings", body: settings)
     }
 
-    public func startMastery() async throws -> MasteryQueueStatus {
-        struct Body: Encodable { let dryRun: Bool }
-        return try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/start", body: Body(dryRun: false))
-    }
-
     public func pauseMastery() async throws -> MasteryQueueStatus {
         try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/pause", body: EmptyPayload())
     }
 
     public func resumeMastery() async throws -> MasteryQueueStatus {
         try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/resume", body: EmptyPayload())
-    }
-
-    public func stopMastery() async throws -> MasteryQueueStatus {
-        try await requestJSON(method: "POST", path: "/api/agent/operator-mastery/stop", body: EmptyPayload())
     }
 
     public func fetchDropStatistics(days: Int = 7) async throws -> DropStatisticsResponse {
@@ -1048,13 +1004,6 @@ public actor LaPlumaClient {
         return try await requestJSON(
             method: "DELETE",
             path: "/api/agent/skland/accounts/\(encoded)"
-        )
-    }
-
-    public func clearSklandCredentials() async throws {
-        let _: EmptyPayload = try await requestJSON(
-            method: "DELETE",
-            path: "/api/agent/skland/credentials"
         )
     }
 
@@ -1262,7 +1211,7 @@ public actor LaPlumaClient {
         )
     }
 
-    public func runDepotRecognition() async throws {
+    private func runRecognitionTask(command: String, name: String, type: String, postPath: String) async throws {
         struct TaskConfigBody: Encodable {
             let name: String
             let type: String
@@ -1280,53 +1229,33 @@ public actor LaPlumaClient {
             method: "POST",
             path: "/api/agent/actions/run-task",
             body: RunBody(
-                command: "depot",
+                command: command,
                 args: [],
-                taskConfig: TaskConfigBody(name: "仓库识别", type: "Depot", params: ["enable": true]),
-                taskName: "仓库识别",
+                taskConfig: TaskConfigBody(name: name, type: type, params: ["enable": true]),
+                taskName: name,
                 taskType: "statistics",
                 waitForCompletion: true
             ),
             longRunning: true
         )
-        let _: EmptyPayload = try await requestJSON(
-            method: "POST",
-            path: "/api/agent/actions/depot-recognition",
-            body: EmptyPayload()
+        let _: EmptyPayload = try await requestJSON(method: "POST", path: postPath, body: EmptyPayload())
+    }
+
+    public func runDepotRecognition() async throws {
+        try await runRecognitionTask(
+            command: "depot",
+            name: "仓库识别",
+            type: "Depot",
+            postPath: "/api/agent/actions/depot-recognition"
         )
     }
 
     public func runOperBoxRecognition() async throws {
-        struct TaskConfigBody: Encodable {
-            let name: String
-            let type: String
-            let params: [String: Bool]
-        }
-        struct RunBody: Encodable {
-            let command: String
-            let args: [String]
-            let taskConfig: TaskConfigBody
-            let taskName: String
-            let taskType: String
-            let waitForCompletion: Bool
-        }
-        let _: EmptyPayload = try await requestJSON(
-            method: "POST",
-            path: "/api/agent/actions/run-task",
-            body: RunBody(
-                command: "operbox",
-                args: [],
-                taskConfig: TaskConfigBody(name: "干员识别", type: "OperBox", params: ["enable": true]),
-                taskName: "干员识别",
-                taskType: "statistics",
-                waitForCompletion: true
-            ),
-            longRunning: true
-        )
-        let _: EmptyPayload = try await requestJSON(
-            method: "POST",
-            path: "/api/agent/actions/operbox-recognition",
-            body: EmptyPayload()
+        try await runRecognitionTask(
+            command: "operbox",
+            name: "干员识别",
+            type: "OperBox",
+            postPath: "/api/agent/actions/operbox-recognition"
         )
     }
 
@@ -1353,21 +1282,6 @@ public actor LaPlumaClient {
     public func generateTrainingPlan(mode: String = "current") async throws -> TrainingPlanResponse {
         struct PlanBody: Encodable { let mode: String }
         return try await requestJSON(method: "POST", path: "/api/agent/training/plan", body: PlanBody(mode: mode))
-    }
-
-    public func applyTrainingPlan(
-        _ plan: TrainingPlanResponse,
-        settings: TrainingAutomationSettings? = nil
-    ) async throws -> ApplyTrainingPlanResponse {
-        struct ApplyBody: Encodable {
-            let plan: TrainingPlanResponse
-            let settings: TrainingAutomationSettings?
-        }
-        return try await requestJSON(
-            method: "POST",
-            path: "/api/agent/actions/apply-training-plan",
-            body: ApplyBody(plan: plan, settings: settings)
-        )
     }
 
     public func fetchAuthSessions() async throws -> [AuthSessionInfo] {

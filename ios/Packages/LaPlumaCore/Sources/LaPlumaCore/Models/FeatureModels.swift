@@ -1877,11 +1877,6 @@ public struct TrainingPlanResponse: Codable, Sendable, Equatable {
     }
 }
 
-public struct ApplyTrainingPlanResponse: Codable, Sendable, Equatable {
-    public let stageCount: Int?
-    public let totalStages: Int?
-}
-
 // MARK: - Auth Sessions & PATs
 
 public struct AuthSessionInfo: Codable, Sendable, Equatable, Identifiable {
@@ -2817,77 +2812,5 @@ public struct ModuleQueueResponse: Codable, Sendable, Equatable {
         self.plan = try? c.decode(TrainingPlanResponse.self, forKey: .plan)
         self.smartStagesSynced = (try? c.decode(Bool.self, forKey: .smartStagesSynced)) ?? false
         self.smartStageCount = (try? c.decode(Int.self, forKey: .smartStageCount)) ?? 0
-    }
-}
-
-public struct ModuleMissionCopilotCandidate: Codable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public let uri: String
-    public let title: String
-    public let details: String
-    public let uploader: String
-    public let views: Int
-    public let stageName: String
-    public let operators: [String]
-    public let missingOperators: [String]
-    public let canRunWithBox: Bool
-    public let mentionsModule: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case id, uri, title, details, uploader, views, stageName, operators, missingOperators, canRunWithBox, mentionsModule
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let s = try? c.decode(String.self, forKey: .id) {
-            self.id = s
-        } else if let n = try? c.decode(Int.self, forKey: .id) {
-            self.id = String(n)
-        } else {
-            self.id = UUID().uuidString
-        }
-        self.uri = (try? c.decode(String.self, forKey: .uri)) ?? "prts://\(self.id)"
-        self.title = (try? c.decode(String.self, forKey: .title)) ?? "无标题"
-        self.details = (try? c.decode(String.self, forKey: .details)) ?? ""
-        self.uploader = (try? c.decode(String.self, forKey: .uploader)) ?? ""
-        self.views = (try? c.decode(Double.self, forKey: .views)).map { Int($0.rounded()) } ?? 0
-        self.stageName = (try? c.decode(String.self, forKey: .stageName)) ?? ""
-        self.operators = (try? c.decode([String].self, forKey: .operators)) ?? []
-        self.missingOperators = (try? c.decode([String].self, forKey: .missingOperators)) ?? []
-        self.canRunWithBox = (try? c.decode(Bool.self, forKey: .canRunWithBox)) ?? self.missingOperators.isEmpty
-        self.mentionsModule = (try? c.decode(Bool.self, forKey: .mentionsModule)) ?? false
-    }
-}
-
-public struct ModuleMissionCopilotsResponse: Codable, Sendable, Equatable {
-    public let operatorId: String
-    public let operatorName: String
-    public let moduleId: String
-    public let moduleName: String
-    public let typeLabel: String
-    public let stageId: String
-    public let stageCode: String
-    public let recommendedLoopTimes: Int
-    public let missions: [ModuleMissionState]
-    public let copilots: [ModuleMissionCopilotCandidate]
-    public let recommended: ModuleMissionCopilotCandidate?
-
-    private enum CodingKeys: String, CodingKey {
-        case operatorId, operatorName, moduleId, moduleName, typeLabel, stageId, stageCode, recommendedLoopTimes, missions, copilots, recommended
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.operatorId = (try? c.decode(String.self, forKey: .operatorId)) ?? ""
-        self.operatorName = (try? c.decode(String.self, forKey: .operatorName)) ?? ""
-        self.moduleId = (try? c.decode(String.self, forKey: .moduleId)) ?? ""
-        self.moduleName = (try? c.decode(String.self, forKey: .moduleName)) ?? ""
-        self.typeLabel = (try? c.decode(String.self, forKey: .typeLabel)) ?? "模组"
-        self.stageId = (try? c.decode(String.self, forKey: .stageId)) ?? ""
-        self.stageCode = (try? c.decode(String.self, forKey: .stageCode)) ?? ""
-        self.recommendedLoopTimes = max(1, (try? c.decode(Int.self, forKey: .recommendedLoopTimes)) ?? 1)
-        self.missions = (try? c.decode([ModuleMissionState].self, forKey: .missions)) ?? []
-        self.copilots = (try? c.decode([ModuleMissionCopilotCandidate].self, forKey: .copilots)) ?? []
-        self.recommended = try? c.decode(ModuleMissionCopilotCandidate.self, forKey: .recommended)
     }
 }

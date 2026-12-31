@@ -25,9 +25,3 @@ export const normalizeActivityCompletion = (v: unknown): DashboardBusinessSnapsh
     completedStages: Array.isArray(v.completedStages) ? v.completedStages.filter((s): s is string => typeof s === 'string') : undefined,
     totalStages: typeof v.totalStages === 'number' ? v.totalStages : undefined,
   }
-
-export const getUsageBarClass = (pct?: number | null) =>
-  pct == null ? 'bg-[var(--app-accent)]' : pct >= 90 ? 'bg-[var(--app-danger)]' : pct >= 75 ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-accent)]'
-
-export const getUsageValueClass = (pct?: number | null) =>
-  pct == null ? 'text-primary' : pct >= 90 ? 'text-[var(--app-danger-text)]' : pct >= 75 ? 'text-[var(--app-warning-text)]' : 'text-primary'

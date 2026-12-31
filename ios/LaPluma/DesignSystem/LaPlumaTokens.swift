@@ -68,12 +68,6 @@ enum LaPlumaPalette {
         }
     }
 
-    static func sheetChipFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color.white.opacity(0.10)
-            : Color.black.opacity(0.055)
-    }
-
     static func cardBorder(_ scheme: ColorScheme, style: LaPlumaSurfaceStyle = .canvas) -> Color {
         switch style {
         case .canvas:

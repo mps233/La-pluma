@@ -568,34 +568,7 @@ struct StatisticsView: View {
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], spacing: 12) {
                             ForEach(list) { item in
-                                VStack(spacing: 5) {
-                                    ZStack(alignment: .bottomTrailing) {
-                                        if let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: item.resolvedIconID) {
-                                            AsyncImage(url: url) { phase in
-                                                if let img = phase.image { img.resizable().scaledToFit() }
-                                                else { RoundedRectangle(cornerRadius: 10).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
-                                            }
-                                            .frame(width: 48, height: 48)
-                                        } else {
-                                            RoundedRectangle(cornerRadius: 10)
-                                                .fill(LaPlumaPalette.cardMutedFill(colorScheme))
-                                                .frame(width: 48, height: 48)
-                                        }
-                                        Text(formatCompactCount(item.count))
-                                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(.black.opacity(0.78), in: Capsule())
-                                            .offset(x: 3, y: 2)
-                                    }
-                                    Text(item.name)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                .opacity(item.count > 0 ? 1 : 0.45)
+                                depotItemTile(item)
                             }
                         }
                     }
@@ -1328,34 +1301,7 @@ struct StatisticsView: View {
                 LaPlumaCard(cornerRadius: 18, padding: 14) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), spacing: 10)], spacing: 12) {
                         ForEach(Array(list.prefix(240))) { item in
-                            VStack(spacing: 5) {
-                                ZStack(alignment: .bottomTrailing) {
-                                    if let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: item.resolvedIconID) {
-                                        AsyncImage(url: url) { phase in
-                                            if let img = phase.image { img.resizable().scaledToFit() }
-                                            else { RoundedRectangle(cornerRadius: 10).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
-                                        }
-                                        .frame(width: 48, height: 48)
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .fill(LaPlumaPalette.cardMutedFill(colorScheme))
-                                            .frame(width: 48, height: 48)
-                                    }
-                                    Text(formatCompactCount(item.count))
-                                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(.black.opacity(0.78), in: Capsule())
-                                        .offset(x: 3, y: 2)
-                                }
-                                Text(item.name)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .opacity(item.count > 0 ? 1 : 0.45)
+                            depotItemTile(item)
                         }
                     }
                 }
@@ -1364,6 +1310,37 @@ struct StatisticsView: View {
     }
 
     // MARK: - Shared Drop Cards & Helpers
+
+    private func depotItemTile(_ item: DepotItemEntry) -> some View {
+        VStack(spacing: 5) {
+            ZStack(alignment: .bottomTrailing) {
+                if let url = LaPlumaClient.itemIconURL(baseURL: appState.baseURL, iconID: item.resolvedIconID) {
+                    AsyncImage(url: url) { phase in
+                        if let img = phase.image { img.resizable().scaledToFit() }
+                        else { RoundedRectangle(cornerRadius: 10).fill(LaPlumaPalette.cardMutedFill(colorScheme)) }
+                    }
+                    .frame(width: 48, height: 48)
+                } else {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(LaPlumaPalette.cardMutedFill(colorScheme))
+                        .frame(width: 48, height: 48)
+                }
+                Text(formatCompactCount(item.count))
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(.black.opacity(0.78), in: Capsule())
+                    .offset(x: 3, y: 2)
+            }
+            Text(item.name)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .opacity(item.count > 0 ? 1 : 0.45)
+    }
 
     private func filterChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {

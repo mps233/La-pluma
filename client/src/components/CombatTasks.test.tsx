@@ -104,7 +104,6 @@ vi.mock('../hooks/useBackendStatusMonitor', () => ({
 }))
 
 vi.mock('./FloatingStatusIndicator', () => ({ default: () => null }))
-vi.mock('./ScreenMonitor', () => ({ default: () => <div data-testid="screen-monitor" /> }))
 
 let view: ReturnType<typeof render> | null = null
 let container: HTMLElement

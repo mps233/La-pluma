@@ -29,14 +29,12 @@ export interface GlassMaterialProps {
   shine?: number;
   lightAngle?: number;
   shadow?: number;
-  followPointer?: boolean;
 }
 
 export interface GlassGroupProps extends GlassMaterialProps, HTMLAttributes<HTMLDivElement> {
   children?: ReactNode;
   backdrop?: RefObject<HTMLElement | null>;
   merge?: number;
-  showFps?: boolean;
 }
 
 export interface GlassSurfaceProps extends GlassMaterialProps, HTMLAttributes<HTMLDivElement> {
@@ -44,23 +42,19 @@ export interface GlassSurfaceProps extends GlassMaterialProps, HTMLAttributes<HT
   width?: number | string;
   height?: number | string;
   borderRadius?: number;
-  shape?: string;
   backdrop?: RefObject<HTMLElement | null>;
   tint?: string;
   tintOpacity?: number;
-  cutout?: boolean;
-  bare?: boolean;
   elasticity?: number;
   interactive?: boolean;
   adaptive?: boolean;
   intro?: boolean;
   introDelay?: number;
-  showFps?: boolean;
 }
 
 export interface GlassLensProps {
   children?: ReactNode;
-  control?: 'tabs' | 'segments' | 'switch' | 'slider';
+  control?: 'tabs' | 'segments';
   value?: number;
   width?: number;
   height?: number;
@@ -77,7 +71,7 @@ type Media = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitm
 type Print = { url: string; source: Media | null };
 type Film = { kept: Context; fresh: Context; known: boolean; lasting: boolean; turn: number; due: number };
 type Values = Record<string, number | boolean>;
-type Look = Required<GlassMaterialProps> & { merge: number; cutout: boolean };
+type Look = Required<GlassMaterialProps> & { merge: number };
 type Stage = NonNullable<ReturnType<typeof createStage>>;
 type Drawn = Pick<Sheet, 'canvas' | 'ctx' | 'view' | 'drawn'>;
 type LayerStyle = Pick<
@@ -266,16 +260,6 @@ interface Visit {
   cuts: boolean;
 }
 
-interface Outline {
-  values: Float32Array;
-  w: number;
-  h: number;
-  x: number;
-  y: number;
-  thick: number;
-  url: string;
-}
-
 interface Target {
   texture: WebGLTexture;
   frame: WebGLFramebuffer;
@@ -302,7 +286,6 @@ interface Plate {
   list: Item[] | null;
   lower: Map<Sheet, number>;
   live: boolean;
-  cut: boolean;
   misty: boolean;
   scale: number;
   zoom: number;
@@ -350,7 +333,6 @@ interface PieceSettings {
   elasticity: number;
   interactive: boolean;
   adaptive: boolean;
-  bare: boolean;
 }
 
 interface Piece extends Box {
@@ -384,7 +366,7 @@ interface Piece extends Box {
 }
 
 interface LensSettings {
-  control: 'tabs' | 'segments' | 'switch' | 'slider';
+  control: 'tabs' | 'segments';
   value?: number;
   width?: number;
   height?: number;
@@ -409,11 +391,6 @@ interface Habit {
   snap?: (edge: number) => number;
 }
 
-interface Sample {
-  time: number;
-  x: number;
-}
-
 interface Swing extends Spring {
   bounce: Bounce;
 }
@@ -430,7 +407,6 @@ interface LensMotion {
   told: number;
   held: boolean;
   grabbed: boolean;
-  turned: boolean;
   uneven: boolean;
   lifted: boolean;
   leaving: boolean;
@@ -438,13 +414,7 @@ interface LensMotion {
   finger: number;
   origin: number;
   reach: number;
-  side: number;
-  trail: Sample[];
-  movedAt: number;
-  hurl: number;
-  goal: number;
   liftAt: number;
-  glideAt: number;
   liftedAt: number;
   leftAt: number;
   x: Swing;
@@ -541,7 +511,6 @@ interface Sheet {
   light: Spring;
   plate: Plate;
   panes: HTMLElement[];
-  outline: (Outline & { id: number; texture: WebGLTexture }) | null;
   root: Box;
   corner: Point | null;
   map: Point & { m: Matrix };
@@ -555,8 +524,6 @@ interface Sheet {
   sign: string[];
   covers: Box[];
   visible: boolean;
-  shaped: boolean;
-  flat: boolean;
   shown: boolean;
   blind: boolean;
   owed: boolean;
@@ -565,7 +532,6 @@ interface Sheet {
   inkDue: boolean;
   onPlain: (piece: Piece) => void;
   watch: () => void;
-  setOutline: (outline: Outline | null, flat?: boolean) => void;
   scale: number;
   print: Target | null;
   printed: Box | null;
@@ -868,11 +834,9 @@ uniform sampler2D uPlate;
 uniform sampler2D uFrosted;
 uniform sampler2D uHalf;
 uniform sampler2D uFill;
-uniform sampler2D uShape;
 uniform vec4 uPlateRect;
 uniform mat2 uPage;
 uniform vec2 uPageOrigin;
-uniform vec4 uShapeRect;
 uniform int uCount;
 uniform int uNear[${MAX_PIECES}];
 uniform float uPlain;
@@ -898,20 +862,11 @@ uniform float uShadow;
 uniform vec2 uLight;
 out vec4 outColor;
 ${SHAPE}${SPLINE}
-float traced(vec2 q, vec2 halfSize) {
-  return spline(uShape, q / (2.0 * halfSize * uShapeRect.xy) + 0.5, 0.0).r * 2.0 * halfSize.x;
-}
-
 vec3 pieceField(int i, vec2 p) {
   vec4 box = uBox[i];
   vec4 flex = uFlex[i];
   vec2 d = p - box.xy;
   vec2 q = vec2(flex.x * d.x + flex.z * d.y, flex.y * d.x + flex.w * d.y);
-  if (uShapeRect.z > 0.0) {
-    vec2 e = vec2(1.0, 0.0);
-    vec2 g = vec2(traced(q + e.xy, box.zw) - traced(q - e.xy, box.zw), traced(q + e.yx, box.zw) - traced(q - e.yx, box.zw)) * -0.5;
-    return vec3(-traced(q, box.zw), flex.x * g.x + flex.y * g.y, flex.z * g.x + flex.w * g.y) / sqrt(max(abs(flex.x * flex.w - flex.y * flex.z), 0.0001));
-  }
   vec3 f = roundBox(q, box.zw, uForm[i].x);
   vec2 g = vec2(flex.x * f.y + flex.y * f.z, flex.z * f.y + flex.w * f.z);
   float k = max(length(g), 0.001);
@@ -942,13 +897,6 @@ float fallAt(vec2 p) {
     vec2 q = localAt(i, p);
     if (outside(q, halfSize) > 72.0) continue;
     float gap = roundBox(q, halfSize, uForm[i].x).x;
-    if (uShapeRect.z > 0.0) {
-      gap = 0.0;
-      for (int k = 0; k < 12; k++) {
-        vec2 at = q + vec2(cos(float(k) * 2.4), sin(float(k) * 2.4)) * sqrt(float(k) + 0.5) * 3.2;
-        gap -= textureLod(uShape, at / (2.0 * halfSize * uShapeRect.xy) + 0.5, 0.0).r * halfSize.x / 6.0;
-      }
-    }
     fall = min(fall, gap);
   }
   return fall;
@@ -1198,7 +1146,6 @@ uniform vec2 uSlant;
 uniform vec4 uShell;
 uniform vec4 uPill;
 uniform vec4 uRest;
-uniform vec4 uDrop;
 uniform float uInkRow;
 uniform float uFine;
 uniform float uShine;
@@ -1363,9 +1310,6 @@ void main() {
   float cover = clamp(0.5 - f.x * uFine, 0.0, 1.0);
   float lift = uBody.w;
   vec4 ground = vec4(0.0);
-  if (cover < 1.0 && uDrop.x > 0.0) {
-    ground.a = uDrop.x * below(-roundBox(q - vec2(0.0, uDrop.z), uHalf, uHalf.y).x / uDrop.y);
-  }
   if (cover < 1.0 && lift > 0.0) {
     ground.a = max(ground.a, ringAt(q));
     float weight = outline(f.x);
@@ -3163,156 +3107,6 @@ const backingOf = (root: HTMLElement) => {
   }
   return getComputedStyle(document.documentElement).colorScheme === 'dark' ? '#121212' : '#ffffff';
 };
-const convolve = (values: Float32Array, w: number, h: number, kernel: number[]) => {
-  const pass = (from: Float32Array, step: number, count: number, lines: number, stride: number) => {
-    const to = new Float32Array(from.length);
-    for (let line = 0; line < lines; line++) {
-      const start = line * stride;
-      for (let i = 0; i < count; i++) {
-        let sum = from[start + i * step] * kernel[0];
-        for (let k = 1; k < kernel.length; k++) {
-          const before = from[start + Math.max(0, i - k) * step];
-          const after = from[start + Math.min(count - 1, i + k) * step];
-          sum += (before + after) * kernel[k];
-        }
-        to[start + i * step] = sum;
-      }
-    }
-    return to;
-  };
-  return pass(pass(values, 1, w, h, w), w, h, w, 1);
-};
-
-const bell = (sigma: number) => {
-  const kernel = Array.from({ length: Math.ceil(sigma * 3) + 1 }, (_, i) => Math.exp((-i * i) / (2 * sigma * sigma)));
-  const total = kernel.reduce((sum, value) => sum + value * 2, -1);
-  return kernel.map(value => value / total);
-};
-
-const edgeOffset = (coverage: number, sigma: number) => {
-  const z = clamp(coverage * 2 - 1, -0.9995, 0.9995);
-  const log = Math.log(1 - z * z);
-  const a = 4.3307 + log / 2;
-  return Math.sign(z) * Math.sqrt(Math.max(0, Math.sqrt(a * a - log / 0.147) - a)) * sigma * Math.SQRT2;
-};
-
-const nearestSeeds = (seeds: Uint8Array, w: number, h: number) => {
-  const column = new Int32Array(w * h).fill(-1);
-  for (let x = 0; x < w; x++) {
-    let last = -1;
-    for (let y = 0; y < h; y++) {
-      if (seeds[y * w + x]) last = y;
-      column[y * w + x] = last;
-    }
-    last = -1;
-    for (let y = h - 1; y >= 0; y--) {
-      const i = y * w + x;
-      if (seeds[i]) last = y;
-      if (last >= 0 && (column[i] < 0 || last - y < y - column[i])) column[i] = last;
-    }
-  }
-  const nearest = new Int32Array(w * h).fill(-1);
-  const at = new Int32Array(w);
-  const from = new Float64Array(w + 1);
-  const rises = new Float64Array(w);
-  for (let y = 0; y < h; y++) {
-    let k = -1;
-    for (let x = 0; x < w; x++) {
-      const row = column[y * w + x];
-      if (row < 0) continue;
-      const rise = (y - row) ** 2 + x * x;
-      let start = -Infinity;
-      while (k >= 0) {
-        start = (rise - rises[k]) / (2 * (x - at[k]));
-        if (start > from[k]) break;
-        k--;
-        start = -Infinity;
-      }
-      k++;
-      at[k] = x;
-      from[k] = start;
-      rises[k] = rise;
-    }
-    if (k < 0) continue;
-    from[k + 1] = Infinity;
-    for (let x = 0, j = 0; x < w; x++) {
-      while (from[j + 1] < x) j++;
-      nearest[y * w + x] = column[y * w + at[j]] * w + at[j];
-    }
-  }
-  return nearest;
-};
-
-const readCoverage = (image: HTMLImageElement, iw: number, ih: number, pad: number) => {
-  const w = iw + pad * 2;
-  const h = ih + pad * 2;
-  const ctx = newCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
-  const nw = image.naturalWidth || iw;
-  const nh = image.naturalHeight || ih;
-  const fit = Math.min(iw / nw, ih / nh);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(image, pad + (iw - nw * fit) / 2, pad + (ih - nh * fit) / 2, nw * fit, nh * fit);
-  const { data } = ctx.getImageData(0, 0, w, h);
-  let open = 0;
-  for (let i = 3; i < data.length; i += 4) if (data[i] < 8) open++;
-  const opaque = open < w * h - nw * fit * nh * fit * 0.98;
-  const values = new Float32Array(w * h);
-  for (let i = 0; i < values.length; i++) {
-    const alpha = data[i * 4 + 3] / 255;
-    const light = 0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2];
-    values[i] = opaque ? alpha * (1 - light / 255) : alpha;
-  }
-  return { values, w, h };
-};
-
-const traceShape = (image: HTMLImageElement, width: number, height: number, url: string): Outline => {
-  const scale = Math.min(2, 1100 / Math.max(width, height));
-  const even = (value: number) => Math.max(2, Math.round((value * scale) / 2) * 2);
-  const iw = even(width);
-  const ih = even(height);
-  const { values: ink, w, h } = readCoverage(image, iw, ih, even(38));
-  const cover = convolve(ink, w, h, bell(1.2));
-  const count = w * h;
-  const seeds = new Uint8Array(count);
-  const edgeX = new Float32Array(count);
-  const edgeY = new Float32Array(count);
-  const near = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    near[i] = edgeOffset(cover[i], 1.234);
-    if (Math.abs(near[i]) > 0.8) continue;
-    const x = i % w;
-    const y = (i / w) | 0;
-    const gx = cover[i + (x < w - 1 ? 1 : 0)] - cover[i - (x ? 1 : 0)];
-    const gy = cover[i + (y < h - 1 ? w : 0)] - cover[i - (y ? w : 0)];
-    const slope = Math.hypot(gx, gy);
-    if (slope < 0.02) continue;
-    seeds[i] = 1;
-    edgeX[i] = x - (near[i] * gx) / slope;
-    edgeY[i] = y - (near[i] * gy) / slope;
-  }
-  const nearest = nearestSeeds(seeds, w, h);
-  const field = new Float32Array(count / 4);
-  let mass = 0;
-  let sum = 0;
-  for (let i = 0; i < count; i++) {
-    const x = i % w;
-    const y = (i / w) | 0;
-    const seed = nearest[i];
-    const far = seed < 0 ? 1e3 : Math.hypot(x - edgeX[seed], y - edgeY[seed]);
-    const d = mix(near[i], cover[i] > 0.5 ? far : -far, clamp((Math.abs(near[i]) - 1) / 1.4));
-    field[(y >> 1) * (w / 2) + (x >> 1)] += d / 4;
-    if (d <= 0) continue;
-    sum += d;
-    mass++;
-  }
-  const thick = mass ? (sum / mass) * 2 : 1;
-  const soft = convolve(field, w / 2, h / 2, bell(clamp(thick * 0.16, 1, 9)));
-  const values = field.map((d, i) => {
-    const t = clamp((d - 1.5) / (thick * 0.6));
-    return mix(d, soft[i], t * t * (3 - 2 * t)) / iw;
-  });
-  return { values, w: w / 2, h: h / 2, x: w / iw, y: h / ih, thick: thick / iw, url };
-};
 const createStage = () => {
   const canvas = newCanvas();
   const gl = canvas.getContext('webgl2', {
@@ -3485,13 +3279,6 @@ const createStage = () => {
     plate.fade = null;
   };
 
-  const uploadShape = ({ values, w, h }: Outline) => {
-    const texture = newTexture();
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.FLOAT, values);
-    return texture;
-  };
-
   const soften = (plate: Blurs, sigma: number, name: 'half' | 'soft' | 'fill') => {
     const between = easels[name];
     const { width, height } = plate.canvas!;
@@ -3634,8 +3421,7 @@ const createStage = () => {
   };
 
   const draw = (sheet: Sheet, scale: number, stale: Box | null) => {
-    const { look, plate, map, outline, light, haze } = sheet;
-    const bodies = shownIn(sheet);
+    const { look, plate, map, light, haze, bodies } = sheet;
     const { area } = plate;
     const { m } = map;
     const full = bodies.length
@@ -3672,8 +3458,8 @@ const createStage = () => {
       });
       const lit = litOf(piece);
       lights.set([press.wash.value, lit / 2, lit < piece.w ? 1 + 6 * (1 - press.wash.value) : 0, 0], i * 4);
-      const short = outline ? outline.thick * piece.w * 2 : Math.min(piece.w, piece.h);
-      const bevel = Math.max(0.5, Math.min(look.depth, short * (outline ? 0.5 : mix(0.36, 0.25, veil))));
+      const short = Math.min(piece.w, piece.h);
+      const bevel = Math.max(0.5, Math.min(look.depth, short * mix(0.36, 0.25, veil)));
       const bend = look.refraction * Math.min(short * mix(0.65, 0.5, veil), look.depth * 3);
       forms.set([piece.radius, piece.presence, bevel * grow, bend * grow], i * 4);
       moods.set([veil, shade, short, solid], i * 4);
@@ -3684,7 +3470,6 @@ const createStage = () => {
       uLive: plate.sharp ? 1 : 0,
       uPlateRect: area ? [area.x, area.y, area.w, area.h] : [0, 0, 1, 1],
       uPageOrigin: [map.x + m[0] * view.x + m[2] * view.y, map.y + m[1] * view.x + m[3] * view.y],
-      uShapeRect: outline ? [outline.x, outline.y, 1, 0] : [1, 1, 0, 0],
       uBox: boxes,
       uFlex: flexes,
       uTint: tints,
@@ -3712,7 +3497,6 @@ const createStage = () => {
     bind(glass, 'uFrosted', 1, plate.soft?.texture);
     bind(glass, 'uHalf', 2, plate.half?.texture);
     bind(glass, 'uFill', 3, plate.fill?.texture);
-    bind(glass, 'uShape', 4, outline?.texture);
     const bottom = canvas.height - y - tall;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(x, bottom, wide, tall);
@@ -3795,9 +3579,6 @@ const createStage = () => {
     const form = times(bend, [body.sx, 0, 0, body.sy]);
     const local = times(own, form);
     const home = { x: bend[0] * away + pull.x, y: bend[1] * away + pull.y };
-    const { control } = lens.settings();
-    const small = control === 'slider' || control === 'switch';
-    const covers = small && !filled;
     const pill = readColor(tint === 'auto' ? '#ffffff' : tint);
     const { m } = map;
     copy.items.forEach((item, i) => parts.set([item.x, item.y, item.w, item.h], i * 4));
@@ -3818,18 +3599,12 @@ const createStage = () => {
       uGrid: [body.x, h / 2, body.sx, body.sy],
       uItems: parts,
       uWarp: [body.out, 36, body.face, body.magnify],
-      uBody: [
-        full * (small ? 0.3 : 0.15) * look.refraction * lift,
-        Math.max(full * (small ? 0.18 : 0.1) * lift, 0.01),
-        small ? 0 : (full / 19) * lift,
-        lift
-      ],
-      uReach: [small ? 0 : full * 0.2 * lift, Math.max(full * 0.16 * lift, 0.01), full * 0.16, filled ? 1 : 0],
+      uBody: [full * 0.15 * look.refraction * lift, Math.max(full * 0.1 * lift, 0.01), (full / 19) * lift, lift],
+      uReach: [full * 0.2 * lift, Math.max(full * 0.16 * lift, 0.01), full * 0.16, filled ? 1 : 0],
       uSlant: [Math.cos(slant), Math.sin(slant)],
-      uShell: [small ? mix(0.15, 0.4, coat.shade) : 0.1, small ? 0.1 * lift : 0, covers ? 1 : 0, coat.shade],
+      uShell: [0.1, 0, 0, coat.shade],
       uPill: [pill.r, pill.g, pill.b, pill.a],
-      uRest: [rest, tint === 'auto' && !small ? 1 : 0, 2.2, vibrant ? 1 : 0],
-      uDrop: control === 'slider' ? [0.14 * rest, 5, 1, 0] : [0, 1, 0, 0],
+      uRest: [rest, tint === 'auto' ? 1 : 0, 2.2, vibrant ? 1 : 0],
       uInkRow: filled ? 0.5 : 1,
       uFine: scale * gainOf(local),
       uShine: look.shine,
@@ -3920,7 +3695,6 @@ const createStage = () => {
     ready,
     upload,
     uploadEnd,
-    uploadShape,
     blend,
     endFade,
     soften,
@@ -4156,7 +3930,6 @@ const engine = {
   pages: new Map<HTMLElement, Page>(),
   probe: null as { sheet: Sheet; bodies: Piece[]; read: () => Uint8Array | null } | null,
   desk: null as HTMLElement | null,
-  pointer: null as Point | null,
   frame: 0,
   turn: 0,
   time: 0,
@@ -4227,8 +4000,6 @@ const tintOf = (piece: Piece) => {
   const color = readColor(auto ? (dim ? '#1a1a1b' : '#ffffff') : tint);
   return { auto, dim, color, cover: Math.max(tintOpacity, least) * color.a };
 };
-
-const shownIn = ({ bodies }: Pick<Sheet, 'bodies'>) => bodies.filter(({ settings }) => !settings().bare);
 
 const bulkOf = (short: number) => clamp((short - 64) / 96);
 
@@ -4581,7 +4352,7 @@ const localOf = ({ spot, turn, w, h }: Piece, { x, y }: Point): [number, number]
 
 const flexPiece = (piece: Piece, settings: PieceSettings, shift: Point, dt: number) => {
   const { w, h, press } = piece;
-  const soft = engine.calm || settings.bare ? 0 : settings.elasticity;
+  const soft = engine.calm ? 0 : settings.elasticity;
   const pace = paceOf(piece, shift, dt);
   press.trip = { x: press.trip.x + pace.x * dt, y: press.trip.y + pace.y * dt };
   if (piece.held) pressMove(press, ...localOf(piece, piece.held));
@@ -4647,7 +4418,7 @@ const placePieces = (sheet: Sheet, host: Frame, shift: Point, dt: number) => {
     const frame = piece.host === sheet.host ? host : frameOf(piece.host);
     const { w, h } = frame;
     const extra = sheet.bodies.length === MAX_PIECES;
-    if (extra || piece.plain) dressPlain(piece, extra && !piece.settings().bare ? sheet.look : null);
+    if (extra || piece.plain) dressPlain(piece, extra ? sheet.look : null);
     if (!w || !h || extra) continue;
     sheet.bodies.push(piece);
     const settings = piece.settings();
@@ -4696,30 +4467,18 @@ const frameSheet = (sheet: Sheet, body: Box) => {
 
 const restAngle = ({ lightAngle }: Look) => ((lightAngle - 90) * Math.PI) / 180;
 
-const aimLight = (sheet: Sheet, material: Look, host: Frame, dt: number) => {
-  const { light, gain } = sheet;
-  const rest = restAngle(material);
-  let lean = 0;
-  if (material.followPointer && engine.pointer && !engine.calm) {
-    const dx = engine.pointer.x - host.x;
-    const dy = engine.pointer.y - host.y;
-    const outX = Math.max(0, Math.abs(dx) - (host.w * gain) / 2);
-    const outY = Math.max(0, Math.abs(dy) - (host.h * gain) / 2);
-    const near = clamp(1 - Math.hypot(outX, outY) / 260) * clamp(Math.hypot(dx, dy) / 60);
-    const turn = Math.atan2(dy, dx) - rest;
-    lean = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.7, -1.3, 1.3) * near * near * (3 - 2 * near);
-  }
-  light.target = rest + lean;
+const aimLight = ({ light }: Sheet, material: Look, dt: number) => {
+  light.target = restAngle(material);
   return settle(light, 40, 11, dt);
 };
 
 const weighSheet = (sheet: Sheet) => {
-  const { outline, look } = sheet;
+  const { look, bodies } = sheet;
   const even = Math.min(look.frost / 10, 1);
   sheet.bulk = 0;
   sheet.haze = 0;
-  for (const { w, h, coat } of shownIn(sheet)) {
-    const bulk = bulkOf(outline ? outline.thick * w * 2 : Math.min(w, h));
+  for (const { w, h, coat } of bodies) {
+    const bulk = bulkOf(Math.min(w, h));
     sheet.bulk = Math.max(sheet.bulk, bulk);
     sheet.haze = Math.max(sheet.haze, mix(1.43, 7.6 * bulk, coat.veil) * even);
   }
@@ -4737,7 +4496,7 @@ const measureSheet = (sheet: Sheet, dt: number) => {
   if (!sheet.body) return busy;
   weighSheet(sheet);
   frameSheet(sheet, sheet.body);
-  return aimLight(sheet, material, host, dt) || busy;
+  return aimLight(sheet, material, dt) || busy;
 };
 
 const releaseSheet = (sheet: Sheet) => {
@@ -4865,7 +4624,7 @@ const fadePlate = (sheet: Sheet, stage: Stage, list: Item[]) => {
 };
 
 const blurPlate = ({ plate, haze, bodies, look }: Sheet, stage: Stage) => {
-  const misty = plate.misty || (look.frost > 0 && shownIn({ bodies }).some(({ coat }) => coat.veil > 0));
+  const misty = plate.misty || (look.frost > 0 && bodies.some(({ coat }) => coat.veil > 0));
   if (plate.haze === haze && plate.misty === misty) return false;
   if (haze > 0 && plate.haze !== haze) {
     stage.soften(plate, haze * plate.scale, 'soft');
@@ -4928,11 +4687,7 @@ const refreshPlate = (sheet: Sheet, stage: Stage) => {
   const wanted = overlap(grow(body, reach), sheet.root);
   if (!(wanted.w >= 1 && wanted.h >= 1)) return false;
   const end = page.marks.get(sheet) ?? page.entries.length;
-  const { cutout } = sheet.look;
-  const under = page.order.filter(other => other !== sheet && !(cutout && other.host.contains(sheet.host)));
-  const skipped = new Set<Element>(
-    cutout ? page.order.filter(other => !under.includes(other)).map(({ canvas }) => canvas) : []
-  );
+  const under = page.order.filter(other => other !== sheet);
   const lower = under.filter(other => other.body && (page.marks.get(other) ?? Infinity) < end);
   const beneath = lower.filter(other => meets(regionOf(other), body));
   const hints = lower.map(other => {
@@ -4941,7 +4696,7 @@ const refreshPlate = (sheet: Sheet, stage: Stage) => {
   });
   const itemsIn = (area: Box) =>
     page.entries.slice(0, end).flatMap(entry => {
-      if (!('node' in entry) || skipped.has(entry.node) || !meets(entry.reach, area)) return [];
+      if (!('node' in entry) || !meets(entry.reach, area)) return [];
       const hint = hints.find(({ host, alpha }) => alpha < 1 && host.contains(entry.node));
       if (!hint) return [entry];
       return hint.alpha ? [faded(entry, hint.alpha)] : [];
@@ -4949,7 +4704,7 @@ const refreshPlate = (sheet: Sheet, stage: Stage) => {
   if (stage.isWaiting(beneath)) stage.flush();
   const zoom = clamp(sheet.material().zoom, 1, 1.6);
   const settled = beneath.every(other => plate.lower.get(other) === other.drawn);
-  const same = plate.zoom === zoom && plate.dpr === engine.dpr && plate.cut === cutout;
+  const same = plate.zoom === zoom && plate.dpr === engine.dpr;
   const usable = plate.sharp && same && (!plate.live || isResting()) && plate.area && holds(plate.area, wanted);
   if (plate.sharp && same && plate.area && hasActiveLens(sheet)) return blurPlate(sheet, stage);
   if (usable && (plate.version === page.version || isSame(page, plate.list, itemsIn(plate.area!)))) {
@@ -4989,7 +4744,6 @@ const refreshPlate = (sheet: Sheet, stage: Stage) => {
     scale,
     list,
     zoom,
-    cut: cutout,
     lower: drawn,
     dpr: engine.dpr,
     haze: -1,
@@ -5009,16 +4763,15 @@ const glowOf = ({ wash, spots }: Press) => [
   )
 ];
 
-const signatureOf = ({ view, map, look, light, gain, outline, bodies, haze }: Sheet) => {
-  const whole = [...Object.values(view!), map.x, map.y, ...map.m, light.value * 0.05, gain, haze, outline?.id || 0];
+const signatureOf = ({ view, map, look, light, gain, bodies, haze }: Sheet) => {
+  const whole = [...Object.values(view!), map.x, map.y, ...map.m, light.value * 0.05, gain, haze];
   whole.push(
     ...Object.values(look).map(Number),
     bodies.reduce((sum, { lenses }) => sum + lenses.size, 0)
   );
-  const moods = bodies.map(({ radius, presence, coat: { veil, shade, solid }, settings }) => [
+  const moods = bodies.map(({ radius, presence, coat: { veil, shade, solid } }) => [
     radius,
     presence,
-    Number(settings().bare),
     veil,
     shade,
     solid
@@ -5045,14 +4798,14 @@ const strayed = (a: Box, b: Box) =>
 
 const staleOf = (sheet: Sheet, sign: string[], covers: Box[], repainted: boolean) => {
   const old = sheet.sign;
-  if (sheet.outline || old.length !== sign.length || old[0] !== sign[0]) return null;
+  if (old.length !== sign.length || old[0] !== sign[0]) return null;
   const { bodies, look } = sheet;
   const moved = bodies.flatMap((piece, i) => {
     const last = sheet.covers[i];
     if (old[i + 1] !== sign[i + 1] || strayed(covers[i], last)) return [covers[i], last];
     covers[i] = last;
     const turned = old[i + 1 + bodies.length] !== sign[i + 1 + bodies.length];
-    if (!turned && (!repainted || piece.settings().bare)) return [];
+    if (!turned && !repainted) return [];
     return [grow(boundsOf(piece), look.merge * (turned ? 6 : 2) + 3)];
   });
   return moved.length ? overlap(moved.reduce(join), sheet.view!) : null;
@@ -5103,29 +4856,22 @@ const readInk = (sheet: Sheet, stage: Stage, now: number) => {
 const frostFilter = ({ saturation, brightness }: Look, blur: number, veil: number) =>
   `blur(${blur}px) saturate(${saturation * (1 + 1.6 * veil)}) brightness(${brightness})`;
 
-const cutTo = (shape?: string) => {
-  const mask = shape ? `url("${shape.replace(/["\\\n]/g, encodeURIComponent)}") center / contain no-repeat` : '';
-  return { mask, webkitMask: mask };
-};
-
-const frostStyle = (look: Look, piece: Piece, shape?: string) => {
+const frostStyle = (look: Look, piece: Piece) => {
   const { color, cover } = tintOf(piece);
   const [red, green, blue] = [color.r, color.g, color.b].map(value => value * 255);
   const filter = frostFilter(look, Math.max(look.frost, 6), cover);
   const rim = (x: number, alpha: number) => `inset ${x}px ${x}px 0 0.5px rgb(255 255 255 / ${alpha * look.shine})`;
   return {
-    borderRadius: shape ? '' : `${piece.settings().borderRadius}px`,
+    borderRadius: `${piece.settings().borderRadius}px`,
     background: `rgb(${red} ${green} ${blue} / ${Math.max(cover, color.a * 0.16)})`,
     boxShadow: `${rim(0.5, 0.4)}, ${rim(-0.5, 0.25)}, 0 8px 28px rgb(0 0 0 / ${0.26 * look.shadow})`,
     backdropFilter: filter,
-    webkitBackdropFilter: filter,
-    ...cutTo(shape)
+    webkitBackdropFilter: filter
   };
 };
 
 const updatePanes = (sheet: Sheet) => {
-  const { look, canvas, outline, panes, blind, haze } = sheet;
-  const bodies = shownIn(sheet);
+  const { look, canvas, panes, blind, haze, bodies } = sheet;
   while (panes.length > (blind ? bodies.length : 0)) panes.pop()!.remove();
   if (!blind) return;
   bodies.forEach(({ x, y, w, h, radius, pull, flex, presence, coat }, i) => {
@@ -5147,8 +4893,7 @@ const updatePanes = (sheet: Sheet) => {
       opacity: String(presence),
       pointerEvents: 'none',
       backdropFilter: filter,
-      webkitBackdropFilter: filter,
-      ...cutTo(outline?.url)
+      webkitBackdropFilter: filter
     });
   });
 };
@@ -5161,11 +4906,10 @@ const isVeiled = ({ host, page }: Sheet) => {
 };
 
 const isCalm = (sheet: Sheet) =>
-  !shownIn(sheet).length &&
+  !sheet.bodies.length &&
   lensesOf(sheet).every(({ body, settings }) => body.rest === 1 && readColor(knobOf(settings())).a === 1);
 
-const isDrawn = ({ visible, view, body, shaped, outline, flat }: Sheet) =>
-  visible && view && body && !flat && (!shaped || outline);
+const isDrawn = ({ visible, view, body }: Sheet) => visible && view && body;
 
 const scaleOf = ({ view, gain }: Sheet) => {
   const { w, h } = view!;
@@ -5174,7 +4918,7 @@ const scaleOf = ({ view, gain }: Sheet) => {
 
 const sizesOf = (sheet: Sheet) => {
   if (!isDrawn(sheet)) return [];
-  const boxes = shownIn(sheet).length ? [grow(sheet.view!, 16)] : [];
+  const boxes = sheet.bodies.length ? [grow(sheet.view!, 16)] : [];
   for (const piece of sheet.bodies) {
     for (const lens of piece.lenses) {
       placeLens(piece, lens);
@@ -5396,11 +5140,6 @@ const start = () => {
     Object.assign(engine, { calm: calm.matches, solid: solid.matches, stark: stark.matches });
     wake();
   };
-  const onPointer = ({ pointerType, clientX: x, clientY: y }: PointerEvent) => {
-    if (pointerType === 'touch') return;
-    engine.pointer = { x, y };
-    if ([...engine.sheets.values()].some(sheet => sheet.visible && sheet.material().followPointer)) wake();
-  };
   const onScroll = ({ target }: Event) => {
     const whole = target === document;
     for (const page of engine.pages.values()) {
@@ -5413,8 +5152,6 @@ const start = () => {
   };
   const onResize = () => renewAll();
   const events: [EventTarget, string, (event: never) => void][] = [
-    [window, 'pointermove', onPointer],
-    [window, 'pointerdown', onPointer],
     [window, 'scroll', onScroll],
     [window, 'resize', onResize],
     [calm, 'change', onPreference],
@@ -5454,7 +5191,6 @@ const openStage = () => {
       Object.assign(sheet.plate, { sharp: null, half: null, soft: null, fill: null, version: -1 });
       Object.assign(sheet, { print: null, printed: null });
       for (const { copy } of lensesOf(sheet)) Object.assign(copy, { texture: null, due: true });
-      if (sheet.outline) sheet.outline.texture = engine.stage.uploadShape(sheet.outline);
       sheet.sign = [];
     }
     wake();
@@ -5472,10 +5208,9 @@ const createSheet = ({
   canvas,
   pieces,
   root,
-  shaped,
   material,
   onPlain
-}: Pick<Sheet, 'host' | 'canvas' | 'pieces' | 'shaped' | 'material' | 'onPlain'> & { root: HTMLElement }) => {
+}: Pick<Sheet, 'host' | 'canvas' | 'pieces' | 'material' | 'onPlain'> & { root: HTMLElement }) => {
   if (!engine.failed) engine.stage ??= openStage();
   if (!engine.stage) engine.failed = true;
   else if (!engine.stop) start();
@@ -5485,7 +5220,6 @@ const createSheet = ({
     canvas,
     pieces,
     page,
-    shaped,
     material,
     onPlain,
     ctx: canvas.getContext('2d')!,
@@ -5502,7 +5236,6 @@ const createSheet = ({
       list: null,
       lower: new Map(),
       live: false,
-      cut: false,
       scale: 1,
       zoom: 1,
       dpr: 1,
@@ -5513,7 +5246,6 @@ const createSheet = ({
       churn: 0
     },
     panes: [],
-    outline: null,
     print: null,
     printed: null,
     scale: 1,
@@ -5530,7 +5262,6 @@ const createSheet = ({
     sign: [],
     covers: [],
     visible: true,
-    flat: false,
     shown: false,
     blind: false,
     owed: false,
@@ -5544,19 +5275,8 @@ const createSheet = ({
         nearby.observe(node);
       }
     },
-    setOutline: (outline, flat = false) => {
-      const { stage } = engine;
-      if (sheet.outline) stage?.gl.deleteTexture(sheet.outline.texture);
-      const id = performance.now();
-      sheet.outline = outline && stage ? { ...outline, id, texture: stage.uploadShape(outline) } : null;
-      sheet.shaped = Boolean(sheet.outline);
-      sheet.flat = flat;
-      if (flat) pieces.forEach(onPlain);
-      wake();
-    },
     destroy: () => {
       nearby.disconnect();
-      sheet.setOutline(null);
       releaseSheet(sheet);
       engine.sheets.delete(host);
       page.sheets.delete(sheet);
@@ -5706,12 +5426,7 @@ const holdPiece = (piece: Piece, event: ReactPointerEvent) => {
 };
 const lensesOf = ({ bodies }: Sheet) => bodies.flatMap(({ lenses }) => [...lenses]);
 
-const isSmall = ({ control }: Pick<LensSettings, 'control'>) => control === 'slider' || control === 'switch';
-
-const knobOf = (settings: LensSettings) => {
-  const { tint } = settings;
-  return tint !== 'auto' ? tint : isSmall(settings) ? '#ffffff' : 'transparent';
-};
+const knobOf = ({ tint }: LensSettings) => (tint !== 'auto' ? tint : 'transparent');
 
 const fingerprint = (root: HTMLElement) => {
   let leaf: Element = root;
@@ -5798,10 +5513,9 @@ const copyLens = (sheet: Sheet, piece: Piece, lens: Lens, stage: Stage) => {
   return true;
 };
 
-const pickItems = ({ settings, spots, body, copy }: Lens) => {
+const pickItems = ({ spots, body, copy }: Lens) => {
   const near = (item: Box) => Math.abs(item.x - body.x);
-  const all = settings().filled || !isSmall(settings()) ? spots : [];
-  copy.items = all.length > MAX_ITEMS ? [...all].sort((a, b) => near(a) - near(b)).slice(0, MAX_ITEMS) : all;
+  copy.items = spots.length > MAX_ITEMS ? [...spots].sort((a, b) => near(a) - near(b)).slice(0, MAX_ITEMS) : spots;
 };
 
 const isCoarsePointer = () =>
@@ -5809,8 +5523,7 @@ const isCoarsePointer = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(pointer: coarse)').matches;
 
-const isHidden = ({ box, settings, spots }: Lens) =>
-  getComputedStyle(box).visibility === 'hidden' || !(spots.length || isSmall(settings()));
+const isHidden = ({ box, spots }: Lens) => getComputedStyle(box).visibility === 'hidden' || !spots.length;
 
 const placeLens = (piece: Piece, lens: Lens) => {
   const { w, h, bend, pull, spot, turn } = piece;
@@ -5914,9 +5627,9 @@ const dressLens = (piece: Piece, lens: Lens) => {
     width: `${w.toFixed(2)}px`,
     height: `${h.toFixed(2)}px`,
     transform: `translate(${left.toFixed(2)}px,${top.toFixed(2)}px)`,
-    background: settings.tint === 'auto' && !isSmall(settings) ? veil : knobOf(settings),
+    background: settings.tint === 'auto' ? veil : knobOf(settings),
     borderRadius: '999px',
-    boxShadow: isSmall(settings) ? '0 1px 8px rgb(0 0 0 / 0.16)' : ''
+    boxShadow: ''
   };
   const cut = `inset(${edges.join(' ')} round 999px)`;
   const plain = JSON.stringify(dress);
@@ -5952,7 +5665,7 @@ const createLens = (
   const names = ['transitionrun', 'transitionend', 'animationstart', 'animationend', 'load', 'scroll'];
   const turns = ['focusin', 'focusout'] as const;
   const grip = {
-    touchAction: settings().control === 'tabs' || settings().control === 'segments' ? 'none' : 'pan-y',
+    touchAction: 'none',
     userSelect: 'none',
     webkitUserSelect: 'none',
     webkitTouchCallout: 'none',
@@ -6004,7 +5717,6 @@ const createLens = (
 const HANG = 0.22;
 const LEAD = 0.016;
 const SLOP = 10;
-const FLING = 110;
 const TINY = 1e-6;
 const FADE: Bounce = [0.4, 1];
 const UNEVEN: Bounce = [0.6, 0.85];
@@ -6020,27 +5732,9 @@ const LARGE = {
   wait: 0
 } as const;
 
-const SMALL = {
-  size: [37, 24],
-  magnify: 1,
-  rise: [0.27, 0.625],
-  fall: [0.5, 0.7],
-  kick: [17.33, 2.527],
-  follow: [0.3, 1]
-} as const;
-
 const HABITS: Record<LensSettings['control'], Habit> = {
   tabs: { ...LARGE, grow: [16, 16], magnify: 1.16, snap: edge => Math.floor(edge + TINY) },
-  segments: { ...LARGE, grow: [24, 16], magnify: 1 },
-  switch: {
-    ...SMALL,
-    grow: [21, 43 / 3],
-    warp: [50, 9, 50],
-    settle: [0.3, 1],
-    wait: FRAME,
-    snap: edge => Math.round(edge * 3) / 3
-  },
-  slider: { ...SMALL, grow: [20.35, 13.2], warp: [50, 0, 0], settle: [0.4, 1], wait: 0 }
+  segments: { ...LARGE, grow: [24, 16], magnify: 1 }
 };
 
 const swing = (value = 0): Swing => ({ ...spring(value), bounce: [1, 1] });
@@ -6071,7 +5765,7 @@ const partsOf = ({ x, w, h, rest, out, face, magnify, sx, sy, drift }: LensMotio
 const sizeOf = ({ spots, settings }: Lens, index: number, lifted: boolean) => {
   const { control, width, height } = settings();
   const { size, grow: by } = HABITS[control];
-  const spot = isSmall({ control }) ? null : spots[index];
+  const spot = spots[index];
   const [wide, tall] = [width, height].map((own, i) =>
     Number.isFinite(own) ? Number(own) : (spot && [spot.w, spot.h][i]) || size[i]
   );
@@ -6087,35 +5781,16 @@ const claim = ({ spots, settings, motion }: Lens, x: number, any = false) => {
 };
 
 const endsOf = (lens: Lens, w: number) => {
-  const { control, inset } = lens.settings();
+  const { control } = lens.settings();
   const half = sizeOf(lens, 0, false)[0] / 2;
   if (control === 'tabs') return [half, w - half];
-  if (control === 'slider') return [inset + half, w - inset - half];
   const all = lens.spots.map(({ x }) => x);
   return [Math.min(...all), Math.max(...all)];
 };
 
-const thumbAt = (lens: Lens, w: number, x: number) => {
-  const [low, high] = endsOf(lens, w);
-  return low + (clamp(x, 0, w) / w) * (high - low) + resist(x - clamp(x, 0, w)) * 1.135;
-};
-
-const centerOf = (piece: Piece, lens: Lens) => {
+const centerOf = (lens: Lens) => {
   const { x, sx, drift } = lens.motion!;
-  const base = lens.settings().control === 'slider' ? thumbAt(lens, piece.w, x.value) : x.value;
-  return base + sx.value * drift.value;
-};
-
-const markSlider = ({ w, content }: Piece, lens: Lens) => {
-  const { value } = lens.motion!.x;
-  const [low, high] = endsOf(lens, w);
-  const spot = low + (clamp(value, 0, w) / w) * (high - low);
-  const near = (end: number) => clamp(1 - Math.abs(end - spot) / 5.5);
-  const mark = `${(spot + (w - high) * near(high) - low * near(low)).toFixed(3)}px`;
-  if (mark === lens.mark) return;
-  lens.mark = mark;
-  lens.copy.due = true;
-  content.style.setProperty('--glass-fill', mark);
+  return x.value + sx.value * drift.value;
 };
 
 const liftLens = (lens: Lens) => {
@@ -6151,7 +5826,6 @@ const isDue = ({ clock, leaving, close, liftAt, liftedAt }: LensMotion) =>
 const isRested = (m: LensMotion) =>
   !m.leaving &&
   m.liftAt === Infinity &&
-  m.glideAt === Infinity &&
   partsOf(m).every((part, i) => isStill(part, i < 3 ? 0.01 : 0.001));
 
 const raise = (lens: Lens) => {
@@ -6171,42 +5845,26 @@ const settleLens = (lens: Lens) => {
   if (spot) glideTo(lens, spot.x, HABITS[lens.settings().control].settle);
 };
 
-const pressLens = (piece: Piece, lens: Lens, x: number, hit: number, time: number) => {
+const pressLens = (lens: Lens, x: number, hit: number) => {
   const m = lens.motion!;
   const { control } = lens.settings();
   const { index } = m;
   if (isRested(m)) m.beatAt = m.clock;
-  Object.assign(m, { held: true, grabbed: true, turned: false, uneven: false, first: index });
-  Object.assign(m, { finger: x, reach: 0, side: 0, movedAt: time, trail: [{ time, x }] });
-  if (control === 'slider') {
-    m.grabbed = Math.abs(x - centerOf(piece, lens)) <= sizeOf(lens, 0, false)[0] / 2 + 12;
-    if (!m.grabbed) return;
-    place(m.x, m.x.value);
-    Object.assign(m, { origin: m.x.value, glideAt: Infinity });
-  } else {
-    const asked = hit < 0 ? claim(lens, x) : hit;
-    if (control === 'segments') Object.assign(m, { asked, grabbed: asked === index });
-    else if (control === 'tabs') {
-      m.index = asked;
-      m.uneven = Math.abs(sizeOf(lens, asked, false)[0] - sizeOf(lens, index, false)[0]) > 0.01;
-      settleLens(lens);
-    }
-    m.origin = lens.spots[m.index]?.x ?? m.x.value;
-    if (!m.grabbed) return;
+  Object.assign(m, { held: true, grabbed: true, uneven: false, first: index, finger: x, reach: 0 });
+  const asked = hit < 0 ? claim(lens, x) : hit;
+  if (control === 'segments') Object.assign(m, { asked, grabbed: asked === index });
+  else {
+    m.index = asked;
+    m.uneven = Math.abs(sizeOf(lens, asked, false)[0] - sizeOf(lens, index, false)[0]) > 0.01;
+    settleLens(lens);
   }
+  m.origin = lens.spots[m.index]?.x ?? m.x.value;
+  if (!m.grabbed) return;
   Object.assign(m, { leaving: false, close: false });
   raise(lens);
 };
 
-const remember = (m: LensMotion, x: number, time: number) => {
-  const last = m.trail[m.trail.length - 1];
-  const later = time > last.time + TINY;
-  const kept = m.trail.filter(sample => (sample === last ? later : sample.time > time - 0.2));
-  if (x !== last.x) m.movedAt = time;
-  m.trail = [...kept, { time: later ? time : last.time, x }];
-};
-
-const dragLens = (piece: Piece, lens: Lens, x: number, time: number) => {
+const dragLens = (piece: Piece, lens: Lens, x: number) => {
   const m = lens.motion!;
   const { control } = lens.settings();
   const { follow, snap } = HABITS[control];
@@ -6216,100 +5874,40 @@ const dragLens = (piece: Piece, lens: Lens, x: number, time: number) => {
     if (control === 'segments') m.asked = claim(lens, x);
     return;
   }
-  if (control === 'slider') {
-    remember(m, x, time);
-    if (m.side) place(m.x, m.origin + travel - m.side * SLOP);
-    else if (m.reach >= SLOP) m.side = Math.sign(travel);
-    return;
-  }
   if (!m.reach || !lens.spots.length) return;
   const [low, high] = endsOf(lens, piece.w);
   const free = m.origin + travel;
   const inside = clamp(free, low, high);
   const wanted = control === 'tabs' ? inside : inside + resist(free - inside);
-  if (control === 'switch') {
-    const side = free < low - 5 - TINY ? 0 : free > high + 5 + TINY ? 1 : m.index;
-    if (side !== m.index) Object.assign(m, { index: side, turned: true });
-  } else {
-    const before = sizeOf(lens, m.index, false)[0];
-    m.index = claim(lens, wanted);
-    const wider = sizeOf(lens, m.index, false)[0] - before;
-    m.w.value += wider;
-    m.w.target += wider;
-  }
+  const before = sizeOf(lens, m.index, false)[0];
+  m.index = claim(lens, wanted);
+  const wider = sizeOf(lens, m.index, false)[0] - before;
+  m.w.value += wider;
+  m.w.target += wider;
   const half = sizeOf(lens, m.index, true)[0] / 2;
   glideTo(lens, snap ? snap(wanted - half) + half : wanted, follow);
 };
 
-const sampleAt = (trail: Sample[], time: number) => {
-  const next = trail.findIndex(sample => sample.time >= time);
-  if (next < 1) return trail[0];
-  const [from, to] = [trail[next - 1], trail[next]];
-  return { time, x: mix(from.x, to.x, (time - from.time) / (to.time - from.time)) };
-};
-
-const sampleBefore = (trail: Sample[], { time }: Sample) => {
-  const last = trail.filter(sample => sample.time < time - TINY).pop();
-  return last && sampleAt(trail, Math.min(last.time, time - FRAME));
-};
-
-const paceOver = (from: Sample, to: Sample) => (to.x - from.x) / (to.time - from.time);
-
-const throwLens = (piece: Piece, m: LensMotion, time: number) => {
-  const now = m.trail[m.trail.length - 1];
-  const before = sampleBefore(m.trail, now);
-  const older = before && sampleBefore(m.trail, before);
-  let hurl = 0;
-  if (before && time - m.movedAt <= 0.04) {
-    hurl = paceOver(before, now);
-    if (older) hurl = mix(hurl, paceOver(older, before), 0.8);
-  }
-  const leap = Math.abs(hurl) > FLING ? sampleAt(m.trail, now.time - FRAME).x - now.x + 0.099 * hurl : 0;
-  Object.assign(m, { hurl, goal: clamp(m.x.value + leap, 0, piece.w), glideAt: m.clock + 0.0198 });
-};
-
-const seekLens = (piece: Piece, lens: Lens) => {
-  const m = lens.motion!;
-  const [low, high] = endsOf(lens, piece.w);
-  m.goal = clamp((m.finger - low) / (high - low)) * piece.w;
-  aim(m.x, m.goal, HABITS.slider.settle);
-};
-
-const releaseLens = (piece: Piece, lens: Lens, time: number, lost: boolean) => {
+const releaseLens = (lens: Lens, lost: boolean) => {
   const m = lens.motion!;
   const { control } = lens.settings();
   let close = true;
   m.held = false;
-  if (control === 'slider') {
-    m.goal = clamp(m.x.value, 0, piece.w);
-    if (m.side) throwLens(piece, m, lost ? Infinity : time);
-    else if (!m.grabbed && !lost && m.reach < SLOP) seekLens(piece, lens);
-    if (!m.grabbed) return;
-  } else {
-    if (lost && m.grabbed) m.index = m.first;
-    else if (control === 'segments' && !m.grabbed && !lost) {
-      m.index = m.asked;
-      raise(lens);
-    } else if (control === 'switch' && !m.turned) m.index = 1 - m.index;
-    if (control === 'tabs') close = Math.abs(centerOf(piece, lens) - m.x.target) < 8;
-    settleLens(lens);
+  if (lost && m.grabbed) m.index = m.first;
+  else if (control === 'segments' && !m.grabbed && !lost) {
+    m.index = m.asked;
+    raise(lens);
   }
+  if (control === 'tabs') close = Math.abs(centerOf(lens) - m.x.target) < 8;
+  settleLens(lens);
   Object.assign(m, { leaving: m.lifted || m.liftAt < Infinity, leftAt: m.clock, close, asked: m.index });
   if (isDue(m)) dropLens(lens);
 };
 
-const flingLens = (lens: Lens) => {
+const tellLens = (lens: Lens) => {
   const m = lens.motion!;
-  m.glideAt = Infinity;
-  aim(m.x, m.goal, HABITS.slider.settle);
-  m.x.speed = m.hurl;
-};
-
-const tellLens = (piece: Piece, lens: Lens) => {
-  const m = lens.motion!;
-  const { control, value, onChange } = lens.settings();
-  const share = clamp((m.held ? m.x.value : m.goal) / piece.w);
-  const next = control === 'slider' ? Math.round(share * 1e4) / 1e4 : m.index;
+  const { value, onChange } = lens.settings();
+  const next = m.index;
   if (next === m.told && (m.held || value === undefined || value === next)) return;
   m.told = next;
   onChange?.(next);
@@ -6335,8 +5933,8 @@ const beatLens = (piece: Piece, lens: Lens, { x, y }: Point) => {
   aim(m.sy, 1 + soften(-amount * Math.min(low, room / h)), bounce);
   aim(m.drift, (-Math.sign(m.smooth) * wide * w) / 2, bounce);
 
-  const center = centerOf(piece, lens);
-  const goal = lens.settings().control === 'slider' ? thumbAt(lens, piece.w, m.x.target) : m.x.target;
+  const center = centerOf(lens);
+  const goal = m.x.target;
   const seen = x + center * y;
   const before = Math.abs(m.smooth);
   m.pace = mix(m.pace, m.seen === null ? 0 : (seen - m.seen) / FRAME, 0.3);
@@ -6353,11 +5951,10 @@ const runLens = (piece: Piece, lens: Lens, seat: Point, dt: number) => {
   const end = start + dt;
   while (m.clock < end) {
     const beat = m.beatAt < end - TINY ? m.beatAt : end;
-    const next = Math.max(m.clock, Math.min(end, beat, m.liftAt, m.glideAt));
+    const next = Math.max(m.clock, Math.min(end, beat, m.liftAt));
     for (const part of partsOf(m)) chase(part, part.target, part.bounce, next - m.clock);
     m.clock = next;
     if (next >= m.liftAt - TINY) liftLens(lens);
-    if (next >= m.glideAt - TINY) flingLens(lens);
     if (next >= end || next < m.beatAt - TINY) continue;
     const share = (next - start) / dt;
     m.beatAt += FRAME;
@@ -6374,9 +5971,9 @@ const reachLens = (piece: Piece, lens: Lens, after: number) => {
   m.ahead += late;
 };
 
-const openMotion = (piece: Piece, lens: Lens): LensMotion => {
+const openMotion = (lens: Lens): LensMotion => {
   const { control, value = 0 } = lens.settings();
-  const index = control === 'slider' ? 0 : clamp(Math.round(value), 0, Math.max(lens.spots.length - 1, 0));
+  const index = clamp(Math.round(value), 0, Math.max(lens.spots.length - 1, 0));
   const [w, h] = sizeOf(lens, index, false);
   return {
     clock: 0,
@@ -6390,7 +5987,6 @@ const openMotion = (piece: Piece, lens: Lens): LensMotion => {
     told: value,
     held: false,
     grabbed: false,
-    turned: false,
     uneven: false,
     lifted: false,
     leaving: false,
@@ -6398,16 +5994,10 @@ const openMotion = (piece: Piece, lens: Lens): LensMotion => {
     finger: 0,
     origin: 0,
     reach: 0,
-    side: 0,
-    trail: [],
-    movedAt: 0,
-    hurl: 0,
-    goal: 0,
     liftAt: Infinity,
-    glideAt: Infinity,
     liftedAt: -Infinity,
     leftAt: -Infinity,
-    x: swing(control === 'slider' ? clamp(value) * piece.w : lens.spots[index]?.x),
+    x: swing(lens.spots[index]?.x),
     w: swing(w),
     h: swing(h),
     rest: swing(1),
@@ -6426,16 +6016,9 @@ const openMotion = (piece: Piece, lens: Lens): LensMotion => {
 
 const measureLens = (piece: Piece, lens: Lens) => {
   const { w, h, turn, content } = piece;
-  const { control, inset, filled } = lens.settings();
+  const { filled } = lens.settings();
   const before = lens.spots;
   lens.stale = false;
-  if (control === 'slider') return false;
-  if (control === 'switch') {
-    const [wide, tall] = sizeOf(lens, 0, false);
-    const from = inset + wide / 2;
-    lens.spots = [from, w - from].map(x => ({ x, y: h / 2, w: wide, h: tall, off: false }));
-    return false;
-  }
   const root = filled ? lens.face : content;
   const nodes = itemsIn(root);
   if (nodes.length !== lens.nodes.length || nodes.some((node, i) => node !== lens.nodes[i])) {
@@ -6467,7 +6050,7 @@ const measureLens = (piece: Piece, lens: Lens) => {
   );
 };
 
-const heedValue = (piece: Piece, lens: Lens) => {
+const heedValue = (lens: Lens) => {
   const m = lens.motion!;
   const { control, value } = lens.settings();
   const late = value !== m.told && m.clock > m.leftAt + 0.1;
@@ -6476,25 +6059,20 @@ const heedValue = (piece: Piece, lens: Lens) => {
   if (value === m.told) return;
   m.told = value;
   const { settle: bounce } = HABITS[control];
-  if (control === 'slider') {
-    m.goal = clamp(value) * piece.w;
-    if (m.glideAt === Infinity) glideTo(lens, m.goal, bounce);
-    return;
-  }
   m.index = clamp(Math.round(value), 0, Math.max(lens.spots.length - 1, 0));
   m.asked = m.index;
   aim(m.w, sizeOf(lens, m.index, m.lifted)[0], bounce);
   settleLens(lens);
 };
 
-const fitLens = (piece: Piece, lens: Lens) => {
+const fitLens = (lens: Lens) => {
   const m = lens.motion!;
   if (m.held) return;
-  const { control, value = m.told } = lens.settings();
+  const { value = m.told } = lens.settings();
   const calm = isRested(m);
-  if (control !== 'slider') m.index = clamp(Math.round(value), 0, Math.max(lens.spots.length - 1, 0));
+  m.index = clamp(Math.round(value), 0, Math.max(lens.spots.length - 1, 0));
   const [w, h] = sizeOf(lens, m.index, m.lifted);
-  const x = control === 'slider' ? clamp(value) * piece.w : lens.spots[m.index]?.x;
+  const x = lens.spots[m.index]?.x;
   const fit = (s: Swing, target: number) => {
     if (Math.abs(target - s.target) < 0.01) return;
     if (calm) place(s, target);
@@ -6510,13 +6088,13 @@ const moveLens = (piece: Piece, lens: Lens, dt: number) => {
   const fit = [piece.w, control, width, height, inset].join();
   if (lens.stale || lens.fit !== fit) {
     const moved = measureLens(piece, lens);
-    if (lens.motion && (moved || lens.fit !== fit)) fitLens(piece, lens);
+    if (lens.motion && (moved || lens.fit !== fit)) fitLens(lens);
     if (moved) lens.copy.due = true;
     lens.fit = fit;
   }
-  const m = (lens.motion ??= openMotion(piece, lens));
+  const m = (lens.motion ??= openMotion(lens));
   const scale = piece.bend[0];
-  heedValue(piece, lens);
+  heedValue(lens);
   runLens(piece, lens, { x: (piece.w / 2) * (1 - scale) + piece.pull.x, y: scale }, Math.max(dt - m.ahead, 0));
   m.ahead = Math.max(m.ahead - dt, 0);
   const still = !m.held && isRested(m);
@@ -6527,7 +6105,7 @@ const moveLens = (piece: Piece, lens: Lens, dt: number) => {
   }
   lens.full = sizeOf(lens, m.index, true)[1];
   lens.body = {
-    x: centerOf(piece, lens),
+    x: centerOf(lens),
     w: Math.max(m.w.value, 1),
     h: Math.max(m.h.value, 1),
     sx: m.sx.value,
@@ -6537,7 +6115,6 @@ const moveLens = (piece: Piece, lens: Lens, dt: number) => {
     face: m.face.value,
     magnify: m.magnify.value
   };
-  if (control === 'slider') markSlider(piece, lens);
   return !still;
 };
 
@@ -6550,7 +6127,7 @@ const alongPiece = ({ host, turn, w }: Piece, x: number, y: number) => {
 const lensAt = (piece: Piece, event: ReactPointerEvent) => {
   const x = alongPiece(piece, event.clientX, event.clientY);
   const ready = [...piece.lenses].filter(lens => lens.motion && !isHidden(lens));
-  return ready.sort((a, b) => Math.abs(centerOf(piece, a) - x) - Math.abs(centerOf(piece, b) - x))[0];
+  return ready.sort((a, b) => Math.abs(centerOf(a) - x) - Math.abs(centerOf(b) - x))[0];
 };
 
 const holdLens = (piece: Piece, event: ReactPointerEvent) => {
@@ -6558,8 +6135,6 @@ const holdLens = (piece: Piece, event: ReactPointerEvent) => {
   const lens = piece.w && !(metaKey || ctrlKey || shiftKey || altKey) ? lensAt(piece, event) : null;
   if (!lens || lens.motion!.held) return;
   const m = lens.motion!;
-  const { control } = lens.settings();
-  const slides = isSmall({ control });
   const along = (x: number, y: number) => alongPiece(piece, x, y);
   const meet = (time: number) => {
     wake();
@@ -6569,25 +6144,22 @@ const holdLens = (piece: Piece, event: ReactPointerEvent) => {
   const hit = items.length === lens.spots.length ? items.findIndex(node => node.contains(event.target as Node)) : -1;
   const start = event.timeStamp / 1000;
   const from = along(event.clientX, event.clientY);
-  if (!slides && lens.spots[hit < 0 ? claim(lens, from, true) : hit].off) return;
+  if (lens.spots[hit < 0 ? claim(lens, from, true) : hit].off) return;
   meet(start);
-  pressLens(piece, lens, from, hit, start);
+  pressLens(lens, from, hit);
   const first = m.index;
   lens.release = holdPointer(
     event,
     (x, y, time) => {
       meet(time);
-      dragLens(piece, lens, along(x, y), time);
-      if (slides && m.grabbed) tellLens(piece, lens);
+      dragLens(piece, lens, along(x, y));
     },
     (left, time) => {
-      const lost =
-        (left && !((control === 'tabs' || control === 'segments') && m.reach < SLOP && document.hasFocus())) ||
-        isHidden(lens);
+      const lost = (left && !(m.reach < SLOP && document.hasFocus())) || isHidden(lens);
       meet(time);
-      releaseLens(piece, lens, time, lost);
-      if (!lost || control === 'switch') tellLens(piece, lens);
-      if (!lost && (slides || (m.reach > SLOP && m.index !== first))) skipClick();
+      releaseLens(lens, lost);
+      if (!lost) tellLens(lens);
+      if (!lost && m.reach > SLOP && m.index !== first) skipClick();
     },
     true
   );
@@ -6595,47 +6167,16 @@ const holdLens = (piece: Piece, event: ReactPointerEvent) => {
 const Group = createContext<Set<Piece> | null>(null);
 const Holder = createContext<{ lenses: Set<Lens>; contentRef: RefObject<HTMLDivElement | null> } | null>(null);
 
-const FpsCounter = ({ backdrop }: Pick<GlassCanvasProps, 'backdrop'>) => {
-  useEffect(() => {
-    const host = backdrop?.current || document.body;
-    const label = document.createElement('span');
-    label.className = 'glass-surface__fps';
-    label.style.position = host === document.body ? 'fixed' : 'absolute';
-    label.dataset.glassFps = '';
-    host.append(label);
-    let [since, last, frames] = [0, 0, 0];
-    const count = (now: number) => {
-      frame = requestAnimationFrame(count);
-      frames++;
-      if (!last || now - last > 1000) [since, frames] = [now, 0];
-      last = now;
-      if (now - since < 500) return;
-      label.textContent = `${Math.round((frames * 1000) / (now - since))} fps`;
-      [since, frames] = [now, 0];
-    };
-    let frame = requestAnimationFrame(count);
-    return () => {
-      cancelAnimationFrame(frame);
-      label.remove();
-    };
-  }, [backdrop]);
-
-  return null;
-};
-
 interface GlassCanvasProps {
   hostRef: RefObject<HTMLDivElement | null>;
   pieces: Set<Piece>;
   look: Look;
   backdrop?: RefObject<HTMLElement | null>;
-  shape?: string;
-  showFps: boolean;
 }
 
-const GlassCanvas = ({ hostRef, pieces, look, backdrop, shape, showFps }: GlassCanvasProps) => {
+const GlassCanvas = ({ hostRef, pieces, look, backdrop }: GlassCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sheetRef = useRef<Sheet | null>(null);
-  const tracedRef = useRef<{ url: string; outline: Outline | null; flat?: boolean } | null>(null);
   const lookRef = useRef(look);
   lookRef.current = look;
 
@@ -6644,7 +6185,7 @@ const GlassCanvas = ({ hostRef, pieces, look, backdrop, shape, showFps }: GlassC
       sheetRef.current?.destroy();
       sheetRef.current = null;
     },
-    [hostRef, pieces, shape]
+    [hostRef, pieces]
   );
 
   useEffect(() => {
@@ -6652,63 +6193,23 @@ const GlassCanvas = ({ hostRef, pieces, look, backdrop, shape, showFps }: GlassC
     const root = backdrop?.current || document.documentElement;
     if (sheetRef.current?.page.root === root) return;
     sheetRef.current?.destroy();
-    const sheet = createSheet({
+    sheetRef.current = createSheet({
       host: hostRef.current!,
       canvas: canvasRef.current!,
       pieces,
       root,
-      shaped: Boolean(shape),
       material: () => lookRef.current,
       onPlain: piece => {
-        const { content, bared, settings } = piece;
+        const { content, bared } = piece;
         content.style.opacity = '';
-        piece.bared = settings().bare ? {} : dressPiece(piece, bared, frostStyle(lookRef.current, piece, shape));
+        piece.bared = dressPiece(piece, bared, frostStyle(lookRef.current, piece));
       }
     });
-    const { url, outline = null, flat } = tracedRef.current || {};
-    if (shape && url === shape) sheet.setOutline(outline, flat);
-    sheetRef.current = sheet;
   });
-
-  useEffect(() => {
-    if (!shape) return undefined;
-    const host = hostRef.current!;
-    const image = new Image();
-    let loaded = false;
-    let size = 0;
-    let ratio = 0;
-    const finish = (outline: Outline | null, flat = false) => {
-      tracedRef.current = { url: shape, outline, flat };
-      sheetRef.current?.setOutline(outline, flat);
-    };
-    const trace = () => {
-      const { offsetWidth: w, offsetHeight: h } = host;
-      if (!loaded || !w || !h || (Math.abs(ratio * h - w) < 1.5 && w < size * 1.3)) return;
-      size = w;
-      ratio = w / h;
-      if (canRead()) finish(traceShape(image, w, h, shape));
-      else finish(null, true);
-    };
-    if (!/^(data|blob):/.test(shape)) image.crossOrigin = 'anonymous';
-    image.onload = () => {
-      loaded = true;
-      trace();
-    };
-    image.onerror = () => finish(null);
-    image.src = shape;
-    const sizes = new ResizeObserver(trace);
-    sizes.observe(host);
-    return () => {
-      image.onload = null;
-      image.onerror = null;
-      sizes.disconnect();
-    };
-  }, [shape, hostRef]);
 
   return (
     <div className="glass-surface__stage" data-glass-stage="" aria-hidden="true">
       <canvas ref={canvasRef} className="glass-surface__canvas" />
-      {showFps && <FpsCounter backdrop={backdrop} />}
     </div>
   );
 };
@@ -6729,8 +6230,6 @@ export const GlassGroup = forwardRef<HTMLDivElement, GlassGroupProps>(
       shine = 1,
       lightAngle = 0,
       shadow = 0.5,
-      followPointer = false,
-      showFps = false,
       className = '',
       ...rest
     },
@@ -6744,13 +6243,7 @@ export const GlassGroup = forwardRef<HTMLDivElement, GlassGroupProps>(
 
     return (
       <div ref={hostRef} {...rest} className={`glass-group ${className}`} data-glass="">
-        <GlassCanvas
-          hostRef={hostRef}
-          pieces={pieces}
-          look={{ ...material, followPointer, merge, cutout: false }}
-          backdrop={backdrop}
-          showFps={showFps}
-        />
+        <GlassCanvas hostRef={hostRef} pieces={pieces} look={{ ...material, merge }} backdrop={backdrop} />
         <Group.Provider value={pieces}>{children}</Group.Provider>
       </div>
     );
@@ -6764,7 +6257,6 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
       width = 200,
       height = 80,
       borderRadius = 28,
-      shape,
       backdrop,
       refraction = 1,
       depth = 20,
@@ -6773,8 +6265,6 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
       frost = 10,
       tint = 'auto',
       tintOpacity = 0.7,
-      cutout = false,
-      bare = false,
       saturation = 1,
       brightness = 1,
       shine = 1,
@@ -6782,11 +6272,9 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
       shadow = 0.5,
       elasticity = 1,
       interactive = true,
-      followPointer = false,
       adaptive = true,
       intro = true,
       introDelay = 0,
-      showFps = false,
       className = '',
       style,
       onPointerDown,
@@ -6801,9 +6289,9 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
     const contentRef = useRef<HTMLDivElement>(null);
     const pieceRef = useRef<Piece | null>(null);
     const holder = useMemo(() => ({ lenses, contentRef }), [lenses]);
-    const [delay] = useState(intro && !bare ? introDelay : null);
+    const [delay] = useState(intro ? introDelay : null);
     const [ink, setInk] = useState<Ink | null>(null);
-    const settings = { borderRadius, tint, tintOpacity, elasticity, interactive, bare, adaptive: adaptive && !bare };
+    const settings = { borderRadius, tint, tintOpacity, elasticity, interactive, adaptive };
     const settingsRef = useRef(settings);
     settingsRef.current = settings;
     const material = { refraction, depth, zoom, dispersion, frost, saturation, brightness, shine, lightAngle, shadow };
@@ -6835,7 +6323,7 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
       const piece = pieceRef.current;
       if (!piece || event.button || event.defaultPrevented) return;
       if (!hostRef.current!.contains(event.target as Node)) return;
-      if (interactive && !bare) holdPiece(piece, event);
+      if (interactive) holdPiece(piece, event);
       holdLens(piece, event);
     };
 
@@ -6844,20 +6332,13 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
         ref={hostRef}
         {...rest}
         className={`glass-surface ${className}`}
-        style={{ borderRadius: shape ? undefined : borderRadius, ...style, width, height }}
+        style={{ borderRadius, ...style, width, height }}
         onPointerDown={onPress}
         data-glass=""
-        data-ink={(adaptive && !bare && ink) || undefined}
+        data-ink={(adaptive && ink) || undefined}
       >
         {!group && (
-          <GlassCanvas
-            hostRef={hostRef}
-            pieces={own}
-            look={{ ...material, followPointer, merge: 0, cutout }}
-            backdrop={backdrop}
-            shape={shape}
-            showFps={showFps}
-          />
+          <GlassCanvas hostRef={hostRef} pieces={own} look={{ ...material, merge: 0 }} backdrop={backdrop} />
         )}
         <div ref={contentRef} className="glass-surface__content" style={delay === null ? undefined : { opacity: 0 }}>
           <Holder.Provider value={holder}>

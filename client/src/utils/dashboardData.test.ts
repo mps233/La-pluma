@@ -4,8 +4,6 @@ import {
   asRecordArray,
   asStageSummaryArray,
   firstString,
-  getUsageBarClass,
-  getUsageValueClass,
   isRecord,
   isValidActivityCompletion,
   normalizeActivityCompletion,
@@ -50,15 +48,5 @@ describe('dashboard data helpers', () => {
       totalStages: 4,
     })
     expect(normalizeActivityCompletion('nope')).toBeUndefined()
-  })
-
-  it('maps usage thresholds to semantic classes', () => {
-    expect(getUsageBarClass(null)).toBe('bg-[var(--app-accent)]')
-    expect(getUsageBarClass(74)).toBe('bg-[var(--app-accent)]')
-    expect(getUsageBarClass(75)).toBe('bg-[var(--app-warning)]')
-    expect(getUsageBarClass(90)).toBe('bg-[var(--app-danger)]')
-    expect(getUsageValueClass(74)).toBe('text-primary')
-    expect(getUsageValueClass(75)).toBe('text-[var(--app-warning-text)]')
-    expect(getUsageValueClass(90)).toBe('text-[var(--app-danger-text)]')
   })
 })

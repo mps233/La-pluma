@@ -1,9 +1,7 @@
 import {
   Children,
-  cloneElement,
   createContext,
   forwardRef,
-  isValidElement,
   useCallback,
   useContext,
   useMemo,
@@ -13,7 +11,6 @@ import {
   type CSSProperties,
   type HTMLAttributes,
   type MouseEvent,
-  type ReactElement,
   type ReactNode,
   type RefObject,
 } from 'react'
@@ -52,12 +49,6 @@ export interface GlassDialogProps {
   dismissible?: boolean
   closeOnOutsidePress?: boolean
   children?: ReactNode
-}
-
-export interface GlassDialogTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  children?: ReactNode
-  asChild?: boolean
-  className?: string
 }
 
 export interface GlassDialogContentProps extends HTMLAttributes<HTMLDivElement> {
@@ -120,58 +111,6 @@ export function GlassDialog({
   )
 
   return <DialogContext.Provider value={ctx}>{children}</DialogContext.Provider>
-}
-
-// ============================================================================
-// Trigger: GlassDialogTrigger
-// ============================================================================
-
-export function GlassDialogTrigger({
-  children,
-  asChild = false,
-  className = '',
-  onClick,
-  type = 'button',
-  ...rest
-}: GlassDialogTriggerProps) {
-  const ctx = useContext(DialogContext)
-
-  const handleClick = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      onClick?.(event)
-      if (!event.defaultPrevented) {
-        ctx?.setOpen(true)
-      }
-    },
-    [ctx, onClick],
-  )
-
-  if (asChild && isValidElement(children)) {
-    const child = Children.only(children) as ReactElement<Record<string, unknown>>
-    const childClick = child.props.onClick as ((e: MouseEvent<HTMLButtonElement>) => void) | undefined
-    return cloneElement(child, {
-      ...rest,
-      onClick: (event: MouseEvent<HTMLButtonElement>) => {
-        childClick?.(event)
-        handleClick(event)
-      },
-    })
-  }
-
-  return (
-    <GlassSurface
-      as="button"
-      type={type}
-      material="regular"
-      elevation="surface"
-      interactive="card"
-      className={cn('lg-dialog-action', className)}
-      onClick={handleClick}
-      {...rest}
-    >
-      {children}
-    </GlassSurface>
-  )
 }
 
 // ============================================================================
@@ -289,19 +228,6 @@ export function GlassDialogContent({
 // ============================================================================
 // Structural Dialog Parts
 // ============================================================================
-
-export function GlassDialogIcon({ className = '', ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        '-mb-1 flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--app-surface-muted)] [&_svg]:size-6 [&_svg]:shrink-0',
-        className,
-      )}
-      {...rest}
-    />
-  )
-}
 
 export function GlassDialogTitle({ className = '', ...rest }: HTMLAttributes<HTMLHeadingElement>) {
   return (

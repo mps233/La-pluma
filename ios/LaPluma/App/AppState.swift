@@ -470,14 +470,6 @@ final class AppState {
         }
     }
 
-    func cycleTheme() {
-        switch themePreference {
-        case .system: themePreference = .dark
-        case .dark: themePreference = .light
-        case .light: themePreference = .system
-        }
-    }
-
     // MARK: - Background Polling Loops
 
     private func startBackgroundLoops() {

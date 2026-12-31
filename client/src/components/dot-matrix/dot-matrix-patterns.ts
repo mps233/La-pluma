@@ -1,6 +1,5 @@
 import type { SceneField, SceneForm, ScenePattern, SceneRef, SceneValue } from "./dot-matrix-scene";
 
-
 const TAU = Math.PI * 2;
 
 function ref(name: SceneRef): SceneValue {
@@ -37,12 +36,13 @@ function keys(
   return { fn: "keys", stops, ease };
 }
 
-function disc(radius: SceneValue, x: SceneValue, y: SceneValue): SceneForm {
-  return { form: "place", of: { form: "circle", radius }, x, y };
-}
-
 function orbiting(size: SceneValue, radius: SceneValue, angle: SceneValue): SceneForm {
-  return disc(size, mul(sin(angle), radius), mul(-1, cos(angle), radius));
+  return {
+    form: "place",
+    of: { form: "circle", radius: size },
+    x: mul(sin(angle), radius),
+    y: mul(-1, cos(angle), radius),
+  };
 }
 
 type PaintExtra = Omit<Extract<SceneField, { op: "paint" }>, "op" | "form">;
@@ -58,7 +58,6 @@ function trail(of: SceneField, length: number, samples: number): SceneField {
 function coverage(d: SceneValue): SceneValue {
   return { fn: "clamp", of: sub(0.75, div(d, UNIT)) };
 }
-
 
 const orbit: ScenePattern = {
   duration: 1400,
@@ -126,29 +125,6 @@ const breathe: ScenePattern = {
   ),
 };
 
-const scan: ScenePattern = {
-  duration: 1800,
-  light: trail(
-    {
-      op: "paint",
-      form: {
-        form: "place",
-        of: { form: "box", w: mul(UNIT, 0.45), h: add(HEIGHT, UNIT) },
-        x: mul(
-          keys([
-            [0, -1],
-            [0.5, 1],
-            [1, -1],
-          ]),
-          add(WIDTH, UNIT),
-        ),
-      },
-    },
-    0.14,
-    6,
-  ),
-};
-
 const BEHIND: SceneValue = { fn: "mod", a: sub(mul(T, TAU), ref("angle")), b: TAU };
 
 const radar: ScenePattern = {
@@ -170,89 +146,6 @@ const radar: ScenePattern = {
             }),
           ],
         },
-      ),
-    },
-  },
-};
-
-const WIND: SceneValue = {
-  fn: "ease",
-  name: "inOut",
-  of: sub(1, { fn: "abs", of: sub(mul(T, 2), 1) }),
-};
-
-const spiral: ScenePattern = {
-  duration: 2200,
-  light: {
-    op: "fit",
-    of: trail(
-      { op: "paint", form: orbiting(0.15, add(0.15, mul(WIND, 0.62)), mul(WIND, TAU * 1.75)) },
-      0.16,
-      8,
-    ),
-  },
-};
-
-const SQUASH: SceneValue = add(
-  1,
-  mul(0.35, { fn: "smooth", from: 0.12, to: 0, of: { fn: "min", of: [T, sub(1, T)] } }),
-);
-
-const bounce: ScenePattern = {
-  duration: 1100,
-  light: fitted({
-    form: "place",
-    of: { form: "box", w: mul(0.24, SQUASH), h: div(0.24, SQUASH), r: div(0.24, SQUASH) },
-    y: add(
-      sub(HEIGHT, 0.24),
-      mul(-1, { fn: "pow", a: sin(mul(T, Math.PI)), b: 0.8 }, add(sub(HEIGHT, 0.24), 0.6)),
-      sub(0.24, div(0.24, SQUASH)),
-    ),
-  }),
-};
-
-const LEVEL: SceneValue = add(
-  0.12,
-  mul(0.78, {
-    fn: "pow",
-    a: { fn: "noise", x: mul(ref("col"), 1.7), y: 0.3, z: mul(T, 5), period: 5 },
-    b: 1.6,
-  }),
-);
-
-const equalizer: ScenePattern = {
-  duration: 1600,
-  light: {
-    op: "light",
-    value: add(
-      0.5,
-      div(sub(ref("v"), sub(HEIGHT, mul(LEVEL, 2, add(HEIGHT, mul(UNIT, 0.5))))), UNIT),
-    ),
-  },
-};
-
-const HOP: SceneValue = {
-  fn: "pow",
-  a: sin(
-    mul(Math.PI, {
-      fn: "min",
-      of: [1, div({ fn: "mod", a: sub(T, mul(ref("i"), 0.14)), b: 1 }, 0.45)],
-    }),
-  ),
-  b: 2,
-};
-
-const typing: ScenePattern = {
-  duration: 1400,
-  light: {
-    op: "paint",
-    form: {
-      form: "repeat",
-      count: 3,
-      of: disc(
-        0.2,
-        mul(sub(ref("i"), 1), { fn: "min", of: [0.55, mul(WIDTH, 0.55)] }),
-        mul(-1, HOP, { fn: "min", of: [0.42, mul(HEIGHT, 0.9)] }),
       ),
     },
   },
@@ -301,171 +194,6 @@ const rain: ScenePattern = {
   ),
 };
 
-const sparkle: ScenePattern = {
-  duration: 2400,
-  light: { op: "sparkle", density: 0.2, speed: 2 },
-};
-
-const plasma: ScenePattern = {
-  duration: 4000,
-  most: 13,
-  light: {
-    op: "light",
-    value: {
-      fn: "smooth",
-      from: 0.38,
-      to: 0.82,
-      of: {
-        fn: "noise",
-        x: add(mul(ref("u"), 2.2), 4),
-        y: add(mul(ref("v"), 2.2), 4),
-        z: mul(T, 3),
-        period: 3,
-      },
-    },
-  },
-};
-
-const ANGLE: SceneValue = mul(T, TAU);
-
-const metaballs: ScenePattern = {
-  duration: 3200,
-  light: fitted(
-    {
-      form: "smoothUnion",
-      k: 0.42,
-      of: [
-        disc(0.26, mul(sin(ANGLE), 0.45), mul(cos(mul(ANGLE, 2)), 0.32)),
-        disc(0.22, mul(cos(ANGLE), 0.5), mul(sin(ANGLE), 0.45)),
-        disc(0.2, mul(sin(mul(ANGLE, -2)), 0.35), mul(cos(mul(ANGLE, -1)), 0.5)),
-      ],
-    },
-    { glow: 0.6 },
-  ),
-};
-
-const forms: ScenePattern = {
-  duration: 4800,
-  light: fitted({
-    form: "place",
-    angle: mul(T, Math.PI),
-    of: {
-      form: "cycle",
-      of: [
-        { form: "circle", radius: 0.6 },
-        { form: "box", w: 0.5, h: 0.5, r: 0.08 },
-        { form: "place", of: { form: "polygon", sides: 3, radius: 0.72 }, y: 0.12 },
-        { form: "star", tips: 5, radius: 0.75, depth: 0.48 },
-      ],
-    },
-  }),
-};
-
-const RINGS: SceneField = {
-  op: "fit",
-  of: {
-    op: "light",
-    value: mul(
-      { fn: "pow", a: { fn: "clamp", of: sin(sub(mul(ref("r"), 9), mul(T, TAU * 2))) }, b: 2 },
-      { fn: "exp", of: mul(ref("r"), -1.4) },
-    ),
-  },
-};
-
-const ripple: ScenePattern = { duration: 2000, most: 13, light: RINGS };
-
-const snake: ScenePattern = {
-  duration: 2400,
-  light: trail(
-    {
-      op: "paint",
-      form: {
-        form: "dot",
-        radius: mul(UNIT, 0.45),
-        along: [
-          [-1, -1],
-          [1, -1],
-          [1, 1],
-          [-1, 1],
-        ],
-        at: T,
-        closed: true,
-        stretch: true,
-      },
-    },
-    0.22,
-    10,
-  ),
-};
-
-const PHASE: SceneValue = add(mul(T, TAU), mul(ref("v"), 2.6));
-const STRAND: SceneValue = mul(sin(PHASE), { fn: "min", of: [0.7, mul(WIDTH, 0.8)] });
-
-function strandAt(x: SceneValue, depth: SceneValue): SceneValue {
-  return mul(coverage(sub({ fn: "abs", of: sub(ref("u"), x) }, mul(UNIT, 0.3))), depth);
-}
-
-const helix: ScenePattern = {
-  duration: 2000,
-  light: {
-    op: "light",
-    value: {
-      fn: "max",
-      of: [
-        strandAt(STRAND, add(0.55, mul(0.45, cos(PHASE)))),
-        strandAt(mul(STRAND, -1), sub(0.55, mul(0.45, cos(PHASE)))),
-      ],
-    },
-  },
-};
-
-const heartbeat: ScenePattern = {
-  duration: 1800,
-  light: trail(
-    {
-      op: "paint",
-      form: {
-        form: "dot",
-        radius: mul(UNIT, 0.45),
-        along: [
-          [-1, 0],
-          [-0.35, 0],
-          [-0.2, -0.25],
-          [-0.08, 0.75],
-          [0.06, -0.95],
-          [0.2, 0.3],
-          [0.32, 0],
-          [1, 0],
-        ],
-        at: T,
-        stretch: true,
-      },
-    },
-    0.3,
-    12,
-  ),
-};
-
-const SURFACE: SceneValue = add(
-  mul(
-    -1,
-    keys([
-      [0, -1.15],
-      [0.45, 0.45],
-      [0.6, 0.45],
-      [1, -1.15],
-    ]),
-    add(HEIGHT, UNIT),
-  ),
-  mul(0.12, sin(add(mul(ref("u"), 3.5), mul(T, TAU * 2)))),
-);
-
-const fill: ScenePattern = {
-  duration: 2800,
-  light: { op: "light", value: coverage(sub(SURFACE, ref("v"))) },
-};
-
-
 const FILLED: SceneValue = sub(
   mul(ref("input"), add(mul(WIDTH, 2), UNIT)),
   add(WIDTH, mul(UNIT, 0.5)),
@@ -497,82 +225,6 @@ const progressRing: ScenePattern = {
     { light: add(0.75, mul(0.25, { fn: "pulse", low: 0, high: 1, beats: 2 })) },
   ),
 };
-
-const LOUD: SceneValue = mul(
-  add(HEIGHT, UNIT),
-  add(
-    0.08,
-    mul(
-      ref("input"),
-      add(0.35, mul(0.65, { fn: "noise", x: mul(ref("col"), 1.3), y: 0, z: mul(T, 4), period: 4 })),
-    ),
-  ),
-);
-
-const voice: ScenePattern = {
-  duration: 1200,
-  input: 9,
-  light: { op: "light", value: coverage(sub({ fn: "abs", of: ref("v") }, LOUD)) },
-};
-
-
-const marquee: ScenePattern = {
-  duration: 4000,
-  light: { op: "text", text: "LOADING", font: "5x7", scroll: 1 },
-};
-
-const life: ScenePattern = {
-  duration: 4000,
-  most: 13,
-  light: { op: "life", density: 0.35, steps: 12 },
-};
-const sand: ScenePattern = { duration: 4000, most: 13, light: { op: "sand", rate: 0.5 } };
-const flock: ScenePattern = { duration: 4000, most: 13, light: { op: "flock", count: 6 } };
-const reaction: ScenePattern = { duration: 5000, most: 13, light: { op: "reaction" } };
-
-const swell: ScenePattern = { duration: 2000, light: RINGS, scale: RINGS };
-
-const FLIGHT: SceneValue = { fn: "mod", a: add(T, ref("seed")), b: 1 };
-
-const confetti: ScenePattern = {
-  duration: 2400,
-  light: trail(
-    {
-      op: "particles",
-      count: 8,
-      x: mul(sin(mul(ref("seed"), TAU)), FLIGHT, 1.1),
-      y: mul(-1, cos(mul(ref("seed"), TAU)), FLIGHT, 1.1),
-      size: mul(UNIT, 0.45),
-      light: sub(1, FLIGHT),
-    },
-    0.06,
-    4,
-  ),
-  angle: {
-    op: "light",
-    value: { fn: "mod", a: add(mul(T, 2), mul(ref("index"), 0.13)), b: 1 },
-  },
-};
-
-const spectrum: ScenePattern = {
-  duration: 3000,
-  light: {
-    op: "light",
-    value: add(
-      0.35,
-      mul(0.65, {
-        fn: "pow",
-        a: { fn: "clamp", of: sin(add(mul(ref("u"), 3), mul(T, TAU))) },
-        b: 1.5,
-      }),
-    ),
-  },
-  tint: {
-    op: "light",
-    value: { fn: "mod", a: add(mul(ref("u"), 0.25), mul(ref("v"), 0.15), T), b: 1 },
-  },
-};
-
 
 const check: ScenePattern = {
   duration: 900,
@@ -653,34 +305,11 @@ export const DOT_MATRIX_PATTERNS = {
   spinner,
   pulse,
   breathe,
-  scan,
   radar,
-  spiral,
-  bounce,
-  equalizer,
-  typing,
   wave,
   rain,
-  sparkle,
-  plasma,
-  metaballs,
-  forms,
-  ripple,
-  snake,
-  helix,
-  heartbeat,
-  fill,
   progress,
   progressRing,
-  voice,
-  marquee,
-  life,
-  sand,
-  flock,
-  reaction,
-  swell,
-  confetti,
-  spectrum,
   check,
   cross,
 } as const satisfies Readonly<Record<string, ScenePattern>>;
@@ -688,9 +317,7 @@ export const DOT_MATRIX_PATTERNS = {
 export type DotMatrixPatternName = keyof typeof DOT_MATRIX_PATTERNS;
 
 export const DOT_MATRIX_PATTERN_NAMES = Object.keys(DOT_MATRIX_PATTERNS).filter(
-  (name): name is DotMatrixPatternName => {
-    return name in DOT_MATRIX_PATTERNS;
-  },
+  (name): name is DotMatrixPatternName => name in DOT_MATRIX_PATTERNS,
 );
 
 export function patternOf(pattern: DotMatrixPatternName | ScenePattern): ScenePattern {

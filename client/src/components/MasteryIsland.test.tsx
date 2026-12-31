@@ -66,11 +66,8 @@ vi.mock('@/components/islandcn/media-row', () => ({
   MediaLead: ({ children }: { children?: unknown }) => children,
   MediaText: () => null,
   MediaTrail: ({ children }: { children?: unknown }) => children,
-  SharePicture: () => null,
-  ShareRing: () => null,
   mediaRow: { lead: 50, ring: 48 },
 }))
-vi.mock('@/components/islandcn/progress-ring', () => ({ IconRing: () => null }))
 
 const item = (patch: Partial<MasteryQueueItem> = {}): MasteryQueueItem => ({
   id: 'char_test:1',

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -585,17 +584,6 @@ type CurrentMapResource struct {
 	StageFile string   `json:"stageFile"`
 	Stages    []string `json:"stages"`
 }
-type NativeSetOptions struct {
-	Entries            []PlanEntry
-	TotalItems         int
-	HasPresetFormation *bool
-	Raid               string
-	LoopTimes          int
-	SelectedIndexes    []any
-	CompletedKeys      []string
-	FormationMode      string
-	UserAdditional     any
-}
 
 func ParseCopilotOptions(v any) CopilotOptions {
 	r := jsval.Record(v)
@@ -795,102 +783,6 @@ func EnsurePresetFormationResource(installedResourceDir, configDir string) error
 	return nil
 }
 
-func CanUseNativeCopilotSet(o NativeSetOptions) bool {
-	if len(o.Entries) == 0 || (o.LoopTimes != 0 && o.LoopTimes != 1) || len(o.CompletedKeys) > 0 {
-		return false
-	}
-	total := o.TotalItems
-	if total == 0 {
-		total = len(o.Entries)
-	}
-	if len(o.SelectedIndexes) > 0 {
-		seen := map[int]bool{}
-		for _, raw := range o.SelectedIndexes {
-			idx, ok := jsval.Integer(raw)
-			if !ok || idx < 0 || idx >= total {
-				return false
-			}
-			seen[idx] = true
-		}
-		if len(seen) != total {
-			return false
-		}
-	}
-	hasPreset := (o.HasPresetFormation != nil && *o.HasPresetFormation) || slices.ContainsFunc(o.Entries, func(e PlanEntry) bool { return e.PresetFormation })
-	if hasPreset || userAdditionalTruthy(o.UserAdditional) {
-		return false
-	}
-	fm := o.FormationMode
-	if fm == "" {
-		fm = "auto"
-	}
-	if (fm == "auto" && total < 2) || (fm == "off" && total >= 2) {
-		return false
-	}
-	raid := o.Raid
-	if raid == "" {
-		raid = "normal"
-	}
-	return !(raid == "raid" && total < 2) && (raid == "normal" || raid == "raid" || raid == "both")
-}
-
-func userAdditionalTruthy(v any) bool {
-	switch t := v.(type) {
-	case string:
-		return strings.TrimSpace(t) != ""
-	case []any:
-		return len(t) > 0
-	case map[string]any:
-		return len(t) > 0
-	}
-	return false
-}
-
-func BuildNativeCopilotCommand(setId any, raid string, o CopilotOptions) []string {
-	if raid == "" {
-		raid = "normal"
-	}
-	args := []string{"prts://s" + jsval.String(setId), "--batch"}
-	if raid == "raid" || raid == "both" {
-		args = append(args, "--raid", raid)
-	}
-	if o.FormationMode == "on" {
-		args = append(args, "--formation")
-	}
-	if fi := jsval.NumberOrZero(o.FormationIndex); !math.IsNaN(fi) && !math.IsInf(fi, 0) && fi > 0 {
-		args = append(args, "--formation-index", jsval.String(fi))
-	}
-	if o.AddTrust {
-		args = append(args, "--add-trust")
-	}
-	if o.IgnoreRequirements != nil && *o.IgnoreRequirements {
-		args = append(args, "--ignore-requirements")
-	}
-	if o.UseSanityPotion {
-		args = append(args, "--use-sanity-potion")
-	}
-	if su := jsval.NumberOrZero(o.SupportUsage); !math.IsNaN(su) && !math.IsInf(su, 0) && su > 0 {
-		args = append(args, "--support-unit-usage", jsval.String(su))
-	}
-	if sn, ok := o.SupportName.(string); ok && strings.TrimSpace(sn) != "" {
-		args = append(args, "--support-unit-name", strings.TrimSpace(sn))
-	}
-	if o.UserResource {
-		args = append(args, "--user-resource")
-	}
-	profile := o.Profile
-	if !jsval.Truthy(profile) {
-		profile = o.ProfileID
-	}
-	if jsval.Truthy(profile) {
-		args = append(args, "-p", jsval.String(profile))
-	}
-	if jsval.Truthy(o.Address) {
-		args = append(args, "-a", jsval.String(o.Address))
-	}
-	return args
-}
-
 // --- Execution Helpers ---
 
 type planEntryGroup struct {
@@ -1048,11 +940,6 @@ func sortedSetKeys(set map[string]struct{}) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-func planHasPresetFormation(p *Plan) bool {
-	return slices.ContainsFunc(p.Items, func(i PlanItem) bool { return i.PresetFormation }) ||
-		slices.ContainsFunc(p.Entries, func(e PlanEntry) bool { return e.PresetFormation })
 }
 
 func executionClientType(opts map[string]any) string {

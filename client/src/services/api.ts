@@ -20,7 +20,6 @@ import type {
   MasteryQueueSettings,
   MasteryQueueStatus,
   ModuleCatalogResponse,
-  ModuleMissionCopilotsResponse,
   ModuleQueueResponse,
   ModuleStateFilter,
   ModuleStatusFilter,
@@ -426,10 +425,8 @@ export const updateMasteryTarget = (id: string, patchBody: { targetLevel?: numbe
 export const removeMasteryTarget = (id: string) => del(`/agent/operator-mastery/items/${enc(id)}`)
 export const reorderMasteryTargets = (order: string[]) => put<{ items: MasteryQueueItem[] }>('/agent/operator-mastery/items/order', { order })
 export const updateMasterySettings = (settings: Partial<MasteryQueueSettings>) => put<MasteryQueueSettings>('/agent/operator-mastery/settings', settings)
-export const startMasteryCampaign = (dryRun = false) => post<MasteryQueueStatus>('/agent/operator-mastery/start', { dryRun })
 export const pauseMasteryCampaign = () => post<MasteryQueueStatus>('/agent/operator-mastery/pause', {})
 export const resumeMasteryCampaign = () => post<MasteryQueueStatus>('/agent/operator-mastery/resume', {})
-export const stopMasteryCampaign = () => post<MasteryQueueStatus & { task?: unknown }>('/agent/operator-mastery/stop', {})
 export const retryMasteryTarget = (id: string) => post<MasteryQueueItem>(`/agent/operator-mastery/items/${enc(id)}/retry`, {})
 
 export const getAuthStatus = () => get<AuthStatus>('/auth/status')
@@ -580,5 +577,3 @@ export const reorderModuleQueue = (ids: string[]) =>
   put<ModuleQueueResponse>('/agent/training/modules/queue/order', { ids })
 export const updateModuleSettings = (settings: TrainingSettings) =>
   put<TrainingSettings>('/agent/training/modules/settings', settings)
-export const getModuleMissionCopilots = (operatorId: string, moduleId: string) =>
-  get<ModuleMissionCopilotsResponse>(`/agent/training/modules/mission-copilots?${new URLSearchParams({ operatorId, moduleId })}`)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,17 +23,14 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app"
 	configapp "github.com/mps233/la-pluma/go/internal/app/config"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/desktophelper"
 	"github.com/mps233/la-pluma/go/internal/infra/maaworker"
 	"github.com/mps233/la-pluma/go/internal/transport/bootstrap"
 	"github.com/mps233/la-pluma/go/internal/transport/httpapi"
-	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	appversion "github.com/mps233/la-pluma/go/internal/util/version"
 )
 
-const (
-	desktopPort             = 32123
-	desktopSettingsFileName = "desktop-settings.json"
-)
+const desktopPort = 32123
 
 var activeDesktop *desktopRuntime
 
@@ -83,72 +78,6 @@ func abortStartup(logger *slog.Logger, msg string, err error) {
 	mygo.App.Exit(1)
 }
 
-type rotatingFileWriter struct {
-	path    string
-	maxSize int64
-	keep    int
-	mu      sync.Mutex
-	file    *os.File
-	size    int64
-}
-
-func newRotatingFileWriter(path string, maxSize int64, keep int) (*rotatingFileWriter, error) {
-	w := &rotatingFileWriter{path: path, maxSize: maxSize, keep: keep}
-	return w, w.open()
-}
-
-func (w *rotatingFileWriter) open() error {
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return err
-	}
-	w.file, w.size = f, info.Size()
-	return nil
-}
-
-func (w *rotatingFileWriter) Write(data []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.file == nil {
-		if err := w.open(); err != nil {
-			return 0, err
-		}
-	}
-	if w.maxSize > 0 && w.size > 0 && w.size+int64(len(data)) > w.maxSize {
-		_ = w.file.Close()
-		w.file = nil
-		if w.keep > 0 {
-			for i := w.keep - 1; i >= 1; i-- {
-				_ = os.Rename(fmt.Sprintf("%s.%d", w.path, i), fmt.Sprintf("%s.%d", w.path, i+1))
-			}
-			_ = os.Rename(w.path, w.path+".1")
-		} else {
-			_ = os.Remove(w.path)
-		}
-		w.size = 0
-		_ = w.open()
-	}
-	n, err := w.file.Write(data)
-	w.size += int64(n)
-	return n, err
-}
-
-func (w *rotatingFileWriter) Close() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.file == nil {
-		return nil
-	}
-	err := w.file.Close()
-	w.file = nil
-	return err
-}
-
 type desktopRuntime struct {
 	app            *app.App
 	server         *http.Server
@@ -172,7 +101,7 @@ func startDesktop() {
 	}
 	logOutput := io.Writer(os.Stderr)
 	if logsDir, err := mygo.App.Path(mygo.PathLogs); err == nil {
-		if w, err := newRotatingFileWriter(filepath.Join(logsDir, "la-pluma.log"), 10<<20, 3); err == nil {
+		if w, err := desktophelper.NewRotatingFileWriter(filepath.Join(logsDir, "la-pluma.log"), 10<<20, 3); err == nil {
 			logOutput = io.MultiWriter(os.Stderr, w)
 		}
 	}
@@ -190,20 +119,11 @@ func startDesktop() {
 		return
 	}
 	resources, _ := mygo.App.Path(mygo.PathResources)
-	seedDataDir(resources, filepath.Join(userData, "data"))
+	desktophelper.SeedDataDir(resources, filepath.Join(userData, "data"))
 
-	clientDist := os.Getenv("LA_PLUMA_CLIENT_DIST")
-	if clientDist == "" {
-		for _, c := range []string{filepath.Join(resources, "client"), filepath.Join(resources, "dist"), filepath.Join("..", "client", "dist")} {
-			if directoryExists(c) {
-				clientDist = c
-				break
-			}
-		}
-	}
-	clientDist = resolveClientDist(clientDist)
+	clientDist := desktophelper.ResolveClientDist(resources, os.Getenv("LA_PLUMA_CLIENT_DIST"))
 	if os.Getenv("LA_PLUMA_SCRCPY_SERVER_PATH") == "" {
-		if cand := filepath.Join(resources, "scrcpy-server"); fileExists(cand) {
+		if cand := desktophelper.ResolveBundledScrcpyServer(resources); cand != "" {
 			_ = os.Setenv("LA_PLUMA_SCRCPY_SERVER_PATH", cand)
 		}
 	}
@@ -223,7 +143,7 @@ func startDesktop() {
 		return
 	}
 	if application.AppUpdate != nil {
-		application.AppUpdate.SetSelfUpdater(desktopSelfUpdater{})
+		application.AppUpdate.SetSelfUpdater(desktopUpdater())
 	}
 	application.ResumeInterruptedFlows(context.Background(), logger)
 	opts := bootstrap.ServerOptions(application, logger)
@@ -334,18 +254,7 @@ func preloadScript() string {
 	return "try {\n  localStorage.removeItem('laPlumaToken');\n  window.__LA_PLUMA_DESKTOP__ = true;\n} catch (error) {}"
 }
 
-func fileExists(path string) bool      { info, err := os.Stat(path); return err == nil && !info.IsDir() }
-func directoryExists(path string) bool { info, err := os.Stat(path); return err == nil && info.IsDir() }
-
-func resolveClientDist(candidate string) string {
-	if candidate == "" {
-		return ""
-	}
-	if abs, err := filepath.Abs(candidate); err == nil {
-		return abs
-	}
-	return candidate
-}
+func fileExists(path string) bool { info, err := os.Stat(path); return err == nil && !info.IsDir() }
 
 type DesktopBridge struct{}
 
@@ -424,66 +333,6 @@ func (DesktopBridge) OpenExternal(rawURL string) error {
 	return mygo.Shell.OpenExternal(u.String())
 }
 
-func seedDataDir(resources, dataDir string) {
-	seedDir := filepath.Join(resources, "seed")
-	entries, err := os.ReadDir(seedDir)
-	if err != nil {
-		return
-	}
-	_ = os.MkdirAll(dataDir, 0o700)
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		src := filepath.Join(seedDir, e.Name())
-		dst := filepath.Join(dataDir, e.Name())
-		if _, err := os.Stat(dst); err == nil {
-			if !seedFileHasNewerVersion(src, dst) {
-				continue
-			}
-		}
-		if data, err := os.ReadFile(src); err == nil {
-			_ = jsonstore.WriteRaw(dst, data)
-		}
-	}
-}
-
-func seedFileHasNewerVersion(src, dst string) bool {
-	readVersion := func(path string) string {
-		raw, err := jsonstore.Read(path, nil)
-		if err != nil {
-			return ""
-		}
-		rec, _ := raw.(map[string]any)
-		meta, _ := rec["metadata"].(map[string]any)
-		ver, _ := meta["version"].(string)
-		return strings.TrimSpace(ver)
-	}
-	srcVer, dstVer := readVersion(src), readVersion(dst)
-	return srcVer != "" && srcVer != dstVer && compareSemverLike(srcVer, dstVer) > 0
-}
-
-func compareSemverLike(a, b string) int {
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	n := max(len(pa), len(pb))
-	for i := range n {
-		var va, vb int
-		if i < len(pa) {
-			va, _ = strconv.Atoi(pa[i])
-		}
-		if i < len(pb) {
-			vb, _ = strconv.Atoi(pb[i])
-		}
-		if va != vb {
-			if va > vb {
-				return 1
-			}
-			return -1
-		}
-	}
-	return 0
-}
-
 func (r *desktopRuntime) showWindow() {
 	if r.window != nil {
 		r.window.Show()
@@ -526,35 +375,4 @@ func (r *desktopRuntime) stopAllTasks(ctx context.Context) {
 	if err := r.app.MAAService.Stop(ctx); err != nil {
 		slog.Default().Warn("stop MAA task", "error", err)
 	}
-}
-
-type desktopSettings struct {
-	AccessToken string `json:"accessToken,omitempty"`
-}
-
-func desktopSettingsPath() (string, error) {
-	d, err := mygo.App.Path(mygo.PathUserData)
-	return filepath.Join(d, desktopSettingsFileName), err
-}
-
-func loadDesktopSettings() desktopSettings {
-	p, err := desktopSettingsPath()
-	if err != nil {
-		return desktopSettings{}
-	}
-	data, err := os.ReadFile(p)
-	if err != nil {
-		return desktopSettings{}
-	}
-	var s desktopSettings
-	_ = json.Unmarshal(data, &s)
-	return s
-}
-
-func saveDesktopSettings(s desktopSettings) error {
-	p, err := desktopSettingsPath()
-	if err != nil {
-		return err
-	}
-	return jsonstore.Write(p, s, true)
 }

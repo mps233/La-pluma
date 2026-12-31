@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { AlertCircle, FolderOpen, Package } from '@/icons'
+import { motion } from 'framer-motion'
+import { AlertCircle, ChevronDown, ChevronUp, FolderOpen, Package, Pin, Trash2 } from '@/icons'
 import { getItemIconUrl } from '@/services/api'
 import { keepNumberWithUnit } from '@/utils/typography'
-import { Button, CjkText, TruncatedText } from '../common'
+import { Button, CjkText, IconButton, TruncatedText } from '../common'
 import { Modal } from '../common/Modal'
+import { SPRING_SNAPPY } from '../motion'
 import { getStageOpenSchedule, isStageOpenFlag, stageMatSummary } from './trainingUtils'
 import type { MaterialHierarchyNodeProps, MaterialNode, TrainingPlan } from '@/types/components'
+
+type PlanStage = NonNullable<TrainingPlan['stages']>[number]
 
 export function MaterialHierarchyNode({ node, depth = 0 }: MaterialHierarchyNodeProps) {
   const hasChildren = Boolean(node.children?.length)
@@ -211,5 +215,186 @@ export function TrainingPlanDetailsModal({
         </div>
       )}
     </Modal>
+  )
+}
+
+export function TrainingProgressWithMissing({
+  progress,
+  shouldReduceMotion,
+  visibleMissing,
+  hiddenMissing,
+}: {
+  progress: number
+  shouldReduceMotion: boolean
+  visibleMissing: MaterialNode[]
+  hiddenMissing: number
+}) {
+  return (
+    <>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
+        <motion.div
+          className="h-full rounded-full bg-[var(--app-accent)]"
+          initial={shouldReduceMotion ? false : { width: 0 }}
+          animate={{ width: `${progress}%` }}
+          transition={shouldReduceMotion ? { duration: 0 } : SPRING_SNAPPY}
+        />
+      </div>
+      {visibleMissing.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {visibleMissing.map(m => (
+            <span key={m.id} className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums surface-panel text-secondary">
+              {m.name}{' '}
+              {m.craftable
+                ? <span className="font-semibold brand-text">可合成 {m.stillNeeded}</span>
+                : <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>}
+            </span>
+          ))}
+          {hiddenMissing > 0 && <span className="rounded-full px-2 py-0.5 text-[11px] tabular-nums surface-soft text-tertiary">+{hiddenMissing}</span>}
+        </div>
+      )}
+    </>
+  )
+}
+
+export function TrainingQueueMoveButtons({
+  name,
+  index,
+  total,
+  disabled,
+  onMove,
+}: {
+  name: string
+  index: number
+  total: number
+  disabled: boolean
+  onMove: (delta: -1 | 1) => void
+}) {
+  return (
+    <>
+      <IconButton icon={<ChevronUp size={14} strokeWidth={2} />} variant="ghost" size="sm" title="上移" aria-label={`上移${name}`} onClick={() => onMove(-1)} disabled={index === 0 || disabled} />
+      <IconButton icon={<ChevronDown size={14} strokeWidth={2} />} variant="ghost" size="sm" title="下移" aria-label={`下移${name}`} onClick={() => onMove(1)} disabled={index === total - 1 || disabled} />
+    </>
+  )
+}
+
+export function TrainingQueueItemActions({
+  name,
+  isCurrent,
+  isPending,
+  disabled,
+  onPin,
+  onRemove,
+}: {
+  name: string
+  isCurrent: boolean
+  isPending: boolean
+  disabled: boolean
+  onPin: () => void
+  onRemove: () => void
+}) {
+  return (
+    <div className="flex items-center gap-0.5">
+      {!isCurrent && (
+        <IconButton
+          onClick={onPin}
+          disabled={disabled}
+          variant="ghost"
+          size="sm"
+          title="置顶优先刷取"
+          aria-label={`置顶${name}`}
+          icon={<Pin size={14} strokeWidth={2} aria-hidden="true" />}
+        />
+      )}
+      <IconButton
+        onClick={onRemove}
+        disabled={disabled}
+        variant="ghost"
+        size="sm"
+        title={isPending ? '正在移除' : '移除'}
+        aria-label={isPending ? `正在移除${name}` : `移除${name}`}
+        className="text-[var(--app-danger-text)]"
+        icon={isPending
+          ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+          : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
+      />
+    </div>
+  )
+}
+
+export function TrainingPlanPreview({
+  plan,
+  planFocusName,
+  previewStages,
+  hiddenStageCount,
+  closedStages,
+  planMaterialsComplete,
+  completeText,
+  emptyOpenText,
+  generatingPlan = false,
+  onOpenDetails,
+}: {
+  plan: TrainingPlan
+  planFocusName: string
+  previewStages: PlanStage[]
+  hiddenStageCount: number
+  closedStages: PlanStage[]
+  planMaterialsComplete: boolean
+  completeText: string
+  emptyOpenText: string
+  generatingPlan?: boolean
+  onOpenDetails: () => void
+}) {
+  return (
+    <div className="px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="truncate font-semibold text-primary">今日自动刷取 · 优先 {planFocusName}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="tabular-nums text-tertiary">
+            {generatingPlan ? '更新中…' : keepNumberWithUnit(`约 ${plan.totalSanity || 0} 理智`)}
+          </span>
+          <button type="button" onClick={onOpenDetails} className="font-medium brand-text hover:underline">
+            材料详情
+          </button>
+        </div>
+      </div>
+      {previewStages.length > 0 ? (
+        <div className="mt-2 space-y-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {previewStages.map((stage, idx) => (
+              <span
+                key={`${stage.stage}-${idx}`}
+                className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums brand-chip"
+                title={stage.isActivity ? `当前开放活动${stage.activityName ? `「${stage.activityName}」` : ''} · ${stageMatSummary(stage.materials, '高掉率活动关')}` : stageMatSummary(stage.materials, '今日可直接推进')}
+              >
+                {stage.stage} ×{stage.totalTimes || 0}{stage.isActivity ? ' · 活动' : ''}
+              </span>
+            ))}
+            {hiddenStageCount > 0 && (
+              <span className="rounded-full px-2 py-0.5 text-xs tabular-nums surface-soft text-tertiary">+{hiddenStageCount} 关</span>
+            )}
+          </div>
+          {Boolean(plan.warnings?.length) && (
+            <div className="text-xs text-[var(--app-warning-text)]">{plan.warnings?.[0]}</div>
+          )}
+        </div>
+      ) : planMaterialsComplete ? (
+        <div className="mt-1.5 text-xs font-medium text-[var(--app-success-text)]">{completeText}</div>
+      ) : closedStages.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {closedStages.slice(0, 3).map((stage, idx) => {
+            const openDays = getStageOpenSchedule(stage.stage)
+            return (
+              <span key={`${stage.stage}-${idx}`} className="rounded-full px-2 py-0.5 text-xs font-medium status-warning">
+                {stage.stage} 今日未开放{openDays ? `（${openDays}）` : ''}
+              </span>
+            )
+          })}
+        </div>
+      ) : plan.warnings?.length ? (
+        <div className="mt-1.5 text-xs text-[var(--app-warning-text)]">{plan.warnings[0]}</div>
+      ) : (
+        <div className="mt-1.5 text-xs text-tertiary">{emptyOpenText}</div>
+      )}
+    </div>
   )
 }

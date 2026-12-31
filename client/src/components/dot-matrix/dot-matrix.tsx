@@ -10,11 +10,12 @@ import {
   type ReactNode,
 } from "react";
 
+import type { DotMatrixDot } from "./dot-matrix-dots";
 import type { DotMatrixLatticeName, DotMatrixLatticeSpec } from "./dot-matrix-lattice";
 import { coreOf, type Declarations } from "./dot-matrix-look";
 import { dotMatrixMessages, type DotMatrixMessages } from "./dot-matrix-messages";
+import type { DotMatrixMorph } from "./dot-matrix-morph";
 import type { DotMatrixPatternName } from "./dot-matrix-patterns";
-import type { DotMatrixLook } from "./dot-matrix-preset";
 import {
   dotMatrixRootMeta,
   dotMatrixStageFrame,
@@ -25,6 +26,18 @@ import {
 } from "./dot-matrix-primitive";
 import type { DotMatrixRenderer } from "./dot-matrix-renderer";
 import type { ScenePattern } from "./dot-matrix-scene";
+
+export type DotMatrixLook = Partial<Readonly<{
+  pattern: DotMatrixPatternName | ScenePattern;
+  lattice: DotMatrixLatticeName | DotMatrixLatticeSpec;
+  dot: DotMatrixDot;
+  glow: number;
+  floor: number;
+  speed: number;
+  colors: readonly string[];
+  morph: DotMatrixMorph | "none";
+  grid: number;
+}>>;
 
 const DOT_KEYS: string[] = [];
 

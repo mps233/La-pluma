@@ -604,22 +604,33 @@ func (s *QueueService) UpdateSettings(patch map[string]any) (QueueSettings, erro
 	return data.Campaign.Settings, nil
 }
 
+func (s *QueueService) activateCampaignLocked(data *MasteryQueueData, resetBlockedFirst bool) (*MasteryQueueItem, error) {
+	s.resetInterruptedLocked(data)
+	if resetBlockedFirst {
+		s.resetBlockedAndFailedLocked(data)
+	}
+	a := firstActionable(data.Items, &data.Campaign)
+	if a == nil {
+		s.resetBlockedAndFailedLocked(data)
+		a = firstActionable(data.Items, &data.Campaign)
+	}
+	if a == nil {
+		return nil, apperrors.WithStatus("AGENT_MASTERY_QUEUE_EMPTY", "没有可执行的专精目标", http.StatusConflict, false, nil)
+	}
+	data.Campaign.Status, data.Campaign.ActiveItemID, data.Campaign.ActiveStepRunID, data.Campaign.PausedReason = CampaignRunning, &a.ID, nil, nil
+	if data.Campaign.StartedAt == nil {
+		now := s.nowISO()
+		data.Campaign.StartedAt = &now
+	}
+	return a, nil
+}
+
 func (s *QueueService) StartCampaign(ctx CampaignContext) (MasteryQueueStatus, error) {
 	var actionable MasteryQueueItem
 	data, err := s.mutate(func(data *MasteryQueueData) error {
-		s.resetInterruptedLocked(data)
-		a := firstActionable(data.Items, &data.Campaign)
-		if a == nil {
-			s.resetBlockedAndFailedLocked(data)
-			a = firstActionable(data.Items, &data.Campaign)
-		}
-		if a == nil {
-			return apperrors.WithStatus("AGENT_MASTERY_QUEUE_EMPTY", "没有可执行的专精目标", http.StatusConflict, false, nil)
-		}
-		data.Campaign.Status, data.Campaign.ActiveItemID, data.Campaign.ActiveStepRunID, data.Campaign.PausedReason = CampaignRunning, &a.ID, nil, nil
-		if data.Campaign.StartedAt == nil {
-			now := s.nowISO()
-			data.Campaign.StartedAt = &now
+		a, err := s.activateCampaignLocked(data, false)
+		if err != nil {
+			return err
 		}
 		applyCampaignContext(&data.Campaign, ctx)
 		actionable = copyItem(*a)
@@ -653,24 +664,8 @@ func (s *QueueService) ResumeCampaign() (MasteryQueueStatus, error) {
 	data, err := s.mutate(func(data *MasteryQueueData) error {
 		switch data.Campaign.Status {
 		case CampaignPaused, CampaignBlocked, CampaignInterrupted, CampaignIdle:
-			wasBlocked := data.Campaign.Status == CampaignBlocked
-			s.resetInterruptedLocked(data)
-			if wasBlocked {
-				s.resetBlockedAndFailedLocked(data)
-			}
-			a := firstActionable(data.Items, &data.Campaign)
-			if a == nil {
-				s.resetBlockedAndFailedLocked(data)
-				a = firstActionable(data.Items, &data.Campaign)
-			}
-			if a == nil {
-				return apperrors.WithStatus("AGENT_MASTERY_QUEUE_EMPTY", "没有可执行的专精目标", http.StatusConflict, false, nil)
-			}
-			data.Campaign.Status, data.Campaign.ActiveItemID, data.Campaign.ActiveStepRunID, data.Campaign.PausedReason = CampaignRunning, &a.ID, nil, nil
-			if data.Campaign.StartedAt == nil {
-				now := s.nowISO()
-				data.Campaign.StartedAt = &now
-			}
+			_, err := s.activateCampaignLocked(data, data.Campaign.Status == CampaignBlocked)
+			return err
 		}
 		return nil
 	})
@@ -938,6 +933,30 @@ func (s *QueueService) SyncFromSkillMastery(levels map[string]map[string]int) ([
 	return completed, updatedCount, nil
 }
 
+func requeueItemLocked(it *MasteryQueueItem, now string, resetSkipPreflight bool) {
+	it.Phase = PhaseQueued
+	it.Blocked = nil
+	it.LastErrorCode = nil
+	it.NextProbeAt = nil
+	it.ConsecutiveFailures = 0
+	if resetSkipPreflight {
+		it.SkipAutoFarmPreflight = false
+	}
+	it.UpdatedAt = now
+}
+
+func resumeBlockedCampaignLocked(next *MasteryQueueData) {
+	if next.Campaign.Status != CampaignBlocked {
+		return
+	}
+	if a := firstActionable(next.Items, &next.Campaign); a != nil {
+		next.Campaign.Status = CampaignRunning
+		next.Campaign.ActiveItemID = &a.ID
+		next.Campaign.ActiveStepRunID = nil
+		next.Campaign.PausedReason = nil
+	}
+}
+
 // RecoverTrainingRoomBusy unblocks items that were blocked strictly due to a
 // busy training room and resumes a blocked campaign when actionable work exists.
 func (s *QueueService) RecoverTrainingRoomBusy() (int, error) {
@@ -955,25 +974,13 @@ func (s *QueueService) RecoverTrainingRoomBusy() (int, error) {
 		if !it.Enabled || it.Phase != PhaseBlocked || it.Blocked == nil || it.Blocked.Code != "AGENT_MASTERY_TRAINING_ROOM_BUSY" {
 			continue
 		}
-		it.Phase = PhaseQueued
-		it.Blocked = nil
-		it.LastErrorCode = nil
-		it.NextProbeAt = nil
-		it.ConsecutiveFailures = 0
-		it.UpdatedAt = now
+		requeueItemLocked(it, now, false)
 		recovered++
 	}
 	if recovered == 0 {
 		return 0, nil
 	}
-	if next.Campaign.Status == CampaignBlocked {
-		if a := firstActionable(next.Items, &next.Campaign); a != nil {
-			next.Campaign.Status = CampaignRunning
-			next.Campaign.ActiveItemID = &a.ID
-			next.Campaign.ActiveStepRunID = nil
-			next.Campaign.PausedReason = nil
-		}
-	}
+	resumeBlockedCampaignLocked(next)
 	if err := s.saveLocked(next); err != nil {
 		return 0, err
 	}
@@ -1042,26 +1049,13 @@ func (s *QueueService) RecoverResourceInsufficient(shouldRecover func(MasteryQue
 		if !shouldRecover(*it) {
 			continue
 		}
-		it.Phase = PhaseQueued
-		it.Blocked = nil
-		it.LastErrorCode = nil
-		it.NextProbeAt = nil
-		it.ConsecutiveFailures = 0
-		it.SkipAutoFarmPreflight = false
-		it.UpdatedAt = now
+		requeueItemLocked(it, now, true)
 		recovered++
 	}
 	if recovered == 0 {
 		return 0, nil
 	}
-	if next.Campaign.Status == CampaignBlocked {
-		if a := firstActionable(next.Items, &next.Campaign); a != nil {
-			next.Campaign.Status = CampaignRunning
-			next.Campaign.ActiveItemID = &a.ID
-			next.Campaign.ActiveStepRunID = nil
-			next.Campaign.PausedReason = nil
-		}
-	}
+	resumeBlockedCampaignLocked(next)
 	if err := s.saveLocked(next); err != nil {
 		return 0, err
 	}
@@ -1162,28 +1156,12 @@ func (s *QueueService) RecoverBaseStationed(isStationed func(operatorID string) 
 		facility, stationed := isStationed(it.OperatorID)
 		if isParked {
 			if stationed {
-				detail := jsval.Record(it.Blocked.Detail)
-				if fac := strings.TrimSpace(facility); fac != "" && (detail == nil || strings.TrimSpace(jsval.Text(detail["facility"])) != fac) {
-					if detail == nil {
-						detail = map[string]any{}
-					}
-					detail["source"] = "skland_building"
-					detail["wasStationed"] = true
-					detail["facility"] = fac
-					it.Blocked.Detail = detail
-					it.Blocked.Message = formatBaseStationedMessage(fac)
-					it.UpdatedAt = now
+				if stampBaseStationedDetail(it, facility, now, true) {
 					dirty = true
 				}
 				continue
 			}
-			it.Phase = PhaseQueued
-			it.Blocked = nil
-			it.LastErrorCode = nil
-			it.NextProbeAt = nil
-			it.ConsecutiveFailures = 0
-			it.SkipAutoFarmPreflight = false
-			it.UpdatedAt = now
+			requeueItemLocked(it, now, true)
 			recovered++
 			dirty = true
 			continue
@@ -1193,31 +1171,13 @@ func (s *QueueService) RecoverBaseStationed(isStationed func(operatorID string) 
 		detail := jsval.Record(it.Blocked.Detail)
 		wasStationed := detail != nil && detail["wasStationed"] == true
 		if stationed {
-			fac := strings.TrimSpace(facility)
-			if !wasStationed || (fac != "" && strings.TrimSpace(jsval.Text(detail["facility"])) != fac) {
-				if detail == nil {
-					detail = map[string]any{}
-				}
-				detail["source"] = "skland_building"
-				detail["wasStationed"] = true
-				if fac != "" {
-					detail["facility"] = fac
-				}
-				it.Blocked.Detail = detail
-				it.Blocked.Message = formatBaseStationedMessage(fac)
-				it.UpdatedAt = now
+			if stampBaseStationedDetail(it, facility, now, false) {
 				dirty = true
 			}
 			continue
 		}
 		if wasStationed {
-			it.Phase = PhaseQueued
-			it.Blocked = nil
-			it.LastErrorCode = nil
-			it.NextProbeAt = nil
-			it.ConsecutiveFailures = 0
-			it.SkipAutoFarmPreflight = false
-			it.UpdatedAt = now
+			requeueItemLocked(it, now, true)
 			recovered++
 			dirty = true
 		}
@@ -1225,18 +1185,40 @@ func (s *QueueService) RecoverBaseStationed(isStationed func(operatorID string) 
 	if !dirty {
 		return 0, nil
 	}
-	if recovered > 0 && next.Campaign.Status == CampaignBlocked {
-		if a := firstActionable(next.Items, &next.Campaign); a != nil {
-			next.Campaign.Status = CampaignRunning
-			next.Campaign.ActiveItemID = &a.ID
-			next.Campaign.ActiveStepRunID = nil
-			next.Campaign.PausedReason = nil
-		}
+	if recovered > 0 {
+		resumeBlockedCampaignLocked(next)
 	}
 	if err := s.saveLocked(next); err != nil {
 		return 0, err
 	}
 	return recovered, nil
+}
+
+func stampBaseStationedDetail(it *MasteryQueueItem, facility, now string, requireFacility bool) bool {
+	detail := jsval.Record(it.Blocked.Detail)
+	fac := strings.TrimSpace(facility)
+	if requireFacility {
+		if fac == "" || (detail != nil && strings.TrimSpace(jsval.Text(detail["facility"])) == fac) {
+			return false
+		}
+	} else {
+		wasStationed := detail != nil && detail["wasStationed"] == true
+		if wasStationed && (fac == "" || strings.TrimSpace(jsval.Text(detail["facility"])) == fac) {
+			return false
+		}
+	}
+	if detail == nil {
+		detail = map[string]any{}
+	}
+	detail["source"] = "skland_building"
+	detail["wasStationed"] = true
+	if fac != "" {
+		detail["facility"] = fac
+	}
+	it.Blocked.Detail = detail
+	it.Blocked.Message = formatBaseStationedMessage(fac)
+	it.UpdatedAt = now
+	return true
 }
 
 func (s *QueueService) MarkTrainingInterrupted(id, reason string) (MasteryQueueItem, error) {

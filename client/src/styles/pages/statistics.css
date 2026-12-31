@@ -5,13 +5,6 @@
   .data-readout-value.is-primary { margin-top: var(--app-space-2); font-size: 1.875rem; line-height: 1; }
   .data-readout-value.is-primary .data-readout-unit { font-size: var(--app-font-section-title); font-weight: 600; }
   .data-readout-stat.is-muted .data-readout-value { color: var(--app-text-soft); }
-  .data-statistics-filter-trigger { background: transparent; color: var(--app-text-muted); transition: background var(--app-duration-base) var(--app-ease-standard), color var(--app-duration-base) var(--app-ease-standard), box-shadow var(--app-duration-base) var(--app-ease-standard); }
-  @media (hover: hover) {
-    .data-statistics-filter-trigger:hover { background: var(--app-surface-muted); color: var(--app-text); }
-  }
-  .data-statistics-filter-trigger.is-open { background: var(--app-surface-muted); color: var(--app-text); }
-  .data-statistics-filter-trigger.is-active { background: var(--app-accent-soft); color: var(--app-accent-strong); }
-  .data-statistics-filter-trigger:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--app-focus-ring); }
   .drop-records-period-button.is-selected { background: var(--app-surface-solid); color: var(--app-text); box-shadow: var(--app-shadow-sm); }
   .dark .drop-records-period-button.is-selected { background: color-mix(in srgb, var(--app-surface-muted) 58%, var(--app-text) 10%); }
   @media (max-width: 639px) {
@@ -139,8 +132,6 @@
   .ark-sortbar-term { flex: 1 1 0; width: auto; min-width: 0; padding-inline: 0.125rem; }
   .ark-sortbar-reset { width: 2.25rem; }
 }
-.data-statistics-menu-scroll { display: flex; min-height: 0; max-height: 100%; flex: 1 1 auto; flex-direction: column; gap: var(--app-space-1); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
-.data-statistics-menu-scroll::-webkit-scrollbar { display: none; }
 .data-statistics-grid-scroll, .data-statistics-operator-grid { overflow-anchor: none; }
 .data-statistics-static-grid .data-statistics-operator-item { content-visibility: auto; contain-intrinsic-size: auto 13rem; }
 .data-statistics-operator-chips { height: 2.875rem; }

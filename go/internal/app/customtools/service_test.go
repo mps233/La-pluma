@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -394,7 +395,7 @@ func TestBuildTaskConfigEventShopBlacklist(t *testing.T) {
 
 	items := make([]any, 0, 105)
 	for index := 0; index < 105; index++ {
-		items = append(items, "item-"+itoa(index))
+		items = append(items, "item-"+strconv.Itoa(index))
 	}
 	configValue, err = service.BuildTaskConfig("event-shop-blacklist", map[string]any{"blacklist": items})
 	if err != nil {

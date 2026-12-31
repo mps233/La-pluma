@@ -1,4 +1,3 @@
-import { bakeSoon } from "./dot-matrix-bake-pool";
 import { canvasRenderer } from "./dot-matrix-canvas";
 import { unwatchCover, watchCover } from "./dot-matrix-cover";
 import { DOT_MATRIX_DOTS, type DotMatrixDot } from "./dot-matrix-dots";
@@ -28,7 +27,7 @@ import {
 } from "./dot-matrix-patterns";
 import type { DotMatrixPlayer, DotMatrixRenderer } from "./dot-matrix-renderer";
 import type { ScenePattern } from "./dot-matrix-scene";
-import { bakedTrack, frameAt, stillTrack, type DotMatrixTrack } from "./dot-matrix-track";
+import { bakeTrack, bakedTrack, frameAt, stillTrack, type DotMatrixTrack } from "./dot-matrix-track";
 
 export type DotMatrixStatus = "running" | "paused";
 
@@ -425,30 +424,9 @@ export function mountDotMatrix(
       return;
     }
     const target = state.active
-      ? bakedTrack(pattern, lattice)
+      ? bakedTrack(pattern, lattice) ?? bakeTrack(pattern, lattice)
       : darkTrack(lattice, pattern.duration);
-    if (target !== undefined) {
-      arrive(target, drawn);
-      return;
-    }
-    if (state.showing === undefined || state.shown?.look !== drawn.look) {
-      show(stillTrack(pattern, lattice, state.input), pageTime(doc), drawn);
-    }
-    bakeSoon(pattern, lattice)
-      .then((track) => {
-        const wanted = state.drawn;
-        if (life.alive && wanted !== undefined && sameDrawn(wanted, drawn)) {
-          arrive(track, drawn);
-        }
-        return track;
-      })
-      .catch((cause: unknown) => {
-        reportError(
-          new Error(`Dot Matrix: the pattern "${drawn.content}" failed to bake.`, {
-            cause,
-          }),
-        );
-      });
+    arrive(target, drawn);
   }
 
   let observer: IntersectionObserver | undefined;

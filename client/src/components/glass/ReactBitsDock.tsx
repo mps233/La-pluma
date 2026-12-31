@@ -11,7 +11,6 @@ import {
 import { Ellipsis } from '@/icons'
 import { useRovingFocus } from './core/ariaPrimitives'
 import type { GlassMenuEntry } from './GlassMenu'
-import type { GlassNavItem } from './GlassNav'
 import { ReactBitsSelectMenu } from './ReactBitsSelectMenu'
 import RBGlassSurface, {
   GlassGroup as RBGlassGroup,
@@ -21,6 +20,12 @@ import './glass-overlays.css'
 import './ReactBitsDock.css'
 
 const LENS_COMMIT_DELAY_MS = 150
+
+export interface GlassNavItem<T extends string = string> {
+  id?: T
+  label: string
+  icon?: ReactNode
+}
 
 export interface ReactBitsDockProps<T extends string = string> {
   items: GlassNavItem<T>[]

@@ -153,22 +153,7 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 	httpx.Success(w, http.StatusOK, st, "", nil)
 }
 
-func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if h.auth == nil {
-		writeErr(w, apperrors.WithStatus("AUTH_UNAVAILABLE", "账号服务未启用", http.StatusServiceUnavailable, false, nil))
-		return
-	}
-	body := decodeBody(r)
-	rememberMe := boolFieldDefault(body, "rememberMe", true)
-	issued, err := h.auth.Setup(
-		stringField(body, "username"),
-		stringField(body, "displayName"),
-		stringField(body, "password"),
-		rememberMe,
-		r.UserAgent(),
-		remoteAddrOf(r),
-	)
+func (h *Handler) writeIssuedSession(w http.ResponseWriter, r *http.Request, issued auth.SessionIssued, err error, message string) {
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -182,7 +167,25 @@ func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
 		"currentSessionId": issued.Session.ID,
 		"csrfToken":        issued.CSRFToken,
 		"session":          issued.Session,
-	}, "管理员账号已创建", nil)
+	}, message, nil)
+}
+
+func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.auth == nil {
+		writeErr(w, apperrors.WithStatus("AUTH_UNAVAILABLE", "账号服务未启用", http.StatusServiceUnavailable, false, nil))
+		return
+	}
+	body := decodeBody(r)
+	issued, err := h.auth.Setup(
+		stringField(body, "username"),
+		stringField(body, "displayName"),
+		stringField(body, "password"),
+		boolFieldDefault(body, "rememberMe", true),
+		r.UserAgent(),
+		remoteAddrOf(r),
+	)
+	h.writeIssuedSession(w, r, issued, err, "管理员账号已创建")
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -192,28 +195,14 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := decodeBody(r)
-	rememberMe := boolFieldDefault(body, "rememberMe", true)
 	issued, err := h.auth.Login(
 		stringField(body, "username"),
 		stringField(body, "password"),
-		rememberMe,
+		boolFieldDefault(body, "rememberMe", true),
 		r.UserAgent(),
 		remoteAddrOf(r),
 	)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	setAuthCookies(w, r, issued)
-	httpx.Success(w, http.StatusOK, map[string]any{
-		"initialized":      true,
-		"authenticated":    true,
-		"user":             issued.User,
-		"username":         issued.User.Username,
-		"currentSessionId": issued.Session.ID,
-		"csrfToken":        issued.CSRFToken,
-		"session":          issued.Session,
-	}, "登录成功", nil)
+	h.writeIssuedSession(w, r, issued, err, "登录成功")
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {

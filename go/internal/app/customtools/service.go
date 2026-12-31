@@ -477,8 +477,6 @@ func integerValue(v any) (int, bool) {
 	return int(n), ok && math.Trunc(n) == n && n >= -1e15 && n <= 1e15
 }
 
-func itoa(v int) string { return strconv.Itoa(v) }
-
 func cloneRecord(src map[string]any) map[string]any {
 	cp := make(map[string]any, len(src))
 	for k, v := range src {

@@ -79,11 +79,6 @@ vi.mock('../hooks/useBackendStatusMonitor', () => ({
 
 vi.mock('./FloatingStatusIndicator', () => ({ default: () => null }))
 vi.mock('./NotificationSettings', () => ({ default: () => <div data-testid="notification-settings" /> }))
-vi.mock('./ScreenMonitor', () => ({
-  default: ({ variant }: { variant?: 'full' | 'compact' }) => (
-    <div data-testid="screen-monitor" data-variant={variant || 'full'} />
-  ),
-}))
 
 class IntersectionObserverMock {
   observe() {}

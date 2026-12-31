@@ -1,16 +1,5 @@
 import { EASE, valueAtStops } from "./dot-matrix-ease";
-import {
-  clamp01,
-  hash,
-  mix,
-  noise,
-  smoothStep,
-  wrap,
-  type SampleContext,
-} from "./dot-matrix-field";
-import { DOT_FONTS, glyphOf } from "./dot-matrix-font";
-import { loadImageSamples, sampleImage, type ImageSamples } from "./dot-matrix-image";
-import type { DotMatrixLattice } from "./dot-matrix-lattice";
+import { clamp01, hash, mix, wrap, type SampleContext } from "./dot-matrix-field";
 import type {
   FIELD_SPEC,
   FORM_SPEC,
@@ -21,18 +10,7 @@ import type {
   SceneValue,
   VALUE_SPEC,
 } from "./dot-matrix-scene";
-import {
-  angleOf,
-  pointAlong,
-  sdArc,
-  sdBox,
-  sdPolygon,
-  sdPolyline,
-  sdSegment,
-  sdStar,
-  smoothMin,
-} from "./dot-matrix-sdf";
-import { simulate, type SimulationKind, type SimulationParams } from "./dot-matrix-simulate";
+import { angleOf, sdArc, sdPolyline } from "./dot-matrix-sdf";
 
 export type Sampler = (context: SampleContext) => number;
 type FormSampler = (context: SampleContext, x: number, y: number) => number;
@@ -42,16 +20,12 @@ export type Program = Readonly<{
   scale: Sampler | undefined;
   angle: Sampler | undefined;
   tint: Sampler | undefined;
-  prepare: (lattice: DotMatrixLattice, frames: number) => void;
-  ready: Promise<void>;
 }>;
 
 type Kit = {
   value: (node: SceneValue) => Sampler;
   form: (node: SceneForm) => FormSampler;
   field: (node: SceneField) => Sampler;
-  prepares: ((lattice: DotMatrixLattice, frames: number) => void)[];
-  loads: Promise<void>[];
 };
 
 type ValueNodes = { [Name in keyof typeof VALUE_SPEC]: Extract<SceneValue, { fn: Name }> };
@@ -70,12 +44,8 @@ const REFS: Readonly<Record<SceneRef, (context: SampleContext) => number>> = {
   width: (context) => context.width,
   height: (context) => context.height,
   unit: (context) => context.unit,
-  index: (context) => context.index,
   seed: (context) => context.seed,
   i: (context) => context.i,
-  count: (context) => context.count,
-  col: (context) => context.col,
-  row: (context) => context.row,
 };
 
 function fold(
@@ -139,73 +109,23 @@ const VALUES: { [Name in keyof ValueNodes]: (node: ValueNodes[Name], kit: Kit) =
   sin: (node, kit) => unary(kit, node.of, Math.sin),
   cos: (node, kit) => unary(kit, node.of, Math.cos),
   abs: (node, kit) => unary(kit, node.of, Math.abs),
-  exp: (node, kit) => unary(kit, node.of, Math.exp),
   floor: (node, kit) => unary(kit, node.of, Math.floor),
   clamp: (node, kit) => unary(kit, node.of, clamp01),
-  hash: (node, kit) => unary(kit, node.of, hash),
-  mix: (node, kit) => {
-    const from = kit.value(node.from);
-    const to = kit.value(node.to);
-    const k = kit.value(node.k);
-    return (context) => mix(from(context), to(context), k(context));
-  },
-  smooth: (node, kit) => {
-    const from = kit.value(node.from);
-    const to = kit.value(node.to);
-    const of = kit.value(node.of);
-    return (context) => smoothStep(from(context), to(context), of(context));
-  },
   ease: (node, kit) => {
     const curve = EASE[node.name];
     return unary(kit, node.of, (x) => curve(clamp01(x)));
   },
-  noise: (node, kit) => {
-    const x = kit.value(node.x);
-    const y = kit.value(node.y);
-    const z = kit.value(node.z);
-    return (context) => noise(x(context), y(context), z(context), node.period ?? 0);
-  },
 };
-
-function forms(kit: Kit, list: readonly SceneForm[]): FormSampler[] {
-  return list.map(kit.form);
-}
 
 const FORMS: { [Name in keyof FormNodes]: (node: FormNodes[Name], kit: Kit) => FormSampler } = {
   circle: (node, kit) => {
     const radius = kit.value(node.radius);
     return (context, x, y) => Math.hypot(x, y) - radius(context);
   },
-  box: (node, kit) => {
-    const w = kit.value(node.w);
-    const h = kit.value(node.h);
-    const r = kit.value(node.r ?? 0);
-    return (context, x, y) => sdBox(x, y, w(context), h(context), r(context));
-  },
-  segment: (node, kit) => {
-    const [x1, y1, x2, y2, width] = [node.x1, node.y1, node.x2, node.y2, node.width].map(kit.value);
-    return (context, x, y) => {
-      const a = [x1?.(context) ?? 0, y1?.(context) ?? 0] as const;
-      const b = [x2?.(context) ?? 0, y2?.(context) ?? 0] as const;
-      return sdSegment(x, y, a, b) - (width?.(context) ?? 0) / 2;
-    };
-  },
   polyline: (node, kit) => {
     const width = kit.value(node.width);
     const upTo = kit.value(node.upTo ?? 1);
     return (context, x, y) => sdPolyline(x, y, node.points, upTo(context)) - width(context) / 2;
-  },
-  dot: (node, kit) => {
-    const radius = kit.value(node.radius);
-    const at = kit.value(node.at);
-    const closed = node.closed === true;
-    const stretch = node.stretch === true;
-    return (context, x, y) => {
-      const [px, py] = pointAlong(node.along, at(context), closed);
-      const sx = stretch ? px * context.width : px;
-      const sy = stretch ? py * context.height : py;
-      return Math.hypot(x - sx, y - sy) - radius(context);
-    };
   },
   arc: (node, kit) => {
     const [radius, start, sweep, width] = [node.radius, node.start, node.sweep, node.width].map(
@@ -216,26 +136,8 @@ const FORMS: { [Name in keyof FormNodes]: (node: FormNodes[Name], kit: Kit) => F
       return d - (width?.(context) ?? 0) / 2;
     };
   },
-  polygon: (node, kit) => {
-    const radius = kit.value(node.radius);
-    return (context, x, y) => sdPolygon(x, y, node.sides, radius(context));
-  },
-  star: (node, kit) => {
-    const radius = kit.value(node.radius);
-    const depth = kit.value(node.depth ?? 0.45);
-    return (context, x, y) => sdStar(x, y, node.tips, radius(context), depth(context));
-  },
-  cross: (node, kit) => {
-    const size = kit.value(node.size);
-    const width = kit.value(node.width);
-    return (context, x, y) => {
-      const arm = size(context);
-      const half = width(context) / 2;
-      return Math.min(sdBox(x, y, arm, half, half), sdBox(x, y, half, arm, half));
-    };
-  },
   union: (node, kit) => {
-    const list = forms(kit, node.of);
+    const list = node.of.map(kit.form);
     return (context, x, y) => {
       let d = Number.POSITIVE_INFINITY;
       for (const each of list) {
@@ -243,47 +145,6 @@ const FORMS: { [Name in keyof FormNodes]: (node: FormNodes[Name], kit: Kit) => F
       }
       return d;
     };
-  },
-  smoothUnion: (node, kit) => {
-    const list = forms(kit, node.of);
-    const k = kit.value(node.k);
-    return (context, x, y) => {
-      const soft = k(context);
-      let d = Number.POSITIVE_INFINITY;
-      for (const each of list) {
-        const next = each(context, x, y);
-        d = d === Number.POSITIVE_INFINITY ? next : smoothMin(d, next, soft);
-      }
-      return d;
-    };
-  },
-  subtract: (node, kit) => {
-    const a = kit.form(node.a);
-    const b = kit.form(node.b);
-    return (context, x, y) => Math.max(a(context, x, y), -b(context, x, y));
-  },
-  morph: (node, kit) => {
-    const a = kit.form(node.a);
-    const b = kit.form(node.b);
-    const k = kit.value(node.k);
-    return (context, x, y) => mix(a(context, x, y), b(context, x, y), k(context));
-  },
-  cycle: (node, kit) => {
-    const list = forms(kit, node.of);
-    const hold = node.hold ?? 0.45;
-    return (context, x, y) => {
-      const stage = context.t * list.length;
-      const from = Math.floor(stage);
-      const k = EASE.inOut(smoothStep(hold, 1, stage - from));
-      const a = list[from % list.length];
-      const b = list[(from + 1) % list.length];
-      return mix(a?.(context, x, y) ?? 1, b?.(context, x, y) ?? 1, k);
-    };
-  },
-  outline: (node, kit) => {
-    const of = kit.form(node.of);
-    const width = kit.value(node.width);
-    return (context, x, y) => Math.abs(of(context, x, y)) - width(context) / 2;
   },
   place: (node, kit) => {
     const of = kit.form(node.of);
@@ -326,42 +187,6 @@ function atTime(context: SampleContext, t: number, sample: Sampler): number {
   return light;
 }
 
-function simulationField(kind: SimulationKind, params: SimulationParams, kit: Kit): Sampler {
-  const baked = new Map<string, Float32Array>();
-  kit.prepares.push((lattice, frames) => {
-    const key = `${lattice.key}:${frames}`;
-    if (!baked.has(key)) {
-      baked.set(key, simulate(kind, lattice, frames, params));
-    }
-  });
-  return (context) => {
-    const data =
-      context.lattice === undefined
-        ? undefined
-        : baked.get(`${context.lattice.key}:${context.frames}`);
-    const frame = Math.round(wrap(context.t, 1) * context.frames) % context.frames;
-    return data?.[context.index * context.frames + frame] ?? 0;
-  };
-}
-
-function imageField(sources: readonly string[], invert: boolean, kit: Kit): Sampler {
-  const images: (ImageSamples | undefined)[] = sources.map(() => undefined);
-  kit.loads.push(
-    Promise.all(
-      sources.map(async (src, place) => {
-        images[place] = await loadImageSamples(src);
-      }),
-    ).then(() => undefined),
-  );
-  return (context) => {
-    const image = images[Math.floor(wrap(context.t, 1) * images.length) % images.length];
-    const light = image === undefined ? 0 : sampleImage(image, context);
-    return invert ? 1 - light : light;
-  };
-}
-
-const GRAPHEMES = new Intl.Segmenter();
-
 const FIELDS: { [Name in keyof FieldNodes]: (node: FieldNodes[Name], kit: Kit) => Sampler } = {
   paint: (node, kit) => {
     const form = kit.form(node.form);
@@ -393,10 +218,6 @@ const FIELDS: { [Name in keyof FieldNodes]: (node: FieldNodes[Name], kit: Kit) =
     };
   },
   brightest: (node, kit) => fold(node.of.map(kit.field), 0, Math.max),
-  sum: (node, kit) => {
-    const total = fold(node.of.map(kit.field), 0, (a, b) => a + b);
-    return (context) => clamp01(total(context));
-  },
   gain: (node, kit) => {
     const of = kit.field(node.of);
     const by = kit.value(node.by);
@@ -415,27 +236,6 @@ const FIELDS: { [Name in keyof FieldNodes]: (node: FieldNodes[Name], kit: Kit) =
       const light = of(context);
       [context.u, context.v, context.unit, context.width, context.height] = saved;
       return light;
-    };
-  },
-  time: (node, kit) => {
-    const of = kit.field(node.of);
-    const speed = kit.value(node.speed ?? 1);
-    const offset = kit.value(node.offset ?? 0);
-    return (context) => atTime(context, wrap(context.t * speed(context) + offset(context), 1), of);
-  },
-  sequence: (node, kit) => {
-    const list = node.of.map(kit.field);
-    const blend = node.blend ?? 0.15;
-    return (context) => {
-      const stage = wrap(context.t, 1) * list.length;
-      const from = Math.floor(stage) % list.length;
-      const local = stage - Math.floor(stage);
-      const now = atTime(context, local, list[from] ?? (() => 0));
-      if (blend <= 0 || local < 1 - blend) {
-        return now;
-      }
-      const next = atTime(context, 0, list[(from + 1) % list.length] ?? (() => 0));
-      return mix(now, next, smoothStep(1 - blend, 1, local));
     };
   },
   particles: (node, kit) => {
@@ -467,38 +267,6 @@ const FIELDS: { [Name in keyof FieldNodes]: (node: FieldNodes[Name], kit: Kit) =
       return lit ? Math.sin((beat - round) * Math.PI) ** 2 : 0;
     };
   },
-  text: (node, kit) => {
-    const font = DOT_FONTS[node.font ?? "5x7"];
-    const chars = Array.from(GRAPHEMES.segment(node.text), (part) => part.segment);
-    const advance = font.width + 1;
-    const span = Math.max(0, chars.length * advance - 1);
-    const x = kit.value(node.x ?? 0);
-    const y = kit.value(node.y ?? 0);
-    const scroll = node.scroll ?? 0;
-    const litAt = (gx: number, gy: number) => {
-      if (gx < 0 || gy < 0 || gy >= font.height || gx >= span) {
-        return 0;
-      }
-      const glyph = glyphOf(font, chars[Math.floor(gx / advance)] ?? " ");
-      return glyph[gy]?.[gx % advance] === "1" ? 1 : 0;
-    };
-    return (context) => {
-      const cols = context.lattice?.cols ?? 1;
-      const rows = context.lattice?.rows ?? 1;
-      const left =
-        scroll > 0 ? cols - wrap(context.t * scroll, 1) * (span + cols) : (cols - span) / 2;
-      const gx = context.col - left - x(context);
-      const gy = Math.round(context.row - (rows - font.height) / 2 - y(context));
-      const base = Math.floor(gx);
-      return mix(litAt(base, gy), litAt(base + 1, gy), gx - base);
-    };
-  },
-  image: (node, kit) => imageField([node.src], node.invert === true, kit),
-  frames: (node, kit) => imageField(node.src, node.invert === true, kit),
-  life: (node, kit) => simulationField("life", node, kit),
-  sand: (node, kit) => simulationField("sand", node, kit),
-  flock: (node, kit) => simulationField("flock", node, kit),
-  reaction: (node, kit) => simulationField("reaction", node, kit),
 };
 
 function compileValue<Name extends keyof ValueNodes>(
@@ -525,32 +293,17 @@ function compileField<Name extends keyof FieldNodes>(
 
 function compileScene(scene: ScenePattern): Program {
   const kit: Kit = {
-    value: (node: SceneValue) => {
-      if (typeof node === "number") {
-        return () => node;
-      }
-      return compileValue(node.fn, node, kit);
-    },
+    value: (node: SceneValue) => (typeof node === "number" ? () => node : compileValue(node.fn, node, kit)),
     form: (node: SceneForm) => compileForm(node.form, node, kit),
     field: (node: SceneField) => compileField(node.op, node, kit),
-    prepares: [],
-    loads: [],
   };
-  const optional = (node: SceneField | undefined) =>
-    node === undefined ? undefined : kit.field(node);
-  const program: Program = {
+  const optional = (node: SceneField | undefined) => (node === undefined ? undefined : kit.field(node));
+  return {
     light: kit.field(scene.light),
     scale: optional(scene.scale),
     angle: optional(scene.angle),
     tint: optional(scene.tint),
-    prepare: (lattice, frames) => {
-      for (const prepare of kit.prepares) {
-        prepare(lattice, frames);
-      }
-    },
-    ready: Promise.all(kit.loads).then(() => undefined),
   };
-  return program;
 }
 
 const PROGRAMS = new WeakMap<ScenePattern, Program>();

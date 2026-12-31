@@ -246,32 +246,6 @@ export interface ModuleQueueResponse {
   smartStagesSynced?: boolean
   smartStageCount?: number
 }
-export interface ModuleMissionCopilotCandidate {
-  id: string
-  uri: string
-  title: string
-  details?: string
-  uploader?: string
-  views: number
-  stageName?: string
-  operators: string[]
-  missingOperators: string[]
-  canRunWithBox: boolean
-  mentionsModule: boolean
-}
-export interface ModuleMissionCopilotsResponse {
-  operatorId: string
-  operatorName: string
-  moduleId: string
-  moduleName: string
-  typeLabel: string
-  stageId: string
-  stageCode: string
-  recommendedLoopTimes: number
-  missions: ModuleMissionState[]
-  copilots: ModuleMissionCopilotCandidate[]
-  recommended: ModuleMissionCopilotCandidate | null
-}
 
 export type MasteryCandidateStatus = 'eligible' | 'owned' | 'all'
 type MasteryDisabledReason = 'unowned' | 'state_unknown' | 'not_elite2' | 'missing_mastery_data' | 'no_skills' | 'invalid_skill'
@@ -477,5 +451,4 @@ export interface MasteryPreflight {
   runtime: { supported: boolean; cli: string; core: string; minimumCli: string; minimumCore: string; reason: string | null }
 }
 export interface TrainingFilters { rarity: string; needsElite2: boolean; status: 'trainable' | 'owned' | 'all' }
-export type TrainingPlanMode = 'current' | 'all'
 export interface MaterialHierarchyNodeProps { node: MaterialNode; depth?: number }

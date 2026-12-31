@@ -153,24 +153,6 @@ public enum DashboardFormatter {
         return "至 \(m)/\(d)"
     }
 
-    public static func formatActivitySubtitle(_ activity: ActivityData, now: Date = .now) -> String {
-        if activity.status == "unavailable" { return "活动暂不可用" }
-        if !activity.isAvailable { return activity.status == "none" ? "休整期" : "等待活动数据" }
-        let stale = activity.status == "stale" ? " · 可能过期" : ""
-        let nowMs = now.timeIntervalSince1970 * 1000
-        if let endMs = activity.endTime, endMs.isFinite {
-            let rem = endMs - nowMs
-            if rem <= 0 { return "活动已结束\(stale)" }
-            if rem < dayMs { return "不足 1 天\(stale)" }
-            return "剩余 \(Int(ceil(rem / dayMs))) 天\(stale)"
-        }
-        if let comp = activity.completion, comp.known == true, let total = comp.totalStages, total > 0 {
-            let done = Swift.min(Swift.max(comp.complete == true ? total : (comp.completedStages?.count ?? 0), 0), total)
-            return "已通关 \(done)/\(total) 关\(stale)"
-        }
-        return "活动进行中\(stale)"
-    }
-
     public static func activityProgressFraction(_ activity: ActivityData, now: Date = .now) -> Double? {
         guard activity.isAvailable else { return nil }
         if let start = activity.startTime, let end = activity.endTime, start.isFinite, end.isFinite, end > start {

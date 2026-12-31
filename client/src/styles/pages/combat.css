@@ -74,9 +74,6 @@
   .combat-toggle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .combat-toggle-card { display: flex; min-width: 0; min-height: 3.25rem; align-items: center; justify-content: space-between; gap: 0.75rem; border-radius: var(--app-radius-md); padding: 0.5rem 0.75rem; background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent); }
-.combat-toggle-list { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border-radius: var(--app-continuous-radius-compact); background: color-mix(in srgb, var(--app-surface-muted) 86%, transparent); }
-.combat-guide-row { padding: 0.625rem 0.75rem; }
-.combat-guide-row + .combat-guide-row { border-top: 1px solid var(--app-border); }
 .combat-special-editor { padding: 0.875rem var(--app-space-panel); }
 .combat-special-footer-bar { flex: none; border-top: 1px solid var(--app-border); padding: 0.875rem var(--app-space-panel); }
 .combat-paradox-queue { border-top: 1px solid var(--app-border); padding: 0.875rem var(--app-space-panel); }

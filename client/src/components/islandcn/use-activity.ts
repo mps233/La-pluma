@@ -1,5 +1,5 @@
 "use client";
-/* eslint-disable react-hooks/refs, react-hooks/exhaustive-deps, react-hooks/use-memo -- islandcn builds the activity from a caller-supplied content function and keeps it in a ref. */
+/* eslint-disable react-hooks/exhaustive-deps -- islandcn builds the activity from a caller-supplied content function and keeps it in a ref. */
 import { type DependencyList, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { type ActivityOptions, type ActivityUpdate, useIslandActions } from "@/lib/island/index";
 export interface ActivityControls {
@@ -37,9 +37,4 @@ export const useActivity = (build: () => ActivityOptions, deps: DependencyList):
     }),
     [island, id],
   );
-};
-export const useLatest = <T,>(value: T) => {
-  const ref = useRef(value);
-  ref.current = value;
-  return ref;
 };

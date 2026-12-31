@@ -10,7 +10,6 @@ import ModuleTrainingWorkspace from './ModuleTrainingWorkspace'
 const mocks = vi.hoisted(() => ({
   getModuleOperators: vi.fn(),
   getModuleQueue: vi.fn(),
-  getModuleMissionCopilots: vi.fn(),
   executePredefinedTaskArgs: vi.fn(),
   addToModuleQueue: vi.fn(),
   updateModuleQueueTarget: vi.fn(),
@@ -52,7 +51,6 @@ vi.mock('@/services/api', () => ({
   API_BASE_URL: '/api',
   getModuleOperators: mocks.getModuleOperators,
   getModuleQueue: mocks.getModuleQueue,
-  getModuleMissionCopilots: mocks.getModuleMissionCopilots,
   maaApi: { executePredefinedTaskArgs: mocks.executePredefinedTaskArgs },
   addToModuleQueue: mocks.addToModuleQueue,
   updateModuleQueueTarget: mocks.updateModuleQueueTarget,

@@ -1,5 +1,5 @@
 import { DOTS, type DotForm, type DotMatrixDot } from "./dot-matrix-dots";
-import { floorOf, LOOK, softenOf } from "./dot-matrix-look";
+import { floorOf, LOOK } from "./dot-matrix-look";
 import type { DotMatrixScene } from "./dot-matrix-renderer";
 import { darkAt } from "./dot-matrix-theme";
 import { SCALE_MAX, type DotMatrixTrack } from "./dot-matrix-track";
@@ -20,18 +20,17 @@ export type DotMatrixPaint = Readonly<{
   size: number;
   form: DotForm;
   corner: number;
-  soften: number;
 }>;
 
-export function haloOf(dot: DotMatrixDot, glow: number, pitch: number): number {
-  return pitch * LOOK.halo.wide.reach * glow * 1.5 + softenOf(dot, pitch) * 3;
+export function haloOf(glow: number, pitch: number): number {
+  return pitch * LOOK.halo.wide.reach * glow * 1.5;
 }
 
 export function bleedOf(dot: DotMatrixDot, glow: number, pitch: number, track: DotMatrixTrack) {
   const half = (pitch * DOTS[dot].fill) / 2;
   const corner = track.angle === undefined ? half : half * Math.SQRT2;
   const grow = track.scale === undefined ? 1 : SCALE_MAX;
-  return Math.ceil((corner + haloOf(dot, glow, pitch)) * grow - half);
+  return Math.ceil((corner + haloOf(glow, pitch)) * grow - half);
 }
 
 type Probe = { context: CanvasRenderingContext2D | undefined; colors: Map<string, Rgb> };
@@ -145,10 +144,7 @@ export function mixOklab(color: Rgb, share: number, other: Rgb): Rgb {
 }
 
 function cornerOf(form: DotForm, size: number): number {
-  if (form.kind === "box") {
-    return size * form.corner;
-  }
-  return form.kind === "ring" ? size / 2 : 0;
+  return form.kind === "box" ? size * form.corner : 0;
 }
 
 function coreColor(color: Rgb, dark: boolean): Rgb {
@@ -192,7 +188,6 @@ export function paintOf(layer: HTMLElement, scene: DotMatrixScene, pitch: number
     size,
     form,
     corner: cornerOf(form, size),
-    soften: softenOf(dot, pitch),
   };
 }
 

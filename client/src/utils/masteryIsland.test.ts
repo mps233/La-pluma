@@ -6,7 +6,6 @@ import {
   masteryProgressOf,
   masteryStateText,
   masteryTitle,
-  masteryTone,
 } from './masteryIsland'
 import type { MasteryQueueItem, MasteryQueueStatus } from '@/types/components'
 
@@ -104,10 +103,7 @@ describe('mastery island projection', () => {
     expect(masteryStateText(projection)).toBe('M2 训练中')
   })
 
-  it('maps campaign states to tone and text', () => {
-    expect(masteryTone(status({ campaign: { ...status().campaign, status: 'completed' } }))).toBe('success')
-    expect(masteryTone(status({ campaign: { ...status().campaign, status: 'blocked' } }))).toBe('warning')
-    expect(masteryTone(status({ campaign: { ...status().campaign, status: 'paused' } }))).toBe('paused')
+  it('maps campaign states to text', () => {
     expect(masteryStateText(status({ campaign: { ...status().campaign, status: 'paused' } }))).toBe('已暂停')
     expect(masteryCampaignCounts(status({
       counts: { total: 4, queued: 2, training: 1, blocked: 1, completed: 0 }

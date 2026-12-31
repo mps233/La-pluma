@@ -1184,95 +1184,17 @@ struct AutomationView: View {
             ? (trainingOps.isEmpty ? "已加入 \(smartStages.count) 个关卡" : "正在养成：\(trainingOps.joined(separator: "、"))")
             : "按干员养成队列自动生成"
 
-        let dropsBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["drops"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["drops"] = .string($0)
-                isDirty = true
-            }
-        )
-        let medBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["medicine"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["medicine"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let stoneBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["stone"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["stone"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let expiryUnit: String = {
-            guard taskFlow.indices.contains(index) else { return "days" }
-            let stored = taskFlow[index].params["expiryUnit"]?.stringValue
-            if let stored, stored == "days" || stored == "bottles" { return stored }
-            if (taskFlow[index].params["medicineExpireDays"]?.intValue ?? 0) > 0 { return "days" }
-            if (taskFlow[index].params["expiringMedicine"]?.intValue ?? 0) > 0 { return "bottles" }
-            return "days"
-        }()
-        let expiryUnitBinding = Binding<String>(
-            get: { expiryUnit },
-            set: { uVal in
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["expiryUnit"] = .string(uVal)
-                let resetKey = uVal == "bottles" ? "medicineExpireDays" : "expiringMedicine"
-                taskFlow[index].params[resetKey] = .number(0)
-                isDirty = true
-            }
-        )
+        let dropsBinding = stringParamBinding(index: index, key: "drops")
+        let medBinding = intParamBinding(index: index, key: "medicine")
+        let stoneBinding = intParamBinding(index: index, key: "stone")
+        let expiryUnit = fightExpiryUnit(at: index)
+        let expiryUnitBinding = fightExpiryUnitBinding(at: index)
         let activeExpiryKey = expiryUnit == "bottles" ? "expiringMedicine" : "medicineExpireDays"
-        let expiryBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[activeExpiryKey]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params[activeExpiryKey] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let seriesBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["series"]?.stringValue ?? "0") : "0" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["series"] = .string($0)
-                isDirty = true
-            }
-        )
-        let seriesOptions: [(String, String)] = [
-            ("-1", "禁用"),
-            ("0", "自动"),
-            ("1", "1 次"),
-            ("2", "2 次"),
-            ("3", "3 次"),
-            ("4", "4 次"),
-            ("5", "5 次"),
-            ("6", "6 次"),
-            ("7", "7 次"),
-            ("8", "8 次"),
-            ("9", "9 次"),
-            ("10", "10 次"),
-        ]
-        let penguinIdBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["penguin_id"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["penguin_id"] = .string($0)
-                isDirty = true
-            }
-        )
-        let yituliuIdBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["yituliu_id"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["yituliu_id"] = .string($0)
-                isDirty = true
-            }
-        )
+        let expiryBinding = intParamBinding(index: index, key: activeExpiryKey)
+        let seriesBinding = stringParamBinding(index: index, key: "series", default: "0")
+        let seriesOptions = Self.fightSeriesOptions
+        let penguinIdBinding = stringParamBinding(index: index, key: "penguin_id")
+        let yituliuIdBinding = stringParamBinding(index: index, key: "yituliu_id")
 
         // 1. Multi-Stage Queue Section
         Section {
@@ -1294,23 +1216,7 @@ struct AutomationView: View {
             }
 
             Menu {
-                let openList = appState.snapshot.openStages
-                if !openList.isEmpty {
-                    Section("今日开放") {
-                        ForEach(openList, id: \.stage) { st in
-                            Button("\(st.stage) · \(st.name)") {
-                                appendOrFillFightStage(st.stage, at: index)
-                            }
-                        }
-                    }
-                }
-                Section("常用关卡") {
-                    ForEach(fightStagePresets, id: \.code) { preset in
-                        Button("\(preset.code) · \(preset.label)") {
-                            appendOrFillFightStage(preset.code, at: index)
-                        }
-                    }
-                }
+                fightPresetMenuContent(at: index)
             } label: {
                 Label("从今日开放 / 常用关卡添加", systemImage: "list.bullet.rectangle.portrait")
             }
@@ -1427,30 +1333,8 @@ struct AutomationView: View {
     }
 
     private func fightStageFormRow(taskIndex: Int, stageIndex: Int, total: Int, entry: FightStageEntry) -> some View {
-        let nameBinding = Binding<String>(
-            get: {
-                let list = fightStages(at: taskIndex)
-                return list.indices.contains(stageIndex) ? list[stageIndex].stage : ""
-            },
-            set: { newVal in
-                var list = fightStages(at: taskIndex)
-                guard list.indices.contains(stageIndex) else { return }
-                list[stageIndex].stage = newVal
-                writeFightStages(list, at: taskIndex)
-            }
-        )
-        let timesBinding = Binding<String>(
-            get: {
-                let list = fightStages(at: taskIndex)
-                return list.indices.contains(stageIndex) ? list[stageIndex].times : ""
-            },
-            set: { newVal in
-                var list = fightStages(at: taskIndex)
-                guard list.indices.contains(stageIndex) else { return }
-                list[stageIndex].times = newVal.filter(\.isNumber)
-                writeFightStages(list, at: taskIndex)
-            }
-        )
+        let nameBinding = fightStageNameBinding(taskIndex: taskIndex, stageIndex: stageIndex)
+        let timesBinding = fightStageTimesBinding(taskIndex: taskIndex, stageIndex: stageIndex)
 
         return HStack(spacing: 8) {
             if entry.smart {
@@ -1480,23 +1364,7 @@ struct AutomationView: View {
 
             if !entry.smart {
                 Menu {
-                    let openList = appState.snapshot.openStages
-                    if !openList.isEmpty {
-                        Section("今日开放") {
-                            ForEach(openList, id: \.stage) { st in
-                                Button("\(st.stage) · \(st.name)") {
-                                    nameBinding.wrappedValue = st.stage
-                                }
-                            }
-                        }
-                    }
-                    Section("常用关卡") {
-                        ForEach(fightStagePresets, id: \.code) { preset in
-                            Button("\(preset.code) · \(preset.label)") {
-                                nameBinding.wrappedValue = preset.code
-                            }
-                        }
-                    }
+                    fightStagePickerMenuContent(nameBinding: nameBinding)
                 } label: {
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -1599,76 +1467,17 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func infrastParamsFormSections(index: Int) -> some View {
-        let modeBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["mode"]?.stringValue ?? "0") : "0" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["mode"] = .string($0)
-                isDirty = true
-            }
-        )
+        let modeBinding = stringParamBinding(index: index, key: "mode", default: "0")
         let isCustomMode = (modeBinding.wrappedValue == "10000")
-
-        let droneOptions: [(String, String)] = [
-            ("_NotUse", "不使用"),
-            ("Money", "龙门币"),
-            ("SyntheticJade", "合成玉"),
-            ("CombatRecord", "作战记录"),
-            ("PureGold", "赤金"),
-            ("OriginStone", "源石碎片"),
-            ("Chip", "芯片"),
-        ]
-        let droneBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["drones"]?.stringValue ?? "_NotUse") : "_NotUse" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["drones"] = .string($0)
-                isDirty = true
-            }
-        )
-
+        let droneBinding = stringParamBinding(index: index, key: "drones", default: "_NotUse")
         let currentFacilities = Set(
             (taskFlow.indices.contains(index) ? taskFlow[index].params["facility"]?.stringArrayValue : nil)
                 ?? ["Mfg", "Trade", "Power", "Control", "Reception", "Office", "Dorm"]
         )
-
-        let thresholdValue = taskFlow.indices.contains(index) ? (taskFlow[index].params["threshold"]?.doubleValue ?? 0.3) : 0.3
-        let thresholdBinding = Binding<Double>(
-            get: { max(0, min(1, thresholdValue)) },
-            set: { newVal in
-                guard taskFlow.indices.contains(index) else { return }
-                let rounded = (newVal * 20).rounded() / 20
-                taskFlow[index].params["threshold"] = .string(String(format: "%.2f", rounded))
-                isDirty = true
-            }
-        )
-
-        let filenameBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["filename"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["filename"] = .string($0)
-                isDirty = true
-            }
-        )
-
-        let planIndexBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["plan_index"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["plan_index"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-
-        let fiammettaTargetsBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["fiammetta_targets"]?.commaJoinedString ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["fiammetta_targets"] = .string($0)
-                isDirty = true
-            }
-        )
+        let thresholdBinding = infrastThresholdBinding(at: index)
+        let filenameBinding = stringParamBinding(index: index, key: "filename")
+        let planIndexBinding = intParamBinding(index: index, key: "plan_index")
+        let fiammettaTargetsBinding = commaParamBinding(index: index, key: "fiammetta_targets")
 
         Section("换班与无人机") {
             Picker("换班模式", selection: modeBinding) {
@@ -1690,7 +1499,7 @@ struct AutomationView: View {
                 }
             } else {
                 Picker("无人机加速目标", selection: droneBinding) {
-                    ForEach(droneOptions, id: \.0) { val, title in
+                    ForEach(Self.infrastDroneOptions, id: \.0) { val, title in
                         Text(title).tag(val)
                     }
                 }
@@ -1772,86 +1581,15 @@ struct AutomationView: View {
         let confirmStars = Set(
             (taskFlow.indices.contains(index) ? taskFlow[index].params["confirm"]?.intArrayValue : nil) ?? [3, 4]
         )
-        let timesBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["times"]?.intValue ?? 4) : 4 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["times"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let reservePermitBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["level3_recruitment_permit_reserve"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["level3_recruitment_permit_reserve"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let expediteTimesBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["expedite_times"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["expedite_times"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let preserveTagsBinding = Binding<String>(
-            get: {
-                guard taskFlow.indices.contains(index) else { return "支援机械" }
-                if let joined = taskFlow[index].params["preserve_tags"]?.commaJoinedString {
-                    return joined
-                }
-                return (taskFlow[index].params["skip_robot"]?.boolValue ?? true) ? "支援机械" : ""
-            },
-            set: { raw in
-                guard taskFlow.indices.contains(index) else { return }
-                let tags = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-                taskFlow[index].params["preserve_tags"] = .string(tags.joined(separator: ","))
-                taskFlow[index].params["skip_robot"] = .bool(tags.contains("支援机械"))
-                isDirty = true
-            }
-        )
-        let firstTagsBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["first_tags"]?.commaJoinedString ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["first_tags"] = .string($0)
-                isDirty = true
-            }
-        )
-        let extraTagsModeBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["extra_tags_mode"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["extra_tags_mode"] = .number(Double($0))
-                isDirty = true
-            }
-        )
-        let serverBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["server"]?.stringValue ?? "CN") : "CN" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["server"] = .string($0)
-                isDirty = true
-            }
-        )
-        let penguinIdBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["penguin_id"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["penguin_id"] = .string($0)
-                isDirty = true
-            }
-        )
-        let yituliuIdBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["yituliu_id"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["yituliu_id"] = .string($0)
-                isDirty = true
-            }
-        )
+        let timesBinding = intParamBinding(index: index, key: "times", default: 4)
+        let reservePermitBinding = intParamBinding(index: index, key: "level3_recruitment_permit_reserve")
+        let expediteTimesBinding = intParamBinding(index: index, key: "expedite_times")
+        let preserveTagsBinding = preserveTagsParamBinding(at: index)
+        let firstTagsBinding = commaParamBinding(index: index, key: "first_tags")
+        let extraTagsModeBinding = intParamBinding(index: index, key: "extra_tags_mode")
+        let serverBinding = stringParamBinding(index: index, key: "server", default: "CN")
+        let penguinIdBinding = stringParamBinding(index: index, key: "penguin_id")
+        let yituliuIdBinding = stringParamBinding(index: index, key: "yituliu_id")
 
         Section("刷新与星级策略") {
             Toggle("自动刷新 3 星词条", isOn: boolParamBinding(index: index, key: "refresh", default: true))
@@ -1975,30 +1713,9 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func mallParamsFormSections(index: Int) -> some View {
-        let buyFirstBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["buy_first"]?.commaJoinedString ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["buy_first"] = .string($0)
-                isDirty = true
-            }
-        )
-        let blacklistBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["blacklist"]?.commaJoinedString ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["blacklist"] = .string($0)
-                isDirty = true
-            }
-        )
-        let formationBinding = Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["formation_index"]?.intValue ?? 0) : 0 },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["formation_index"] = .number(Double($0))
-                isDirty = true
-            }
-        )
+        let buyFirstBinding = commaParamBinding(index: index, key: "buy_first")
+        let blacklistBinding = commaParamBinding(index: index, key: "blacklist")
+        let formationBinding = intParamBinding(index: index, key: "formation_index")
 
         Section("信用与购物") {
             Toggle("访问好友基建收信用", isOn: boolParamBinding(index: index, key: "visit_friends", default: true))
@@ -2031,33 +1748,8 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func startupParamsFormSections(index: Int) -> some View {
-        let clientTypeBinding = Binding<String>(
-            get: {
-                guard taskFlow.indices.contains(index),
-                      let raw = taskFlow[index].params["clientType"]?.stringValue,
-                      !raw.isEmpty
-                else { return "Official" }
-                switch raw {
-                case "YoStarEN": return "YostarEN"
-                case "YoStarJP": return "YostarJP"
-                case "YoStarKR": return "YostarKR"
-                default: return raw
-                }
-            },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["clientType"] = .string($0)
-                isDirty = true
-            }
-        )
-        let accountNameBinding = Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params["accountName"]?.stringValue ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["accountName"] = .string($0)
-                isDirty = true
-            }
-        )
+        let clientTypeBinding = clientTypeParamBinding(at: index)
+        let accountNameBinding = stringParamBinding(index: index, key: "accountName")
 
         Section("启动设置") {
             Toggle("启动前自动拉起游戏客户端", isOn: boolParamBinding(index: index, key: "startGameEnabled", default: true))
@@ -2095,21 +1787,7 @@ struct AutomationView: View {
 
     @ViewBuilder
     private func switchThemeParamsFormSections(index: Int) -> some View {
-        let themesBinding = Binding<String>(
-            get: {
-                guard taskFlow.indices.contains(index) else { return "" }
-                if case .string(let s) = taskFlow[index].params["themes"] { return s }
-                if case .array(let arr) = taskFlow[index].params["themes"] {
-                    return arr.compactMap(\.stringValue).joined(separator: ", ")
-                }
-                return ""
-            },
-            set: { newVal in
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["themes"] = .string(newVal)
-                isDirty = true
-            }
-        )
+        let themesBinding = themesParamBinding(at: index)
         Section {
             TextField("主题名称", text: themesBinding, prompt: Text("例如：日间 或 夜间, 银凇"))
                 .labelsHidden()
@@ -2271,6 +1949,54 @@ struct AutomationView: View {
         .presentationDetents([.height(300)])
     }
 
+    private static let fightSeriesOptions: [(String, String)] = [
+        ("-1", "禁用"), ("0", "自动"), ("1", "1 次"), ("2", "2 次"), ("3", "3 次"),
+        ("4", "4 次"), ("5", "5 次"), ("6", "6 次"), ("7", "7 次"), ("8", "8 次"), ("9", "9 次"), ("10", "10 次"),
+    ]
+
+    private func fightExpiryUnit(at index: Int) -> String {
+        guard taskFlow.indices.contains(index) else { return "days" }
+        let stored = taskFlow[index].params["expiryUnit"]?.stringValue
+        if let stored, stored == "days" || stored == "bottles" { return stored }
+        if (taskFlow[index].params["medicineExpireDays"]?.intValue ?? 0) > 0 { return "days" }
+        if (taskFlow[index].params["expiringMedicine"]?.intValue ?? 0) > 0 { return "bottles" }
+        return "days"
+    }
+
+    private func fightExpiryUnitBinding(at index: Int) -> Binding<String> {
+        Binding<String>(
+            get: { fightExpiryUnit(at: index) },
+            set: { uVal in
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["expiryUnit"] = .string(uVal)
+                let resetKey = uVal == "bottles" ? "medicineExpireDays" : "expiringMedicine"
+                taskFlow[index].params[resetKey] = .number(0)
+                isDirty = true
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func fightPresetMenuContent(at index: Int) -> some View {
+        let openList = appState.snapshot.openStages
+        if !openList.isEmpty {
+            Section("今日开放") {
+                ForEach(openList, id: \.stage) { st in
+                    Button("\(st.stage) · \(st.name)") {
+                        appendOrFillFightStage(st.stage, at: index)
+                    }
+                }
+            }
+        }
+        Section("常用关卡") {
+            ForEach(fightStagePresets, id: \.code) { preset in
+                Button("\(preset.code) · \(preset.label)") {
+                    appendOrFillFightStage(preset.code, at: index)
+                }
+            }
+        }
+    }
+
     private func boolParamBinding(index: Int, key: String, default fallback: Bool) -> Binding<Bool> {
         Binding(
             get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.boolValue ?? fallback) : fallback },
@@ -2280,6 +2006,169 @@ struct AutomationView: View {
                 isDirty = true
             }
         )
+    }
+
+    private func stringParamBinding(index: Int, key: String, default fallback: String = "") -> Binding<String> {
+        Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.stringValue ?? fallback) : fallback },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .string($0)
+                isDirty = true
+            }
+        )
+    }
+
+    private func commaParamBinding(index: Int, key: String) -> Binding<String> {
+        Binding<String>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.commaJoinedString ?? "") : "" },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .string($0)
+                isDirty = true
+            }
+        )
+    }
+
+    private static let infrastDroneOptions: [(String, String)] = [
+        ("_NotUse", "不使用"), ("Money", "龙门币"), ("SyntheticJade", "合成玉"),
+        ("CombatRecord", "作战记录"), ("PureGold", "赤金"), ("OriginStone", "源石碎片"), ("Chip", "芯片"),
+    ]
+
+    private func intParamBinding(index: Int, key: String, default fallback: Int = 0) -> Binding<Int> {
+        Binding<Int>(
+            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.intValue ?? fallback) : fallback },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params[key] = .number(Double($0))
+                isDirty = true
+            }
+        )
+    }
+
+    private func infrastThresholdBinding(at index: Int) -> Binding<Double> {
+        Binding<Double>(
+            get: {
+                let raw = taskFlow.indices.contains(index) ? (taskFlow[index].params["threshold"]?.doubleValue ?? 0.3) : 0.3
+                return max(0, min(1, raw))
+            },
+            set: { newVal in
+                guard taskFlow.indices.contains(index) else { return }
+                let rounded = (newVal * 20).rounded() / 20
+                taskFlow[index].params["threshold"] = .string(String(format: "%.2f", rounded))
+                isDirty = true
+            }
+        )
+    }
+
+    private func preserveTagsParamBinding(at index: Int) -> Binding<String> {
+        Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return "支援机械" }
+                if let joined = taskFlow[index].params["preserve_tags"]?.commaJoinedString {
+                    return joined
+                }
+                return (taskFlow[index].params["skip_robot"]?.boolValue ?? true) ? "支援机械" : ""
+            },
+            set: { raw in
+                guard taskFlow.indices.contains(index) else { return }
+                let tags = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                taskFlow[index].params["preserve_tags"] = .string(tags.joined(separator: ","))
+                taskFlow[index].params["skip_robot"] = .bool(tags.contains("支援机械"))
+                isDirty = true
+            }
+        )
+    }
+
+    private func clientTypeParamBinding(at index: Int) -> Binding<String> {
+        Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index),
+                      let raw = taskFlow[index].params["clientType"]?.stringValue,
+                      !raw.isEmpty
+                else { return "Official" }
+                switch raw {
+                case "YoStarEN": return "YostarEN"
+                case "YoStarJP": return "YostarJP"
+                case "YoStarKR": return "YostarKR"
+                default: return raw
+                }
+            },
+            set: {
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["clientType"] = .string($0)
+                isDirty = true
+            }
+        )
+    }
+
+    private func themesParamBinding(at index: Int) -> Binding<String> {
+        Binding<String>(
+            get: {
+                guard taskFlow.indices.contains(index) else { return "" }
+                if case .string(let s) = taskFlow[index].params["themes"] { return s }
+                if case .array(let arr) = taskFlow[index].params["themes"] {
+                    return arr.compactMap(\.stringValue).joined(separator: ", ")
+                }
+                return ""
+            },
+            set: { newVal in
+                guard taskFlow.indices.contains(index) else { return }
+                taskFlow[index].params["themes"] = .string(newVal)
+                isDirty = true
+            }
+        )
+    }
+
+    private func fightStageNameBinding(taskIndex: Int, stageIndex: Int) -> Binding<String> {
+        Binding<String>(
+            get: {
+                let list = fightStages(at: taskIndex)
+                return list.indices.contains(stageIndex) ? list[stageIndex].stage : ""
+            },
+            set: { newVal in
+                var list = fightStages(at: taskIndex)
+                guard list.indices.contains(stageIndex) else { return }
+                list[stageIndex].stage = newVal
+                writeFightStages(list, at: taskIndex)
+            }
+        )
+    }
+
+    private func fightStageTimesBinding(taskIndex: Int, stageIndex: Int) -> Binding<String> {
+        Binding<String>(
+            get: {
+                let list = fightStages(at: taskIndex)
+                return list.indices.contains(stageIndex) ? list[stageIndex].times : ""
+            },
+            set: { newVal in
+                var list = fightStages(at: taskIndex)
+                guard list.indices.contains(stageIndex) else { return }
+                list[stageIndex].times = newVal.filter(\.isNumber)
+                writeFightStages(list, at: taskIndex)
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func fightStagePickerMenuContent(nameBinding: Binding<String>) -> some View {
+        let openList = appState.snapshot.openStages
+        if !openList.isEmpty {
+            Section("今日开放") {
+                ForEach(openList, id: \.stage) { st in
+                    Button("\(st.stage) · \(st.name)") {
+                        nameBinding.wrappedValue = st.stage
+                    }
+                }
+            }
+        }
+        Section("常用关卡") {
+            ForEach(fightStagePresets, id: \.code) { preset in
+                Button("\(preset.code) · \(preset.label)") {
+                    nameBinding.wrappedValue = preset.code
+                }
+            }
+        }
     }
 
     private func defaultTaskType(for commandID: String) -> String {
@@ -2432,61 +2321,10 @@ struct AutomationView: View {
         }
     }
 
-    private func stringParamBinding(index: Int, key: String, default fallback: String = "") -> Binding<String> {
-        Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.stringValue ?? fallback) : fallback },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params[key] = .string($0)
-                isDirty = true
-            }
-        )
-    }
-
-    private func commaParamBinding(index: Int, key: String) -> Binding<String> {
-        Binding<String>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.commaJoinedString ?? "") : "" },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params[key] = .string($0)
-                isDirty = true
-            }
-        )
-    }
-
-    private func intParamBinding(index: Int, key: String, default fallback: Int = 0) -> Binding<Int> {
-        Binding<Int>(
-            get: { taskFlow.indices.contains(index) ? (taskFlow[index].params[key]?.intValue ?? fallback) : fallback },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params[key] = .number(Double($0))
-                isDirty = true
-            }
-        )
-    }
-
     // MARK: 1. Startup
 
     private func macStartupConfig(index: Int) -> some View {
-        let clientTypeBinding = Binding<String>(
-            get: {
-                guard taskFlow.indices.contains(index),
-                      let raw = taskFlow[index].params["clientType"]?.stringValue,
-                      !raw.isEmpty
-                else { return "Official" }
-                switch raw {
-                case "YoStarEN": return "YostarEN"
-                case "YoStarJP": return "YostarJP"
-                case "YoStarKR": return "YostarKR"
-                default: return raw
-                }
-            },
-            set: {
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["clientType"] = .string($0)
-                isDirty = true
-            }
-        )
+        let clientTypeBinding = clientTypeParamBinding(at: index)
 
         return VStack(alignment: .leading, spacing: 12) {
             MacConfigSection(title: "启动与客户端") {
@@ -2530,31 +2368,12 @@ struct AutomationView: View {
 
         let medBinding = intParamBinding(index: index, key: "medicine", default: 0)
         let stoneBinding = intParamBinding(index: index, key: "stone", default: 0)
-        let expiryUnit: String = {
-            guard taskFlow.indices.contains(index) else { return "days" }
-            let stored = taskFlow[index].params["expiryUnit"]?.stringValue
-            if let stored, stored == "days" || stored == "bottles" { return stored }
-            if (taskFlow[index].params["medicineExpireDays"]?.intValue ?? 0) > 0 { return "days" }
-            if (taskFlow[index].params["expiringMedicine"]?.intValue ?? 0) > 0 { return "bottles" }
-            return "days"
-        }()
-        let expiryUnitBinding = Binding<String>(
-            get: { expiryUnit },
-            set: { uVal in
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["expiryUnit"] = .string(uVal)
-                let resetKey = uVal == "bottles" ? "medicineExpireDays" : "expiringMedicine"
-                taskFlow[index].params[resetKey] = .number(0)
-                isDirty = true
-            }
-        )
+        let expiryUnit = fightExpiryUnit(at: index)
+        let expiryUnitBinding = fightExpiryUnitBinding(at: index)
         let activeExpiryKey = expiryUnit == "bottles" ? "expiringMedicine" : "medicineExpireDays"
         let expiryBinding = intParamBinding(index: index, key: activeExpiryKey, default: 0)
         let seriesBinding = stringParamBinding(index: index, key: "series", default: "0")
-        let seriesOptions: [(String, String)] = [
-            ("-1", "禁用"), ("0", "自动"), ("1", "1 次"), ("2", "2 次"), ("3", "3 次"),
-            ("4", "4 次"), ("5", "5 次"), ("6", "6 次"), ("7", "7 次"), ("8", "8 次"), ("9", "9 次"), ("10", "10 次"),
-        ]
+        let seriesOptions = Self.fightSeriesOptions
         let reportPenguin = taskFlow.indices.contains(index) && (taskFlow[index].params["report_to_penguin"]?.boolValue == true)
         let reportYituliu = taskFlow.indices.contains(index) && (taskFlow[index].params["report_to_yituliu"]?.boolValue == true)
 
@@ -2631,23 +2450,7 @@ struct AutomationView: View {
                     .controlSize(.small)
 
                     Menu("添加预设") {
-                        let openList = appState.snapshot.openStages
-                        if !openList.isEmpty {
-                            Section("今日开放") {
-                                ForEach(openList, id: \.stage) { st in
-                                    Button("\(st.stage) · \(st.name)") {
-                                        appendOrFillFightStage(st.stage, at: index)
-                                    }
-                                }
-                            }
-                        }
-                        Section("常用关卡") {
-                            ForEach(fightStagePresets, id: \.code) { preset in
-                                Button("\(preset.code) · \(preset.label)") {
-                                    appendOrFillFightStage(preset.code, at: index)
-                                }
-                            }
-                        }
+                        fightPresetMenuContent(at: index)
                     }
                     .buttonStyle(.glass)
                     .controlSize(.small)
@@ -2755,30 +2558,8 @@ struct AutomationView: View {
     }
 
     private func macFightStageRow(taskIndex: Int, stageIndex: Int, total: Int, entry: FightStageEntry) -> some View {
-        let nameBinding = Binding<String>(
-            get: {
-                let list = fightStages(at: taskIndex)
-                return list.indices.contains(stageIndex) ? list[stageIndex].stage : ""
-            },
-            set: { newVal in
-                var list = fightStages(at: taskIndex)
-                guard list.indices.contains(stageIndex) else { return }
-                list[stageIndex].stage = newVal
-                writeFightStages(list, at: taskIndex)
-            }
-        )
-        let timesBinding = Binding<String>(
-            get: {
-                let list = fightStages(at: taskIndex)
-                return list.indices.contains(stageIndex) ? list[stageIndex].times : ""
-            },
-            set: { newVal in
-                var list = fightStages(at: taskIndex)
-                guard list.indices.contains(stageIndex) else { return }
-                list[stageIndex].times = newVal.filter(\.isNumber)
-                writeFightStages(list, at: taskIndex)
-            }
-        )
+        let nameBinding = fightStageNameBinding(taskIndex: taskIndex, stageIndex: stageIndex)
+        let timesBinding = fightStageTimesBinding(taskIndex: taskIndex, stageIndex: stageIndex)
 
         return HStack(spacing: 8) {
             if entry.smart {
@@ -2822,23 +2603,7 @@ struct AutomationView: View {
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
                 Menu {
-                    let openList = appState.snapshot.openStages
-                    if !openList.isEmpty {
-                        Section("今日开放") {
-                            ForEach(openList, id: \.stage) { st in
-                                Button("\(st.stage) · \(st.name)") {
-                                    nameBinding.wrappedValue = st.stage
-                                }
-                            }
-                        }
-                    }
-                    Section("常用关卡") {
-                        ForEach(fightStagePresets, id: \.code) { preset in
-                            Button("\(preset.code) · \(preset.label)") {
-                                nameBinding.wrappedValue = preset.code
-                            }
-                        }
-                    }
+                    fightStagePickerMenuContent(nameBinding: nameBinding)
                 } label: {
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))
@@ -2960,24 +2725,11 @@ struct AutomationView: View {
         let modeBinding = stringParamBinding(index: index, key: "mode", default: "0")
         let isCustomMode = (modeBinding.wrappedValue == "10000")
         let droneBinding = stringParamBinding(index: index, key: "drones", default: "_NotUse")
-        let droneOptions: [(String, String)] = [
-            ("_NotUse", "不使用"), ("Money", "龙门币"), ("SyntheticJade", "合成玉"),
-            ("CombatRecord", "作战记录"), ("PureGold", "赤金"), ("OriginStone", "源石碎片"), ("Chip", "芯片"),
-        ]
         let currentFacilities = Set(
             (taskFlow.indices.contains(index) ? taskFlow[index].params["facility"]?.stringArrayValue : nil)
                 ?? ["Mfg", "Trade", "Power", "Control", "Reception", "Office", "Dorm"]
         )
-        let thresholdValue = taskFlow.indices.contains(index) ? (taskFlow[index].params["threshold"]?.doubleValue ?? 0.3) : 0.3
-        let thresholdBinding = Binding<Double>(
-            get: { max(0, min(1, thresholdValue)) },
-            set: { newVal in
-                guard taskFlow.indices.contains(index) else { return }
-                let rounded = (newVal * 20).rounded() / 20
-                taskFlow[index].params["threshold"] = .string(String(format: "%.2f", rounded))
-                isDirty = true
-            }
-        )
+        let thresholdBinding = infrastThresholdBinding(at: index)
         let planIndexBinding = intParamBinding(index: index, key: "plan_index", default: 0)
         let fiammettaEnabled = taskFlow.indices.contains(index) && (taskFlow[index].params["fiammetta_recovery_enabled"]?.boolValue == true)
 
@@ -2999,7 +2751,7 @@ struct AutomationView: View {
                         )
                     } else {
                         MacConfigPickerField(label: "无人机加速目标", selection: droneBinding) {
-                            ForEach(droneOptions, id: \.0) { val, title in
+                            ForEach(Self.infrastDroneOptions, id: \.0) { val, title in
                                 Text(title).tag(val)
                             }
                         }
@@ -3146,23 +2898,7 @@ struct AutomationView: View {
         let expediteTimesBinding = intParamBinding(index: index, key: "expedite_times", default: 0)
         let extraTagsModeBinding = intParamBinding(index: index, key: "extra_tags_mode", default: 0)
         let serverBinding = stringParamBinding(index: index, key: "server", default: "CN")
-
-        let preserveTagsBinding = Binding<String>(
-            get: {
-                guard taskFlow.indices.contains(index) else { return "支援机械" }
-                if let joined = taskFlow[index].params["preserve_tags"]?.commaJoinedString {
-                    return joined
-                }
-                return (taskFlow[index].params["skip_robot"]?.boolValue ?? true) ? "支援机械" : ""
-            },
-            set: { raw in
-                guard taskFlow.indices.contains(index) else { return }
-                let tags = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-                taskFlow[index].params["preserve_tags"] = .string(tags.joined(separator: ","))
-                taskFlow[index].params["skip_robot"] = .bool(tags.contains("支援机械"))
-                isDirty = true
-            }
-        )
+        let preserveTagsBinding = preserveTagsParamBinding(at: index)
 
         return VStack(alignment: .leading, spacing: 12) {
             MacConfigSection(title: "刷新与星级策略") {
@@ -3378,21 +3114,7 @@ struct AutomationView: View {
     // MARK: 7. SwitchTheme
 
     private func macSwitchThemeConfig(index: Int) -> some View {
-        let themesBinding = Binding<String>(
-            get: {
-                guard taskFlow.indices.contains(index) else { return "" }
-                if case .string(let s) = taskFlow[index].params["themes"] { return s }
-                if case .array(let arr) = taskFlow[index].params["themes"] {
-                    return arr.compactMap(\.stringValue).joined(separator: ", ")
-                }
-                return ""
-            },
-            set: { newVal in
-                guard taskFlow.indices.contains(index) else { return }
-                taskFlow[index].params["themes"] = .string(newVal)
-                isDirty = true
-            }
-        )
+        let themesBinding = themesParamBinding(at: index)
         let currentTrimmed = themesBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return VStack(alignment: .leading, spacing: 12) {

@@ -24,18 +24,10 @@ function spriteCanvas(doc: Document, side: number): [HTMLCanvasElement, CanvasRe
 function spriteOf(
   doc: Document,
   side: number,
-  soften: number,
   draw: (context: CanvasRenderingContext2D) => void,
 ): HTMLCanvasElement {
   const [sprite, context] = spriteCanvas(doc, side);
-  if (soften <= 0) {
-    draw(context);
-    return sprite;
-  }
-  const [sharp, sharpContext] = spriteCanvas(doc, side);
-  draw(sharpContext);
-  context.filter = `blur(${soften}px)`;
-  context.drawImage(sharp, 0, 0);
+  draw(context);
   return sprite;
 }
 
@@ -48,14 +40,6 @@ function inkDot(
 ): void {
   const left = (side - size) / 2;
   context.beginPath();
-  if (form.kind === "ring") {
-    const stroke = size * form.width;
-    context.arc(side / 2, side / 2, (size - stroke) / 2, 0, Math.PI * 2);
-    context.lineWidth = stroke;
-    context.strokeStyle = color;
-    context.stroke();
-    return;
-  }
   if (form.kind === "polygon") {
     for (const [x, y] of form.points) {
       context.lineTo(left + x * size, left + y * size);
@@ -102,7 +86,7 @@ function spriteFor(
     context.shadowColor = "transparent";
     inkDot(context, paint.form, side, size, cssOf(color));
   };
-  const sprite = spriteOf(view.layer.ownerDocument, side, paint.soften * dpr, draw);
+  const sprite = spriteOf(view.layer.ownerDocument, side, draw);
   if (SPRITES.size >= SPRITE_LIMIT) {
     SPRITES.delete(SPRITES.keys().next().value ?? "");
   }
@@ -153,7 +137,7 @@ export function drawCanvas(view: DotMatrixView): void {
     return;
   }
   const { track } = scene;
-  const reach = paint.size / 2 + Math.ceil(haloOf(scene.dot, scene.glow, view.pitch)) + 1;
+  const reach = paint.size / 2 + Math.ceil(haloOf(scene.glow, view.pitch)) + 1;
   const pixels = Math.ceil(reach * 2 * dpr);
   const floor = spriteFor(view, paint, "floor", paint.color, pixels);
   FRAME.light.length = 0;

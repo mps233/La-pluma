@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { motion, useReducedMotion } from 'framer-motion'
+import { useReducedMotion } from 'framer-motion'
 import { GlassSegmented } from '@/components/glass'
-import { Check, ChevronDown, ChevronUp, ClipboardList, Filter, GraduationCap, LoaderCircle, LockKeyhole, Pin, Puzzle, RefreshCw, Search, Sparkles, Trash2, UserRoundSearch } from '@/icons'
+import { Check, ClipboardList, Filter, GraduationCap, LoaderCircle, LockKeyhole, Puzzle, Search, Sparkles, UserRoundSearch } from '@/icons'
 import { getOperatorList, getOperatorCounts, getAllOperators, getOperBoxData, getTrainingQueue, addToTrainingQueue, removeFromTrainingQueue, updateTrainingQueueOrder, updateTrainingSettings, generateTrainingPlan } from '../services/api'
-import { PageHeader, Button, EmptyState, IconButton, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
+import { PageHeader, Button, EmptyState, Input, Loading, Select, Switch, CjkText, TruncatedText } from './common'
 import { SkeletonGate, TrainingCatalogSkeleton } from '@/components/skeleton'
-import { SPRING_SNAPPY, SpringItem, SpringPanelTransition, SpringPresence } from '@/components/motion'
+import { SpringItem, SpringPanelTransition, SpringPresence } from '@/components/motion'
 import { keepNumberWithUnit } from '../utils/typography'
 import { notifyTrainingPlanApplied } from '../utils/trainingPlanSync'
 import { useSklandStore, useStatusStore, useUIStore } from '@/state'
@@ -17,18 +17,24 @@ import {
   TrainingOperatorCard,
   TrainingOperatorGrid,
   TrainingQueueItemRow,
+  TrainingSklandSyncButton,
   TrainingWorkspaceLayout,
 } from './training/TrainingWorkspaceShell'
-import { TrainingLoadError, TrainingPlanDetailsModal } from './training/TrainingPlanDisplay'
+import {
+  TrainingLoadError,
+  TrainingPlanDetailsModal,
+  TrainingPlanPreview,
+  TrainingProgressWithMissing,
+  TrainingQueueItemActions,
+  TrainingQueueMoveButtons,
+} from './training/TrainingPlanDisplay'
 import {
   TRAINING_RARITY_OPTIONS,
   formatProfessionName,
   getOpenStageCount,
   getOpenStagePlan,
-  getStageOpenSchedule,
   isStageOpenFlag,
   resolveProfessionKey,
-  stageMatSummary,
 } from './training/trainingUtils'
 import FloatingStatusIndicator from './FloatingStatusIndicator'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
@@ -444,20 +450,12 @@ export default function OperatorTraining() {
             catalogTitleId="elite-operator-title"
             catalogTitle="添加养成目标"
             catalogHeaderExtra={(
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={sklandPending === 'sync'}
-                loadingText="同步中"
-                disabled={sklandPending !== null}
-                onClick={() => {
-                  if (sklandStatus?.configured) void syncSkland()
-                  else setSklandModalOpen(true)
-                }}
-                icon={<RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />}
-              >
-                {sklandStatus?.configured ? '同步森空岛' : '森空岛'}
-              </Button>
+              <TrainingSklandSyncButton
+                configured={sklandStatus?.configured}
+                pending={sklandPending}
+                onSync={() => { void syncSkland() }}
+                onOpenModal={() => setSklandModalOpen(true)}
+              />
             )}
             catalogCountText={isInitialOperatorsLoading ? '读取中' : `${activeOperators.length} 名${activeStatusLabel}`}
             filterBarRef={catalogTopRef}
@@ -625,57 +623,31 @@ export default function OperatorTraining() {
                               </>
                             )}
                             extra={(
-                              <>
-                                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full surface-soft">
-                                  <motion.div className="h-full rounded-full bg-[var(--app-accent)]" initial={shouldReduceMotion ? false : { width: 0 }} animate={{ width: `${item.progress}%` }} transition={shouldReduceMotion ? { duration: 0 } : SPRING_SNAPPY} />
-                                </div>
-                                {visibleMissing.length > 0 && (
-                                  <div className="mt-2 flex flex-wrap gap-1">
-                                    {visibleMissing.map(m => (
-                                      <span key={m.id} className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums surface-panel text-secondary">
-                                        {m.name}{' '}
-                                        {m.craftable
-                                          ? <span className="font-semibold brand-text">可合成 {m.stillNeeded}</span>
-                                          : <span className="font-semibold text-[var(--app-danger-text)]">-{m.stillNeeded}</span>}
-                                      </span>
-                                    ))}
-                                    {hiddenMissing > 0 && <span className="rounded-full px-2 py-0.5 text-[11px] tabular-nums surface-soft text-tertiary">+{hiddenMissing}</span>}
-                                  </div>
-                                )}
-                              </>
+                              <TrainingProgressWithMissing
+                                progress={item.progress}
+                                shouldReduceMotion={Boolean(shouldReduceMotion)}
+                                visibleMissing={visibleMissing}
+                                hiddenMissing={hiddenMissing}
+                              />
                             )}
                             leftActions={(
-                              <>
-                                <IconButton icon={<ChevronUp size={14} strokeWidth={2} />} variant="ghost" size="sm" title="上移" aria-label={`上移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, -1)} disabled={idx === 0 || queueMutationPending} />
-                                <IconButton icon={<ChevronDown size={14} strokeWidth={2} />} variant="ghost" size="sm" title="下移" aria-label={`下移${item.operator.name}`} onClick={() => handleMoveQueueItem(idx, 1)} disabled={idx === queue.length - 1 || queueMutationPending} />
-                              </>
+                              <TrainingQueueMoveButtons
+                                name={item.operator.name}
+                                index={idx}
+                                total={queue.length}
+                                disabled={queueMutationPending}
+                                onMove={(delta) => handleMoveQueueItem(idx, delta)}
+                              />
                             )}
                             rightActions={(
-                              <div className="flex items-center gap-0.5">
-                                {!isCurrent && (
-                                  <IconButton
-                                    onClick={() => handlePinQueueItem(idx)}
-                                    disabled={queueMutationPending}
-                                    variant="ghost"
-                                    size="sm"
-                                    title="置顶优先刷取"
-                                    aria-label={`置顶${item.operator.name}`}
-                                    icon={<Pin size={14} strokeWidth={2} aria-hidden="true" />}
-                                  />
-                                )}
-                                <IconButton
-                                  onClick={() => handleRemoveFromQueue(item.operatorId)}
-                                  disabled={queueMutationPending}
-                                  variant="ghost"
-                                  size="sm"
-                                  title={isPending ? '正在移除' : '移除'}
-                                  aria-label={isPending ? `正在移除${item.operator.name}` : `移除${item.operator.name}`}
-                                  className="text-[var(--app-danger-text)]"
-                                  icon={isPending
-                                    ? <span className="h-3.5 w-3.5 motion-safe:animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
-                                    : <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />}
-                                />
-                              </div>
+                              <TrainingQueueItemActions
+                                name={item.operator.name}
+                                isCurrent={isCurrent}
+                                isPending={isPending}
+                                disabled={queueMutationPending}
+                                onPin={() => handlePinQueueItem(idx)}
+                                onRemove={() => handleRemoveFromQueue(item.operatorId)}
+                              />
                             )}
                           />
                         </SpringItem>
@@ -686,63 +658,18 @@ export default function OperatorTraining() {
 
                 <SpringPresence show={Boolean(plan) || (generatingPlan && queue.length > 0)} preset="collapse" className="shrink-0">
                   {plan ? (
-                    <div className="px-4 py-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate font-semibold text-primary">今日自动刷取 · 优先 {planFocusName}</span>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="tabular-nums text-tertiary">
-                            {generatingPlan ? '更新中…' : keepNumberWithUnit(`约 ${plan.totalSanity || 0} 理智`)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setPlanDetailsOpen(true)}
-                            className="font-medium brand-text hover:underline"
-                          >
-                            材料详情
-                          </button>
-                        </div>
-                      </div>
-                      {previewStages.length > 0 ? (
-                        <div className="mt-2 space-y-1.5">
-                          <div className="flex flex-wrap gap-1.5">
-                            {previewStages.map((stage, idx) => (
-                              <span
-                                key={`${stage.stage}-${idx}`}
-                                className="rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums brand-chip"
-                                title={stage.isActivity ? `当前开放活动${stage.activityName ? `「${stage.activityName}」` : ''} · ${stageMatSummary(stage.materials, '高掉率活动关')}` : stageMatSummary(stage.materials, '今日可直接推进')}
-                              >
-                                {stage.stage} ×{stage.totalTimes || 0}{stage.isActivity ? ' · 活动' : ''}
-                              </span>
-                            ))}
-                            {hiddenStageCount > 0 && (
-                              <span className="rounded-full px-2 py-0.5 text-xs tabular-nums surface-soft text-tertiary">+{hiddenStageCount} 关</span>
-                            )}
-                          </div>
-                          {Boolean(plan.warnings?.length) && (
-                            <div className="text-xs text-[var(--app-warning-text)]">{plan.warnings?.[0]}</div>
-                          )}
-                        </div>
-                      ) : planMaterialsComplete ? (
-                        <div className="mt-1.5 text-xs font-medium text-[var(--app-success-text)]">
-                          材料已集齐{currentCraftable.length > 0 ? '（加工站合成即可晋升）' : '，可直接前往游戏晋升'}
-                        </div>
-                      ) : closedStages.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {closedStages.slice(0, 3).map((stage, idx) => {
-                            const openDays = getStageOpenSchedule(stage.stage)
-                            return (
-                              <span key={`${stage.stage}-${idx}`} className="rounded-full px-2 py-0.5 text-xs font-medium status-warning">
-                                {stage.stage} 今日未开放{openDays ? `（${openDays}）` : ''}
-                              </span>
-                            )
-                          })}
-                        </div>
-                      ) : plan.warnings?.length ? (
-                        <div className="mt-1.5 text-xs text-[var(--app-warning-text)]">{plan.warnings[0]}</div>
-                      ) : (
-                        <div className="mt-1.5 text-xs text-tertiary">今日无开放关卡</div>
-                      )}
-                    </div>
+                    <TrainingPlanPreview
+                      plan={plan}
+                      planFocusName={planFocusName}
+                      previewStages={previewStages}
+                      hiddenStageCount={hiddenStageCount}
+                      closedStages={closedStages}
+                      planMaterialsComplete={planMaterialsComplete}
+                      completeText={`材料已集齐${currentCraftable.length > 0 ? '（加工站合成即可晋升）' : '，可直接前往游戏晋升'}`}
+                      emptyOpenText="今日无开放关卡"
+                      generatingPlan={generatingPlan}
+                      onOpenDetails={() => setPlanDetailsOpen(true)}
+                    />
                   ) : generatingPlan && queue.length > 0 ? (
                     <div className="px-4 py-2.5 text-xs text-tertiary">正在计算今日推荐关卡…</div>
                   ) : null}

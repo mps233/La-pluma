@@ -5,9 +5,7 @@ import {
   SPRING_PRESETS,
   createSpring,
   getMediaQuerySnapshot,
-  getServerWindowResizeSnapshot,
   getViewportTier,
-  getWindowResizeSnapshot,
   isWindowResizing,
   prefersReducedMotion,
   resolveSpringTransition,
@@ -20,18 +18,6 @@ import {
   type SpringPresetName,
   type ViewportTier,
 } from '@/lib/spring'
-
-export function useWindowResizing(settleMs?: number): boolean {
-  const subscribe = useCallback(
-    (onStoreChange: () => void) => subscribeWindowResizing(onStoreChange, settleMs),
-    [settleMs],
-  )
-  return useSyncExternalStore(
-    subscribe,
-    getWindowResizeSnapshot,
-    getServerWindowResizeSnapshot,
-  )
-}
 
 export function useViewportTier(): ViewportTier {
   return useSyncExternalStore(

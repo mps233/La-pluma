@@ -17,10 +17,8 @@ const mocks = vi.hoisted(() => ({
   removeMasteryTarget: vi.fn(),
   reorderMasteryTargets: vi.fn(),
   updateMasterySettings: vi.fn(),
-  startMasteryCampaign: vi.fn(),
   pauseMasteryCampaign: vi.fn(),
   resumeMasteryCampaign: vi.fn(),
-  stopMasteryCampaign: vi.fn(),
   retryMasteryTarget: vi.fn(),
   generateTrainingPlan: vi.fn(),
   applyTrainingPlan: vi.fn(),
@@ -71,8 +69,6 @@ vi.mock('../../services/api', () => ({
   retryMasteryTarget: mocks.retryMasteryTarget,
   generateTrainingPlan: mocks.generateTrainingPlan,
   applyTrainingPlan: mocks.applyTrainingPlan,
-  startMasteryCampaign: mocks.startMasteryCampaign,
-  stopMasteryCampaign: mocks.stopMasteryCampaign,
   updateMasterySettings: mocks.updateMasterySettings,
   getSklandStatus: mocks.getSklandStatus,
   getSklandSnapshot: mocks.getSklandSnapshot,
@@ -258,10 +254,8 @@ beforeEach(() => {
   mocks.getMasteryOperator.mockReset().mockResolvedValue({ success: true, data: detail })
   mocks.addMasteryTargets.mockReset().mockResolvedValue({ success: true, data: { items: [], added: 1 } })
   mocks.updateMasterySettings.mockReset().mockResolvedValue({ success: true, data: status.campaign.settings })
-  mocks.startMasteryCampaign.mockReset().mockResolvedValue({ success: true, data: status })
   mocks.pauseMasteryCampaign.mockReset().mockResolvedValue({ success: true, data: status })
   mocks.resumeMasteryCampaign.mockReset().mockResolvedValue({ success: true, data: status })
-  mocks.stopMasteryCampaign.mockReset().mockResolvedValue({ success: true, data: status })
   mocks.retryMasteryTarget.mockReset().mockResolvedValue({ success: true, data: null })
   mocks.generateTrainingPlan.mockReset().mockResolvedValue({ success: true, data: { stages: [], openStages: [], warnings: [] } })
   mocks.applyTrainingPlan.mockReset().mockResolvedValue({ success: true, data: { stageCount: 1 } })

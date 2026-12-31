@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
@@ -189,13 +188,11 @@ func WatchParentPID(ctx context.Context, parentPID int, onExit func()) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if os.Getppid() != parentPID {
-				if err := syscall.Kill(parentPID, 0); err != nil {
-					if onExit != nil {
-						onExit()
-					}
-					return
+			if os.Getppid() != parentPID && !isProcessAlive(parentPID) {
+				if onExit != nil {
+					onExit()
 				}
+				return
 			}
 		}
 	}

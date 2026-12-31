@@ -173,24 +173,4 @@ public enum WebRTCSignalingHelper {
         }
         return out.joined(separator: lineEnding)
     }
-
-    /// Checks whether a host string looks like a non-LAN remote/tunnel host (e.g. `mps.sgponte`).
-    public static func isLikelyRemoteTunnelHost(_ host: String?) -> Bool {
-        guard let host = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !host.isEmpty
-        else { return false }
-        if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-            return false
-        }
-        if host.hasSuffix(".local") || host.hasPrefix("192.168.") || host.hasPrefix("10.") {
-            return false
-        }
-        if host.hasPrefix("172.") {
-            let parts = host.split(separator: ".")
-            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
-                return false
-            }
-        }
-        return true
-    }
 }

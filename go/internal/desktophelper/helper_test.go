@@ -50,10 +50,10 @@ func TestSeedDataDirCopiesMissingAndNewerFiles(t *testing.T) {
 }
 
 func TestSanitizeUpdateAssetNameAndAllowedHost(t *testing.T) {
-	if _, err := sanitizeUpdateAssetName("../evil.sh"); err == nil {
+	if _, err := SanitizeUpdateAssetName("../evil.sh"); err == nil {
 		t.Fatal("expected shell script to be rejected")
 	}
-	got, err := sanitizeUpdateAssetName("La-Pluma-1.3.0-macOS-arm64.zip")
+	got, err := SanitizeUpdateAssetName("La-Pluma-1.3.0-macOS-arm64.zip")
 	if err != nil || got != "La-Pluma-1.3.0-macOS-arm64.zip" {
 		t.Fatalf("unexpected sanitize result: got=%q err=%v", got, err)
 	}

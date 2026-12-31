@@ -317,14 +317,6 @@ export function isWindowResizing(): boolean {
   return resizing
 }
 
-export function getWindowResizeSnapshot(): boolean {
-  return resizing
-}
-
-export function getServerWindowResizeSnapshot(): boolean {
-  return false
-}
-
 export function subscribeWindowResizing(
   listener: () => void,
   settleMs = DEFAULT_RESIZE_SETTLE_MS,

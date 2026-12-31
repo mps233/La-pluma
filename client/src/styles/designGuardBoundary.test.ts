@@ -240,7 +240,6 @@ describe('design and architecture guard boundaries', () => {
     // Video viewports legitimately use black letterboxing and dark OSD scrims.
     const videoCanvasAllowlist = new Set([
       'components/DashboardPreviewEntry.tsx',
-      'components/ScrcpyDeviceView.tsx',
     ])
     const rawMonochromeBg = /\bbg-(?:white|black)\/(?:\[[^\]]+\]|[0-9]+)\b/
     const bgViolations: string[] = []

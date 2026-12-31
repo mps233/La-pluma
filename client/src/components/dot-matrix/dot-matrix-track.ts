@@ -37,7 +37,6 @@ export type Bake = {
   program: Program;
   fills: readonly Fill[];
   next: number;
-  done: Promise<DotMatrixTrack> | undefined;
 };
 
 const bakes = new WeakMap<ScenePattern, Map<string, Bake>>();
@@ -80,7 +79,7 @@ export function bakeOf(scene: ScenePattern, lattice: DotMatrixLattice): Bake {
     ...(angle === undefined ? {} : { angle }),
     ...(tint === undefined ? {} : { tint }),
   };
-  const bake: Bake = { track, program, fills, next: 0, done: undefined };
+  const bake: Bake = { track, program, fills, next: 0 };
   byLattice.set(lattice.key, bake);
   return bake;
 }
@@ -94,9 +93,6 @@ export function bakeUnit(bake: Bake): void {
   bake.next += 1;
   if (unit >= steps * lattice.count) {
     return;
-  }
-  if (unit === 0) {
-    bake.program.prepare(lattice, frames);
   }
   const step = Math.floor(unit / lattice.count);
   atDot(CONTEXT, lattice, unit % lattice.count);
@@ -138,7 +134,6 @@ export function stillTrack(
 ): DotMatrixTrack {
   const program = programOf(scene);
   const frames = framesOf(scene);
-  program.prepare(lattice, frames);
   const light = new Uint8Array(lattice.count * 2);
   CONTEXT.frames = frames;
   CONTEXT.t = 0;

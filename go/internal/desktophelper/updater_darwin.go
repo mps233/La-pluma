@@ -87,34 +87,41 @@ func (u *SelfUpdater) canInstallPlatform() bool {
 	return verifyDirWritable(filepath.Dir(targetApp)) == nil
 }
 
-func (u *SelfUpdater) installAndRestartPlatform(downloadURL, assetName, checksumsURL string) (string, string, error) {
-	safeName, err := sanitizeUpdateAssetName(assetName)
+func (u *SelfUpdater) installAndRestartPlatform(downloadURL, assetName, checksumsURL string) (InstallResult, error) {
+	safeName, err := SanitizeUpdateAssetName(assetName)
 	if err != nil {
-		return "", "", err
+		return InstallResult{}, err
 	}
 	lowerName := strings.ToLower(safeName)
 	if !strings.HasSuffix(lowerName, ".zip") && !strings.HasSuffix(lowerName, ".dmg") {
-		return "", "", errors.New("当前更新包不支持自动覆盖安装")
+		return InstallResult{}, errors.New("当前更新包不支持自动覆盖安装")
 	}
 
 	targetApp, appErr := u.resolveAppBundle()
 	if appErr != nil {
-		return "", "", fmt.Errorf("当前环境无法自动替换应用（%v），请前往发布页下载 DMG 安装", appErr)
+		if u.cfg.OnFallback != nil {
+			return u.cfg.OnFallback(downloadURL, safeName, checksumsURL, appErr)
+		}
+		return InstallResult{}, fmt.Errorf("当前环境无法自动替换应用（%v），请前往发布页下载 DMG 安装", appErr)
 	}
 	parentDir := filepath.Dir(targetApp)
 	if err := verifyDirWritable(parentDir); err != nil {
-		return "", "", fmt.Errorf("应用所在目录无写入权限 (%s)", parentDir)
+		reason := fmt.Errorf("应用所在目录无写入权限 (%s)", parentDir)
+		if u.cfg.OnFallback != nil {
+			return u.cfg.OnFallback(downloadURL, safeName, checksumsURL, reason)
+		}
+		return InstallResult{}, reason
 	}
 
 	workDir, err := os.MkdirTemp("", "la-pluma-update-*")
 	if err != nil {
-		return "", "", fmt.Errorf("创建更新临时目录失败: %w", err)
+		return InstallResult{}, fmt.Errorf("创建更新临时目录失败: %w", err)
 	}
 	defer os.RemoveAll(workDir)
 
 	archivePath := filepath.Join(workDir, safeName)
-	client := newUpdateHTTPClient()
-	err = downloadVerifiedUpdateFile(
+	client := NewUpdateHTTPClient()
+	err = DownloadVerifiedUpdateFile(
 		context.Background(),
 		client,
 		downloadURL,
@@ -122,7 +129,7 @@ func (u *SelfUpdater) installAndRestartPlatform(downloadURL, assetName, checksum
 		checksumsURL,
 		archivePath,
 		func(phase string, downloaded, total int64, percent int, msg string) {
-			u.set(appupdate.InstallProgress{
+			u.SetProgress(appupdate.InstallProgress{
 				Phase:      phase,
 				Downloaded: downloaded,
 				Total:      total,
@@ -132,31 +139,31 @@ func (u *SelfUpdater) installAndRestartPlatform(downloadURL, assetName, checksum
 		},
 	)
 	if err != nil {
-		return "", "", err
+		return InstallResult{}, err
 	}
 
-	u.set(appupdate.InstallProgress{Phase: "extracting", Percent: 100, Message: "正在解压并校验新版应用…"})
+	u.SetProgress(appupdate.InstallProgress{Phase: "extracting", Percent: 100, Message: "正在解压并校验新版应用…"})
 	extractDir := filepath.Join(workDir, "extracted")
 	if err := os.MkdirAll(extractDir, 0o755); err != nil {
-		return "", "", fmt.Errorf("创建解压目录失败: %w", err)
+		return InstallResult{}, fmt.Errorf("创建解压目录失败: %w", err)
 	}
 
 	extractedApp, err := extractAppBundleDarwin(archivePath, extractDir, filepath.Base(targetApp))
 	if err != nil {
-		return "", "", err
+		return InstallResult{}, err
 	}
 	if err := verifyExtractedAppBundleDarwin(extractedApp); err != nil {
-		return "", "", err
+		return InstallResult{}, err
 	}
 
-	u.set(appupdate.InstallProgress{Phase: "installing", Percent: 100, Message: "正在准备替换并重启应用…"})
+	u.SetProgress(appupdate.InstallProgress{Phase: "installing", Percent: 100, Message: "正在准备替换并重启应用…"})
 	stamp := time.Now().UnixNano()
 	stagedSibling := filepath.Join(parentDir, fmt.Sprintf(".%s.updating-%d", filepath.Base(targetApp), stamp))
 	backupSibling := filepath.Join(parentDir, fmt.Sprintf(".%s.backup-%d", filepath.Base(targetApp), stamp))
 
 	if err := moveOrCopyAppBundle(extractedApp, stagedSibling); err != nil {
 		_ = os.RemoveAll(stagedSibling)
-		return "", "", fmt.Errorf("准备新版应用失败: %w", err)
+		return InstallResult{}, fmt.Errorf("准备新版应用失败: %w", err)
 	}
 
 	logFile := u.resolveLogPath()
@@ -166,11 +173,15 @@ func (u *SelfUpdater) installAndRestartPlatform(downloadURL, assetName, checksum
 	}
 	if err := spawnDarwinSelfUpdateHelper(waitPID, os.Getpid(), targetApp, stagedSibling, backupSibling, logFile); err != nil {
 		_ = os.RemoveAll(stagedSibling)
-		return "", "", fmt.Errorf("启动更新重启进程失败: %w", err)
+		return InstallResult{}, fmt.Errorf("启动更新重启进程失败: %w", err)
 	}
 
 	slog.Default().Info("scheduled macOS native self-update", "target", targetApp, "wait_pid", waitPID, "log", logFile)
-	return "restarting", "更新已准备就绪，正在自动重启 La Pluma…", nil
+	return InstallResult{
+		Mode:    "restarting",
+		Path:    targetApp,
+		Message: "更新已准备就绪，正在自动重启 La Pluma…",
+	}, nil
 }
 
 func (u *SelfUpdater) resolveLogPath() string {

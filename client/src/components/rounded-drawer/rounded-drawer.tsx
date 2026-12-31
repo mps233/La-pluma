@@ -2,7 +2,7 @@
 'use client'
 
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
+  createContext, useCallback, useContext, useLayoutEffect, useRef, useState,
   type ComponentPropsWithRef, type Ref, type RefObject,
 } from 'react'
 import { Drawer } from '@base-ui/react/drawer'
@@ -105,8 +105,6 @@ export function RoundedDrawer<Payload = unknown>({
   }, [])
 
   useLayoutEffect(() => {
-    // A controlled close may bypass Base UI's event. Request its manual
-    // unmount lifecycle before the passive transition completion runs.
     if (springMotion && previousOpen.current && !open && !closeRequested.current) {
       externalClose.current = true
       try {
@@ -155,117 +153,11 @@ export function RoundedDrawer<Payload = unknown>({
   )
 }
 
-function useNativeHaptics(enabled: boolean) {
-  return enabled && typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent)
-}
+export type RoundedDrawerCloseProps = Drawer.Close.Props
 
-function vibrate() {
-  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(10)
-}
-
-export type RoundedDrawerTriggerProps<Payload = unknown> = Drawer.Trigger.Props<Payload>
-  & React.RefAttributes<HTMLElement>
-  & { haptics?: boolean }
-
-export function RoundedDrawerTrigger<Payload = unknown>({
-  haptics = false, className, children, render, onClick, ...props
-}: RoundedDrawerTriggerProps<Payload>) {
-  const native = useNativeHaptics(haptics)
-  if (native && !render) {
-    return (
-      <Drawer.Trigger
-        {...props}
-        nativeButton={false}
-        aria-label={props['aria-label'] ?? (typeof children === 'string' ? children : undefined)}
-        render={(elementProps, state) => (
-          <span className={withClass('rd-haptic-switch', typeof className === 'function' ? className(state) : className) as string}>
-            <span aria-hidden="true">{children}</span>
-            <input {...elementProps} type="checkbox" {...{ switch: '' }} checked={state.open} onChange={() => {}} />
-          </span>
-        )}
-        onClick={onClick}
-      />
-    )
-  }
+export function RoundedDrawerClose({ className, children, ...props }: RoundedDrawerCloseProps) {
   return (
-    <Drawer.Trigger
-      {...props}
-      className={className}
-      render={render}
-      onClick={event => {
-        onClick?.(event)
-        if (haptics && !event.defaultPrevented && !event.baseUIHandlerPrevented) vibrate()
-      }}
-    >
-      {children}
-    </Drawer.Trigger>
-  )
-}
-
-export type RoundedDrawerCloseProps = Drawer.Close.Props & {
-  haptics?: boolean
-  /** Position this close control in Duo's right toolbar rail when available. */
-  sideRail?: boolean
-}
-
-export function RoundedDrawerClose({
-  haptics = false, sideRail = false, className, children, render, onClick, ref, ...props
-}: RoundedDrawerCloseProps) {
-  const root = useRoot()
-  const env = useDrawerEnvironment()
-  const native = useNativeHaptics(haptics)
-  const rail = sideRail && root.screenAligned && Boolean(env) && (env?.duoToolbarRail ?? 0) > 0 && !env?.duoMirroredCover
-  const [button, register] = useElementRef(ref)
-
-  useEffect(() => {
-    if (!root.open || !rail) return
-    const closeInRail = (event: MouseEvent) => {
-      const element = button.current
-      if (
-        !element
-        || !event.isTrusted
-        || event.clientX < window.innerWidth
-        || (event.target instanceof Node && element.contains(event.target))
-      ) return
-      const { left, top, width, height } = element.getBoundingClientRect()
-      if (Math.hypot(event.clientX - (left + width / 2), event.clientY - (top + height / 2)) > width / 2) return
-      event.preventDefault()
-      event.stopPropagation()
-      element.click()
-    }
-    document.addEventListener('click', closeInRail, true)
-    return () => document.removeEventListener('click', closeInRail, true)
-  }, [root.open, rail, button])
-
-  const resolvedClass = rail ? withClass('rd-rail-close-button', className) : className
-  if (native && !render) {
-    return (
-      <Drawer.Close
-        {...props}
-        ref={register}
-        nativeButton={false}
-        aria-label={props['aria-label'] ?? (typeof children === 'string' ? children : undefined)}
-        render={(elementProps, state) => (
-          <span className={withClass('rd-haptic-switch', typeof resolvedClass === 'function' ? resolvedClass(state) : resolvedClass) as string}>
-            <span aria-hidden="true">{children}</span>
-            <input {...elementProps} type="checkbox" {...{ switch: '' }} checked={root.open} onChange={() => {}} />
-          </span>
-        )}
-        onClick={onClick}
-      />
-    )
-  }
-  return (
-    <Drawer.Close
-      {...props}
-      ref={register}
-      className={resolvedClass}
-      render={render}
-      onClick={event => {
-        onClick?.(event)
-        if (haptics && !event.defaultPrevented && !event.baseUIHandlerPrevented) vibrate()
-      }}
-    >
+    <Drawer.Close {...props} className={className}>
       {children}
     </Drawer.Close>
   )
@@ -390,7 +282,6 @@ export interface RoundedDrawerContentProps extends RoundedDrawerPopupProps {
   showOverlay?: boolean
 }
 
-/** Shadcn-style convenience composition. Use the individual parts for custom portals. */
 export function RoundedDrawerContent({
   portalProps, overlayProps, viewportProps, showOverlay = true, ...props
 }: RoundedDrawerContentProps) {
@@ -404,21 +295,10 @@ export function RoundedDrawerContent({
   )
 }
 
-export function RoundedDrawerHeader({ className, ...props }: ComponentPropsWithRef<'div'>) {
-  return <div {...props} className={withClass('rd-drawer-header', className) as string} />
-}
-
-export function RoundedDrawerFooter({ className, ...props }: ComponentPropsWithRef<'div'>) {
-  return <div {...props} className={withClass('rd-drawer-footer', className) as string} />
-}
-
 export function RoundedDrawerTitle({ className, ...props }: ComponentPropsWithRef<typeof Drawer.Title>) {
   return <Drawer.Title {...props} className={withClass('rd-drawer-title', className)} />
 }
 
 export const RoundedDrawerDescription = Drawer.Description
 export const RoundedDrawerBody = Drawer.Content
-export const RoundedDrawerSwipeArea = Drawer.SwipeArea
-export const RoundedDrawerIndent = Drawer.Indent
-export const RoundedDrawerIndentBackground = Drawer.IndentBackground
 export const RoundedDrawerVirtualKeyboardProvider = Drawer.VirtualKeyboardProvider

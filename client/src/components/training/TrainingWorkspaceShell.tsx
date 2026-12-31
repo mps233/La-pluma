@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode, Ref, RefObject } from 'react'
-import { ElitePhaseIcon, GraduationCap, StarFilled } from '@/icons'
+import { ElitePhaseIcon, GraduationCap, RefreshCw, StarFilled } from '@/icons'
 import type { ProfessionGlyphKey } from '@/icons/professionGlyphs'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
 import { SpringCard, SpringLayoutGroup, SpringReflow } from '@/components/motion'
@@ -291,5 +291,34 @@ export function TrainingQueueItemRow({
         </div>
       </div>
     </div>
+  )
+}
+
+export function TrainingSklandSyncButton({
+  configured,
+  pending,
+  onSync,
+  onOpenModal,
+}: {
+  configured?: boolean
+  pending: string | null
+  onSync: () => void
+  onOpenModal: () => void
+}) {
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      loading={pending === 'sync'}
+      loadingText="同步中"
+      disabled={pending !== null}
+      onClick={() => {
+        if (configured) onSync()
+        else onOpenModal()
+      }}
+      icon={<RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />}
+    >
+      {configured ? '同步森空岛' : '森空岛'}
+    </Button>
   )
 }

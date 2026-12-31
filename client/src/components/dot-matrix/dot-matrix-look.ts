@@ -18,7 +18,6 @@ export const LOOK = {
     tight: { reach: 0.35, light: 0.3, dark: 0.9 },
     wide: { reach: 1.1, light: 0.15, dark: 0.55 },
   },
-  blur: { share: 0.08, max: 3 },
 } as const;
 
 export function floorOf(pitch: number, dark: boolean): number {
@@ -27,13 +26,6 @@ export function floorOf(pitch: number, dark: boolean): number {
     return small ? LOOK.floor.smallDark : LOOK.floor.dark;
   }
   return small ? LOOK.floor.smallLight : LOOK.floor.light;
-}
-
-export function softenOf(dot: DotMatrixDot, pitch: number): number {
-  const { form } = DOTS[dot];
-  return form.kind === "box" && form.soft === true
-    ? Math.min(pitch * LOOK.blur.share, LOOK.blur.max)
-    : 0;
 }
 
 export const CORE_FROM = 0.62;
@@ -59,16 +51,8 @@ export function floorColor(pitch: number, floor = 1): string {
 
 export const CORE_COLOR = `light-dark(${mix(100 * LOOK.core.light, "black")}, ${mix(100 * LOOK.core.dark, "white")})`;
 
-function paintOf(dot: DotMatrixDot, color: string, width: number) {
+function paintOf(dot: DotMatrixDot, color: string) {
   const { form } = DOTS[dot];
-  if (form.kind === "ring") {
-    return {
-      background: "transparent",
-      border: `${(width * form.width).toFixed(2)}px solid ${color}`,
-      "border-radius": "50%",
-      "clip-path": "none",
-    };
-  }
   if (form.kind === "polygon") {
     return {
       background: color,
@@ -91,19 +75,17 @@ export function cellLook(dot: DotMatrixDot, glow: number, pitch: number, floor =
   const wide = (pitch * LOOK.halo.wide.reach * glow).toFixed(2);
   const fill = { position: "absolute", inset: "0", "box-sizing": "border-box" };
   const tints = glowTints(glow);
-  const soften = softenOf(dot, pitch);
-  const polygon = DOTS[dot].form.kind === "polygon";
   const cell = {
     position: "absolute",
     width: `${width.toFixed(2)}px`,
     height: `${width.toFixed(2)}px`,
     translate: "-50% -50%",
-    filter: soften > 0 ? `blur(${soften.toFixed(2)}px)` : "none",
+    filter: "none",
   };
-  if (polygon) {
+  if (DOTS[dot].form.kind === "polygon") {
     return {
       cell,
-      floor: { ...fill, ...paintOf(dot, floorColor(pitch, floor), width) },
+      floor: { ...fill, ...paintOf(dot, floorColor(pitch, floor)) },
       light: {
         ...fill,
         filter:
@@ -111,40 +93,26 @@ export function cellLook(dot: DotMatrixDot, glow: number, pitch: number, floor =
             ? `drop-shadow(0 0 ${tight}px ${tints.tight}) drop-shadow(0 0 ${wide}px ${tints.wide})`
             : "none",
       },
-      mark: { ...fill, ...paintOf(dot, "currentColor", width) },
-      core: { ...fill, ...paintOf(dot, CORE_COLOR, width) },
+      mark: { ...fill, ...paintOf(dot, "currentColor") },
+      core: { ...fill, ...paintOf(dot, CORE_COLOR) },
     };
   }
-  const { form } = DOTS[dot];
-  const over = form.kind === "ring" ? { inset: `-${(width * form.width).toFixed(2)}px` } : {};
   return {
-    cell: { ...cell, ...paintOf(dot, floorColor(pitch, floor), width), "box-sizing": "border-box" },
+    cell: { ...cell, ...paintOf(dot, floorColor(pitch, floor)), "box-sizing": "border-box" },
     floor: undefined,
     light: {
       ...fill,
-      ...over,
-      ...paintOf(dot, "currentColor", width),
-      "box-shadow":
-        glow > 0 ? `0 0 ${tight}px ${tints.tight}, 0 0 ${wide}px ${tints.wide}` : "none",
+      ...paintOf(dot, "currentColor"),
+      "box-shadow": glow > 0 ? `0 0 ${tight}px ${tints.tight}, 0 0 ${wide}px ${tints.wide}` : "none",
     },
     mark: undefined,
-    core: {
-      ...fill,
-      ...over,
-      ...paintOf(dot, CORE_COLOR, width),
-    },
+    core: { ...fill, ...paintOf(dot, CORE_COLOR) },
   };
 }
 
 export function placeLook(lattice: DotMatrixLattice, index: number) {
   const [x, y] = placeOf(lattice, index);
   return { left: `${(x * 100).toFixed(3)}%`, top: `${(y * 100).toFixed(3)}%` };
-}
-
-export function applyLook(el: ElementCSSInlineStyle, look: Declarations): void {
-  for (const [property, value] of Object.entries(look)) {
-    el.style.setProperty(property, value);
-  }
 }
 
 export function paletteWeight(count: number, index: number, tint: number): number {

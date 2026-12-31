@@ -11,11 +11,12 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app"
 	"github.com/mps233/la-pluma/go/internal/app/mastery"
 	"github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/desktophelper"
 )
 
 func TestRotatingFileWriterKeepsLogBounded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "la-pluma.log")
-	writer, err := newRotatingFileWriter(path, 8, 2)
+	writer, err := desktophelper.NewRotatingFileWriter(path, 8, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

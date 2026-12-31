@@ -14,16 +14,7 @@ import {
   GlassDialogFooter,
   GlassDialogTitle,
 } from './GlassDialog'
-import {
-  GlassMenu,
-  GlassMenuCheckboxItem,
-  GlassMenuContent,
-  GlassMenuItem,
-  GlassMenuRadioGroup,
-  GlassMenuRadioItem,
-  GlassMenuTrigger,
-} from './GlassMenu'
-import { GlassNav } from './GlassNav'
+import { GlassMenu } from './GlassMenu'
 import { GlassSearch } from './GlassSearch'
 import { GlassSelect } from './GlassSelect'
 import {
@@ -38,49 +29,6 @@ import {
 } from './GlassSidebar'
 
 afterEach(cleanup)
-
-describe('GlassNav', () => {
-  it('preserves radiogroup/radio DOM contracts, value=null, and re-tap/Enter on active item', async () => {
-    const user = userEvent.setup()
-    const onChange = vi.fn()
-    const items = [
-      { id: 'dashboard', label: '控制台' },
-      { id: 'automation', label: '自动化' },
-      { id: 'config', label: '配置' },
-    ]
-
-    const { container, rerender } = render(
-      <GlassNav items={items} activeIndex={0} onChange={onChange} aria-label="主要功能" material="tinted" />,
-    )
-
-    const track = container.querySelector<HTMLElement>('[role="radiogroup"].lg-track')!
-    expect(track).not.toBeNull()
-    expect(track.getAttribute('data-glass-host')).toBe('')
-    expect(track.querySelector('[data-glass-highlight]')).not.toBeNull()
-
-    const radios = Array.from(track.querySelectorAll<HTMLButtonElement>(':scope > [role="radio"]'))
-    expect(radios).toHaveLength(3)
-    expect(radios[0]!.getAttribute('aria-checked')).toBe('true')
-    expect(radios[0]!.getAttribute('aria-current')).toBe('page')
-    expect(radios[0]!.querySelector('[data-glass-tab-label]')?.textContent).toBe('控制台')
-
-    // Re-tapping and pressing Enter on active item still invokes onChange
-    await user.click(radios[0]!)
-    expect(onChange).toHaveBeenCalledWith(0)
-
-    radios[0]!.focus()
-    await user.keyboard('{Enter}')
-    expect(onChange).toHaveBeenCalledTimes(2)
-
-    // Keyboard End/Home navigation
-    await user.keyboard('{End}')
-    expect(onChange).toHaveBeenLastCalledWith(2)
-
-    // Supports value={null} (no active radio)
-    rerender(<GlassNav items={items} value={null} onChange={onChange} aria-label="主要功能" />)
-    expect(track.querySelector('[role="radio"][aria-checked="true"]')).toBeNull()
-  })
-})
 
 describe('GlassMenu', () => {
   it('supports shorthand radio menu with chrome trigger, keyboard roving, and Escape focus restore', async () => {
@@ -114,61 +62,6 @@ describe('GlassMenu', () => {
     await user.click(radios[0]!)
     expect(onSelect).toHaveBeenCalledWith('roguelike')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
-  })
-
-  it('supports compound radio, checkbox, and action menu items', async () => {
-    const user = userEvent.setup()
-    const onQuality = vi.fn()
-    const onAuto = vi.fn()
-    const onRefresh = vi.fn()
-
-    function DemoMenu() {
-      const [quality, setQuality] = useState('smooth')
-      const [autoStart, setAutoStart] = useState(false)
-      return (
-        <GlassMenu>
-          <GlassMenuTrigger aria-label="预览菜单">流畅</GlassMenuTrigger>
-          <GlassMenuContent aria-label="预览选项">
-            <GlassMenuRadioGroup
-              value={quality}
-              onValueChange={(next) => {
-                setQuality(next)
-                onQuality(next)
-              }}
-            >
-              <GlassMenuRadioItem value="smooth">流畅</GlassMenuRadioItem>
-              <GlassMenuRadioItem value="crisp">高清</GlassMenuRadioItem>
-            </GlassMenuRadioGroup>
-            <GlassMenuCheckboxItem
-              checked={autoStart}
-              onCheckedChange={(checked) => {
-                setAutoStart(checked)
-                onAuto(checked)
-              }}
-            >
-              自动恢复
-            </GlassMenuCheckboxItem>
-            <GlassMenuItem onSelect={onRefresh}>刷新快照</GlassMenuItem>
-          </GlassMenuContent>
-        </GlassMenu>
-      )
-    }
-
-    render(<DemoMenu />)
-    await user.click(screen.getByRole('button', { name: '预览菜单' }))
-
-    const checkbox = screen.getByRole('menuitemcheckbox', { name: '自动恢复' })
-    expect(checkbox.getAttribute('aria-checked')).toBe('false')
-    await user.click(checkbox)
-    expect(onAuto).toHaveBeenCalledWith(true)
-
-    await user.click(screen.getByRole('menuitemradio', { name: '高清' }))
-    expect(onQuality).toHaveBeenCalledWith('crisp')
-    expect(screen.queryByRole('menu')).toBeNull()
-
-    await user.click(screen.getByRole('button', { name: '预览菜单' }))
-    await user.click(screen.getByRole('menuitem', { name: '刷新快照' }))
-    expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 })
 

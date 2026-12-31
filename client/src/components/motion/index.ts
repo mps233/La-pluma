@@ -34,7 +34,6 @@ export {
 } from '@/lib/spring'
 
 export {
-  useWindowResizing,
   useViewportTier,
   useMediaQuery,
   useBreakpointReflowKey,

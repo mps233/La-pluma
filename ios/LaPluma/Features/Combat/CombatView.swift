@@ -1599,15 +1599,7 @@ struct CombatView: View {
                 }
             }
         }
-        .background(
-            embedded ? Color.clear : LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
-                .strokeBorder(embedded ? Color.clear : LaPlumaPalette.cardBorder(colorScheme), lineWidth: embedded ? 0 : 1)
-        )
-        .shadow(color: embedded ? .clear : LaPlumaPalette.cardShadow(colorScheme), radius: embedded ? 0 : 14, y: embedded ? 0 : 6)
+        .laPlumaCardSurface(colorScheme: colorScheme, cornerRadius: 20, embedded: embedded)
     }
 
     private func setStageRow(
@@ -2046,15 +2038,7 @@ struct CombatView: View {
                 }
             }
         }
-        .background(
-            embedded ? Color.clear : LaPlumaPalette.cardFill(colorScheme),
-            in: RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: embedded ? 0 : 20, style: .continuous)
-                .strokeBorder(embedded ? Color.clear : LaPlumaPalette.cardBorder(colorScheme), lineWidth: embedded ? 0 : 1)
-        )
-        .shadow(color: embedded ? .clear : LaPlumaPalette.cardShadow(colorScheme), radius: embedded ? 0 : 14, y: embedded ? 0 : 6)
+        .laPlumaCardSurface(colorScheme: colorScheme, cornerRadius: 20, embedded: embedded)
     }
 
     // MARK: - iOS 27 Native Liquid Glass Quick Options Menu (Replaces Ugly Multi-Pill Bar)
@@ -2342,9 +2326,7 @@ struct CombatView: View {
                         }
                     }
                 }
-                .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
-                .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+                .laPlumaCardSurface(colorScheme: colorScheme, cornerRadius: 20)
             }
 
             // Paradox Queue Card
@@ -2436,9 +2418,7 @@ struct CombatView: View {
                     }
                 }
             }
-            .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1))
-            .shadow(color: LaPlumaPalette.cardShadow(colorScheme), radius: 14, y: 6)
+            .laPlumaCardSurface(colorScheme: colorScheme, cornerRadius: 20)
         }
     }
 

@@ -4,6 +4,59 @@ import SwiftUI
 @preconcurrency import WebRTC
 #endif
 
+@MainActor
+private func mapVideoPoint(
+    session: WebRTCPreviewSession,
+    point: CGPoint,
+    size: CGSize,
+    requireInside: Bool
+) -> MappedTouchPoint? {
+    let target = TouchCoordinateMapper.resolveTargetSize(
+        deviceWidth: session.deviceWidth,
+        deviceHeight: session.deviceHeight,
+        videoWidth: session.videoWidth,
+        videoHeight: session.videoHeight
+    )
+    return TouchCoordinateMapper.mapPoint(
+        localX: point.x,
+        localY: point.y,
+        containerWidth: size.width,
+        containerHeight: size.height,
+        videoWidth: Double(session.videoWidth),
+        videoHeight: Double(session.videoHeight),
+        targetWidth: target.width,
+        targetHeight: target.height,
+        requireInside: requireInside
+    )
+}
+
+@MainActor
+private func sendMappedTouch(
+    session: WebRTCPreviewSession,
+    action: Int,
+    pointerID: Int,
+    point: CGPoint,
+    size: CGSize
+) {
+    guard let mapped = mapVideoPoint(session: session, point: point, size: size, requireInside: action == 0) else { return }
+    session.sendTouch(
+        action: action,
+        pointerID: pointerID,
+        x: mapped.x,
+        y: mapped.y,
+        width: mapped.width,
+        height: mapped.height
+    )
+}
+
+@MainActor
+private func updateSessionVideoSize(session: WebRTCPreviewSession, width: Int, height: Int) {
+    if width > 0, height > 0 {
+        session.videoWidth = width
+        session.videoHeight = height
+    }
+}
+
 #if os(iOS)
 
 struct MetalVideoCanvas: UIViewRepresentable {
@@ -12,37 +65,10 @@ struct MetalVideoCanvas: UIViewRepresentable {
     func makeUIView(context: Context) -> VideoTouchContainerView {
         let view = VideoTouchContainerView()
         view.onTouch = { action, pointerID, point, size in
-            let target = TouchCoordinateMapper.resolveTargetSize(
-                deviceWidth: session.deviceWidth,
-                deviceHeight: session.deviceHeight,
-                videoWidth: session.videoWidth,
-                videoHeight: session.videoHeight
-            )
-            guard let mapped = TouchCoordinateMapper.mapPoint(
-                localX: point.x,
-                localY: point.y,
-                containerWidth: size.width,
-                containerHeight: size.height,
-                videoWidth: Double(session.videoWidth),
-                videoHeight: Double(session.videoHeight),
-                targetWidth: target.width,
-                targetHeight: target.height,
-                requireInside: action == 0
-            ) else { return }
-            session.sendTouch(
-                action: action,
-                pointerID: pointerID,
-                x: mapped.x,
-                y: mapped.y,
-                width: mapped.width,
-                height: mapped.height
-            )
+            sendMappedTouch(session: session, action: action, pointerID: pointerID, point: point, size: size)
         }
         view.onVideoSizeChanged = { width, height in
-            if width > 0, height > 0 {
-                session.videoWidth = width
-                session.videoHeight = height
-            }
+            updateSessionVideoSize(session: session, width: width, height: height)
         }
         #if canImport(WebRTC)
         view.attach(track: session.remoteVideoTrack)
@@ -100,13 +126,9 @@ final class VideoTouchContainerView: UIView {
     #if canImport(WebRTC)
     func attach(track: RTCVideoTrack?) {
         guard currentTrack !== track else { return }
-        if let old = currentTrack {
-            old.remove(videoView)
-        }
+        currentTrack?.remove(videoView)
         currentTrack = track
-        if let track {
-            track.add(videoView)
-        }
+        track?.add(videoView)
     }
     #endif
 
@@ -141,42 +163,36 @@ final class VideoTouchContainerView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         setEnclosingScrollEnabled(false)
         for touch in touches {
-            let key = ObjectIdentifier(touch)
             let pid = nextPointerID
             nextPointerID += 1
-            pointerIDs[key] = pid
+            pointerIDs[ObjectIdentifier(touch)] = pid
             onTouch?(0, pid, touch.location(in: self), bounds.size)
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            let key = ObjectIdentifier(touch)
-            guard let pid = pointerIDs[key] else { continue }
+            guard let pid = pointerIDs[ObjectIdentifier(touch)] else { continue }
             onTouch?(2, pid, touch.location(in: self), bounds.size)
         }
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    private func finishTouches(_ touches: Set<UITouch>, action: Int) {
         for touch in touches {
-            let key = ObjectIdentifier(touch)
-            guard let pid = pointerIDs.removeValue(forKey: key) else { continue }
-            onTouch?(1, pid, touch.location(in: self), bounds.size)
+            guard let pid = pointerIDs.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
+            onTouch?(action, pid, touch.location(in: self), bounds.size)
         }
         if pointerIDs.isEmpty {
             setEnclosingScrollEnabled(true)
         }
     }
 
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches, action: 1)
+    }
+
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches {
-            let key = ObjectIdentifier(touch)
-            guard let pid = pointerIDs.removeValue(forKey: key) else { continue }
-            onTouch?(3, pid, touch.location(in: self), bounds.size)
-        }
-        if pointerIDs.isEmpty {
-            setEnclosingScrollEnabled(true)
-        }
+        finishTouches(touches, action: 3)
     }
 }
 
@@ -200,50 +216,10 @@ struct MetalVideoCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> MacVideoTouchContainerView {
         let view = MacVideoTouchContainerView()
         view.onTouch = { action, pointerID, point, size in
-            let target = TouchCoordinateMapper.resolveTargetSize(
-                deviceWidth: session.deviceWidth,
-                deviceHeight: session.deviceHeight,
-                videoWidth: session.videoWidth,
-                videoHeight: session.videoHeight
-            )
-            guard let mapped = TouchCoordinateMapper.mapPoint(
-                localX: point.x,
-                localY: point.y,
-                containerWidth: size.width,
-                containerHeight: size.height,
-                videoWidth: Double(session.videoWidth),
-                videoHeight: Double(session.videoHeight),
-                targetWidth: target.width,
-                targetHeight: target.height,
-                requireInside: action == 0
-            ) else { return }
-            session.sendTouch(
-                action: action,
-                pointerID: pointerID,
-                x: mapped.x,
-                y: mapped.y,
-                width: mapped.width,
-                height: mapped.height
-            )
+            sendMappedTouch(session: session, action: action, pointerID: pointerID, point: point, size: size)
         }
         view.onScroll = { deltaX, deltaY, point, size in
-            let target = TouchCoordinateMapper.resolveTargetSize(
-                deviceWidth: session.deviceWidth,
-                deviceHeight: session.deviceHeight,
-                videoWidth: session.videoWidth,
-                videoHeight: session.videoHeight
-            )
-            guard let mapped = TouchCoordinateMapper.mapPoint(
-                localX: point.x,
-                localY: point.y,
-                containerWidth: size.width,
-                containerHeight: size.height,
-                videoWidth: Double(session.videoWidth),
-                videoHeight: Double(session.videoHeight),
-                targetWidth: target.width,
-                targetHeight: target.height,
-                requireInside: true
-            ) else { return }
+            guard let mapped = mapVideoPoint(session: session, point: point, size: size, requireInside: true) else { return }
             session.sendScroll(
                 x: mapped.x,
                 y: mapped.y,
@@ -255,10 +231,7 @@ struct MetalVideoCanvas: NSViewRepresentable {
         }
         view.updateVideoSize(width: session.videoWidth, height: session.videoHeight)
         view.onVideoSizeChanged = { width, height in
-            if width > 0, height > 0 {
-                session.videoWidth = width
-                session.videoHeight = height
-            }
+            updateSessionVideoSize(session: session, width: width, height: height)
         }
         #if canImport(WebRTC)
         view.attach(track: session.remoteVideoTrack)
@@ -329,20 +302,13 @@ final class MacVideoTouchContainerView: NSView {
         let aspect: CGFloat = (videoSize.width > 0 && videoSize.height > 0)
             ? (videoSize.width / videoSize.height)
             : (16.0 / 9.0)
-        let containerAspect = container.width / container.height
-        let fitted: CGSize
-        if containerAspect > aspect {
-            let h = container.height
-            fitted = CGSize(width: h * aspect, height: h)
-        } else {
-            let w = container.width
-            fitted = CGSize(width: w, height: w / aspect)
-        }
-        let origin = CGPoint(
-            x: (container.width - fitted.width) / 2,
-            y: (container.height - fitted.height) / 2
+        let fitted = (container.width / container.height > aspect)
+            ? CGSize(width: container.height * aspect, height: container.height)
+            : CGSize(width: container.width, height: container.width / aspect)
+        videoView.frame = CGRect(
+            origin: CGPoint(x: (container.width - fitted.width) / 2, y: (container.height - fitted.height) / 2),
+            size: fitted
         )
-        videoView.frame = CGRect(origin: origin, size: fitted)
         #endif
     }
 
@@ -354,43 +320,35 @@ final class MacVideoTouchContainerView: NSView {
     #if canImport(WebRTC)
     func attach(track: RTCVideoTrack?) {
         guard currentTrack !== track else { return }
-        if let old = currentTrack {
-            old.remove(videoView)
-        }
+        currentTrack?.remove(videoView)
         currentTrack = track
-        if let track {
-            track.add(videoView)
-        }
+        track?.add(videoView)
     }
     #endif
 
     override func mouseDown(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
         let pid = nextPointerID
         nextPointerID += 1
         activePointerID = pid
-        onTouch?(0, pid, loc, bounds.size)
+        onTouch?(0, pid, convert(event.locationInWindow, from: nil), bounds.size)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let pid = activePointerID else { return }
-        let loc = convert(event.locationInWindow, from: nil)
-        onTouch?(2, pid, loc, bounds.size)
+        onTouch?(2, pid, convert(event.locationInWindow, from: nil), bounds.size)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let pid = activePointerID else { return }
         activePointerID = nil
-        let loc = convert(event.locationInWindow, from: nil)
-        onTouch?(1, pid, loc, bounds.size)
+        onTouch?(1, pid, convert(event.locationInWindow, from: nil), bounds.size)
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
         let dx = Double(event.scrollingDeltaX)
         let dy = Double(event.scrollingDeltaY)
         if dx != 0 || dy != 0 {
-            onScroll?(dx, dy, loc, bounds.size)
+            onScroll?(dx, dy, convert(event.locationInWindow, from: nil), bounds.size)
         }
     }
 }
