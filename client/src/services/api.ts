@@ -521,7 +521,6 @@ export const removeSklandAccount = (accountId: string) => del<SklandStatus>(`/ag
 export const syncSkland = () => post<SklandStatus>('/agent/skland/sync', {})
 export const selectSklandAccount = (accountId: string) => post<SklandStatus>('/agent/skland/select-account', { accountId })
 export const selectSklandUid = (uid: string) => post<SklandStatus>('/agent/skland/select-uid', { uid })
-export const getSklandSignInStatus = () => get<SklandSignInSummary>('/agent/skland/sign-in')
 export const updateSklandSignInConfig = (config: SklandSignInConfig) => put<SklandSignInSummary>('/agent/skland/sign-in/config', config)
 export const runSklandSignIn = () => post<SklandSignInSummary>('/agent/skland/sign-in', {})
 

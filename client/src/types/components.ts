@@ -521,17 +521,6 @@ export interface SklandStatus {
   autoRefresh?: boolean
   signIn?: SklandSignInSummary | null
 }
-export interface SharedADBGuardResult {
-  safe: boolean
-  serverAddress: string
-  serverStatus: 'running' | 'absent' | 'timeout' | 'redirected' | 'error'
-  serverProtocol?: number
-  clientProtocol?: number
-  clientVersion?: string
-  mismatch?: boolean
-  summary: string
-  remediation?: string
-}
 export interface MaintenanceWindow {
   id: string
   title: string
