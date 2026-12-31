@@ -182,13 +182,13 @@ const buildModuleTrack = (rawData: unknown): TrainingSummaryTrackData => {
 
 type TrainingDeckKind = 'elite' | 'mastery' | 'module'
 
-function OperatorDeckCard({ operator, depth, kind }: { operator: TrainingSummaryOperator; depth: number; kind: TrainingDeckKind }) {
+function OperatorDeckCard({ operator, depth }: { operator: TrainingSummaryOperator; depth: number }) {
   const [failed, setFailed] = useState(false)
   const showImage = Boolean(operator.id) && !failed
   const isFront = depth === 0
   return (
     <span
-      className={`dashboard-deck-card is-depth-${depth}${isFront && operator.active ? ' is-active' : ''}${isFront && operator.ready ? ' is-ready' : ''}`}
+      className={`dashboard-deck-card is-depth-${depth}`}
       aria-hidden={!isFront}
     >
       {showImage ? (
@@ -205,23 +205,11 @@ function OperatorDeckCard({ operator, depth, kind }: { operator: TrainingSummary
       ) : (
         <span className="dashboard-deck-card-fallback" aria-hidden="true">{operator.name.slice(0, 1)}</span>
       )}
-      <span className="dashboard-deck-card-scrim" aria-hidden="true" />
-      {isFront && (
-        <span className={`dashboard-deck-card-badge${operator.active ? ' is-active' : ''}${operator.ready ? ' is-ready' : ''}`} aria-hidden="true">
-          {kind === 'elite' ? (
-            <ElitePhaseIcon phase={operator.targetLevel ?? 2} size={12} />
-          ) : kind === 'mastery' ? (
-            <MasteryPipsIcon confirmed={operator.currentLevel ?? 0} target={operator.targetLevel ?? 3} training={Boolean(operator.active)} size={12} />
-          ) : (
-            operator.badge ?? '模'
-          )}
-        </span>
-      )}
     </span>
   )
 }
 
-function OperatorCardDeck({ operators, kind }: { operators: TrainingSummaryOperator[]; kind: TrainingDeckKind }) {
+function OperatorCardDeck({ operators }: { operators: TrainingSummaryOperator[] }) {
   const visible = operators.slice(0, 3)
   if (visible.length === 0) {
     return (
@@ -236,7 +224,7 @@ function OperatorCardDeck({ operators, kind }: { operators: TrainingSummaryOpera
   return (
     <span className={`dashboard-deck-stack${sizeClass}`}>
       {visible.map((op, depth) => (
-        <OperatorDeckCard key={`${op.id ?? op.name}-${op.badge ?? ''}-${depth}`} operator={op} depth={depth} kind={kind} />
+        <OperatorDeckCard key={`${op.id ?? op.name}-${op.badge ?? ''}-${depth}`} operator={op} depth={depth} />
       ))}
     </span>
   )
@@ -267,7 +255,7 @@ function DeckStatusRow({ operator, kind }: { operator: TrainingSummaryOperator; 
           confirmed={operator.currentLevel ?? 0}
           target={operator.targetLevel ?? 3}
           training={Boolean(operator.active)}
-          size={13}
+          size={16}
           className="dashboard-deck-status-accent"
         />
         {operator.active && <span className="dashboard-deck-live-dot" aria-label="训练中" />}
@@ -1283,7 +1271,7 @@ export default function Dashboard() {
                                 </span>
                                 <span className="dashboard-deck-col-body">
                                   <span className="dashboard-deck-visual-row">
-                                    <OperatorCardDeck operators={track.operators} kind={track.key} />
+                                    <OperatorCardDeck operators={track.operators} />
                                     {track.count > 1 && (
                                       <span className="dashboard-deck-more-pill">+{track.count - 1}</span>
                                     )}

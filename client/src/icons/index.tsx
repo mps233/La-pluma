@@ -287,15 +287,15 @@ export interface MasteryPipsIconProps extends Omit<IconProps, 'target'> {
 }
 
 /** Official Arknights 3-pip triangular skill mastery emblem (M1 / M2 / M3). */
-export function MasteryPipsIcon({ confirmed = 0, target = 3, training = false, size = 13, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: MasteryPipsIconProps) {
+export function MasteryPipsIcon({ confirmed = 0, target = 3, training = false, size = 16, className, strokeWidth: _sw, absoluteStrokeWidth: _asw, ...rest }: MasteryPipsIconProps) {
   const c = Math.max(0, Math.min(3, Math.floor(confirmed)))
   const t = Math.max(c, Math.min(3, Math.floor(target)))
   const activeRank = training ? Math.min(3, c + 1) : 0
-  const centers: Array<[number, number]> = [[8, 3.4], [3.8, 11.4], [12.2, 11.4]]
-  const r = 2.4
+  const centers: Array<[number, number]> = [[9, 3.9], [4.1, 12.9], [13.9, 12.9]]
+  const r = 3.1
   return (
     <svg
-      viewBox="0 0 16 16"
+      viewBox="0 0 18 18"
       width={size}
       height={size}
       className={className ? `shrink-0 ${className}` : 'shrink-0'}
@@ -310,16 +310,16 @@ export function MasteryPipsIcon({ confirmed = 0, target = 3, training = false, s
           return <path key={rank} d={d} fill="currentColor" />
         }
         if (rank === activeRank) {
-          return <path key={rank} d={d} fill="currentColor" fillOpacity="0.45" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+          return <path key={rank} d={d} stroke="currentColor" strokeWidth="1.45" strokeLinejoin="miter" />
         }
         return (
           <path
             key={rank}
             d={d}
             stroke="currentColor"
-            strokeOpacity={rank <= t ? 0.58 : 0.24}
-            strokeWidth={rank <= t ? 1.1 : 0.9}
-            strokeLinejoin="round"
+            strokeOpacity={rank <= t ? 0.48 : 0.22}
+            strokeWidth={rank <= t ? 1.25 : 1}
+            strokeLinejoin="miter"
           />
         )
       })}

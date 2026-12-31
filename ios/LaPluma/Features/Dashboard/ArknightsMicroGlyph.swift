@@ -183,6 +183,7 @@ struct ArknightsEliteGlyph: View {
 }
 
 /// Official Arknights 3-pip triangular skill mastery emblem (M1 / M2 / M3).
+/// Uses high-contrast solid vs pure hollow diamonds so confirmed, in-training, and pending ranks read unmistakably at small sizes.
 struct ArknightsMasteryPipsGlyph: View {
     let confirmed: Int
     let target: Int
@@ -196,13 +197,13 @@ struct ArknightsMasteryPipsGlyph: View {
         let activePip = isTraining ? min(3, clampedConfirmed + 1) : 0
 
         Canvas { context, canvasSize in
-            let s = min(canvasSize.width, canvasSize.height) / 16.0
+            let s = min(canvasSize.width, canvasSize.height) / 18.0
             let centers: [CGPoint] = [
-                CGPoint(x: 8.0 * s, y: 3.4 * s),
-                CGPoint(x: 3.8 * s, y: 11.4 * s),
-                CGPoint(x: 12.2 * s, y: 11.4 * s),
+                CGPoint(x: 9.0 * s, y: 3.9 * s),
+                CGPoint(x: 4.1 * s, y: 12.9 * s),
+                CGPoint(x: 13.9 * s, y: 12.9 * s),
             ]
-            let r = 2.4 * s
+            let r = 3.1 * s
 
             for (idx, center) in centers.enumerated() {
                 let rank = idx + 1
@@ -216,12 +217,11 @@ struct ArknightsMasteryPipsGlyph: View {
                 if rank <= clampedConfirmed {
                     context.fill(diamond, with: .color(tint))
                 } else if rank == activePip {
-                    context.fill(diamond, with: .color(tint.opacity(0.45)))
-                    context.stroke(diamond, with: .color(tint), style: StrokeStyle(lineWidth: 1.1 * s, lineJoin: .round))
+                    context.stroke(diamond, with: .color(tint), style: StrokeStyle(lineWidth: 1.45 * s, lineJoin: .miter))
                 } else if rank <= clampedTarget {
-                    context.stroke(diamond, with: .color(tint.opacity(0.55)), style: StrokeStyle(lineWidth: 1.1 * s, lineJoin: .round))
+                    context.stroke(diamond, with: .color(Color.secondary.opacity(0.48)), style: StrokeStyle(lineWidth: 1.25 * s, lineJoin: .miter))
                 } else {
-                    context.stroke(diamond, with: .color(Color.secondary.opacity(0.28)), style: StrokeStyle(lineWidth: 0.9 * s, lineJoin: .round))
+                    context.stroke(diamond, with: .color(Color.secondary.opacity(0.22)), style: StrokeStyle(lineWidth: 1.0 * s, lineJoin: .miter))
                 }
             }
         }

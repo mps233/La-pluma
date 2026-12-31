@@ -1511,20 +1511,20 @@ private struct TrainingDeckStatusView: View {
                 }
             }
         case .mastery(let skillIndex, let confirmed, let target, let training):
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Text("S\(skillIndex)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .foregroundStyle(training ? tint : .secondary)
                 ArknightsMasteryPipsGlyph(
                     confirmed: confirmed,
                     target: target,
                     isTraining: training,
                     tint: tint,
-                    size: 13
+                    size: 16
                 )
                 if training {
                     Image(systemName: "bolt.fill")
-                        .font(.system(size: 9))
+                        .font(.system(size: 9.5))
                         .foregroundStyle(tint)
                 }
             }
@@ -1592,38 +1592,6 @@ private struct TrainingOperatorCardDeck: View {
         .frame(width: visible.count <= 1 ? cardW + 6 : (visible.count == 2 ? cardW + 18 : cardW + 28), height: cardH + 6, alignment: .leading)
     }
 
-    @ViewBuilder
-    private func frontCornerBadge(for entry: TrainingDeckCardModel) -> some View {
-        Group {
-            switch entry.kind {
-            case .elite(_, let target, _, let ready):
-                ArknightsEliteGlyph(phase: target, size: 12)
-                    .foregroundStyle(ready ? Color.green : .white)
-                    .padding(3)
-            case .mastery(_, let confirmed, let target, let training):
-                ArknightsMasteryPipsGlyph(
-                    confirmed: confirmed,
-                    target: target,
-                    isTraining: training,
-                    tint: training ? tint : .white,
-                    size: 12
-                )
-                .padding(3)
-            case .module(let typeBadge, _, _, _, let ready):
-                Text(typeBadge)
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(ready ? Color.green : .white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                .fill(Color.black.opacity(0.76))
-        )
-        .padding(3)
-    }
-
     private func cardTile(entry: TrainingDeckCardModel, depth: Int) -> some View {
         let xShift: CGFloat = switch depth {
         case 0: 0
@@ -1655,45 +1623,31 @@ private struct TrainingOperatorCardDeck: View {
             ? (colorScheme == .dark ? Color.white.opacity(0.20) : Color.white.opacity(0.85))
             : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
 
-        return ZStack(alignment: .bottomTrailing) {
-            Group {
-                if let id = entry.operatorID,
-                   let url = LaPlumaClient.operatorAvatarURL(baseURL: baseURL, charID: id) {
-                    AsyncImage(url: url) { phase in
-                        if let img = phase.image {
-                            img.resizable().scaledToFill()
-                        } else {
-                            fallbackArt(entry.name)
-                        }
+        return Group {
+            if let id = entry.operatorID,
+               let url = LaPlumaClient.operatorAvatarURL(baseURL: baseURL, charID: id) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img.resizable().scaledToFill()
+                    } else {
+                        fallbackArt(entry.name)
                     }
-                } else {
-                    fallbackArt(entry.name)
                 }
-            }
-            .frame(width: cardW, height: cardH)
-            .overlay(alignment: .bottom) {
-                LinearGradient(
-                    colors: [.clear, Color.black.opacity(depth == 0 ? 0.56 : 0.32)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-            }
-            .overlay {
-                if depth > 0 {
-                    Color.black.opacity(depth == 1 ? 0.14 : 0.26)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1)
-            )
-
-            if depth == 0 {
-                frontCornerBadge(for: entry)
+            } else {
+                fallbackArt(entry.name)
             }
         }
         .frame(width: cardW, height: cardH)
+        .overlay {
+            if depth > 0 {
+                Color.black.opacity(depth == 1 ? 0.16 : 0.28)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 1)
+        )
         .shadow(
             color: Color.black.opacity(depth == 0 ? (colorScheme == .dark ? 0.44 : 0.18) : 0.18),
             radius: depth == 0 ? 6 : 3,
