@@ -4103,7 +4103,7 @@ const notice = (page: Page, nodes: Iterable<EventTarget | null>, { hover = false
   const elements = new Set<Element>();
   for (const node of nodes) {
     const element = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
-    if (element && !inStage(element)) elements.add(element);
+    if (element && !inStage(element) && !element.closest('[data-glass-static]')) elements.add(element);
   }
   if (!elements.size) return;
   const around = [...elements];
@@ -4130,16 +4130,14 @@ const notice = (page: Page, nodes: Iterable<EventTarget | null>, { hover = false
 
 const motionsOf = ({ root }: Page) => root.getAnimations?.({ subtree: true }) || [];
 
-const animated = (page: Page) => {
-  const coarse = isCoarsePointer();
-  return motionsOf(page).flatMap(({ playState, effect, timeline }) => {
+const animated = (page: Page) =>
+  motionsOf(page).flatMap(({ playState, effect, timeline }) => {
     if (!(effect instanceof KeyframeEffect)) return [];
     const target = effect.target;
     if (playState !== 'running' || !target || timeline !== document.timeline) return [];
-    if (coarse && effect.getTiming().iterations === Infinity) return [];
+    if (effect.getTiming().iterations === Infinity) return [];
     return [target];
   });
-};
 
 const openPage = (root: HTMLElement) => {
   const known = engine.pages.get(root);
@@ -4968,7 +4966,15 @@ const catchFrames = (stage: Stage | null) => {
   engine.turn++;
   for (const { root } of engine.pages.values()) {
     for (const node of root.getElementsByTagName('canvas')) {
-      if (!films.get(node)?.known && !inStage(node) && !node.hasAttribute('data-glass-static') && node.width && node.height)
+      if (
+        !films.get(node)?.known &&
+        !inStage(node) &&
+        !node.hasAttribute('data-glass-static') &&
+        node.width &&
+        node.height &&
+        node.offsetWidth &&
+        node.offsetHeight
+      )
         keepFrame(node, stage);
     }
   }
@@ -5127,7 +5133,7 @@ const watchDrift = () => {
       }
     }
     if (due) wake();
-  }, 240);
+  }, 500);
   return () => clearInterval(beat);
 };
 

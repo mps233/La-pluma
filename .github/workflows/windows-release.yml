@@ -1,0 +1,175 @@
+name: Windows Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to attach assets to (e.g. v1.3.5; leave empty for artifact-only build)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build Windows (amd64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and release tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG=""
+          fi
+
+          if [[ -n "${TAG}" ]]; then
+            VERSION="${TAG#v}"
+          else
+            VERSION="$(awk -F'"' '/"version"[[:space:]]*:/ { print $4; exit }' go/mygo.json)"
+          fi
+
+          MYGO_VER="$(awk '$1 == "github.com/egoist/mygo" { print $2; exit }' go/go.mod)"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "mygo_version=${MYGO_VER}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved tag='${TAG}' version='${VERSION}' mygo='${MYGO_VER}'"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Build Web frontend
+        run: |
+          npm ci --prefix client
+          npm run build --prefix client
+
+      - name: Stage Web dist for MyGo
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf go/web/dist
+          mkdir -p go/web/dist
+          cp -R client/dist/. go/web/dist/
+          ls -la go/web/dist go/resources
+
+      - name: Install MyGo CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          go install "github.com/egoist/mygo/cmd/mygo@${{ steps.meta.outputs.mygo_version }}"
+          GOBIN_DIR="$(go env GOPATH)/bin"
+          echo "${GOBIN_DIR}" >> "${GITHUB_PATH}"
+          ls -la "${GOBIN_DIR}"
+
+      - name: Build Windows desktop bundle and NSIS installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mygo build \
+            -platform windows/amd64 \
+            -version "${{ steps.meta.outputs.version }}" \
+            -skip-build-command \
+            go
+          ls -la go/build/windows-amd64
+
+      - name: Package Windows release assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.meta.outputs.version }}'
+          $src = Join-Path (Get-Location) 'go/build/windows-amd64'
+          $out = Join-Path (Get-Location) 'release-windows'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          $setupSrc = Get-ChildItem -Path $src -Filter '*-setup-*-amd64.exe' | Select-Object -First 1
+          if (-not $setupSrc) {
+            throw "NSIS installer not found in $src"
+          }
+          $setupDst = Join-Path $out "La-Pluma-$ver-Windows-amd64-Setup.exe"
+          Copy-Item -Path $setupSrc.FullName -Destination $setupDst -Force
+
+          $portableStage = Join-Path $env:RUNNER_TEMP "La-Pluma-$ver-Windows-amd64"
+          if (Test-Path $portableStage) { Remove-Item -Recurse -Force $portableStage }
+          New-Item -ItemType Directory -Force -Path $portableStage | Out-Null
+
+          Get-ChildItem -Path $src -Force | Where-Object {
+            $_.Name -notlike '*-setup-*.exe' -and $_.Name -notlike '*.tar.gz' -and $_.Name -notlike '*.zip' -and $_.Name -ne 'install.ps1'
+          } | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination $portableStage -Recurse -Force
+          }
+
+          $zipDst = Join-Path $out "La-Pluma-$ver-Windows-amd64.zip"
+          Compress-Archive -Path $portableStage -DestinationPath $zipDst -Force
+
+          $sumsPath = Join-Path $out 'SHA256SUMS-Windows.txt'
+          $lines = @()
+          foreach ($file in @($setupDst, $zipDst)) {
+            $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $file
+            $lines += "$hash  $name"
+          }
+          Set-Content -Path $sumsPath -Value ($lines -join "`n") -NoNewline -Encoding utf8
+          Add-Content -Path $sumsPath -Value "" -Encoding utf8
+          Get-ChildItem -Path $out
+          Get-Content -Path $sumsPath
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: La-Pluma-${{ steps.meta.outputs.version }}-Windows-amd64
+          path: release-windows/*
+          if-no-files-found: error
+
+      - name: Attach Windows assets to GitHub Release
+        if: steps.meta.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "$i" -eq 12 ]]; then
+              gh release create "${TAG}" --title "${TAG}" --generate-notes
+              break
+            fi
+            echo "Waiting for release ${TAG} (${i}/12)..."
+            sleep 10
+          done
+          gh release upload "${TAG}" \
+            release-windows/La-Pluma-*.exe \
+            release-windows/La-Pluma-*.zip \
+            release-windows/SHA256SUMS-Windows.txt \
+            --clobber

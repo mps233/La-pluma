@@ -129,8 +129,9 @@ struct DashboardView: View {
                 ? floor(min(126, max(96, usableH * (0.45 / 2.90))))
                 : 0
             let remainingForTopAndBottom = usableH - row2H
-            let row1H: CGFloat = floor(remainingForTopAndBottom * (1.55 / 2.45))
-            let row3H: CGFloat = max(132, remainingForTopAndBottom - row1H)
+            let minRow3H: CGFloat = min(212, max(168, remainingForTopAndBottom * 0.44))
+            let row3H: CGFloat = max(minRow3H, floor(remainingForTopAndBottom * (0.90 / 2.45)))
+            let row1H: CGFloat = max(240, remainingForTopAndBottom - row3H)
 
             // Exact Bento top/bottom split matching Web (1.05 / 1.00) so topH + g + bottomH == row1H
             let bentoTopH: CGFloat = floor((row1H - g) * (1.05 / 2.05))
@@ -167,9 +168,9 @@ struct DashboardView: View {
                 // Row 3: Training Summary + Today Unified Activity Feed (2 equal columns filling row3H)
                 HStack(alignment: .top, spacing: g) {
                     trainingSummaryCard
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: row3H, maxHeight: row3H, alignment: .topLeading)
                     todayFeedCard
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: row3H, maxHeight: row3H, alignment: .topLeading)
                 }
                 .frame(width: innerW, height: row3H)
             }
@@ -1724,6 +1725,8 @@ private struct TrainingDeckColumnView: View {
                         Text("+\(entries.count - 1)")
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)

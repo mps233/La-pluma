@@ -56,6 +56,7 @@ function canvasFor(
   dpr: number,
 ): HTMLCanvasElement {
   const canvas = layer.ownerDocument.createElement("canvas");
+  canvas.dataset.glassStatic = "true";
   const width = box.width + bleed * 2;
   const height = box.height + bleed * 2;
   canvas.width = Math.ceil(width * dpr);
@@ -88,7 +89,11 @@ function ticking(view: DotMatrixView): boolean {
 
 function frameView(view: DotMatrixView, now: number): void {
   stepView(view, now);
-  if (view.paint !== undefined) {
+  if (
+    view.paint !== undefined &&
+    view.canvas.isConnected &&
+    (view.scene.track.once || view.layer.offsetWidth > 0 || view.layer.offsetHeight > 0)
+  ) {
     view.painter.draw(view);
   }
   if (!ticking(view)) {
@@ -166,7 +171,7 @@ export function mountView(
   const bleed = bleedOf(scene.dot, scene.glow, pitch, scene.track);
   const dpr = doc.defaultView?.devicePixelRatio ?? 1;
   const canvas = canvasFor(layer, box, bleed, dpr);
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (context === null) {
     throw new Error(`Dot Matrix: no 2D canvas context for a ${lattice.key} loader.`);
   }
@@ -182,6 +187,7 @@ export function mountView(
     centers: centersOf(lattice, box, bleed),
     dpr,
     client: {
+      once: scene.track.once,
       frame: (now) => {
         frameView(view, now);
       },

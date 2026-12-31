@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import {
   CampaignIcon,
   Check,
@@ -12,6 +13,7 @@ import {
 import type { SklandStatus } from '@/types/components'
 import type { LiveSanityReading } from '@/utils/sklandSanity'
 import { formatRemainingDuration } from '@/utils/format'
+import { joinAmbientClock, leaveAmbientClock } from '@/utils/ambientClock'
 
 function formatCompactEta(secs: number): string {
   if (secs <= 0) return '已满'
@@ -99,10 +101,34 @@ export function SanityLiquidBackdrop({ sanity }: { sanity: LiveSanityReading }) 
   const recoveryTooltip = sanity.isFull
     ? '理智已回满'
     : `${formatRemainingDuration(sanity.remainSecs)}后回满${sanity.fullAtLabel ? `（${sanity.fullAtLabel}）` : ''}`
+  const backRef = useRef<HTMLSpanElement>(null)
+  const frontRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (visualHeight <= 0 || typeof window === 'undefined') return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const client = {
+      frame: (now: number) => {
+        const front = frontRef.current
+        const back = backRef.current
+        if (front) {
+          const x = -((now / 7500) % 1) * 180
+          front.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`
+        }
+        if (back) {
+          const x = -240 + ((now / 12000) % 1) * 240
+          back.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`
+        }
+      },
+    }
+    joinAmbientClock(client)
+    return () => leaveAmbientClock(client)
+  }, [visualHeight])
 
   return (
     <div
       className={`dashboard-sanity-liquid ${tone}`}
+      data-glass-static="true"
       role="progressbar"
       aria-label="当前理智"
       aria-valuemin={0}
@@ -115,8 +141,8 @@ export function SanityLiquidBackdrop({ sanity }: { sanity: LiveSanityReading }) 
           className="dashboard-sanity-liquid-fill"
           style={{ height: `${visualHeight.toFixed(1)}%` }}
         >
-          <span className="dashboard-sanity-wave dashboard-sanity-wave-back" aria-hidden="true" />
-          <span className="dashboard-sanity-wave dashboard-sanity-wave-front" aria-hidden="true" />
+          <span ref={backRef} className="dashboard-sanity-wave dashboard-sanity-wave-back" aria-hidden="true" />
+          <span ref={frontRef} className="dashboard-sanity-wave dashboard-sanity-wave-front" aria-hidden="true" />
         </div>
       )}
     </div>
