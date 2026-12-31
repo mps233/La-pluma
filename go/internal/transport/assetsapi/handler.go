@@ -33,6 +33,7 @@ func New(service *assets.Service, logger *slog.Logger) *Handler {
 	handler := &Handler{service: service, logger: logger, mux: http.NewServeMux()}
 	handler.mux.HandleFunc("GET /item/{key}", handler.item)
 	handler.mux.HandleFunc("GET /avatar/{id}", handler.avatar)
+	handler.mux.HandleFunc("GET /module-type/{key}", handler.moduleType)
 	handler.mux.HandleFunc("GET /activity-banner", handler.activityBanner)
 	handler.mux.HandleFunc("GET /activity-banner/{id}", handler.activityBanner)
 	handler.mux.HandleFunc("GET /activity-logo", handler.activityLogo)
@@ -79,6 +80,25 @@ func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
 	file, found, err := h.service.AvatarFile(id)
 	if err != nil {
 		h.logger.Error("解析 MaaResource 目录失败", "error", err)
+		writeError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	if !found {
+		writeNotFound(w)
+		return
+	}
+	h.sendAsset(w, r, file)
+}
+
+func (h *Handler) moduleType(w http.ResponseWriter, r *http.Request) {
+	key := assets.NormalizeModuleTypeIcon(r.PathValue("key"))
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "Invalid asset key")
+		return
+	}
+	file, found, err := h.service.ModuleTypeIconFile(r.Context(), key)
+	if err != nil {
+		h.logger.Warn("解析模组类型图标失败", "key", key, "error", err)
 		writeError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}

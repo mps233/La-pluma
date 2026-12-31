@@ -24,11 +24,22 @@ const (
 )
 
 var (
-	defaultQueueSettings = QueueSettings{ProbeIntervalMinutes: 60, OnItemBlocked: "skip", AutoStartGame: true, AutoCloseGame: true, NotifyOnComplete: true, NotifyOnBlocked: true, AutoFarmMaterials: true}
-	actionPhases         = map[string]bool{PhaseQueued: true, PhaseTraining: true, PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
-	executingPhases      = map[string]bool{PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
-	pendingPhases        = map[string]bool{PhaseQueued: true, PhaseStarting: true, PhaseRunning: true, PhaseTraining: true, PhaseVerifying: true}
-	blockedMessages      = map[string]string{
+	defaultQueueSettings = QueueSettings{
+		ProbeIntervalMinutes:     60,
+		OnItemBlocked:            "skip",
+		AutoStartGame:            true,
+		AutoCloseGame:            true,
+		NotifyOnComplete:         true,
+		NotifyOnBlocked:          true,
+		AutoFarmMaterials:        true,
+		HalfOffSwapEnabled:       false,
+		HalfOffSwapOperator:      DefaultHalfOffSwapOperator,
+		HalfOffSwapBufferMinutes: DefaultHalfOffSwapBufferMinutes,
+	}
+	actionPhases    = map[string]bool{PhaseQueued: true, PhaseTraining: true, PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
+	executingPhases = map[string]bool{PhaseStarting: true, PhaseRunning: true, PhaseVerifying: true}
+	pendingPhases   = map[string]bool{PhaseQueued: true, PhaseStarting: true, PhaseRunning: true, PhaseTraining: true, PhaseVerifying: true}
+	blockedMessages = map[string]string{
 		"ResourceInsufficient": "专精材料不足，且无法从仓库继续合成",
 		"FormulaLocked":        "缺少专精材料合成配方",
 		"ChipNotCraftable":     "所需芯片无法通过加工站合成",
@@ -111,6 +122,13 @@ func normalizeSettings(v any) QueueSettings {
 	st.AutoStartGame, st.AutoCloseGame = boolNotFalse(r["autoStartGame"]), boolNotFalse(r["autoCloseGame"])
 	st.NotifyOnComplete, st.NotifyOnBlocked = boolNotFalse(r["notifyOnComplete"]), boolNotFalse(r["notifyOnBlocked"])
 	st.AutoFarmMaterials = boolNotFalse(r["autoFarmMaterials"])
+	st.HalfOffSwapEnabled = r["halfOffSwapEnabled"] == true
+	if op := strings.TrimSpace(jsval.Text(r["halfOffSwapOperator"])); op != "" {
+		st.HalfOffSwapOperator = op
+	}
+	if buf, ok := integerValue(r["halfOffSwapBufferMinutes"]); ok {
+		st.HalfOffSwapBufferMinutes = min(max(buf, MinHalfOffSwapBufferMinutes), MaxHalfOffSwapBufferMinutes)
+	}
 	return st
 }
 
@@ -592,7 +610,8 @@ func (s *QueueService) UpdateSettings(patch map[string]any) (QueueSettings, erro
 			"probeIntervalMinutes": cur.ProbeIntervalMinutes, "onItemBlocked": cur.OnItemBlocked,
 			"autoStartGame": cur.AutoStartGame, "autoCloseGame": cur.AutoCloseGame,
 			"notifyOnComplete": cur.NotifyOnComplete, "notifyOnBlocked": cur.NotifyOnBlocked,
-			"autoFarmMaterials": cur.AutoFarmMaterials,
+			"autoFarmMaterials": cur.AutoFarmMaterials, "halfOffSwapEnabled": cur.HalfOffSwapEnabled,
+			"halfOffSwapOperator": cur.HalfOffSwapOperator, "halfOffSwapBufferMinutes": cur.HalfOffSwapBufferMinutes,
 		}
 		maps.Copy(merged, patch)
 		data.Campaign.Settings = normalizeSettings(merged)
@@ -772,7 +791,11 @@ func (s *QueueService) ApplyStepOutcome(id string, outcome StepOutcome, settings
 			item.StartedLevel = &started
 			item.ConfirmedLevel = max(0, min(item.ConfirmedLevel, started-1))
 			item.LevelVerified = item.ConfirmedLevel > 0
-			item.Phase, item.TrainingStartedAt, item.NextProbeAt = PhaseTraining, &now, probeAfter(probeDur)
+			initialProbe := probeDur
+			if settings.HalfOffSwapEnabled && started < item.TargetLevel && initialProbe > 5*time.Minute {
+				initialProbe = 5 * time.Minute
+			}
+			item.Phase, item.TrainingStartedAt, item.NextProbeAt = PhaseTraining, &now, probeAfter(initialProbe)
 			item.LastErrorCode, item.Blocked, item.ConsecutiveFailures = nil, nil, 0
 		case "TrainingRoomBusy":
 			if item.TrainingStartedAt != nil {

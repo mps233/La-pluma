@@ -22,6 +22,8 @@ const apiMocks = vi.hoisted(() => ({
   getModuleQueue: vi.fn(),
   getTodayDrops: vi.fn(),
   getOpenTodayStages: vi.fn(),
+  getMaintenanceStatus: vi.fn().mockResolvedValue({ success: true, data: { supported: true, active: false, upcoming: false, deferEnabled: true, clientType: 'Official', deferredSchedules: [] } }),
+  updateMaintenanceSettings: vi.fn().mockResolvedValue({ success: true, data: { deferEnabled: true } }),
 }))
 const uiMocks = vi.hoisted(() => ({
   setActiveTab: vi.fn(),
@@ -51,6 +53,8 @@ vi.mock('../services/api', () => ({
   getModuleQueue: apiMocks.getModuleQueue,
   getTodayDrops: apiMocks.getTodayDrops,
   getOpenTodayStages: apiMocks.getOpenTodayStages,
+  getMaintenanceStatus: apiMocks.getMaintenanceStatus,
+  updateMaintenanceSettings: apiMocks.updateMaintenanceSettings,
   getItemIconUrl: (iconId: string) => `/api/maa-assets/items/${iconId}.png`,
   getActivityBannerUrl: (code?: string | null, name?: string | null) => {
     const cleanCode = code?.trim() || ''
@@ -154,6 +158,9 @@ vi.mock('./common', () => ({
   ),
   Button: ({ children, icon: _icon, loading, loadingText, statusKey: _statusKey, variant: _variant, size: _size, className: _className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean; loadingText?: React.ReactNode; statusKey?: string; variant?: string; size?: string; icon?: React.ReactNode }) => (
     <button {...props}>{loading ? loadingText : children}</button>
+  ),
+  Switch: ({ checked, onChange, label, disabled }: { checked?: boolean; onChange?: (v: boolean) => void; label?: string; disabled?: boolean; compact?: boolean }) => (
+    <input type="checkbox" role="switch" aria-label={label} checked={Boolean(checked)} disabled={disabled} onChange={e => onChange?.(e.target.checked)} />
   ),
   IconButton: ({ icon: _icon, variant: _variant, size: _size, tooltip: _tooltip, tooltipSide: _tooltipSide, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon?: React.ReactNode; variant?: string; size?: string; tooltip?: string; tooltipSide?: string }) => <button {...props} />,
 }))

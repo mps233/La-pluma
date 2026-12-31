@@ -1,4 +1,5 @@
 import LaPlumaCore
+import os
 import SwiftUI
 #if canImport(WebRTC)
 @preconcurrency import WebRTC
@@ -61,6 +62,16 @@ private func updateSessionVideoSize(session: WebRTCPreviewSession, width: Int, h
 
 struct MetalVideoCanvas: UIViewRepresentable {
     let session: WebRTCPreviewSession
+    #if canImport(WebRTC)
+    private let track: RTCVideoTrack?
+    #endif
+
+    init(session: WebRTCPreviewSession) {
+        self.session = session
+        #if canImport(WebRTC)
+        self.track = session.remoteVideoTrack
+        #endif
+    }
 
     func makeUIView(context: Context) -> VideoTouchContainerView {
         let view = VideoTouchContainerView()
@@ -71,14 +82,14 @@ struct MetalVideoCanvas: UIViewRepresentable {
             updateSessionVideoSize(session: session, width: width, height: height)
         }
         #if canImport(WebRTC)
-        view.attach(track: session.remoteVideoTrack)
+        view.attach(track: track)
         #endif
         return view
     }
 
     func updateUIView(_ uiView: VideoTouchContainerView, context: Context) {
         #if canImport(WebRTC)
-        uiView.attach(track: session.remoteVideoTrack)
+        uiView.attach(track: track)
         #endif
     }
 
@@ -95,7 +106,7 @@ final class VideoTouchContainerView: UIView {
 
     #if canImport(WebRTC)
     private let videoView = RTCMTLVideoView(frame: .zero)
-    private weak var currentTrack: RTCVideoTrack?
+    private var currentTrack: RTCVideoTrack?
     #endif
     private var pointerIDs: [ObjectIdentifier: Int] = [:]
     private var nextPointerID = 1
@@ -212,6 +223,20 @@ extension VideoTouchContainerView: RTCVideoViewDelegate {
 
 struct MetalVideoCanvas: NSViewRepresentable {
     let session: WebRTCPreviewSession
+    #if canImport(WebRTC)
+    private let track: RTCVideoTrack?
+    #endif
+    private let videoWidth: Int
+    private let videoHeight: Int
+
+    init(session: WebRTCPreviewSession) {
+        self.session = session
+        #if canImport(WebRTC)
+        self.track = session.remoteVideoTrack
+        #endif
+        self.videoWidth = session.videoWidth
+        self.videoHeight = session.videoHeight
+    }
 
     func makeNSView(context: Context) -> MacVideoTouchContainerView {
         let view = MacVideoTouchContainerView()
@@ -229,20 +254,20 @@ struct MetalVideoCanvas: NSViewRepresentable {
                 height: mapped.height
             )
         }
-        view.updateVideoSize(width: session.videoWidth, height: session.videoHeight)
+        view.updateVideoSize(width: videoWidth, height: videoHeight)
         view.onVideoSizeChanged = { width, height in
             updateSessionVideoSize(session: session, width: width, height: height)
         }
         #if canImport(WebRTC)
-        view.attach(track: session.remoteVideoTrack)
+        view.attach(track: track)
         #endif
         return view
     }
 
     func updateNSView(_ nsView: MacVideoTouchContainerView, context: Context) {
-        nsView.updateVideoSize(width: session.videoWidth, height: session.videoHeight)
+        nsView.updateVideoSize(width: videoWidth, height: videoHeight)
         #if canImport(WebRTC)
-        nsView.attach(track: session.remoteVideoTrack)
+        nsView.attach(track: track)
         #endif
     }
 
@@ -253,6 +278,55 @@ struct MetalVideoCanvas: NSViewRepresentable {
     }
 }
 
+#if canImport(WebRTC)
+private final class MacVideoFrameProxy: NSObject, RTCVideoRenderer, @unchecked Sendable {
+    private static let logger = Logger(subsystem: "com.mps233.lapluma", category: "MetalVideoCanvas")
+    nonisolated(unsafe) weak var target: (AnyObject & RTCVideoRenderer)?
+    private let lock = NSLock()
+    private nonisolated(unsafe) var lastFrame: RTCVideoFrame?
+    private nonisolated(unsafe) var receivedFrames = 0
+
+    nonisolated func setSize(_ size: CGSize) {
+        // RTCMTLNSVideoView mutates MTKView.drawableSize and calls [MTKView draw] inside setSize:,
+        // which must run on the main thread to avoid racing AppKit layout and CAMetalLayer setup.
+        DispatchQueue.main.async { [weak self] in
+            self?.target?.setSize(size)
+        }
+    }
+
+    nonisolated func renderFrame(_ frame: RTCVideoFrame?) {
+        var isFirst = false
+        if let frame {
+            lock.lock()
+            lastFrame = frame
+            receivedFrames += 1
+            isFirst = (receivedFrames == 1)
+            lock.unlock()
+            if isFirst {
+                Self.logger.notice("first video frame delivered \(frame.width)x\(frame.height)")
+            }
+        }
+        target?.renderFrame(frame)
+    }
+
+    nonisolated func replayLastFrame() {
+        lock.lock()
+        let frame = lastFrame
+        lock.unlock()
+        if let frame {
+            target?.renderFrame(frame)
+        }
+    }
+
+    nonisolated func reset() {
+        lock.lock()
+        lastFrame = nil
+        receivedFrames = 0
+        lock.unlock()
+    }
+}
+#endif
+
 final class MacVideoTouchContainerView: NSView {
     var onTouch: ((Int, Int, CGPoint, CGSize) -> Void)?
     var onScroll: ((Double, Double, CGPoint, CGSize) -> Void)?
@@ -260,9 +334,11 @@ final class MacVideoTouchContainerView: NSView {
 
     #if canImport(WebRTC)
     private let videoView = RTCMTLNSVideoView(frame: .zero)
-    private weak var currentTrack: RTCVideoTrack?
+    private let frameProxy = MacVideoFrameProxy()
+    private var currentTrack: RTCVideoTrack?
     #endif
     private var videoSize: CGSize = CGSize(width: 16, height: 9)
+    private var lastAppliedVideoFrame: CGRect = .zero
     private var activePointerID: Int?
     private var nextPointerID = 1
 
@@ -274,14 +350,22 @@ final class MacVideoTouchContainerView: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         #if canImport(WebRTC)
+        frameProxy.target = videoView
         videoView.delegate = self
         addSubview(videoView)
         #endif
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            layoutVideoView(forceReplay: true)
+        }
+    }
+
     override func layout() {
         super.layout()
-        layoutVideoView()
+        layoutVideoView(forceReplay: false)
     }
 
     func updateVideoSize(width: Int, height: Int) {
@@ -289,10 +373,10 @@ final class MacVideoTouchContainerView: NSView {
         let next = CGSize(width: width, height: height)
         guard next != videoSize else { return }
         videoSize = next
-        layoutVideoView()
+        layoutVideoView(forceReplay: false)
     }
 
-    private func layoutVideoView() {
+    private func layoutVideoView(forceReplay: Bool) {
         #if canImport(WebRTC)
         let container = bounds.size
         guard container.width > 0, container.height > 0 else {
@@ -305,10 +389,21 @@ final class MacVideoTouchContainerView: NSView {
         let fitted = (container.width / container.height > aspect)
             ? CGSize(width: container.height * aspect, height: container.height)
             : CGSize(width: container.width, height: container.width / aspect)
-        videoView.frame = CGRect(
+        let targetFrame = CGRect(
             origin: CGPoint(x: (container.width - fitted.width) / 2, y: (container.height - fitted.height) / 2),
             size: fitted
         )
+        let sizeChanged = targetFrame.size != lastAppliedVideoFrame.size
+        videoView.frame = targetFrame
+        lastAppliedVideoFrame = targetFrame
+        if (forceReplay || sizeChanged) && targetFrame.width > 0 && targetFrame.height > 0 {
+            videoView.needsUpdateConstraints = true
+            frameProxy.replayLastFrame()
+            videoView.needsDisplay = true
+            for subview in videoView.subviews {
+                subview.needsDisplay = true
+            }
+        }
         #endif
     }
 
@@ -320,9 +415,10 @@ final class MacVideoTouchContainerView: NSView {
     #if canImport(WebRTC)
     func attach(track: RTCVideoTrack?) {
         guard currentTrack !== track else { return }
-        currentTrack?.remove(videoView)
+        currentTrack?.remove(frameProxy)
+        frameProxy.reset()
         currentTrack = track
-        track?.add(videoView)
+        track?.add(frameProxy)
     }
     #endif
 

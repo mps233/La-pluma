@@ -126,19 +126,21 @@ struct FullscreenPreviewView: View {
     }
 
     private func dockSymbolButton(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: systemImage) {
+        Button {
             navHaptic.toggle()
             action()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                #if os(iOS)
+                .frame(width: 44, height: 44)
+                #else
+                .frame(width: 36, height: 36)
+                #endif
+                .contentShape(.circle)
         }
-        .labelStyle(.iconOnly)
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.white)
-        #if os(iOS)
-        .frame(width: 44, height: 44)
-        #else
-        .frame(width: 36, height: 36)
-        #endif
-        .contentShape(.circle)
         .buttonStyle(GlassKeyPressStyle())
+        .accessibilityLabel(title)
     }
 }

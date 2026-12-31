@@ -58,3 +58,27 @@ func TestParseWindowsProcessesHandlesArrayAndSingle(t *testing.T) {
 		t.Fatalf("invalid = %#v", parsed)
 	}
 }
+
+func TestMuMuV5AndCommonWindowsEmulatorInstallations(t *testing.T) {
+	muMuMain := filepath.Join("C:", "Program Files", "Netease", "MuMu", "nx_main")
+	procs := []windowsProcess{
+		{Name: "MuMuNxMain.exe", ExecutablePath: filepath.Join(muMuMain, "MuMuNxMain.exe")},
+	}
+	exists := map[string]bool{
+		filepath.Join(muMuMain, "adb.exe"):                                             true,
+		filepath.Join(filepath.Dir(muMuMain), "nx_device", "12.0", "shell", "adb.exe"): true,
+		`C:\Program Files\Netease\MuMu\nx_main\adb.exe`:                                true,
+		`D:\LDPlayer\LDPlayer9\adb.exe`:                                                true,
+	}
+	found := emulatorInstallations(procs, func(p string) bool { return exists[p] })
+	if len(found) != 2 {
+		t.Fatalf("expected 2 MuMu v5 adb paths, got %#v", found)
+	}
+
+	staticFound := commonWindowsEmulatorInstallations([]string{`C:\`, `D:\`}, func(p string) bool { return exists[p] })
+	if len(staticFound) != 2 {
+		t.Fatalf("expected 2 common emulator paths, got %#v", staticFound)
+	}
+	assertInstallation(t, staticFound[0], `C:\Program Files\Netease\MuMu\nx_main\adb.exe`, "MuMu 模拟器")
+	assertInstallation(t, staticFound[1], `D:\LDPlayer\LDPlayer9\adb.exe`, "LDPlayer")
+}

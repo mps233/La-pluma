@@ -154,6 +154,11 @@ func runDesktopHelper(opts desktophelper.Options) {
 			_ = os.Setenv("LA_PLUMA_SCRCPY_SERVER_PATH", bundled)
 		}
 	}
+	if strings.TrimSpace(os.Getenv("LA_PLUMA_BUNDLED_ADB_PATH")) == "" {
+		if bundled := desktophelper.ResolveBundledADB(opts.ResourcesDir); bundled != "" {
+			_ = os.Setenv("LA_PLUMA_BUNDLED_ADB_PATH", bundled)
+		}
+	}
 	clientDist := desktophelper.ResolveClientDist(opts.ResourcesDir, os.Getenv("LA_PLUMA_CLIENT_DIST"))
 
 	host := strings.TrimSpace(opts.Host)

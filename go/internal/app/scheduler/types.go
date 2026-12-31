@@ -83,6 +83,26 @@ type ConnectionDefaults struct {
 	ClientType string `json:"clientType,omitempty"`
 }
 
+type MaintenanceWindow struct {
+	ID         string    `json:"id,omitempty"`
+	Title      string    `json:"title"`
+	UpdateType string    `json:"updateType,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	StartAt    time.Time `json:"startAt"`
+	EndAt      time.Time `json:"endAt"`
+}
+
+type MaintenanceGuard interface {
+	ActiveMaintenance(ctx context.Context, clientType string) (*MaintenanceWindow, bool)
+}
+
+type DeferredSchedule struct {
+	ScheduleID string `json:"scheduleId"`
+	DeferredAt string `json:"deferredAt"`
+	ResumeAt   string `json:"resumeAt"`
+	Reason     string `json:"reason"`
+}
+
 type Options struct {
 	Logger                     *slog.Logger
 	Paths                      config.Paths
@@ -107,6 +127,7 @@ type Options struct {
 	DeviceProbe                DeviceProbe
 	FightCallbacks             FightCallbackReader
 	TaskCallbacks              TaskCallbackReader
+	MaintenanceGuard           MaintenanceGuard
 }
 
 type GameZone struct {

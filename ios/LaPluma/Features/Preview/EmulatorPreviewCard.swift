@@ -18,6 +18,7 @@ struct EmulatorPreviewCard: View {
     @State private var showClipboardSheet = false
     @State private var showQualityPopover = false
     @State private var hoveredPopoverRow: String?
+    @State private var isHoveringClose = false
     @State private var clipboardText = ""
     @State private var isClipboardBusy = false
 
@@ -144,24 +145,41 @@ struct EmulatorPreviewCard: View {
             #endif
 
             if session.state == .connected || session.state.isBusy || snapshotImage != nil {
-                Button("关闭预览", systemImage: "xmark") {
+                Button {
                     navHaptic.toggle()
                     if session.state == .connected || session.state.isBusy {
                         session.stop(alsoStopServer: false)
                     }
                     snapshotImage = nil
                     snapshotError = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.bold())
+                        .foregroundStyle(isHoveringClose ? .primary : .secondary)
+                        #if os(iOS)
+                        .frame(minWidth: 44, minHeight: 44)
+                        #else
+                        .frame(width: 28, height: 28)
+                        #endif
+                        .background(
+                            isHoveringClose
+                                ? Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.11)
+                                : Color.laPlumaTertiaryFill,
+                            in: .circle
+                        )
+                        .contentShape(.circle)
                 }
-                .labelStyle(.iconOnly)
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-                #if os(iOS)
-                .frame(minWidth: 44, minHeight: 44)
-                #else
-                .frame(width: 26, height: 26)
-                #endif
-                .background(Color.laPlumaTertiaryFill, in: .circle)
                 .buttonStyle(.plain)
+                .accessibilityLabel("关闭预览")
+                #if os(macOS)
+                .help("关闭预览")
+                .onHover { hovering in
+                    isHoveringClose = hovering
+                }
+                .onDisappear {
+                    isHoveringClose = false
+                }
+                #endif
             }
         }
         .padding(.horizontal, 12)

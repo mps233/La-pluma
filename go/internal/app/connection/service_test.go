@@ -262,3 +262,104 @@ func TestTestConnectionPropagatesMissingADB(t *testing.T) {
 		t.Fatalf("error = %#v", err)
 	}
 }
+
+func TestTestConnectionReportsBootingVerdictWhenBootNotCompleted(t *testing.T) {
+	adbPath := writeScript(t, "adb", `#!/bin/sh
+if [ "$1" = "devices" ]; then
+  echo "List of devices attached"
+  printf '10.0.0.2:5555\tdevice\n'
+  exit 0
+fi
+if [ "$1" = "-s" ] && [ "$3" = "shell" ] && [ "$4" = "getprop" ]; then
+  echo "0"
+  exit 0
+fi
+exit 0
+`)
+	service := New(Options{
+		SharedADBGuard: func(context.Context, string) adb.SharedADBGuardResult {
+			return adb.SharedADBGuardResult{Safe: true, ServerStatus: adb.ADBServerRunning, ServerProtocol: 41, ClientProtocol: 41}
+		},
+	})
+	result, err := service.Test(context.Background(), adbPath, "10.0.0.2:5555")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Success || result.Connected || result.Verdict != VerdictBooting || result.ReasonCode != "DEVICE_BOOTING" {
+		t.Fatalf("result = %#v, want booting verdict", result)
+	}
+	if result.BootCompleted == nil || *result.BootCompleted {
+		t.Fatalf("BootCompleted = %v, want false", result.BootCompleted)
+	}
+	if result.Remediation == "" {
+		t.Fatalf("expected remediation hint for booting verdict")
+	}
+}
+
+func TestTestConnectionBlocksADBMismatchBeforeInvokingBinary(t *testing.T) {
+	markerFile := filepath.Join(t.TempDir(), "invoked")
+	adbPath := writeScript(t, "adb", `#!/bin/sh
+echo "called" > "`+markerFile+`"
+exit 0
+`)
+	service := New(Options{
+		SharedADBGuard: func(context.Context, string) adb.SharedADBGuardResult {
+			return adb.SharedADBGuardResult{
+				Safe:           false,
+				Mismatch:       true,
+				ServerStatus:   adb.ADBServerRunning,
+				ServerProtocol: 41,
+				ClientProtocol: 40,
+				Summary:        "共享 ADB 服务协议版本（v41）与当前所选 ADB（v40）不一致",
+				Remediation:    "请选择同版本 ADB",
+			}
+		},
+	})
+	result, err := service.Test(context.Background(), adbPath, "127.0.0.1:16384")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Success || result.Verdict != VerdictADBMismatch || result.ReasonCode != "ADB_PROTOCOL_MISMATCH" {
+		t.Fatalf("result = %#v, want adb_mismatch", result)
+	}
+	if _, statErr := os.Stat(markerFile); statErr == nil {
+		t.Fatal("adb binary must not be invoked when SharedADBGuard detects a protocol mismatch")
+	}
+}
+
+func TestDiscoverSkipsMismatchedEmulatorADB(t *testing.T) {
+	markerFile := filepath.Join(t.TempDir(), "emu_invoked")
+	goodADB := writeScript(t, "good-adb", `#!/bin/sh
+if [ "$1" = "devices" ]; then
+  echo "List of devices attached"
+  printf '10.0.0.2:5555\tdevice\n'
+fi
+exit 0
+`)
+	badEmuADB := writeScript(t, "bad-emu-adb", `#!/bin/sh
+echo "called" > "`+markerFile+`"
+exit 0
+`)
+	service := New(Options{
+		LocalAddresses: []string{},
+		EmulatorADBs: func(context.Context) []adb.EmulatorInstallation {
+			return []adb.EmulatorInstallation{{ADBPath: badEmuADB, Label: "OldEmu", Source: "emulator-adb"}}
+		},
+		SharedADBGuard: func(_ context.Context, path string) adb.SharedADBGuardResult {
+			if path == badEmuADB {
+				return adb.SharedADBGuardResult{Safe: false, Mismatch: true, ServerStatus: adb.ADBServerRunning, ServerProtocol: 41, ClientProtocol: 40}
+			}
+			return adb.SharedADBGuardResult{Safe: true, ServerStatus: adb.ADBServerRunning, ServerProtocol: 41, ClientProtocol: 41}
+		},
+	})
+	result, err := service.Discover(context.Background(), goodADB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Devices) != 1 || result.SharedADB == nil || !result.SharedADB.Safe {
+		t.Fatalf("result = %#v", result)
+	}
+	if _, statErr := os.Stat(markerFile); statErr == nil {
+		t.Fatal("mismatched emulator ADB must not be invoked during discovery")
+	}
+}

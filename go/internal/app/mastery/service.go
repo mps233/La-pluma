@@ -74,6 +74,7 @@ type ServiceOptions struct {
 	Notifier          Notifier
 	Training          TrainingProbe
 	Farmer            MaterialFarmer
+	Maintenance       MaintenanceGuard
 	TickInterval      time.Duration
 	StepTimeout       time.Duration
 }
@@ -89,7 +90,7 @@ func NewService(o ServiceOptions) *Service {
 	data := NewDataService(DataOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, Material: o.Material, SkillMastery: o.SkillMastery})
 	queue := NewQueueService(QueueOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now})
 	runs := NewRunService(RunOptions{Executor: o.Executor, Versions: o.Versions, Logs: o.Logs, GameState: o.GameState, Logger: o.Logger, StepTimeout: o.StepTimeout})
-	sched := NewSchedulerService(queue, runs, SchedulerOptions{Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training, SkillMastery: o.SkillMastery, Data: data, Farmer: o.Farmer})
+	sched := NewSchedulerService(queue, runs, SchedulerOptions{Paths: o.Paths, Logger: o.Logger, Now: o.Now, TickInterval: o.TickInterval, ExternalExecution: o.ExternalExecution, Notifier: o.Notifier, Training: o.Training, SkillMastery: o.SkillMastery, Data: data, Farmer: o.Farmer, Maintenance: o.Maintenance})
 	return &Service{Data: data, Queue: queue, Run: runs, Scheduler: sched}
 }
 
@@ -125,7 +126,12 @@ func (s *Service) Status() (MasteryStatusResponse, error) {
 	if err != nil {
 		return MasteryStatusResponse{}, err
 	}
-	return MasteryStatusResponse{MasteryQueueStatus: st, Scheduler: s.Scheduler.Status(), AutoFarm: s.Scheduler.AutoFarmStatus(st.Campaign.Settings.AutoFarmMaterials)}, nil
+	return MasteryStatusResponse{
+		MasteryQueueStatus: st,
+		Scheduler:          s.Scheduler.Status(),
+		AutoFarm:           s.Scheduler.AutoFarmStatus(st.Campaign.Settings.AutoFarmMaterials),
+		SupportSwap:        s.Scheduler.SupportSwapStatus(st.Campaign.Settings),
+	}, nil
 }
 func (s *Service) triggerTickIfRunning() {
 	if s.Scheduler == nil || !s.Scheduler.Status().Running {
@@ -169,6 +175,10 @@ func (s *Service) UpdateSettings(p map[string]any) (QueueSettings, error) {
 	st, err := s.Queue.UpdateSettings(p)
 	if err == nil {
 		s.Scheduler.syncAutoFarm()
+		s.Scheduler.invalidateSupportSwapPlan()
+		if st.HalfOffSwapEnabled {
+			s.triggerTickIfRunning()
+		}
 	}
 	return st, err
 }
@@ -525,6 +535,7 @@ func collectText(b *strings.Builder, v any) {
 // --- Scheduler Service ---
 
 type SchedulerOptions struct {
+	Paths             config.Paths
 	Logger            *slog.Logger
 	Now               func() time.Time
 	TickInterval      time.Duration
@@ -534,13 +545,16 @@ type SchedulerOptions struct {
 	SkillMastery      SkillMasteryProvider
 	Data              *DataService
 	Farmer            MaterialFarmer
+	Maintenance       MaintenanceGuard
 }
 
 type SchedulerService struct {
+	paths          config.Paths
 	queue          *QueueService
 	runs           *RunService
 	data           *DataService
 	farmer         MaterialFarmer
+	maintenance    MaintenanceGuard
 	logger         *slog.Logger
 	now            func() time.Time
 	tickInterval   time.Duration
@@ -556,12 +570,15 @@ type SchedulerService struct {
 	lastTickErr    *string
 	lastAutoFarm   *MaterialFarmSyncResult
 	lastAutoFarmAt *string
+	supportSwap    *SupportSwapStatus
+	swappedSteps   map[string]bool
 }
 
 func NewSchedulerService(q *QueueService, r *RunService, o SchedulerOptions) *SchedulerService {
 	s := &SchedulerService{
-		queue: q, runs: r, data: o.Data, farmer: o.Farmer, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() },
+		paths: o.Paths, queue: q, runs: r, data: o.Data, farmer: o.Farmer, maintenance: o.Maintenance, logger: slog.Default(), now: func() time.Time { return time.Now().UTC() },
 		tickInterval: defaultTickInterval, probe: o.ExternalExecution, notifier: o.Notifier, training: o.Training, skillMastery: o.SkillMastery,
+		swappedSteps: map[string]bool{},
 	}
 	if o.Logger != nil {
 		s.logger = o.Logger
@@ -869,11 +886,167 @@ func trainingProbeDeferDuration(remainSecs int) time.Duration {
 	return d
 }
 
+func (s *SchedulerService) SupportSwapStatus(settings QueueSettings) *SupportSwapStatus {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.supportSwap != nil {
+		cp := *s.supportSwap
+		cp.Enabled = settings.HalfOffSwapEnabled
+		cp.SwapOperator = nonEmptyStr(settings.HalfOffSwapOperator, DefaultHalfOffSwapOperator)
+		cp.BufferMinutes = settings.HalfOffSwapBufferMinutes
+		return &cp
+	}
+	return &SupportSwapStatus{
+		Enabled:       settings.HalfOffSwapEnabled,
+		Status:        SwapStatusIdle,
+		SwapOperator:  nonEmptyStr(settings.HalfOffSwapOperator, DefaultHalfOffSwapOperator),
+		BufferMinutes: settings.HalfOffSwapBufferMinutes,
+	}
+}
+
+func (s *SchedulerService) setSupportSwapStatus(st SupportSwapStatus) {
+	s.mu.Lock()
+	cp := st
+	s.supportSwap = &cp
+	s.mu.Unlock()
+}
+
+func (s *SchedulerService) invalidateSupportSwapPlan() {
+	s.mu.Lock()
+	s.supportSwap = nil
+	s.mu.Unlock()
+}
+
+func (s *SchedulerService) needsSupportSwapEvaluation(item *MasteryQueueItem) bool {
+	if item == nil || item.Phase != PhaseTraining {
+		return false
+	}
+	currentStep := item.ConfirmedLevel + 1
+	if item.StartedLevel != nil && *item.StartedLevel > currentStep {
+		currentStep = *item.StartedLevel
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.supportSwap == nil {
+		return true
+	}
+	return s.supportSwap.ItemID != item.ID || s.supportSwap.TargetStep != currentStep || s.supportSwap.Status == SwapStatusIdle
+}
+
+func (s *SchedulerService) traineeProfessionID(operatorID string) string {
+	if s.data == nil || strings.TrimSpace(operatorID) == "" {
+		return ""
+	}
+	if detail, err := s.data.GetOperatorDetail(operatorID, OperatorDetailOptions{}); err == nil {
+		return detail.ProfessionID
+	}
+	return ""
+}
+
+func (s *SchedulerService) handleHalfOffSwap(ctx context.Context, status MasteryQueueStatus, item *MasteryQueueItem, st TrainingState) (time.Time, bool) {
+	settings := status.Campaign.Settings
+	swapOp := nonEmptyStr(settings.HalfOffSwapOperator, DefaultHalfOffSwapOperator)
+	ascalon := isAscalonInControlCenter(st)
+	currentStep := item.ConfirmedLevel + 1
+	if item.StartedLevel != nil && *item.StartedLevel > currentStep {
+		currentStep = *item.StartedLevel
+	}
+	stepKey := fmt.Sprintf("%s:%d", item.ID, currentStep)
+
+	base := SupportSwapStatus{
+		Enabled:        settings.HalfOffSwapEnabled,
+		ItemID:         item.ID,
+		OperatorName:   item.OperatorName,
+		TargetStep:     currentStep,
+		SwapOperator:   swapOp,
+		BufferMinutes:  settings.HalfOffSwapBufferMinutes,
+		CurrentTrainer: nonEmptyStr(st.TrainerName, st.TrainerID),
+		AscalonActive:  ascalon,
+	}
+
+	if !settings.HalfOffSwapEnabled {
+		base.Status = SwapStatusIdle
+		s.setSupportSwapStatus(base)
+		return time.Time{}, false
+	}
+
+	s.mu.Lock()
+	alreadySwapped := s.swappedSteps[stepKey]
+	s.mu.Unlock()
+	if alreadySwapped || isSameTrainer(st.TrainerID, st.TrainerName, swapOp) {
+		base.Status = SwapStatusSwapped
+		base.Message = swapOp + " 已负责当前专精减半协助"
+		s.setSupportSwapStatus(base)
+		return time.Time{}, false
+	}
+
+	plan := ComputeHalfOffSwapPlan(HalfOffSwapInput{
+		Now:                      s.now(),
+		RemainSecs:               st.RemainSecs,
+		CurrentTrainerID:         st.TrainerID,
+		CurrentTrainerName:       st.TrainerName,
+		CurrentTrainerEfficiency: estimateTrainerEfficiency(st.TrainerID, st.TrainerName),
+		SwapOperator:             swapOp,
+		SwapOperatorEfficiency:   estimateSwapOperatorEfficiency(swapOp, s.traineeProfessionID(item.OperatorID)),
+		AscalonActive:            ascalon,
+		HasNextStep:              hasHalvingSuccessor(*item, status.Items),
+		BufferMinutes:            settings.HalfOffSwapBufferMinutes,
+	})
+	base.Status = plan.Status
+	base.Message = plan.Message
+	if plan.PlannedAt != nil {
+		iso := formatISO(*plan.PlannedAt)
+		base.PlannedAt = &iso
+	}
+	s.setSupportSwapStatus(base)
+
+	if !plan.Eligible {
+		return time.Time{}, false
+	}
+	if !plan.ShouldSwapNow && plan.PlannedAt != nil {
+		return *plan.PlannedAt, true
+	}
+
+	clientType := nonEmptyStr(derefString(status.Campaign.ClientType), defaultClientType)
+	err := s.runs.ExecuteTrainerSwap(ctx, s.paths, swapOp, clientType, StepOptions{
+		StartGameEnabled: settings.AutoStartGame,
+		CloseDownAfter:   settings.AutoCloseGame,
+		ProfileID:        nonEmptyStr(derefString(status.Campaign.ClientProfileID), "default"),
+	})
+	if err != nil {
+		base.Status = SwapStatusFailed
+		base.Message = "换入" + swapOp + "失败：" + errorMessage(err)
+		s.setSupportSwapStatus(base)
+		s.logger.Warn("专精减半换人失败，不影响当前进行中的训练", "itemId", item.ID, "swapOperator", swapOp, "error", err)
+		return s.now().Add(min(15*time.Minute, trainingProbeDeferDuration(st.RemainSecs))), true
+	}
+
+	nowISO := formatISO(s.now())
+	s.mu.Lock()
+	s.swappedSteps[stepKey] = true
+	s.mu.Unlock()
+	base.Status = SwapStatusSwapped
+	base.ExecutedAt = &nowISO
+	base.Message = "已将训练室协助干员切换为 " + swapOp
+	s.setSupportSwapStatus(base)
+	if settings.NotifyOnComplete {
+		s.notify(ctx, "专精减半换人完成", item.OperatorName+" · "+item.SkillName+" 已换入 "+swapOp+" 协助专精", "success")
+	}
+	return time.Time{}, false
+}
+
 func (s *SchedulerService) tick(ctx context.Context) error {
 	s.syncExternalState(ctx)
 	status, err := s.queue.Status()
 	if err != nil || status.Campaign.Status != CampaignRunning || (s.probe != nil && s.probe.ExternalExecutionActive(ctx)) {
 		return err
+	}
+	if s.maintenance != nil && s.maintenance.IsUnderMaintenance(ctx, nonEmptyStr(derefString(status.Campaign.ClientType), defaultClientType)) {
+		s.logger.Info("检测到停服维护，暂停本轮专精自动检查")
+		return nil
 	}
 	item := status.NextActionableItem
 	if status.ActiveItem != nil && actionPhases[status.ActiveItem.Phase] {
@@ -900,7 +1073,8 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 	}
 	var trainingState TrainingState
 	trainingStateOK := false
-	if s.training != nil && nextProbeReached(item, s.now()) {
+	needSwapEval := item.Phase == PhaseTraining && status.Campaign.Settings.HalfOffSwapEnabled && s.needsSupportSwapEvaluation(item)
+	if s.training != nil && (nextProbeReached(item, s.now()) || needSwapEval) {
 		if st, ok := s.training.TrainingState(ctx); ok {
 			trainingState, trainingStateOK = st, true
 			switch item.Phase {
@@ -910,7 +1084,11 @@ func (s *SchedulerService) tick(ctx context.Context) error {
 					return err
 				}
 				if st.TraineeID == item.OperatorID && st.RemainSecs > 0 {
-					_, err = s.queue.ScheduleProbe(item.ID, s.now().Add(trainingProbeDeferDuration(st.RemainSecs)))
+					nextAt := s.now().Add(trainingProbeDeferDuration(st.RemainSecs))
+					if swapAt, override := s.handleHalfOffSwap(ctx, status, item, st); override && swapAt.Before(nextAt) {
+						nextAt = swapAt
+					}
+					_, err = s.queue.ScheduleProbe(item.ID, nextAt)
 					return err
 				}
 			case PhaseQueued:

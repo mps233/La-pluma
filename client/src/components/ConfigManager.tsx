@@ -39,8 +39,29 @@ interface DiscoveredDevice {
   adbPath?: string
   source: 'adb' | 'local-port' | 'emulator-adb'
 }
-interface DiscoveryResult { success: boolean; message: string; devices: DiscoveredDevice[]; candidates: DiscoveredDevice[] }
-interface ConnectionFeedback { success: boolean; message: string }
+interface DiscoveryResult {
+  success: boolean
+  message: string
+  devices: DiscoveredDevice[]
+  candidates: DiscoveredDevice[]
+  sharedAdb?: { safe: boolean; serverStatus: string; serverProtocol?: number; clientProtocol?: number; mismatch?: boolean; summary: string; remediation?: string }
+}
+interface ConnectionFeedback {
+  success: boolean
+  message: string
+  verdict?: 'ready' | 'booting' | 'offline' | 'absent' | 'unauthorized' | 'adb_mismatch' | 'adb_unavailable'
+  remediation?: string
+  sharedAdb?: { safe: boolean; serverStatus: string; serverProtocol?: number; clientProtocol?: number; mismatch?: boolean; summary: string; remediation?: string }
+}
+const VERDICT_LABEL: Record<string, string> = {
+  ready: '已就绪',
+  booting: '开机中',
+  offline: '已离线',
+  absent: '未发现设备',
+  unauthorized: '未授权',
+  adb_mismatch: 'ADB 协议不匹配',
+  adb_unavailable: 'ADB 不可用',
+}
 interface SettingsFeedback { type: 'success' | 'error' | 'warning'; message: string }
 
 const DEFAULT_CONNECTION: MaaConnectionConfig = {
@@ -90,6 +111,11 @@ const GPU_OCR_OPTIONS = [
 const RESOURCE_SOURCE_OPTIONS = [
   { value: 'git', label: 'Git 官方仓库（默认）' },
   { value: 'mirrorchyan', label: 'Mirror酱 CDK（国内高速加速）' },
+]
+const GITHUB_MIRROR_MODE_OPTIONS = [
+  { value: 'auto', label: '自动回退（直连优先，失败走内置镜像）' },
+  { value: 'custom', label: '自定义 GitHub 加速前缀' },
+  { value: 'direct', label: '仅直连（不使用镜像）' },
 ]
 const DEVICE_STATE_LABEL: Record<DiscoveredDevice['state'], string> = {
   device: '已连接',
@@ -164,10 +190,13 @@ export default function ConfigManager() {
   const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateStatus | null>(null)
   const [checkingAppUpdate, setCheckingAppUpdate] = useState(false)
   const [updateFeedback, setUpdateFeedback] = useState<UpdateFeedback | null>(null)
-  const [resourceSource, setResourceSource] = useState<ResourceSourceConfig>({ type: 'git', hasCdk: false, checkInterval: 600 })
+  const [resourceSource, setResourceSource] = useState<ResourceSourceConfig>({ type: 'git', hasCdk: false, checkInterval: 600, githubMirrorMode: 'auto' })
   const [resourceSourceType, setResourceSourceType] = useState<'git' | 'mirrorchyan'>('git')
   const [mirrorCdk, setMirrorCdk] = useState('')
   const [mirrorCheckInterval, setMirrorCheckInterval] = useState('600')
+  const [githubMirrorMode, setGithubMirrorMode] = useState<'auto' | 'direct' | 'custom'>('auto')
+  const [githubMirrorUrl, setGithubMirrorUrl] = useState('')
+  const [networkProxyUrl, setNetworkProxyUrl] = useState('')
   const [resourceSourceSaving, setResourceSourceSaving] = useState(false)
   const [resourceSourceFeedback, setResourceSourceFeedback] = useState<SettingsFeedback | null>(null)
   const [discoveredDevices, setDiscoveredDevices] = useState<DiscoveredDevice[]>([])
@@ -363,6 +392,10 @@ export default function ConfigManager() {
         if (res.data.checkInterval && res.data.checkInterval > 0) {
           setMirrorCheckInterval(String(res.data.checkInterval))
         }
+        const m = res.data.githubMirrorMode
+        setGithubMirrorMode(m === 'direct' || m === 'custom' ? m : 'auto')
+        setGithubMirrorUrl(res.data.githubMirrorUrl || '')
+        setNetworkProxyUrl(res.data.proxyUrl || '')
       }
     } catch { /* silent */ }
   }, [])
@@ -374,6 +407,11 @@ export default function ConfigManager() {
       setResourceSourceFeedback({ type: 'error', message: '请先填写 Mirror酱 CDK' })
       return
     }
+    const trimmedMirrorUrl = githubMirrorUrl.trim()
+    if (githubMirrorMode === 'custom' && !trimmedMirrorUrl) {
+      setResourceSourceFeedback({ type: 'error', message: '自定义 GitHub 加速模式需要填写 https:// 加速前缀' })
+      return
+    }
     const intervalNum = Number.parseInt(mirrorCheckInterval, 10)
     const checkInterval = Number.isFinite(intervalNum) && intervalNum > 0 ? intervalNum : 600
     setResourceSourceSaving(true)
@@ -383,12 +421,19 @@ export default function ConfigManager() {
       const res = await maaApi.saveResourceSource({
         type: resourceSourceType,
         ...(resourceSourceType === 'mirrorchyan' ? { cdk: trimmedCdk, checkInterval } : {}),
+        githubMirrorMode,
+        githubMirrorUrl: trimmedMirrorUrl,
+        proxyUrl: networkProxyUrl.trim(),
       })
       if (res.success && res.data) {
         setResourceSource(res.data)
         setResourceSourceType(res.data.type === 'mirrorchyan' ? 'mirrorchyan' : 'git')
+        const m = res.data.githubMirrorMode
+        setGithubMirrorMode(m === 'direct' || m === 'custom' ? m : 'auto')
+        setGithubMirrorUrl(res.data.githubMirrorUrl || '')
+        setNetworkProxyUrl(res.data.proxyUrl || '')
         setMirrorCdk('')
-        const msg = res.data.type === 'mirrorchyan' ? 'Mirror酱资源加速已保存' : '已切换为 Git 默认资源源'
+        const msg = res.data.type === 'mirrorchyan' ? 'Mirror酱与网络加速配置已保存' : '资源源与网络加速配置已保存'
         setResourceSourceFeedback({ type: 'success', message: msg })
         setStatusMessage(msg, 'success')
       } else {
@@ -501,7 +546,13 @@ export default function ConfigManager() {
     try {
       const res = await maaApi.testConnection(adbPath, address)
       const fb = res.data as ConnectionFeedback | undefined
-      setConnectionFeedback({ success: Boolean(res.success && fb?.success), message: fb?.message || maaApi.getErrorMessage(res) })
+      setConnectionFeedback({
+        success: Boolean(res.success && fb?.success),
+        message: fb?.message || maaApi.getErrorMessage(res),
+        verdict: fb?.verdict,
+        remediation: fb?.remediation,
+        sharedAdb: fb?.sharedAdb,
+      })
     } catch (e) {
       setConnectionFeedback({ success: false, message: `连接测试失败: ${(e as Error).message}` })
     } finally {
@@ -778,8 +829,21 @@ export default function ConfigManager() {
                   </SpringPresence>
                   <SpringPresence show={Boolean(connectionFeedback)} preset="collapse">
                     {connectionFeedback && (
-                      <div className={`mt-3 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs ${connectionFeedback.success ? 'status-success' : 'status-danger'}`} role={connectionFeedback.success ? 'status' : 'alert'}>
-                        {connectionFeedback.message}
+                      <div className={`mt-3 space-y-1.5 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs ${connectionFeedback.success ? 'status-success' : connectionFeedback.verdict === 'booting' ? 'status-warning' : 'status-danger'}`} role={connectionFeedback.success ? 'status' : 'alert'}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {connectionFeedback.verdict && VERDICT_LABEL[connectionFeedback.verdict] && (
+                            <span className="rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-semibold">
+                              {VERDICT_LABEL[connectionFeedback.verdict]}
+                            </span>
+                          )}
+                          <span className="font-medium">{connectionFeedback.message}</span>
+                        </div>
+                        {connectionFeedback.remediation && (
+                          <p className="leading-5 opacity-90">{connectionFeedback.remediation}</p>
+                        )}
+                        {connectionFeedback.sharedAdb?.summary && (
+                          <p className="leading-5 opacity-80">共享 ADB：{connectionFeedback.sharedAdb.summary}</p>
+                        )}
                       </div>
                     )}
                   </SpringPresence>
@@ -1051,6 +1115,45 @@ export default function ConfigManager() {
                         autoCapitalize="none"
                         spellCheck={false}
                         hint="写入服务端 maa-runtime.json，热更新资源与 MaaCore 更新时自动生效"
+                      />
+                    )}
+
+                    <div className="grid min-w-0 gap-3 border-t border-[var(--app-border-subtle)] pt-3 md:grid-cols-2">
+                      <Select
+                        label="GitHub 加速策略"
+                        value={githubMirrorMode}
+                        onChange={v => {
+                          setGithubMirrorMode(v === 'direct' || v === 'custom' ? v : 'auto')
+                          setResourceSourceFeedback(null)
+                        }}
+                        options={GITHUB_MIRROR_MODE_OPTIONS}
+                      />
+                      <Input
+                        type="text"
+                        label="网络代理（可选）"
+                        value={networkProxyUrl}
+                        onChange={v => { setNetworkProxyUrl(v); setResourceSourceFeedback(null) }}
+                        placeholder="http://127.0.0.1:7890 或 socks5://..."
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        hint="留空跟随系统代理环境变量，保存后立即生效"
+                      />
+                    </div>
+
+                    {githubMirrorMode === 'custom' && (
+                      <Input
+                        type="text"
+                        label="自定义 GitHub 加速前缀"
+                        value={githubMirrorUrl}
+                        onChange={v => { setGithubMirrorUrl(v); setResourceSourceFeedback(null) }}
+                        placeholder="https://ghfast.top/"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        hint="仅支持 https:// 前缀；经加速镜像下载的安装包会强制校验 SHA256"
                       />
                     )}
 

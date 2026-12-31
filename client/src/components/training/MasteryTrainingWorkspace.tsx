@@ -49,6 +49,12 @@ const MASTERY_FILTER_OPTIONS = [
 ]
 const PROBE_INTERVAL_OPTIONS = [{ value: '60', label: '每小时检查' }, { value: '120', label: '每 2 小时检查' }, { value: '360', label: '每 6 小时检查' }]
 const BLOCKED_POLICY_OPTIONS = [{ value: 'skip', label: '跳过并继续' }, { value: 'pause', label: '暂停队列' }]
+const SWAP_BUFFER_OPTIONS = [
+  { value: '5', label: '提前 5 分钟' },
+  { value: '10', label: '提前 10 分钟' },
+  { value: '15', label: '提前 15 分钟' },
+  { value: '20', label: '提前 20 分钟' },
+]
 const MASTERY_LEVEL_LABELS = ['未专精', '专一', '专二', '专三'] as const
 const SKILL_PREVIEW_LEVELS = [
   { level: 0, label: '7级' },
@@ -934,6 +940,9 @@ export default function MasteryTrainingWorkspace() {
   const runningCount = queueItems.filter(i => i.phase === 'starting' || i.phase === 'running' || i.phase === 'verifying').length
   const liveTraining = sklandSnapshot?.training ?? null
   const autoFarmEnabled = status?.campaign.settings.autoFarmMaterials !== false
+  const halfOffSwapEnabled = status?.campaign.settings.halfOffSwapEnabled === true
+  const halfOffSwapBuffer = status?.campaign.settings.halfOffSwapBufferMinutes || 10
+  const supportSwap = status?.supportSwap ?? null
   const autoFarm = status?.autoFarm ?? null
   const hasAutoFarmBanner = Boolean(
     autoFarm && autoFarm.enabled && (autoFarm.syncedStages.length > 0 || autoFarm.closedStages.length > 0 || autoFarm.warnings.length > 0),
@@ -1376,6 +1385,31 @@ export default function MasteryTrainingWorkspace() {
                 <div className="flex min-h-9 items-center justify-between gap-2" title="缺料时自动把对应关卡同步到每日作战，材料集齐后自动解除阻塞继续专精">
                   <div className="text-xs font-medium text-primary">缺料自动补刷并续跑专精</div>
                   <Switch compact checked={autoFarmEnabled} onChange={v => void runAction('settings:auto-farm', () => updateMasterySettings({ autoFarmMaterials: v }))} label="缺料自动补刷并续跑专精" />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex min-h-9 items-center justify-between gap-2" title="专精有后续阶段时，按剩余时间与中枢阿斯卡纶加成自动在最后 5 小时换入艾丽妮触发下阶段时间减半">
+                    <div className="text-xs font-medium text-primary">艾丽妮减半换人协作</div>
+                    <Switch compact checked={halfOffSwapEnabled} onChange={v => void runAction('settings:half-off', () => updateMasterySettings({ halfOffSwapEnabled: v }))} label="艾丽妮减半换人协作" />
+                  </div>
+                  {halfOffSwapEnabled && (
+                    <div className="space-y-1.5 pl-0.5">
+                      <Select
+                        aria-label="减半换人缓冲时间"
+                        value={String(halfOffSwapBuffer)}
+                        onChange={v => void runAction('settings:half-off-buffer', () => updateMasterySettings({ halfOffSwapBufferMinutes: Number(v) }))}
+                        options={SWAP_BUFFER_OPTIONS}
+                        disabled={actionPending !== null}
+                      />
+                      {supportSwap && supportSwap.message && (
+                        <div className="surface-soft rounded-[var(--app-radius-md)] px-2.5 py-1.5 text-[11px] leading-4 text-secondary">
+                          <span className="font-medium text-primary">
+                            {supportSwap.ascalonActive ? '阿斯卡纶中枢加成已生效 · ' : ''}
+                          </span>
+                          {supportSwap.message}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

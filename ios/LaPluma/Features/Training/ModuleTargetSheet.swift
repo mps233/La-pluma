@@ -1,6 +1,54 @@
 import LaPlumaCore
 import SwiftUI
 
+/// Renders the official Arknights module branch-type glyph (e.g. `cru-x`) alongside its
+/// type letter (`X`/`Y`/`Δ`), tinted cleanly for both light and dark modes.
+struct ModuleTypeGlyphView: View {
+    let typeIcon: String?
+    let typeLabel: String
+    var typeCode: String? = nil
+    var level: Int? = nil
+    let baseURL: URL
+    var tint: Color = .accentColor
+    var height: CGFloat = 13
+
+    var body: some View {
+        HStack(spacing: height >= 13 ? 3.5 : 2) {
+            if let url = LaPlumaClient.moduleTypeIconURL(baseURL: baseURL, typeIcon: typeIcon) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundStyle(tint)
+                            .frame(height: height)
+                    }
+                }
+            }
+            HStack(spacing: 1.5) {
+                if let code = typeCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+                    Text(code)
+                        .font(.system(size: max(8.5, height * 0.72), weight: .semibold, design: .rounded))
+                        .foregroundStyle(tint.opacity(0.78))
+                }
+                Text(levelText)
+                    .font(.system(size: max(9, height * 0.8), weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tint)
+            }
+            .lineLimit(1)
+        }
+        .fixedSize()
+    }
+
+    private var levelText: String {
+        if let level, level > 0 {
+            return "\(typeLabel)\(level)"
+        }
+        return typeLabel
+    }
+}
+
 struct ModuleTargetSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
@@ -124,7 +172,18 @@ struct ModuleTargetSheet: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            LaPlumaBadge(text: "\(mod.typeLabel)模组", tint: .accentColor)
+                            ModuleTypeGlyphView(
+                                typeIcon: mod.typeIcon,
+                                typeLabel: mod.typeLabel,
+                                typeCode: mod.typeName1,
+                                baseURL: appState.baseURL,
+                                tint: .accentColor,
+                                height: 14
+                            )
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
+                            .fixedSize()
                             Text(mod.name)
                                 .font(.subheadline.weight(.bold))
                             LaPlumaBadge(

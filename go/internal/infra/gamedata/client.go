@@ -18,6 +18,8 @@ import (
 
 const (
 	DefaultSourceURL          = "https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata"
+	DefaultFastlyCDNSourceURL = "https://fastly.jsdelivr.net/gh/Kengxxiao/ArknightsGameData@master/zh_CN/gamedata"
+	DefaultJSDelivrSourceURL  = "https://cdn.jsdelivr.net/gh/Kengxxiao/ArknightsGameData@master/zh_CN/gamedata"
 	SourceAttribution         = "Kengxxiao/ArknightsGameData"
 	StageThumbnailBaseURL     = "https://web.hycdn.cn/arknights/game/assets/stage_pic"
 	StagesFileName            = "stages.json"
@@ -42,14 +44,16 @@ type ClientOptions struct {
 }
 
 type Client struct {
-	httpClient HTTPClient
-	baseURL    string
-	timeout    time.Duration
-	now        func() time.Time
+	httpClient    HTTPClient
+	baseURL       string
+	customBaseURL bool
+	timeout       time.Duration
+	now           func() time.Time
 }
 
 func NewClient(o ClientOptions) *Client {
 	baseURL := strings.TrimRight(strings.TrimSpace(o.BaseURL), "/")
+	customBase := baseURL != ""
 	if baseURL == "" {
 		baseURL = DefaultSourceURL
 	}
@@ -65,16 +69,57 @@ func NewClient(o ClientOptions) *Client {
 	if now == nil {
 		now = time.Now
 	}
-	return &Client{httpClient: httpClient, baseURL: baseURL, timeout: timeout, now: now}
+	return &Client{httpClient: httpClient, baseURL: baseURL, customBaseURL: customBase, timeout: timeout, now: now}
 }
 
 func (c *Client) Now() time.Time { return c.now() }
 
-func (c *Client) FetchJSON(ctx context.Context, pathOrURL string) (any, error) {
-	url := pathOrURL
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		url = c.baseURL + "/" + strings.TrimLeft(pathOrURL, "/")
+func (c *Client) candidateURLs(pathOrURL string) []string {
+	raw := strings.TrimSpace(pathOrURL)
+	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+		if c.customBaseURL {
+			return []string{raw}
+		}
+		return httpclient.GitHubCandidateURLs(raw)
 	}
+	rel := strings.TrimLeft(raw, "/")
+	if c.customBaseURL {
+		return []string{c.baseURL + "/" + rel}
+	}
+	out := make([]string, 0, 6)
+	seen := map[string]bool{}
+	add := func(u string) {
+		if u != "" && !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	// Prefer domestic-friendly jsDelivr CDN mirrors before raw GitHub and GitHub mirrors.
+	add(DefaultFastlyCDNSourceURL + "/" + rel)
+	add(DefaultJSDelivrSourceURL + "/" + rel)
+	for _, cand := range httpclient.GitHubCandidateURLs(c.baseURL + "/" + rel) {
+		add(cand)
+	}
+	return out
+}
+
+func (c *Client) FetchJSON(ctx context.Context, pathOrURL string) (any, error) {
+	candidates := c.candidateURLs(pathOrURL)
+	var lastErr error
+	for _, targetURL := range candidates {
+		val, err := c.fetchSingleJSON(ctx, targetURL)
+		if err == nil {
+			return val, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func (c *Client) fetchSingleJSON(ctx context.Context, url string) (any, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
@@ -102,7 +147,7 @@ func (c *Client) FetchJSON(ctx context.Context, pathOrURL string) (any, error) {
 }
 
 func (c *Client) fetchExcelJSON(ctx context.Context, name string) (any, error) {
-	return c.FetchJSON(ctx, c.baseURL+"/excel/"+name)
+	return c.FetchJSON(ctx, "excel/"+strings.TrimLeft(name, "/"))
 }
 
 func (c *Client) fetchTables(ctx context.Context, names ...string) (map[string]any, error) {

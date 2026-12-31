@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/mps233/la-pluma/go/internal/app"
 	"github.com/mps233/la-pluma/go/internal/app/mastery"
 	"github.com/mps233/la-pluma/go/internal/config"
@@ -64,5 +67,24 @@ func TestStopAllTasksIsSafeWhenIdle(t *testing.T) {
 	}
 	if status.Campaign.Status == mastery.CampaignRunning {
 		t.Fatalf("mastery campaign still running: %+v", status)
+	}
+}
+
+func TestCreateWindowSafelyRecoversWebViewPanic(t *testing.T) {
+	win, err := createWindowSafely(func() *mygo.Window {
+		panic("mygo: cannot create window: WebView2 Runtime is not installed")
+	})
+	if win != nil {
+		t.Fatalf("expected nil window on panic, got %v", win)
+	}
+	if err == nil || !strings.Contains(err.Error(), "WebView2 Runtime") {
+		t.Fatalf("expected recovered WebView2 error, got %v", err)
+	}
+}
+
+func TestFormatStartupErrorIncludesStageCauseAndLogsDir(t *testing.T) {
+	msg := formatStartupError("listen", errors.New("port 32123: bind: address already in use"), `C:\Users\Admin\AppData\Roaming\La Pluma\logs`)
+	if !strings.Contains(msg, "listen") || !strings.Contains(msg, "32123") || !strings.Contains(msg, `La Pluma\logs`) {
+		t.Fatalf("unexpected startup error message: %q", msg)
 	}
 }

@@ -242,3 +242,22 @@ func TestApplyProfileLevelReplacesAnyLevel(t *testing.T) {
 		t.Fatalf("empty profile should leave SDP untouched")
 	}
 }
+
+func TestConnectKeyframeUsesShorterCooldown(t *testing.T) {
+	src := &stubVideoSource{}
+	p := &Publisher{
+		videoSource:    src,
+		stop:           make(chan struct{}),
+		lastKeyframeAt: time.Now().Add(-connectKeyframeCooldown - 50*time.Millisecond),
+	}
+	defer close(p.stop)
+
+	p.requestKeyframeWithCooldown(connectKeyframeCooldown)
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for time.Now().Before(deadline) && src.resets.Load() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := src.resets.Load(); got != 1 {
+		t.Fatalf("expected immediate reconnect keyframe reset after connectKeyframeCooldown, got %d resets", got)
+	}
+}

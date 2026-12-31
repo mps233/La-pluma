@@ -43,7 +43,7 @@ detect_version() {
       return
     fi
   fi
-  printf '%s\n' "1.3.6"
+  printf '%s\n' "1.3.7"
 }
 
 HOST_ARCH=$(uname -m)
@@ -182,7 +182,7 @@ mkdir -p "$OUT_APP/Contents/Helpers" "$OUT_APP/Contents/Resources"
 cp "$HELPER_BIN" "$OUT_APP/Contents/Helpers/la-pluma-server"
 chmod 755 "$OUT_APP/Contents/Helpers/la-pluma-server"
 
-rm -rf "$OUT_APP/Contents/Resources/dist" "$OUT_APP/Contents/Resources/seed" "$OUT_APP/Contents/Resources/scrcpy-server"
+rm -rf "$OUT_APP/Contents/Resources/dist" "$OUT_APP/Contents/Resources/seed" "$OUT_APP/Contents/Resources/scrcpy-server" "$OUT_APP/Contents/Resources/adb"
 ditto "$REPO_ROOT/client/dist" "$OUT_APP/Contents/Resources/dist"
 if [ -f "$GO_ROOT/resources/scrcpy-server" ]; then
   cp "$GO_ROOT/resources/scrcpy-server" "$OUT_APP/Contents/Resources/scrcpy-server"
@@ -190,6 +190,35 @@ if [ -f "$GO_ROOT/resources/scrcpy-server" ]; then
 fi
 if [ -d "$GO_ROOT/resources/seed" ]; then
   ditto "$GO_ROOT/resources/seed" "$OUT_APP/Contents/Resources/seed"
+fi
+
+# 4b. Bundle official macOS ADB binary (thinned to target architecture when universal)
+ADB_SRC=""
+if [ -n "${LA_PLUMA_BUNDLED_ADB:-}" ] && [ -f "$LA_PLUMA_BUNDLED_ADB" ]; then
+  ADB_SRC="$LA_PLUMA_BUNDLED_ADB"
+elif command -v adb >/dev/null 2>&1; then
+  ADB_SRC=$(command -v adb)
+elif [ -f "/opt/homebrew/bin/adb" ]; then
+  ADB_SRC="/opt/homebrew/bin/adb"
+elif [ -f "/usr/local/bin/adb" ]; then
+  ADB_SRC="/usr/local/bin/adb"
+else
+  echo "Downloading official macOS platform-tools ADB..."
+  ADB_ZIP="$WORK_TMP/platform-tools-darwin.zip"
+  curl -fsSL "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip" -o "$ADB_ZIP"
+  unzip -qo "$ADB_ZIP" "platform-tools/adb" -d "$WORK_TMP"
+  ADB_SRC="$WORK_TMP/platform-tools/adb"
+fi
+if [ -n "$ADB_SRC" ] && [ -f "$ADB_SRC" ]; then
+  mkdir -p "$OUT_APP/Contents/Resources/adb"
+  ADB_DST="$OUT_APP/Contents/Resources/adb/adb"
+  if command -v lipo >/dev/null 2>&1 && lipo -archs "$ADB_SRC" 2>/dev/null | grep -qw "$XCODE_ARCH" && [ "$(lipo -archs "$ADB_SRC" 2>/dev/null | wc -w | tr -d ' ')" -gt 1 ]; then
+    lipo -thin "$XCODE_ARCH" "$ADB_SRC" -output "$ADB_DST"
+  else
+    cp -L "$ADB_SRC" "$ADB_DST"
+  fi
+  chmod 755 "$ADB_DST"
+  echo "Bundled ADB (${XCODE_ARCH}): $(du -h "$ADB_DST" | awk '{print $1}')"
 fi
 
 # 5. Generate AppIcon.icns from go/resources/icon.png for sharp macOS Dock & Finder icon
@@ -214,6 +243,9 @@ if [ -d "$OUT_APP/Contents/Frameworks" ]; then
   done
 fi
 
+if [ -f "$OUT_APP/Contents/Resources/adb/adb" ]; then
+  codesign --force --sign "$SIGN_ID" $RUNTIME_FLAGS "$OUT_APP/Contents/Resources/adb/adb"
+fi
 codesign --force --sign "$SIGN_ID" $RUNTIME_FLAGS --entitlements "$ENTITLEMENTS" "$OUT_APP/Contents/Helpers/la-pluma-server"
 codesign --force --sign "$SIGN_ID" $RUNTIME_FLAGS --entitlements "$ENTITLEMENTS" "$OUT_APP"
 codesign --verify --deep --strict "$OUT_APP"

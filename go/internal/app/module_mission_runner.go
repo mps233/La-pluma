@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/mps233/la-pluma/go/internal/app/copilot"
 	maaapp "github.com/mps233/la-pluma/go/internal/app/maa"
@@ -17,6 +18,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/config"
 	domainrun "github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/domain/snapshot"
+	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
@@ -96,7 +98,7 @@ func (r moduleMissionRunner) runSingleModuleMission(
 	if stageCode == "" {
 		stageCode = cand.stageCode
 	}
-	navTasks, nav, navErr := training.PrepareModuleMissionNavigationTasks(stageCode, r.paths.MaaResourceDir(), r.paths.MaaUserResourceDir(), clientType)
+	navTasks, nav, navErr := training.PrepareModuleMissionNavigationTasksWithDataDir(stageCode, r.paths.MaaResourceDir(), r.paths.MaaUserResourceDir(), r.paths.DataDir, clientType)
 	if navErr != nil {
 		msg := navErr.Error()
 		_ = r.training.RecordModuleMissionOutcome(item.ID, false, cand.uri, msg)
@@ -119,13 +121,9 @@ func (r moduleMissionRunner) runSingleModuleMission(
 		return scheduler.ModuleMissionRunOutcome{TaskName: taskName, Stage: nav.StageCode, Times: loopTimes, Status: "skipped", Message: "任务已被用户终止"}, true
 	}
 	if runErr != nil || dto.State == domainrun.StatusFailed || dto.State == domainrun.StatusInterrupted {
-		msg := "自动导航或作业执行失败"
-		if runErr != nil && strings.TrimSpace(runErr.Error()) != "" {
-			msg = strings.TrimSpace(runErr.Error())
-		} else if dto.Error != nil && strings.TrimSpace(dto.Error.Message) != "" {
-			msg = strings.TrimSpace(dto.Error.Message)
-		}
+		msg := classifyModuleMissionFailure(nav.StageCode, nav.ZoneName, runErr, dto)
 		_ = r.training.RecordModuleMissionOutcome(item.ID, false, cand.uri, msg)
+		r.recoverHomeAfterFailure(ctx, clientType, address)
 		return scheduler.ModuleMissionRunOutcome{TaskName: taskName, Stage: nav.StageCode, Times: loopTimes, Status: "failed", Message: msg, Error: msg}, false
 	}
 
@@ -287,4 +285,158 @@ func (r moduleMissionRunner) loadOwnedOperatorNames() map[string]bool {
 		}
 	}
 	return owned
+}
+
+func (r moduleMissionRunner) recoverHomeAfterFailure(ctx context.Context, clientType, address string) {
+	if ctx.Err() != nil || r.maa == nil {
+		return
+	}
+	recoverCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	recoverCfg := training.BuildModuleMissionRecoverHomeTaskConfig(clientType, address)
+	if _, _, err := r.maa.RunTaskWithOptions(recoverCtx, recoverCfg, true, nil, maaapp.RunTaskOptions{
+		Address:      address,
+		UserResource: true,
+	}); err != nil && r.logger != nil {
+		r.logger.Warn("module mission post-failure home recovery failed", "error", err)
+	}
+}
+
+// classifyModuleMissionFailure inspects MaaCore callback output captured in runErr/dto
+// and turns generic MAA_COMMAND_FAILED errors into actionable Chinese failure diagnostics.
+func classifyModuleMissionFailure(stageCode, zoneName string, runErr error, dto domainrun.DTO) string {
+	stage := strings.TrimSpace(stageCode)
+	zone := strings.TrimSpace(zoneName)
+	stdout := extractModuleMissionStdout(runErr, dto)
+
+	if stdout != "" {
+		if strings.Contains(stdout, "FightMissionFailed") {
+			if stage != "" {
+				return fmt.Sprintf("关卡 %s 作业战斗失败（可能干员练度/技能不满足作业要求）", stage)
+			}
+			return "模组作业战斗失败（可能干员练度/技能不满足作业要求）"
+		}
+
+		failedSteps := extractFailedSubTaskSteps(stdout)
+		for i := len(failedSteps) - 1; i >= 0; i-- {
+			step := failedSteps[i]
+			switch {
+			case step == "BattleStartAll" || step == "BattleStartPre":
+				if stage != "" {
+					return fmt.Sprintf("关卡 %s 无法开始行动（可能理智不足，模组任务不会自动嗑药；或未满足编队/入场条件）", stage)
+				}
+				return "无法开始行动（可能理智不足，模组任务不会自动嗑药；或未满足编队/入场条件）"
+			case step == "LaPlumaModuleSideStoryZone":
+				if zone != "" && stage != "" {
+					return fmt.Sprintf("未能进入活动分区「%s」（关卡 %s，请确认对应别传及分区已解锁）", zone, stage)
+				}
+				if stage != "" {
+					return fmt.Sprintf("未能进入关卡 %s 所属活动分区", stage)
+				}
+				return "未能进入活动关卡分区"
+			case strings.HasPrefix(step, "LaPlumaModuleSideStory"):
+				if stage != "" {
+					return fmt.Sprintf("未能在终端「乐章收录」中找到或进入关卡 %s 所属活动", stage)
+				}
+				return "未能在终端「乐章收录」中找到或进入对应活动"
+			case strings.Contains(step, "ChapterSwipeToTheRight") || strings.Contains(step, "FullStageNavigation") || step == "ClickStageName" || step == "ClickedCorrectStage":
+				if zone != "" && stage != "" {
+					return fmt.Sprintf("未能定位关卡 %s（分区「%s」，请确认关卡已解锁）", stage, zone)
+				}
+				if stage != "" {
+					return fmt.Sprintf("未能定位关卡 %s（请确认关卡及对应章节已解锁）", stage)
+				}
+				return "未能定位目标关卡（请确认关卡已解锁）"
+			case strings.HasPrefix(step, "Episode"):
+				if stage != "" {
+					return fmt.Sprintf("未能进入主线章节（关卡 %s）", stage)
+				}
+				return "未能进入主线章节"
+			case strings.HasPrefix(step, "StartUp"):
+				return "启动游戏或连接模拟器失败"
+			}
+		}
+		if len(failedSteps) > 0 {
+			lastStep := failedSteps[len(failedSteps)-1]
+			if stage != "" {
+				return fmt.Sprintf("关卡 %s 自动执行失败（步骤：%s）", stage, lastStep)
+			}
+			return fmt.Sprintf("自动执行失败（步骤：%s）", lastStep)
+		}
+	}
+
+	if appErr, ok := apperrors.As(runErr); ok {
+		msg := strings.TrimSpace(appErr.Message)
+		if msg != "" && msg != "MaaCore 任务执行失败" {
+			return msg
+		}
+	}
+	if dto.Error != nil {
+		msg := strings.TrimSpace(dto.Error.Message)
+		if msg != "" && msg != "MaaCore 任务执行失败" {
+			return msg
+		}
+	}
+	if runErr != nil {
+		msg := strings.TrimSpace(runErr.Error())
+		if msg != "" && !strings.HasPrefix(msg, "MAA_COMMAND_FAILED:") {
+			return msg
+		}
+	}
+	if stage != "" {
+		return fmt.Sprintf("关卡 %s 自动导航或作业执行失败", stage)
+	}
+	return "自动导航或作业执行失败"
+}
+
+func extractModuleMissionStdout(runErr error, dto domainrun.DTO) string {
+	if appErr, ok := apperrors.As(runErr); ok && appErr.Details != nil {
+		if s, ok := appErr.Details["stdout"].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	if dto.Error != nil && dto.Error.Details != nil {
+		if s, ok := dto.Error.Details["stdout"].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	if res := jsval.Record(dto.Result); res != nil {
+		if s, ok := res["stdout"].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func extractFailedSubTaskSteps(stdout string) []string {
+	steps := []string{}
+	for _, line := range strings.Split(stdout, "\n") {
+		if !strings.Contains(line, "SubTaskError ") {
+			continue
+		}
+		idx := strings.Index(line, "{")
+		if idx < 0 {
+			continue
+		}
+		var payload struct {
+			First   []string `json:"first"`
+			SubTask string   `json:"subtask"`
+		}
+		if json.Unmarshal([]byte(line[idx:]), &payload) != nil {
+			continue
+		}
+		step := ""
+		if len(payload.First) > 0 {
+			step = strings.TrimSpace(payload.First[0])
+		}
+		if step == "" {
+			step = strings.TrimSpace(payload.SubTask)
+		}
+		// NotUsePrts emits a benign SubTaskError whenever PRTS is already unchecked before Copilot starts.
+		if step == "" || step == "NotUsePrts" {
+			continue
+		}
+		steps = append(steps, step)
+	}
+	return steps
 }

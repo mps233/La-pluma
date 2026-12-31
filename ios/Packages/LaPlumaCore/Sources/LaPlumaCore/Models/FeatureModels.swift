@@ -1226,16 +1226,30 @@ public struct ResourceSourceConfig: Codable, Sendable, Equatable {
     public var hasCdk: Bool
     public var cdkMasked: String?
     public var checkInterval: Int?
+    public var githubMirrorMode: String
+    public var githubMirrorUrl: String?
+    public var proxyUrl: String?
 
-    public init(type: String = "git", hasCdk: Bool = false, cdkMasked: String? = nil, checkInterval: Int? = 600) {
+    public init(
+        type: String = "git",
+        hasCdk: Bool = false,
+        cdkMasked: String? = nil,
+        checkInterval: Int? = 600,
+        githubMirrorMode: String = "auto",
+        githubMirrorUrl: String? = nil,
+        proxyUrl: String? = nil
+    ) {
         self.type = type
         self.hasCdk = hasCdk
         self.cdkMasked = cdkMasked
         self.checkInterval = checkInterval
+        self.githubMirrorMode = githubMirrorMode
+        self.githubMirrorUrl = githubMirrorUrl
+        self.proxyUrl = proxyUrl
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, hasCdk, cdkMasked, checkInterval
+        case type, hasCdk, cdkMasked, checkInterval, githubMirrorMode, githubMirrorUrl, proxyUrl
     }
 
     public init(from decoder: Decoder) throws {
@@ -1244,6 +1258,9 @@ public struct ResourceSourceConfig: Codable, Sendable, Equatable {
         self.hasCdk = (try? c.decode(Bool.self, forKey: .hasCdk)) ?? false
         self.cdkMasked = try? c.decode(String.self, forKey: .cdkMasked)
         self.checkInterval = try? c.decode(Int.self, forKey: .checkInterval)
+        self.githubMirrorMode = (try? c.decode(String.self, forKey: .githubMirrorMode)) ?? "auto"
+        self.githubMirrorUrl = try? c.decode(String.self, forKey: .githubMirrorUrl)
+        self.proxyUrl = try? c.decode(String.self, forKey: .proxyUrl)
     }
 }
 
@@ -1251,11 +1268,24 @@ public struct ResourceSourceUpdate: Encodable, Sendable, Equatable {
     public let type: String
     public let cdk: String?
     public let checkInterval: Int?
+    public let githubMirrorMode: String?
+    public let githubMirrorUrl: String?
+    public let proxyUrl: String?
 
-    public init(type: String, cdk: String? = nil, checkInterval: Int? = nil) {
+    public init(
+        type: String,
+        cdk: String? = nil,
+        checkInterval: Int? = nil,
+        githubMirrorMode: String? = nil,
+        githubMirrorUrl: String? = nil,
+        proxyUrl: String? = nil
+    ) {
         self.type = type
         self.cdk = cdk
         self.checkInterval = checkInterval
+        self.githubMirrorMode = githubMirrorMode
+        self.githubMirrorUrl = githubMirrorUrl
+        self.proxyUrl = proxyUrl
     }
 }
 

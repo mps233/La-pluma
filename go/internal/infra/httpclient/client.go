@@ -1,7 +1,7 @@
-// Package httpclient owns HTTP client construction for the backend. Timeouts
-// and transport defaults live here so call sites cannot drift; request-level
-// work is still bounded by the caller's context. Retry policy stays with the
-// service that understands its endpoint (currently infra/prts).
+// Package httpclient owns HTTP client construction and shared runtime network
+// acceleration (proxy + GitHub mirror fallback) for the backend. Timeouts and
+// transport defaults live here so call sites cannot drift; request-level work
+// is still bounded by the caller's context.
 package httpclient
 
 import (
@@ -9,10 +9,13 @@ import (
 	"time"
 )
 
-// New returns a client with the given per-request timeout. A zero timeout
-// leaves the deadline to request contexts.
+// New returns a client with the given per-request timeout backed by the shared
+// transport so runtime proxy updates take effect immediately across services.
 func New(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: sharedTransport,
+	}
 }
 
 // Default returns a client without a client-level timeout.

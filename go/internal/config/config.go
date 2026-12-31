@@ -5,6 +5,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -115,6 +116,7 @@ type Tuning struct {
 	ScrcpyServerVersion  string
 	WebRTCDeviceID       string
 	ADBPath              string
+	BundledADBPath       string
 	ADBAddress           string
 	MAAClientType        string
 	IsDocker             bool
@@ -212,6 +214,12 @@ func LoadTuning(getenv Getenv) Tuning {
 	setStr(&t.ScrcpyServerVersion, "LA_PLUMA_SCRCPY_SERVER_VERSION")
 	setStr(&t.WebRTCDeviceID, "LA_PLUMA_WEBRTC_DEVICE_ID")
 	setStr(&t.ADBPath, "ADB_PATH")
+	setStr(&t.BundledADBPath, "LA_PLUMA_BUNDLED_ADB_PATH")
+	if read("ADB_PATH") == "" {
+		if t.BundledADBPath != "" && !adbExecutableAvailable(t.ADBPath) && isExistingFile(t.BundledADBPath) {
+			t.ADBPath = t.BundledADBPath
+		}
+	}
 	setStr(&t.ADBAddress, "ADB_ADDRESS")
 	setStr(&t.MAAClientType, "MAA_CLIENT_TYPE")
 	setStr(&t.TurnUsername, "LA_PLUMA_WEBRTC_TURN_USERNAME")
@@ -249,6 +257,44 @@ func ResolvePaths(getenv Getenv, _, _, cwd string) Paths {
 }
 
 func DefaultPaths(cwd string) Paths { return ResolvePaths(os.Getenv, runtime.GOOS, homeDir(), cwd) }
+
+func isExistingFile(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func adbExecutableAvailable(path string) bool {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return false
+	}
+	if strings.ContainsAny(trimmed, `/\`) {
+		return isExistingFile(trimmed)
+	}
+	_, err := exec.LookPath(trimmed)
+	return err == nil
+}
+
+// ADBServerEnv returns any environment variables that could redirect ADB away
+// from the default loopback server (127.0.0.1:5037).
+func ADBServerEnv() map[string]string {
+	keys := []string{
+		"ADB_SERVER_SOCKET",
+		"ANDROID_ADB_SERVER_ADDRESS",
+		"ANDROID_ADB_SERVER_PORT",
+		"ADB_SERVER_PORT",
+	}
+	out := make(map[string]string, len(keys))
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
 
 func LoadProcess() (Config, error) {
 	cwd, err := os.Getwd()

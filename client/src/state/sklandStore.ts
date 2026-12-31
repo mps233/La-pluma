@@ -5,15 +5,17 @@ import {
   getSklandStatus,
   loginSkland,
   removeSklandAccount,
+  runSklandSignIn,
   saveSklandCredentials,
   selectSklandAccount,
   selectSklandUid,
   syncSkland,
+  updateSklandSignInConfig,
 } from '@/services/api'
 import { getErrorMessage } from '@/utils/errorMessage'
-import type { SklandSnapshot, SklandStatus } from '@/types/components'
+import type { SklandSignInConfig, SklandSignInSummary, SklandSnapshot, SklandStatus } from '@/types/components'
 
-export type SklandPendingAction = 'load' | 'login' | 'save' | 'save-sync' | 'sync' | 'switch' | 'switch-account' | 'remove' | 'clear' | null
+export type SklandPendingAction = 'load' | 'login' | 'save' | 'save-sync' | 'sync' | 'signin' | 'signin-config' | 'switch' | 'switch-account' | 'remove' | 'clear' | null
 
 interface SklandState {
   status: SklandStatus | null
@@ -31,6 +33,8 @@ interface SklandState {
   login: (account: string, password: string, uid?: string, accountId?: string) => Promise<boolean>
   saveCredentials: (cred: string, token: string, uid?: string, withSync?: boolean, accountId?: string) => Promise<boolean>
   sync: () => Promise<boolean>
+  signIn: () => Promise<SklandSignInSummary | null>
+  updateSignInConfig: (config: SklandSignInConfig) => Promise<boolean>
   selectAccount: (accountId: string) => Promise<boolean>
   selectUid: (uid: string) => Promise<boolean>
   removeAccount: (accountId: string) => Promise<boolean>
@@ -145,6 +149,48 @@ export const useSklandStore = create<SklandState>((set, get) => ({
       return true
     } catch (e) {
       set({ error: getErrorMessage(e) || '森空岛同步失败' })
+      return false
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  signIn: async () => {
+    set({ pending: 'signin', error: null })
+    try {
+      const res = await runSklandSignIn()
+      if (!res.success || !res.data) {
+        set({ error: res.message || '森空岛签到失败' })
+        return null
+      }
+      const signInSummary = res.data
+      set(state => ({
+        status: state.status ? { ...state.status, signIn: signInSummary } : state.status,
+      }))
+      return signInSummary
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '森空岛签到失败' })
+      return null
+    } finally {
+      set({ pending: null })
+    }
+  },
+
+  updateSignInConfig: async (config) => {
+    set({ pending: 'signin-config', error: null })
+    try {
+      const res = await updateSklandSignInConfig(config)
+      if (!res.success || !res.data) {
+        set({ error: res.message || '签到设置保存失败' })
+        return false
+      }
+      const signInSummary = res.data
+      set(state => ({
+        status: state.status ? { ...state.status, signIn: signInSummary } : state.status,
+      }))
+      return true
+    } catch (e) {
+      set({ error: getErrorMessage(e) || '签到设置保存失败' })
       return false
     } finally {
       set({ pending: null })

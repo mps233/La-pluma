@@ -82,3 +82,29 @@ func TestRotatingFileWriter(t *testing.T) {
 		t.Fatalf("expected rotated backup .1: %v", err)
 	}
 }
+
+func TestResolveBundledADB(t *testing.T) {
+	winRes := t.TempDir()
+	winADB := filepath.Join(winRes, "adb", "adb.exe")
+	if err := os.MkdirAll(filepath.Dir(winADB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(winADB, []byte("exe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveBundledADBForOS(winRes, "windows"); got != winADB {
+		t.Fatalf("windows bundled adb = %q, want %q", got, winADB)
+	}
+
+	macRes := t.TempDir()
+	macADB := filepath.Join(macRes, "adb", "adb")
+	if err := os.MkdirAll(filepath.Dir(macADB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(macADB, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveBundledADBForOS(macRes, "darwin"); got != macADB {
+		t.Fatalf("darwin bundled adb = %q, want %q", got, macADB)
+	}
+}

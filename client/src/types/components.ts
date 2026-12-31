@@ -81,8 +81,24 @@ export interface CopilotSearchResult { stage: string; copilots: CopilotSearchEnt
 export interface ParadoxSearchResult { operator: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 
 export interface MaaConnectionConfig { adb_path: string; address: string; config?: string; client_type?: string; preset?: string; touch_mode?: string; gpu_ocr?: string; auto_reconnect?: boolean; deployment_with_pause?: boolean; adb_lite_enabled?: boolean }
-export interface ResourceSourceConfig { type: 'git' | 'mirrorchyan'; hasCdk: boolean; cdkMasked?: string; checkInterval?: number }
-export interface ResourceSourceUpdate { type: 'git' | 'mirrorchyan'; cdk?: string; checkInterval?: number }
+export type GitHubMirrorMode = 'auto' | 'direct' | 'custom'
+export interface ResourceSourceConfig {
+  type: 'git' | 'mirrorchyan'
+  hasCdk: boolean
+  cdkMasked?: string
+  checkInterval?: number
+  githubMirrorMode?: GitHubMirrorMode
+  githubMirrorUrl?: string
+  proxyUrl?: string
+}
+export interface ResourceSourceUpdate {
+  type: 'git' | 'mirrorchyan'
+  cdk?: string
+  checkInterval?: number
+  githubMirrorMode?: GitHubMirrorMode
+  githubMirrorUrl?: string
+  proxyUrl?: string
+}
 export interface AutoUpdateConfig { enabled: boolean; time: string; updateCore: boolean; updateResources: boolean }
 export interface ConfigSection { id: 'connection' | 'updates' | 'system'; name: string; icon: ReactNode }
 export interface UpdateStatus { core: boolean }
@@ -299,6 +315,23 @@ export interface MasteryQueueSettings {
   notifyOnComplete: boolean
   notifyOnBlocked: boolean
   autoFarmMaterials?: boolean
+  halfOffSwapEnabled?: boolean
+  halfOffSwapOperator?: string
+  halfOffSwapBufferMinutes?: number
+}
+export interface MasterySupportSwapStatus {
+  enabled: boolean
+  status: 'idle' | 'scheduled' | 'swapping' | 'swapped' | 'skipped' | 'too_late' | 'failed'
+  itemId?: string
+  operatorName?: string
+  targetStep?: number
+  swapOperator: string
+  bufferMinutes: number
+  currentTrainer?: string
+  ascalonActive: boolean
+  plannedAt?: string | null
+  executedAt?: string | null
+  message?: string
 }
 export interface MasteryQueueItem {
   id: string; operatorId: string; operatorName: string; nameForMaa?: string; role: string | null
@@ -335,6 +368,7 @@ export interface MasteryQueueStatus {
   activeItem: MasteryQueueItem | null; nextActionableItem: MasteryQueueItem | null
   scheduler?: { running: boolean; tickMs: number; lastTickAt: string | null; lastTickError: string | null; tickInFlight: boolean }
   autoFarm?: MasteryAutoFarmStatus | null
+  supportSwap?: MasterySupportSwapStatus | null
 }
 
 export interface SklandBinding { uid: string; channelName: string; nickname: string; isOfficial: boolean; isDefault?: boolean }
@@ -435,6 +469,41 @@ export interface SklandAccountSummary {
   bindings?: SklandBinding[]
   active: boolean
 }
+export interface SklandSignInConfig {
+  autoSignIn: boolean
+  arknights: boolean
+  endfield: boolean
+  notifyOnSignIn: boolean
+}
+export interface SklandSignInReward {
+  name: string
+  count: number
+}
+export interface SklandSignInGameResult {
+  game: 'arknights' | 'endfield'
+  gameName: string
+  accountId?: string
+  uid?: string
+  roleId?: string
+  serverId?: string
+  nickname?: string
+  channelName?: string
+  status: 'signed' | 'already_signed' | 'failed'
+  rewards?: SklandSignInReward[]
+  message?: string
+}
+export interface SklandSignInRecord {
+  date: string
+  executedAt: string
+  success: boolean
+  results: SklandSignInGameResult[]
+}
+export interface SklandSignInSummary {
+  config: SklandSignInConfig
+  today: string
+  signedToday: boolean
+  lastRecord?: SklandSignInRecord | null
+}
 export interface SklandStatus {
   configured: boolean
   activeAccountId?: string
@@ -444,6 +513,44 @@ export interface SklandStatus {
   profile?: SklandProfile | null; routine?: SklandRoutine | null; campaign?: SklandCampaign | null
   building?: SklandBuildingSummary | null; training?: SklandTraining | null; sanity?: SklandSanity | null
   autoRefresh?: boolean
+  signIn?: SklandSignInSummary | null
+}
+export interface SharedADBGuardResult {
+  safe: boolean
+  serverAddress: string
+  serverStatus: 'running' | 'absent' | 'timeout' | 'redirected' | 'error'
+  serverProtocol?: number
+  clientProtocol?: number
+  clientVersion?: string
+  mismatch?: boolean
+  summary: string
+  remediation?: string
+}
+export interface MaintenanceWindow {
+  id: string
+  title: string
+  url?: string
+  updateType: 'major' | 'hot'
+  startAt: string
+  endAt: string
+}
+export interface DeferredScheduleInfo {
+  scheduleId: string
+  deferredAt: string
+  resumeAt: string
+  reason: string
+}
+export interface MaintenanceStatus {
+  supported: boolean
+  active: boolean
+  upcoming: boolean
+  deferEnabled: boolean
+  clientType: string
+  current?: MaintenanceWindow | null
+  checkedAt?: string
+  source?: string
+  error?: string
+  deferredSchedules?: DeferredScheduleInfo[]
 }
 export interface MasteryPreflight {
   supported: boolean; masteryData: { available: boolean; operatorCount: number; error: string | null }

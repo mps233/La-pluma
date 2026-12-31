@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/mps233/la-pluma/go/internal/infra/httpclient"
 )
 
 func TestNormalizeMaaCoreChannel(t *testing.T) {
@@ -201,5 +203,29 @@ func TestCLIConfigResourceSourceRoundTrip(t *testing.T) {
 	}
 	if gitCfg.Type != "git" || gitCfg.HasCDK {
 		t.Fatalf("gitCfg = %+v", gitCfg)
+	}
+
+	// Network acceleration settings (GitHub mirror + proxy) round-trip and activate live in httpclient.
+	t.Cleanup(func() {
+		_ = httpclient.SetNetworkConfig(httpclient.NetworkConfig{GitHubMirrorMode: httpclient.MirrorModeAuto})
+	})
+	mode := httpclient.MirrorModeCustom
+	mirrorURL := "https://ghfast.top"
+	proxyURL := "http://127.0.0.1:7890"
+	netSaved, err := cfg.SetResourceSource(ResourceSourceUpdate{
+		Type:             "git",
+		GitHubMirrorMode: &mode,
+		GitHubMirrorURL:  &mirrorURL,
+		ProxyURL:         &proxyURL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if netSaved.GitHubMirrorMode != "custom" || netSaved.GitHubMirrorURL != "https://ghfast.top/" || netSaved.ProxyURL != "http://127.0.0.1:7890" {
+		t.Fatalf("netSaved = %+v", netSaved)
+	}
+	active := httpclient.GetNetworkConfig()
+	if active.GitHubMirrorMode != "custom" || active.GitHubMirrorURL != "https://ghfast.top/" || active.ProxyURL != "http://127.0.0.1:7890" {
+		t.Fatalf("active httpclient network config = %+v", active)
 	}
 }

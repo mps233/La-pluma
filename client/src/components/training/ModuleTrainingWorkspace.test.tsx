@@ -59,6 +59,7 @@ vi.mock('@/services/api', () => ({
   updateModuleSettings: mocks.updateModuleSettings,
   fetchOperatorMaterials: mocks.fetchOperatorMaterials,
   getItemIconUrl: (id: string) => `/items/${id}.png`,
+  getModuleTypeIconUrl: (typeIcon?: string | null) => (typeIcon ? `/api/maa-assets/module-type/${typeIcon.toLowerCase()}` : null),
 }))
 
 vi.mock('@/state', async (importOriginal) => {
@@ -100,6 +101,7 @@ const sampleCatalog: ModuleCatalogResponse = {
         {
           id: 'uniequip_002_svrash',
           name: '雪境',
+          typeIcon: 'lor-x',
           typeLabel: 'X',
           order: 1,
           unlockEvolvePhase: 2,
@@ -247,6 +249,42 @@ describe('ModuleTrainingWorkspace', () => {
       expect(container.textContent).toContain('已接入自动导航')
       expect(container.textContent).toMatch(/已接入\s*1\s*关/)
       expect(container.textContent).toMatch(/可刷\s*1\s*关\s*·\s*预计\s*8\s*次/)
+    })
+  })
+
+  it('shows separate material and mission readiness checks when materials are complete but mission is pending', async () => {
+    mocks.getModuleQueue.mockResolvedValue({
+      success: true,
+      data: {
+        ...populatedQueue,
+        queue: [
+          {
+            ...populatedQueue.queue[0],
+            materials: [{ id: '30013', name: '固源岩组', count: 6, needed: 6, have: 6, stillNeeded: 0 }],
+            isComplete: true,
+            progress: 100,
+            missionCompleted: false,
+          },
+        ],
+        plan: {
+          mode: 'all',
+          totalSanity: 0,
+          warnings: [],
+          stages: [],
+          openStages: [],
+          closedStages: [],
+          materialHierarchy: [],
+          synthesisTree: [],
+        },
+      },
+    })
+
+    const { container } = render(<ModuleTrainingWorkspace />)
+    await waitFor(() => {
+      expect(container.textContent).toContain('待打任务')
+      expect(container.querySelector('[aria-label="材料已备齐"]')).not.toBeNull()
+      expect(container.querySelector('[aria-label="解锁任务未完成（BI-7）"]')).not.toBeNull()
+      expect(container.textContent).not.toContain('可升级')
     })
   })
 })

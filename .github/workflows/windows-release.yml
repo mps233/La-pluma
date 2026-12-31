@@ -80,6 +80,28 @@ jobs:
           cp -R client/dist/. go/web/dist/
           ls -la go/web/dist go/resources
 
+      - name: Bundle official Windows ADB (platform-tools)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'platform-tools-windows.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'platform-tools-windows'
+          $dst = Join-Path (Get-Location) 'go/resources/windows-amd64/adb'
+          Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $zip
+          if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          $srcDir = Join-Path $extract 'platform-tools'
+          foreach ($f in @('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')) {
+            $srcFile = Join-Path $srcDir $f
+            if (-not (Test-Path $srcFile)) {
+              throw "Missing expected ADB file in platform-tools: $srcFile"
+            }
+            Copy-Item -Path $srcFile -Destination (Join-Path $dst $f) -Force
+          }
+          Get-ChildItem -Path $dst | Format-Table Name, Length -AutoSize
+
       - name: Cache MyGo CLI binary
         id: mygo-cache
         uses: actions/cache@v4

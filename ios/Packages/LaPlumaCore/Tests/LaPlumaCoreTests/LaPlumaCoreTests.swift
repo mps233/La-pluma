@@ -356,6 +356,9 @@ struct LaPlumaCoreTests {
         #expect(logo?.query?.contains("code=OO") == true)
         #expect(LaPlumaClient.activityBannerURL(baseURL: base, code: "  ", name: nil) == nil)
         #expect(LaPlumaClient.activityLogoURL(baseURL: base, code: "  ", name: nil) == nil)
+        let modIcon = LaPlumaClient.moduleTypeIconURL(baseURL: base, typeIcon: "WAH-Y.png")
+        #expect(modIcon?.absoluteString == "http://mps.sgponte:32123/api/maa-assets/module-type/wah-y")
+        #expect(LaPlumaClient.moduleTypeIconURL(baseURL: base, typeIcon: "  ") == nil)
 
         let dropJSON = """
         {"itemName": "固源岩", "count": 3, "itemId": 30012}
@@ -840,5 +843,33 @@ struct LaPlumaCoreTests {
         let snapB = DashboardSnapshot(moduleQueue: [])
         #expect(snapA != snapB)
         #expect(snapA.moduleQueue.count == 1)
+    }
+
+    @Test("DropRecordSummary decodes timestamp and DashboardFormatter.formatFeedTime converts UTC to local HH:mm")
+    func feedTimeFormatting() throws {
+        let json = """
+        {
+          "records": [
+            {
+              "timestamp": "2026-12-31T13:15:22.456Z",
+              "stage": "PR-C-2",
+              "items": [{ "name": "医疗芯片组", "count": 1 }]
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(TodayDropsResponse.self, from: json)
+        #expect(decoded.records?.first?.timestamp == "2026-12-31T13:15:22.456Z")
+
+        var tzCal = Calendar(identifier: .gregorian)
+        tzCal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+
+        #expect(DashboardFormatter.formatFeedTime("2026-12-31T13:15:22.456Z", calendar: tzCal) == "21:15")
+        #expect(DashboardFormatter.formatFeedTime("2026-12-31T01:05:00Z", calendar: tzCal) == "09:05")
+        #expect(DashboardFormatter.formatFeedTime("2026-12-31T21:48:10+08:00", calendar: tzCal) == "21:48")
+        #expect(DashboardFormatter.formatFeedTime("2026-12-31 08:30:00", calendar: tzCal) == "08:30")
+        #expect(DashboardFormatter.formatFeedTime("07:45", calendar: tzCal) == "07:45")
+        #expect(DashboardFormatter.formatFeedTime(nil, calendar: tzCal) == "今日")
+        #expect(DashboardFormatter.formatFeedTime("", calendar: tzCal) == "今日")
     }
 }

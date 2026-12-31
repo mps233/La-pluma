@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -233,6 +234,34 @@ func ResolveBundledScrcpyServer(resourcesDir string) string {
 	cand := filepath.Join(resourcesDir, "scrcpy-server")
 	if info, err := os.Stat(cand); err == nil && !info.IsDir() {
 		return cand
+	}
+	return ""
+}
+
+// ResolveBundledADB returns the bundled adb executable path inside resourcesDir when available.
+func ResolveBundledADB(resourcesDir string) string {
+	return resolveBundledADBForOS(resourcesDir, runtime.GOOS)
+}
+
+func resolveBundledADBForOS(resourcesDir, goos string) string {
+	if strings.TrimSpace(resourcesDir) == "" {
+		return ""
+	}
+	name := "adb"
+	if goos == "windows" {
+		name = "adb.exe"
+	}
+	candidates := []string{
+		filepath.Join(resourcesDir, "adb", name),
+		filepath.Join(resourcesDir, name),
+	}
+	for _, cand := range candidates {
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			if abs, err := filepath.Abs(cand); err == nil {
+				return abs
+			}
+			return cand
+		}
 	}
 	return ""
 }

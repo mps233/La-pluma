@@ -188,6 +188,7 @@ type Status struct {
 	Training        *Training        `json:"training,omitempty"`
 	Sanity          *Sanity          `json:"sanity,omitempty"`
 	AutoRefresh     bool             `json:"autoRefresh"`
+	SignIn          *SignInSummary   `json:"signIn,omitempty"`
 }
 
 type BindingAccount struct {
@@ -444,6 +445,7 @@ type Options struct {
 	HTTP             *http.Client
 	Now              func() time.Time
 	OnSync           func(Snapshot)
+	Notifier         SignInNotifier
 	DefaultUserID    func() string
 	AutoSyncInterval time.Duration
 	AutoSyncStaleAge time.Duration
@@ -456,11 +458,13 @@ type Service struct {
 	http             *http.Client
 	now              func() time.Time
 	onSync           func(Snapshot)
+	notifier         SignInNotifier
 	defaultUserIDFn  func() string
 	autoSyncInterval time.Duration
 	autoSyncStaleAge time.Duration
 
 	syncMu     sync.Mutex
+	signInMu   sync.Mutex
 	trainingMu sync.Mutex
 	trainingAt time.Time
 	training   Training
@@ -497,6 +501,7 @@ func NewService(o Options) *Service {
 		http:             o.HTTP,
 		now:              o.Now,
 		onSync:           o.OnSync,
+		notifier:         o.Notifier,
 		defaultUserIDFn:  o.DefaultUserID,
 		autoSyncInterval: interval,
 		autoSyncStaleAge: staleAge,
@@ -643,6 +648,7 @@ func (s *Service) syncIfStale(ctx context.Context) {
 		}
 		seenScopes[scopeKey] = struct{}{}
 		s.syncUserIfStale(ctx, uid, s.autoSyncStaleAge)
+		s.autoSignInUserIfDue(ctx, uid)
 	}
 }
 
@@ -761,6 +767,9 @@ func (s *Service) StatusForUser(userID string) (Status, error) {
 				}
 			}
 		}
+	}
+	if signInSummary, sErr := s.SignInStatusForUser(userID); sErr == nil {
+		st.SignIn = &signInSummary
 	}
 	return st, nil
 }

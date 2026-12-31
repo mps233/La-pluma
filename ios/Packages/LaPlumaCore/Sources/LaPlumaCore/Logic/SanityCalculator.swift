@@ -193,4 +193,26 @@ public enum DashboardFormatter {
         }
         return title
     }
+
+    public static func formatFeedTime(_ raw: String?, calendar: Calendar = .current) -> String {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return "今日"
+        }
+        let parsed = (try? Date(trimmed, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(trimmed, strategy: .iso8601))
+        if let date = parsed {
+            let comps = calendar.dateComponents([.hour, .minute], from: date)
+            let hour = (comps.hour ?? 0).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+            let minute = (comps.minute ?? 0).formatted(.number.precision(.integerLength(2...)).grouping(.never))
+            return "\(hour):\(minute)"
+        }
+        if trimmed.count >= 16, trimmed[trimmed.index(trimmed.startIndex, offsetBy: 10)] == " " {
+            let start = trimmed.index(trimmed.startIndex, offsetBy: 11)
+            return String(trimmed[start..<trimmed.index(start, offsetBy: 5)])
+        }
+        if let match = trimmed.firstMatch(of: /^(\d{2}:\d{2})/) {
+            return String(match.output.1)
+        }
+        return "今日"
+    }
 }

@@ -14,8 +14,9 @@ import (
 
 var (
 	// Matches mainline stages like 1-7, 4-7, S3-1, H5-1, JT8-3, M8-6, R8-8, 14-12.
-	mainlineStageNavPattern = regexp.MustCompile(`^(?:S|H|JT|M|R)?(\d+)-\d+$`)
-	sideStoryPrefixPattern  = regexp.MustCompile(`^([A-Z]{2,4})-`)
+	mainlineStageNavPattern   = regexp.MustCompile(`^(?:S|H|JT|M|R)?(\d+)-\d+$`)
+	sideStoryPrefixPattern    = regexp.MustCompile(`^([A-Z]{2,4})-`)
+	sideStoryExtraZonePattern = regexp.MustCompile(`^[A-Z]{2,4}-(?:EX|HX|S|MO)-\d+$`)
 )
 
 // permanentSideStoryTitles maps Arknights permanent SideStory / Intermezzi stage prefixes
@@ -68,11 +69,19 @@ type ModuleMissionStageNav struct {
 	EpisodeTask     string // e.g. "Episode4"
 	SideStoryPrefix string // e.g. "CB"
 	SideStoryTitle  string // e.g. "喧闹法则"
-	ChapterTask     string // optional built-in hub-to-map task e.g. "GAChapterToGA"
+	ChapterTask     string // optional built-in hub-to-map task e.g. "GAChapterToGA" (normal zone only)
+	IsExtraZone     bool   // true for *-EX-*, *-HX-*, *-S-*, *-MO-*
+	ZoneName        string // CN zone name from stages.json e.g. "狱中生活" for MB-EX-3
 }
 
 // ParseModuleMissionStageNav resolves the navigation target for a stage code.
 func ParseModuleMissionStageNav(stageCode, maaResourceDir string) ModuleMissionStageNav {
+	return ParseModuleMissionStageNavWithDataDir(stageCode, maaResourceDir, "")
+}
+
+// ParseModuleMissionStageNavWithDataDir resolves the navigation target for a stage code,
+// also reading stages.json from dataDir (or inferred from maaResourceDir) to determine SideStory zone names.
+func ParseModuleMissionStageNavWithDataDir(stageCode, maaResourceDir, dataDir string) ModuleMissionStageNav {
 	code := strings.ToUpper(strings.TrimSpace(stageCode))
 	if code == "" {
 		return ModuleMissionStageNav{StageCode: "1-7", Kind: "mainline", EpisodeTask: "Episode1"}
@@ -89,7 +98,14 @@ func ParseModuleMissionStageNav(stageCode, maaResourceDir string) ModuleMissionS
 	if m := sideStoryPrefixPattern.FindStringSubmatch(code); m != nil {
 		pref := m[1]
 		title := permanentSideStoryTitles[pref]
-		chapterTask := findSideStoryChapterTask(pref, maaResourceDir)
+		isExtra := sideStoryExtraZonePattern.MatchString(code)
+		zoneName := findStageZoneName(code, dataDir, maaResourceDir)
+		chapterTask := ""
+		// Built-in MAA ChapterTask (e.g. GAChapterToGA) targets the normal stage zone;
+		// skip it for EX/HX/S/MO stages so we enter the extra zone via ZoneName OCR instead.
+		if !isExtra {
+			chapterTask = findSideStoryChapterTask(pref, maaResourceDir)
+		}
 		if title != "" {
 			return ModuleMissionStageNav{
 				StageCode:       code,
@@ -97,10 +113,67 @@ func ParseModuleMissionStageNav(stageCode, maaResourceDir string) ModuleMissionS
 				SideStoryPrefix: pref,
 				SideStoryTitle:  title,
 				ChapterTask:     chapterTask,
+				IsExtraZone:     isExtra,
+				ZoneName:        zoneName,
 			}
 		}
 	}
 	return ModuleMissionStageNav{StageCode: code, Kind: "unknown"}
+}
+
+func findStageZoneName(stageCode, dataDir, maaResourceDir string) string {
+	code := strings.ToUpper(strings.TrimSpace(stageCode))
+	if code == "" {
+		return ""
+	}
+	candidates := make([]string, 0, 2)
+	if d := strings.TrimSpace(dataDir); d != "" {
+		candidates = append(candidates, filepath.Join(d, "stages.json"))
+	}
+	if r := strings.TrimSpace(maaResourceDir); r != "" {
+		// Typical layout: <DataDir>/maa/resource -> <DataDir>/stages.json
+		inferred := filepath.Join(filepath.Dir(filepath.Dir(r)), "stages.json")
+		if len(candidates) == 0 || candidates[0] != inferred {
+			candidates = append(candidates, inferred)
+		}
+	}
+	for _, path := range candidates {
+		if !jsonstore.Exists(path) {
+			continue
+		}
+		val, err := jsonstore.Read(path, nil)
+		if err != nil || val == nil {
+			continue
+		}
+		if rec := jsval.Record(val); rec != nil {
+			if raw, ok := rec[code]; ok {
+				if name := strings.TrimSpace(jsval.Text(jsval.Record(raw)["zoneName"])); name != "" {
+					return name
+				}
+			}
+			for k, raw := range rec {
+				if strings.EqualFold(strings.TrimSpace(k), code) {
+					if name := strings.TrimSpace(jsval.Text(jsval.Record(raw)["zoneName"])); name != "" {
+						return name
+					}
+				}
+			}
+		}
+		if arr := jsval.Array(val); arr != nil {
+			for _, item := range arr {
+				r := jsval.Record(item)
+				if r == nil {
+					continue
+				}
+				if strings.EqualFold(strings.TrimSpace(jsval.Text(r["code"])), code) {
+					if name := strings.TrimSpace(jsval.Text(r["zoneName"])); name != "" {
+						return name
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func findSideStoryChapterTask(prefix, maaResourceDir string) string {
@@ -130,9 +203,19 @@ func findSideStoryChapterTask(prefix, maaResourceDir string) string {
 // PrepareModuleMissionNavigationTasks ensures user-resource custom navigation tasks are written
 // and returns the ordered pre-navigation tasks to prepend before a Copilot (copilot_list) task.
 func PrepareModuleMissionNavigationTasks(stageCode, maaResourceDir, userResDir, clientType string) ([]map[string]any, ModuleMissionStageNav, error) {
-	nav := ParseModuleMissionStageNav(stageCode, maaResourceDir)
+	return PrepareModuleMissionNavigationTasksWithDataDir(stageCode, maaResourceDir, userResDir, "", clientType)
+}
+
+// PrepareModuleMissionNavigationTasksWithDataDir ensures user-resource custom navigation tasks
+// (including SideStory normal and EX/HX/S/MO zone entry, plus modal-safe Home recovery) are written
+// and returns the ordered pre-navigation tasks to prepend before a Copilot (copilot_list) task.
+func PrepareModuleMissionNavigationTasksWithDataDir(stageCode, maaResourceDir, userResDir, dataDir, clientType string) ([]map[string]any, ModuleMissionStageNav, error) {
+	nav := ParseModuleMissionStageNavWithDataDir(stageCode, maaResourceDir, dataDir)
 	if nav.Kind == "unknown" {
 		return nil, nav, fmt.Errorf("暂不支持自动导航至关卡 %s", nav.StageCode)
+	}
+	if nav.Kind == "sidestory" && nav.IsExtraZone && nav.ZoneName == "" {
+		return nil, nav, fmt.Errorf("暂无法解析别传高难关卡 %s 所属分区（缺少 stages.json 分区信息）", nav.StageCode)
 	}
 	if strings.TrimSpace(clientType) == "" {
 		clientType = "Official"
@@ -141,7 +224,16 @@ func PrepareModuleMissionNavigationTasks(stageCode, maaResourceDir, userResDir, 
 	userTasks := map[string]any{
 		"LaPlumaEnsureHome": map[string]any{
 			"algorithm": "JustReturn",
-			"next":      []string{"SwitchTheme@ToggleSettingsMenu", "ReturnButtons", "Stop"},
+			"next":      []string{"Home", "ReturnButtons", "LaPlumaDismissModal", "Stop"},
+		},
+		"LaPlumaDismissModal": map[string]any{
+			"algorithm":    "JustReturn",
+			"action":       "ClickRect",
+			"specificRect": []int{80, 280, 120, 160},
+			"postDelay":    700,
+			"maxTimes":     3,
+			"next":         []string{"Home", "ReturnButtons", "#self"},
+			"exceededNext": []string{"Stop"},
 		},
 	}
 
@@ -152,13 +244,36 @@ func PrepareModuleMissionNavigationTasks(stageCode, maaResourceDir, userResDir, 
 	case "sidestory":
 		mapNavTaskName = "LaPlumaModuleSideStoryNav"
 		sub := []string{"ToChapterNew@StageTheme", "LaPlumaModuleSideStoryLocate", "LaPlumaModuleSideStoryEnter"}
-		if nav.ChapterTask != "" {
-			userTasks["LaPlumaModuleSideStoryChapterOpt"] = map[string]any{
-				"algorithm":   "JustReturn",
-				"next":        []string{nav.ChapterTask, "Stop"},
-				"onErrorNext": []string{"Stop"},
+		if nav.ZoneName != "" {
+			userTasks["LaPlumaModuleSideStoryZone"] = map[string]any{
+				"algorithm": "OcrDetect",
+				"action":    "ClickSelf",
+				"text":      []string{nav.ZoneName},
+				"roi":       []int{0, 80, 1280, 640},
+				"postDelay": 2500,
+				"next":      []string{"Stop"},
 			}
-			sub = append(sub, "LaPlumaModuleSideStoryChapterOpt")
+		}
+		if nav.IsExtraZone {
+			// EX/HX/S/MO stages require entering the specific extra zone from the SideStory hub.
+			sub = append(sub, "LaPlumaModuleSideStoryZone")
+		} else {
+			chapterNext := make([]string, 0, 3)
+			if nav.ChapterTask != "" {
+				chapterNext = append(chapterNext, nav.ChapterTask)
+			}
+			if nav.ZoneName != "" {
+				chapterNext = append(chapterNext, "LaPlumaModuleSideStoryZone")
+			}
+			if len(chapterNext) > 0 {
+				chapterNext = append(chapterNext, "Stop")
+				userTasks["LaPlumaModuleSideStoryChapterOpt"] = map[string]any{
+					"algorithm":   "JustReturn",
+					"next":        chapterNext,
+					"onErrorNext": []string{"Stop"},
+				}
+				sub = append(sub, "LaPlumaModuleSideStoryChapterOpt")
+			}
 		}
 		userTasks["LaPlumaModuleSideStoryNav"] = map[string]any{
 			"algorithm": "JustReturn",
@@ -235,6 +350,28 @@ func PrepareModuleMissionNavigationTasks(stageCode, maaResourceDir, userResDir, 
 		},
 	}
 	return tasks, nav, nil
+}
+
+// BuildModuleMissionRecoverHomeTaskConfig builds a lightweight MaaCore Custom task config
+// that dismisses any blocking modal (e.g. sanity refill dialog) and returns to the Home screen.
+func BuildModuleMissionRecoverHomeTaskConfig(clientType, address string) map[string]any {
+	cfg := map[string]any{
+		"name": "模组任务异常恢复（返回主界面）",
+		"tasks": []any{
+			map[string]any{
+				"name":   "关闭弹窗并返回主界面",
+				"type":   "Custom",
+				"params": map[string]any{"task_names": []string{"LaPlumaEnsureHome"}},
+			},
+		},
+	}
+	if ct := strings.TrimSpace(clientType); ct != "" {
+		cfg["client_type"] = ct
+	}
+	if addr := strings.TrimSpace(address); addr != "" {
+		cfg["address"] = addr
+	}
+	return cfg
 }
 
 // BuildModuleMissionCopilotTaskConfig builds a complete MaaCore taskConfig combining

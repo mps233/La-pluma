@@ -357,11 +357,142 @@ extension TrainingView {
     }
 
     @ViewBuilder
+    private func moduleTypeBadge(_ mod: OperatorModuleInfo, tint: Color = .accentColor, iconHeight: CGFloat = 13) -> some View {
+        let hint = [mod.typeName1, mod.typeLabel, mod.name]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+
+        ModuleTypeGlyphView(
+            typeIcon: mod.typeIcon,
+            typeLabel: mod.typeLabel,
+            baseURL: appState.baseURL,
+            tint: tint,
+            height: iconHeight
+        )
+        .padding(.horizontal, 6.5)
+        .padding(.vertical, 3)
+        .background(tint.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
+        .fixedSize()
+        .accessibilityLabel(hint.isEmpty ? mod.typeLabel : hint)
+        #if os(macOS)
+        .help(hint.isEmpty ? mod.typeLabel : hint)
+        #endif
+    }
+
+    @ViewBuilder
+    private func moduleRequirementChecks(for item: ModuleQueueItem) -> some View {
+        let materialsReady = item.isComplete
+        let needsMission = item.currentLevel == 0 && !item.module.missions.isEmpty
+        let missionDone = item.currentLevel > 0 || item.missionCompleted
+        let matPct = min(99, max(0, Int(item.progress.rounded())))
+        let stageCode = item.module.missions.compactMap(\.jumpStageCode).first(where: { !$0.isEmpty })
+        let materialHint = materialsReady ? "材料已备齐" : "材料进度 \(matPct)%"
+        let missionHint = missionDone
+            ? "解锁任务已完成"
+            : (stageCode.map { "解锁任务未完成（\($0)）" } ?? "解锁任务未完成")
+
+        HStack(spacing: 5) {
+            moduleStatusGlyph(
+                glyph: .packageBox,
+                lit: materialsReady,
+                hint: materialHint
+            )
+
+            if needsMission {
+                moduleStatusGlyph(
+                    glyph: .target,
+                    lit: missionDone,
+                    hint: missionHint
+                )
+            }
+        }
+    }
+
+    private func moduleStatusGlyph(glyph: PrtsGlyph, lit: Bool, hint: String) -> some View {
+        LaPlumaGlyphView(glyph, size: 11.5)
+            .foregroundStyle(
+                lit
+                    ? Color.green
+                    : Color.secondary.opacity(colorScheme == .dark ? 0.45 : 0.40)
+            )
+            .frame(width: 20, height: 20)
+            .background(
+                lit
+                    ? Color.green.opacity(colorScheme == .dark ? 0.20 : 0.14)
+                    : Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05),
+                in: Circle()
+            )
+            .overlay {
+                if lit {
+                    Circle()
+                        .strokeBorder(Color.green.opacity(0.35), lineWidth: 0.75)
+                }
+            }
+            .accessibilityLabel(hint)
+            #if os(macOS)
+            .help(hint)
+            #endif
+    }
+
+    private func moduleReadinessRing(for current: ModuleQueueItem) -> some View {
+        let needsMission = current.currentLevel == 0 && !current.module.missions.isEmpty
+        let missionDone = current.currentLevel > 0 || current.missionCompleted
+        let materialsReady = current.isComplete
+        let allReady = materialsReady && (!needsMission || missionDone)
+        let matPct = max(0, min(100, current.progress))
+
+        let trimValue: Double
+        let tint: Color
+        let centerText: String?
+
+        if allReady {
+            trimValue = 1.0
+            tint = .green
+            centerText = nil
+        } else if needsMission {
+            if materialsReady || missionDone {
+                trimValue = 0.5
+                tint = .orange
+                centerText = "1/2"
+            } else {
+                trimValue = (min(99, matPct) / 100.0) * 0.5
+                tint = Color.accentColor
+                centerText = "0/2"
+            }
+        } else {
+            let capped = min(99, matPct)
+            trimValue = capped / 100.0
+            tint = Color.accentColor
+            centerText = "\(Int(capped.rounded()))%"
+        }
+
+        return ZStack {
+            Circle()
+                .stroke(tint.opacity(colorScheme == .dark ? 0.22 : 0.16), lineWidth: 3.5)
+            Circle()
+                .trim(from: 0, to: trimValue)
+                .stroke(tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if let centerText {
+                Text(centerText)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+            } else {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.green)
+            }
+        }
+        .frame(width: 46, height: 46)
+    }
+
+    @ViewBuilder
     private func moduleHeroCard(for current: ModuleQueueItem) -> some View {
         let openStages = (modulePlan?.openStages ?? modulePlan?.stages?.filter { $0.isOpen != false }) ?? []
         let closedStages = (modulePlan?.closedStages ?? modulePlan?.stages?.filter { $0.isOpen == false }) ?? []
         let todayRuns = openStages.reduce(0) { $0 + $1.resolvedTimes }
-        let pct = max(0, min(100, current.progress))
         let missing = current.materials.filter { ($0.stillNeeded ?? 0) > 0 }
         let trueMissing = missing.filter { $0.craftable != true }
         let craftable = missing.filter { $0.craftable == true }
@@ -381,20 +512,18 @@ extension TrainingView {
                         Text(current.displayName)
                             .font(.system(size: 18, weight: .bold))
                             .lineLimit(1)
-                        LaPlumaBadge(text: "\(current.module.typeLabel)模组", tint: .accentColor)
+                        moduleTypeBadge(current.module, tint: .accentColor, iconHeight: 14)
                         if moduleSmartStagesSynced {
                             LaPlumaBadge(text: "已接入 \(moduleSmartStageCount) 关", tint: .green)
                         }
                     }
 
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Text("\(Self.moduleLevelLabel(current.currentLevel)) → Lv.\(current.targetLevel)")
                             .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                         Text("·").foregroundStyle(.tertiary)
-                        Text(current.isComplete ? "材料已集齐" : "缺 \(trueMissing.count) 种\(craftable.isEmpty ? "" : "（\(craftable.count) 可合成）")")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(current.isComplete ? Color.green : Color.secondary)
+                        moduleRequirementChecks(for: current)
                     }
                     .lineLimit(1)
 
@@ -423,7 +552,7 @@ extension TrainingView {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .trailing, spacing: 6) {
-                    heroProgressRing(pct: pct)
+                    moduleReadinessRing(for: current)
                     Button {
                         Task { await removeModuleItem(current) }
                     } label: {
@@ -612,25 +741,34 @@ extension TrainingView {
                             Text(item.displayName)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
-                            LaPlumaBadge(text: "\(item.module.typeLabel)模组", tint: .accentColor)
+                            moduleTypeBadge(item.module, tint: .accentColor, iconHeight: 12.5)
                             if item.currentLevel == 0,
                                let stageCode = item.module.missions.compactMap(\.jumpStageCode).first(where: { !$0.isEmpty }) {
-                                LaPlumaBadge(text: "任务 \(stageCode)", tint: .orange)
+                                LaPlumaBadge(text: stageCode, tint: item.missionCompleted ? .green : .orange)
+                                    .fixedSize()
                             }
                         }
-                        Text("\(Self.moduleLevelLabel(item.currentLevel)) → Lv.\(item.targetLevel) · \(Int(item.progress.rounded()))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text("\(Self.moduleLevelLabel(item.currentLevel)) → Lv.\(item.targetLevel)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                            moduleRequirementChecks(for: item)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: 2) {
                         Button {
                             Task { await pinModuleItem(index: fullIndex) }
                         } label: {
                             Image(systemName: "pin")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(.circle)
                         }
                         .buttonStyle(.plain)
                         .help("置顶优先刷取")
@@ -641,6 +779,8 @@ extension TrainingView {
                             Image(systemName: "chevron.up")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(.circle)
                         }
                         .buttonStyle(.plain)
 
@@ -650,6 +790,8 @@ extension TrainingView {
                             Image(systemName: "chevron.down")
                                 .font(.caption)
                                 .foregroundStyle(fullIndex == moduleQueue.count - 1 ? .quaternary : .secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(.circle)
                         }
                         .buttonStyle(.plain)
                         .disabled(fullIndex == moduleQueue.count - 1)
@@ -660,6 +802,8 @@ extension TrainingView {
                             Image(systemName: "trash")
                                 .font(.caption)
                                 .foregroundStyle(.red.opacity(0.85))
+                                .frame(width: 24, height: 24)
+                                .contentShape(.circle)
                         }
                         .buttonStyle(.plain)
                     }

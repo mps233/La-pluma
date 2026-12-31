@@ -210,13 +210,16 @@ type PreflightResponse struct {
 }
 
 type QueueSettings struct {
-	ProbeIntervalMinutes int    `json:"probeIntervalMinutes"`
-	OnItemBlocked        string `json:"onItemBlocked"`
-	AutoStartGame        bool   `json:"autoStartGame"`
-	AutoCloseGame        bool   `json:"autoCloseGame"`
-	NotifyOnComplete     bool   `json:"notifyOnComplete"`
-	NotifyOnBlocked      bool   `json:"notifyOnBlocked"`
-	AutoFarmMaterials    bool   `json:"autoFarmMaterials"`
+	ProbeIntervalMinutes     int    `json:"probeIntervalMinutes"`
+	OnItemBlocked            string `json:"onItemBlocked"`
+	AutoStartGame            bool   `json:"autoStartGame"`
+	AutoCloseGame            bool   `json:"autoCloseGame"`
+	NotifyOnComplete         bool   `json:"notifyOnComplete"`
+	NotifyOnBlocked          bool   `json:"notifyOnBlocked"`
+	AutoFarmMaterials        bool   `json:"autoFarmMaterials"`
+	HalfOffSwapEnabled       bool   `json:"halfOffSwapEnabled"`
+	HalfOffSwapOperator      string `json:"halfOffSwapOperator"`
+	HalfOffSwapBufferMinutes int    `json:"halfOffSwapBufferMinutes"`
 }
 
 type MasteryItemOutcome struct {
@@ -341,8 +344,9 @@ type AutoFarmStatus struct {
 
 type MasteryStatusResponse struct {
 	MasteryQueueStatus
-	Scheduler SchedulerStatus `json:"scheduler"`
-	AutoFarm  *AutoFarmStatus `json:"autoFarm,omitempty"`
+	Scheduler   SchedulerStatus    `json:"scheduler"`
+	AutoFarm    *AutoFarmStatus    `json:"autoFarm,omitempty"`
+	SupportSwap *SupportSwapStatus `json:"supportSwap,omitempty"`
 }
 
 type StepOutcome struct {
@@ -364,9 +368,14 @@ type ResultDetail struct {
 
 type TrainingState struct {
 	TraineeID, TraineeName string
+	TrainerID, TrainerName string
 	RemainSecs, SlotState  int
 	StationedOperators     map[string]string
 	StationedKnown         bool
+}
+
+type MaintenanceGuard interface {
+	IsUnderMaintenance(ctx context.Context, clientType string) bool
 }
 
 type TrainingProbe interface {

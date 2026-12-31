@@ -2100,24 +2100,28 @@ struct TrainingView: View {
                         ForEach(modulePills) { mod in
                             let isQueuedMod = queuedModuleIDs.contains(mod.id)
                             let lv = mod.currentLevel
-                            Text(lv > 0 ? "\(mod.typeLabel)\(lv)" : mod.typeLabel)
-                                .font(.system(size: 9.5, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(
-                                    isQueuedMod
-                                        ? queuedTint
-                                        : (lv >= 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
-                                )
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(
-                                    isQueuedMod
-                                        ? queuedTint.opacity(0.20)
-                                        : (lv >= 3
-                                            ? Color.orange.opacity(0.14)
-                                            : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardMutedFill(colorScheme))),
-                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                )
-                                .opacity(lv == 0 && !isQueuedMod ? 0.55 : 1)
+                            let pillTint: Color = isQueuedMod
+                                ? queuedTint
+                                : (lv >= 3 ? Color.orange : (lv > 0 ? Color.accentColor : Color.secondary))
+                            ModuleTypeGlyphView(
+                                typeIcon: mod.typeIcon,
+                                typeLabel: mod.typeLabel,
+                                level: lv,
+                                baseURL: appState.baseURL,
+                                tint: pillTint,
+                                height: 10.5
+                            )
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 2)
+                            .background(
+                                isQueuedMod
+                                    ? queuedTint.opacity(0.20)
+                                    : (lv >= 3
+                                        ? Color.orange.opacity(0.14)
+                                        : (lv > 0 ? Color.accentColor.opacity(0.12) : LaPlumaPalette.cardMutedFill(colorScheme))),
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            )
+                            .opacity(lv == 0 && !isQueuedMod ? 0.55 : 1)
                         }
                     }
                 }

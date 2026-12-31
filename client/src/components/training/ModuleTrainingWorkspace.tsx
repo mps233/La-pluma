@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReducedMotion } from 'framer-motion'
-import { Check, ClipboardList, Crown, LockKeyhole, Puzzle, RefreshCw, Search, UserRoundSearch } from '@/icons'
+import { Check, ClipboardList, Crown, LockKeyhole, Package, Puzzle, RefreshCw, Search, Target, UserRoundSearch } from '@/icons'
 import {
   addToModuleQueue,
   fetchOperatorMaterials,
   getModuleOperators,
   getModuleQueue,
+  getModuleTypeIconUrl,
   removeFromModuleQueue,
   reorderModuleQueue,
   updateModuleQueueTarget,
@@ -68,6 +69,46 @@ const MODULE_STATE_OPTIONS: Array<{ value: ModuleStateFilter; label: string }> =
 ]
 
 const MODULE_RENDER_BATCH_SIZE = 72
+
+function ModuleTypeGlyph({
+  typeIcon,
+  typeLabel,
+  typeCode,
+  level,
+  stacked = false,
+  className = 'h-3.5 w-auto',
+}: {
+  typeIcon?: string | null
+  typeLabel: string
+  typeCode?: string | null
+  level?: number
+  stacked?: boolean
+  className?: string
+}) {
+  const [failed, setFailed] = useState(false)
+  const url = getModuleTypeIconUrl(typeIcon)
+  const labelText = level && level > 0 ? `${typeLabel}${level}` : typeLabel
+  const cleanCode = typeCode?.trim() || ''
+
+  return (
+    <span className={stacked ? 'inline-flex flex-col items-center justify-center leading-none' : 'inline-flex items-center gap-1 leading-none'}>
+      {url && !failed && (
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className={`${className} shrink-0 object-contain brightness-0 opacity-85 dark:brightness-100 dark:opacity-100`}
+        />
+      )}
+      <span className={stacked ? 'mt-0.5 text-[8.5px] font-bold leading-none tabular-nums' : 'inline-flex items-baseline gap-0.5 text-[11px] font-bold leading-none tabular-nums'}>
+        {!stacked && cleanCode ? <span className="text-[10px] font-semibold opacity-75">{cleanCode}</span> : null}
+        <span>{labelText}</span>
+      </span>
+    </span>
+  )
+}
 const LEVEL_LABELS = ['未解锁', 'Lv.1', 'Lv.2', 'Lv.3'] as const
 
 function formatModuleLevel(level: number): string {
@@ -350,6 +391,9 @@ export default function ModuleTrainingWorkspace() {
   const visibleOperators = operators.slice(0, visibleLimit)
 
   const currentTarget = queue[0] ?? null
+  const currentNeedsMission = Boolean(currentTarget && currentTarget.currentLevel === 0 && currentTarget.module.missions.length > 0)
+  const currentMissionDone = Boolean(currentTarget && (currentTarget.currentLevel > 0 || currentTarget.missionCompleted))
+  const currentAllReady = Boolean(currentTarget?.isComplete && (!currentNeedsMission || currentMissionDone))
   const backlogCount = Math.max(queue.length - 1, 0)
   const openStageCount = getOpenStageCount(plan)
   const closedStages = useMemo(() => plan?.closedStages ?? plan?.stages?.filter(s => !isStageOpenFlag(s.isOpen)) ?? [], [plan])
@@ -502,8 +546,14 @@ export default function ModuleTrainingWorkspace() {
                                     className={`mastery-skill-tile ${tileClass}`}
                                     title={`${mod.typeLabel}模组·${mod.name}：${formatModuleLevel(mod.currentLevel)}`}
                                   >
-                                    <span className="text-[10px] font-bold leading-none text-primary tabular-nums">
-                                      {mod.typeLabel}{mod.currentLevel > 0 ? mod.currentLevel : ''}
+                                    <span className="text-primary">
+                                      <ModuleTypeGlyph
+                                        typeIcon={mod.typeIcon}
+                                        typeLabel={mod.typeLabel}
+                                        level={mod.currentLevel}
+                                        stacked
+                                        className="h-3 w-auto"
+                                      />
                                     </span>
                                   </span>
                                 )
@@ -527,8 +577,8 @@ export default function ModuleTrainingWorkspace() {
         )}
         queueIcon={<Puzzle size={16} className="brand-text" aria-hidden="true" />}
         queueTitle="模组队列"
-        queueBadgeText={plan && openStageCount > 0 ? keepNumberWithUnit(`可刷 ${openStageCount} 关`) : currentTarget?.isComplete ? '可升级' : closedStages.length > 0 ? '等待开放' : queue.length ? `队列 ${queue.length}` : '空闲'}
-        queueBadgeClassName={plan && openStageCount > 0 ? 'status-info' : currentTarget?.isComplete ? 'status-success' : closedStages.length > 0 ? 'status-warning' : queue.length ? 'brand-chip' : 'surface-soft text-secondary'}
+        queueBadgeText={plan && openStageCount > 0 ? keepNumberWithUnit(`可刷 ${openStageCount} 关`) : currentAllReady ? '可升级' : currentTarget?.isComplete && currentNeedsMission && !currentMissionDone ? '待打任务' : closedStages.length > 0 ? '等待开放' : queue.length ? `队列 ${queue.length}` : '空闲'}
+        queueBadgeClassName={plan && openStageCount > 0 ? 'status-info' : currentAllReady ? 'status-success' : currentTarget?.isComplete && currentNeedsMission && !currentMissionDone ? 'status-warning' : closedStages.length > 0 ? 'status-warning' : queue.length ? 'brand-chip' : 'surface-soft text-secondary'}
         queueBody={queueLoading ? (
           <div className="flex min-h-[18rem] flex-1 items-center justify-center px-4 py-8"><Loading text="正在读取模组队列..." /></div>
         ) : queueError ? (
@@ -578,6 +628,15 @@ export default function ModuleTrainingWorkspace() {
                   const itemTrueMissing = itemMissing.filter(m => !m.craftable)
                   const itemCraftable = itemMissing.filter(m => m.craftable)
                   const itemReady = Boolean(item.isComplete) || (itemMissing.length === 0 && (item.lmd?.stillNeeded ?? 0) === 0)
+                  const needsMission = item.currentLevel === 0 && item.module.missions.length > 0
+                  const missionDone = item.currentLevel > 0 || Boolean(item.missionCompleted)
+                  const allReady = itemReady && (!needsMission || missionDone)
+                  const matPct = Math.min(99, Math.max(0, Math.round(item.progress)))
+                  const matHint = itemReady ? '材料已备齐' : `材料进度 ${matPct}%`
+                  const firstMissionStage = item.module.missions.find(ms => ms.jumpStageCode)?.jumpStageCode
+                  const missionHint = missionDone
+                    ? '解锁任务已完成'
+                    : (firstMissionStage ? `解锁任务未完成（${firstMissionStage}）` : '解锁任务未完成')
                   const visibleMissing = isCurrent ? [...itemTrueMissing, ...itemCraftable].slice(0, 3) : []
                   const hiddenMissing = Math.max(itemMissing.length - visibleMissing.length, 0)
                   return (
@@ -588,9 +647,18 @@ export default function ModuleTrainingWorkspace() {
                         title={item.operator.name}
                         badges={(
                           <>
-                            <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold surface-soft text-secondary">{item.module.typeLabel}模组</span>
+                            <span
+                              title={[item.module.typeName1, item.module.typeLabel, item.module.name].filter(Boolean).join(' ')}
+                              className="inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold surface-soft text-secondary"
+                            >
+                              <ModuleTypeGlyph typeIcon={item.module.typeIcon} typeLabel={item.module.typeLabel} className="h-3.5 w-auto" />
+                            </span>
                             {isCurrent && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold brand-chip">优先刷取</span>}
-                            {itemReady && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold status-success">{itemCraftable.length > 0 ? '可合成集齐' : '已集齐'}</span>}
+                            {allReady ? (
+                              <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold status-success">{itemCraftable.length > 0 ? '可合成解锁' : '可解锁'}</span>
+                            ) : itemReady && needsMission && !missionDone ? (
+                              <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold status-warning">待打任务</span>
+                            ) : null}
                           </>
                         )}
                         meta={(
@@ -598,11 +666,26 @@ export default function ModuleTrainingWorkspace() {
                             <span className="whitespace-nowrap font-semibold text-secondary">
                               {formatModuleLevel(item.currentLevel)} → {formatModuleLevel(item.targetLevel)}
                             </span>
-                            <span className="whitespace-nowrap font-semibold brand-text">{item.progress}%</span>
-                            {isCurrent && (
-                              itemReady
-                                ? <span className="whitespace-nowrap text-[var(--app-success-text)]">{item.currentLevel === 0 ? '材料已齐（需完成解锁任务）' : '材料已集齐'}</span>
-                                : <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemTrueMissing.length} 种材料`)}</span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                title={matHint}
+                                aria-label={matHint}
+                                className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${itemReady ? 'status-success' : 'surface-soft text-tertiary opacity-50'}`}
+                              >
+                                <Package size={12} strokeWidth={2} aria-hidden="true" />
+                              </span>
+                              {needsMission && (
+                                <span
+                                  title={missionHint}
+                                  aria-label={missionHint}
+                                  className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${missionDone ? 'status-success' : 'surface-soft text-tertiary opacity-50'}`}
+                                >
+                                  <Target size={12} strokeWidth={2} aria-hidden="true" />
+                                </span>
+                              )}
+                            </span>
+                            {isCurrent && !itemReady && (
+                              <span className="whitespace-nowrap">{keepNumberWithUnit(`缺 ${itemTrueMissing.length} 种材料`)}</span>
                             )}
                           </>
                         )}
@@ -746,7 +829,12 @@ export default function ModuleTrainingWorkspace() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full px-2 py-0.5 text-xs font-bold brand-chip">{mod.typeLabel}模组</span>
+                          <span
+                            title={[mod.typeName1, mod.typeLabel].filter(Boolean).join(' ')}
+                            className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold brand-chip"
+                          >
+                            <ModuleTypeGlyph typeIcon={mod.typeIcon} typeLabel={mod.typeLabel} typeCode={mod.typeName1} className="h-3.5 w-auto" />
+                          </span>
                           <span className="text-sm font-bold text-primary">{mod.name}</span>
                           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${mod.currentLevel >= 3 ? 'status-success' : mod.currentLevel > 0 ? 'status-info' : 'surface-panel text-tertiary'}`}>
                             {formatModuleLevel(mod.currentLevel)}

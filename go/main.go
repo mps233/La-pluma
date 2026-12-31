@@ -30,7 +30,10 @@ import (
 	appversion "github.com/mps233/la-pluma/go/internal/util/version"
 )
 
-const desktopPort = 32123
+const (
+	desktopPort        = 32123
+	webView2InstallURL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+)
 
 var activeDesktop *desktopRuntime
 
@@ -69,30 +72,52 @@ func main() {
 	mygo.App.WhenReady(startDesktop)
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "la pluma:", err)
+		showFatalStartupAlert("La Pluma 启动失败", formatStartupError("应用运行失败", err, ""))
 		os.Exit(1)
 	}
 }
 
+func formatStartupError(stage string, err error, logsDir string) string {
+	var b strings.Builder
+	b.WriteString("La Pluma 启动失败（")
+	b.WriteString(stage)
+	b.WriteString("）：\n")
+	if err != nil {
+		b.WriteString(err.Error())
+	} else {
+		b.WriteString("未知错误")
+	}
+	if strings.TrimSpace(logsDir) != "" {
+		b.WriteString("\n\n日志目录：\n")
+		b.WriteString(logsDir)
+	}
+	return b.String()
+}
+
 func abortStartup(logger *slog.Logger, msg string, err error) {
 	logger.Error(msg, "error", err)
+	logsDir, _ := mygo.App.Path(mygo.PathLogs)
+	showFatalStartupAlert("La Pluma 启动失败", formatStartupError(msg, err, logsDir))
 	mygo.App.Exit(1)
 }
 
 type desktopRuntime struct {
-	app            *app.App
-	server         *http.Server
-	listener       net.Listener
-	baseURL        string
-	closeOnce      sync.Once
-	window         *mygo.Window
-	tray           *mygo.Tray
-	panel          *mygo.Window
-	brandIcon      *ui.Bitmap
-	doctorAvatarID string
-	doctorAvatar   *ui.Bitmap
-	panelState     trayPanelUIState
-	panelSyncing   atomic.Bool
-	stopTrayLoop   chan struct{}
+	app                *app.App
+	server             *http.Server
+	listener           net.Listener
+	baseURL            string
+	closeOnce          sync.Once
+	window             *mygo.Window
+	tray               *mygo.Tray
+	panel              *mygo.Window
+	brandIcon          *ui.Bitmap
+	doctorAvatarID     string
+	doctorAvatar       *ui.Bitmap
+	panelState         trayPanelUIState
+	panelSyncing       atomic.Bool
+	stopTrayLoop       chan struct{}
+	webViewUnavailable atomic.Bool
+	webViewPromptOnce  sync.Once
 }
 
 func startDesktop() {
@@ -125,6 +150,11 @@ func startDesktop() {
 	if os.Getenv("LA_PLUMA_SCRCPY_SERVER_PATH") == "" {
 		if cand := desktophelper.ResolveBundledScrcpyServer(resources); cand != "" {
 			_ = os.Setenv("LA_PLUMA_SCRCPY_SERVER_PATH", cand)
+		}
+	}
+	if os.Getenv("LA_PLUMA_BUNDLED_ADB_PATH") == "" {
+		if cand := desktophelper.ResolveBundledADB(resources); cand != "" {
+			_ = os.Setenv("LA_PLUMA_BUNDLED_ADB_PATH", cand)
 		}
 	}
 
@@ -166,10 +196,14 @@ func startDesktop() {
 			logger.Error("desktop server", "error", err)
 		}
 	}()
-	_ = mygo.DefaultSession().ClearData(mygo.SiteDataServiceWorkers | mygo.SiteDataCaches)
 	activeDesktop = rt
-	rt.showWindow()
 	rt.setupTray(logger)
+	rt.showWindow()
+	if !rt.webViewUnavailable.Load() {
+		go func() {
+			_ = mygo.DefaultSession().ClearData(mygo.SiteDataServiceWorkers | mygo.SiteDataCaches)
+		}()
+	}
 	if application.Updates != nil && strings.TrimSpace(resources) != "" {
 		go func() {
 			if installed, err := application.Updates.EnsureBundledCore(context.Background(), resources); err != nil {
@@ -353,10 +387,68 @@ func (DesktopBridge) OpenExternal(rawURL string) error {
 	return mygo.Shell.OpenExternal(u.String())
 }
 
+func createWindowSafely(factory func() *mygo.Window) (win *mygo.Window, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			win = nil
+			err = fmt.Errorf("%v", rec)
+		}
+	}()
+	return factory(), nil
+}
+
+func (r *desktopRuntime) handleWebViewUnavailable(reason string) {
+	r.webViewUnavailable.Store(true)
+	slog.Default().Warn("system webview unavailable; falling back to browser mode", "url", r.baseURL, "reason", reason)
+	prompted := false
+	r.webViewPromptOnce.Do(func() {
+		prompted = true
+		go r.promptWebViewUnavailable(reason)
+	})
+	if !prompted {
+		_ = mygo.Shell.OpenExternal(r.baseURL)
+	}
+}
+
+func (r *desktopRuntime) promptWebViewUnavailable(reason string) {
+	detail := fmt.Sprintf("本地服务已在 %s 启动，但当前系统缺少或损坏了 Microsoft Edge WebView2 运行时，无法打开内置桌面窗口。\n\n你可以直接用系统浏览器打开使用，或先安装/修复 WebView2 运行时后重启 La Pluma。", r.baseURL)
+	if strings.TrimSpace(reason) != "" {
+		detail += "\n\n详细信息：\n" + strings.TrimSpace(reason)
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:          mygo.MessageWarning,
+		Title:         "La Pluma",
+		Message:       "未检测到可用的 WebView2 运行时",
+		Detail:        detail,
+		Buttons:       []string{"用浏览器打开", "下载 WebView2", "仅后台运行"},
+		DefaultButton: 0,
+		CancelButton:  2,
+	})
+	if err != nil {
+		showFatalStartupAlert("La Pluma - 缺少 WebView2 运行时", detail)
+		_ = mygo.Shell.OpenExternal(r.baseURL)
+		return
+	}
+	switch res.Button {
+	case 0:
+		_ = mygo.Shell.OpenExternal(r.baseURL)
+	case 1:
+		_ = mygo.Shell.OpenExternal(webView2InstallURL)
+	}
+}
+
 func (r *desktopRuntime) showWindow() {
+	if r.webViewUnavailable.Load() {
+		_ = mygo.Shell.OpenExternal(r.baseURL)
+		return
+	}
 	if r.window != nil {
 		r.window.Show()
 		r.window.Focus()
+		return
+	}
+	if !mygo.WebViewAvailable() {
+		r.handleWebViewUnavailable("未检测到已安装的 Microsoft Edge WebView2 Runtime（或注册表指向的运行时目录缺失/损坏）")
 		return
 	}
 	style := mygo.TitleBarDefault
@@ -369,15 +461,25 @@ func (r *desktopRuntime) showWindow() {
 		style, titleBarHeight = mygo.TitleBarHidden, 56
 		mygo.Theme.SetSource(mygo.ThemeDark)
 	}
-	win := mygo.NewWindow(mygo.WindowOptions{
-		Title: "La Pluma", URL: fmt.Sprintf("%s?desktop=%d", r.baseURL, time.Now().UnixMilli()),
-		Width: 1180, Height: 800, MinWidth: 980, MinHeight: 680, BackgroundColor: "#101318", StateKey: "main",
-		TitleBarStyle: style, TitleBarHeight: titleBarHeight, TrafficLightPosition: tlPos,
-		Page: mygo.PageOptions{
-			TrustedOrigins: []string{r.baseURL[:len(r.baseURL)-1]}, BackgroundThrottling: mygo.ThrottlingOff,
-			Autoplay: mygo.AutoplayAllow, HighRefreshRate: true, PreloadScript: preloadScript(),
-		},
+	win, err := createWindowSafely(func() *mygo.Window {
+		return mygo.NewWindow(mygo.WindowOptions{
+			Title: "La Pluma", URL: fmt.Sprintf("%s?desktop=%d", r.baseURL, time.Now().UnixMilli()),
+			Width: 1180, Height: 800, MinWidth: 980, MinHeight: 680, BackgroundColor: "#101318", StateKey: "main",
+			TitleBarStyle: style, TitleBarHeight: titleBarHeight, TrafficLightPosition: tlPos,
+			Page: mygo.PageOptions{
+				TrustedOrigins: []string{r.baseURL[:len(r.baseURL)-1]}, BackgroundThrottling: mygo.ThrottlingOff,
+				Autoplay: mygo.AutoplayAllow, HighRefreshRate: true, PreloadScript: preloadScript(),
+			},
+		})
 	})
+	if err != nil || win == nil {
+		reason := "创建桌面窗口失败"
+		if err != nil {
+			reason = err.Error()
+		}
+		r.handleWebViewUnavailable(reason)
+		return
+	}
 	if runtime.GOOS == "windows" {
 		win.SetWindowButtonsTheme(mygo.ThemeDark)
 	}

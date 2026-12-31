@@ -378,6 +378,26 @@ func (i *Installer) downloadFile(ctx context.Context, rawURL, dstPath string, ex
 	if err := validateHTTPURL(rawURL); err != nil {
 		return err
 	}
+	candidates := httpclient.GitHubCandidateURLs(rawURL)
+	var lastErr error
+	for _, cand := range candidates {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := i.downloadSingleFile(ctx, cand, dstPath, expectedSize, onTick); err == nil {
+			return nil
+		} else {
+			lastErr = err
+			_ = os.Remove(dstPath)
+		}
+	}
+	return lastErr
+}
+
+func (i *Installer) downloadSingleFile(ctx context.Context, rawURL, dstPath string, expectedSize int64, onTick func(dl, total int64)) error {
+	if err := validateHTTPURL(rawURL); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err

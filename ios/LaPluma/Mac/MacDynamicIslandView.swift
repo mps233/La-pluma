@@ -436,7 +436,7 @@ struct MacDynamicIslandView: View {
 
             Button {
                 withAnimation(islandSpring) { isExpanded = false }
-                appState.activeDesktopNav = .training
+                appState.openTraining(mode: "mastery")
             } label: {
                 Label("前往干员养成查看专精队列", systemImage: "arrow.right.circle")
                     .font(.caption.weight(.semibold))

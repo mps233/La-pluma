@@ -12,7 +12,7 @@ import {
   Trash2,
   Users,
 } from '@/icons'
-import { Button, Input, Select } from '@/components/common'
+import { Button, Input, Select, Switch } from '@/components/common'
 import { ConfirmDialog, Modal } from '@/components/common/Modal'
 import SmoothCollapse from '@/components/common/SmoothCollapse'
 import { getOperatorAvatarUrl } from '@/services/operatorQuotes'
@@ -60,6 +60,8 @@ export default function SklandAccountModal() {
   const login = useSklandStore(s => s.login)
   const saveCredentials = useSklandStore(s => s.saveCredentials)
   const sync = useSklandStore(s => s.sync)
+  const signIn = useSklandStore(s => s.signIn)
+  const updateSignInConfig = useSklandStore(s => s.updateSignInConfig)
   const selectAccount = useSklandStore(s => s.selectAccount)
   const selectUid = useSklandStore(s => s.selectUid)
   const removeAccount = useSklandStore(s => s.removeAccount)
@@ -142,6 +144,31 @@ export default function SklandAccountModal() {
     clearError()
     const ok = await sync()
     if (ok) setGlobalMessage('森空岛数据已同步', 'success')
+  }
+
+  const signInSummary = status?.signIn ?? null
+  const signInConfig = signInSummary?.config ?? {
+    autoSignIn: false,
+    arknights: true,
+    endfield: true,
+    notifyOnSignIn: false,
+  }
+
+  const handleSignInNow = async () => {
+    setLocalError(null)
+    clearError()
+    const summary = await signIn()
+    if (summary) {
+      const okCount = summary.lastRecord?.results.filter(r => r.status !== 'failed').length ?? 0
+      setGlobalMessage(okCount > 0 ? `森空岛签到完成（成功 ${okCount} 项）` : '森空岛签到已执行', summary.signedToday ? 'success' : 'warning')
+    }
+  }
+
+  const handleUpdateSignInConfig = async (patch: Partial<typeof signInConfig>) => {
+    setLocalError(null)
+    clearError()
+    const ok = await updateSignInConfig({ ...signInConfig, ...patch })
+    if (ok) setGlobalMessage('森空岛签到设置已保存', 'success')
   }
 
   const handleSwitchAccount = async (target: SklandAccountSummary) => {
@@ -388,6 +415,62 @@ export default function SklandAccountModal() {
                   disabled={pending !== null}
                 />
               ) : null}
+
+              <div className="surface-soft space-y-2.5 rounded-[var(--app-radius-md)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-primary">森空岛每日签到</span>
+                    {signInSummary?.signedToday ? (
+                      <span className="rounded-[var(--app-radius-pill)] status-success px-2 py-0.5 text-[11px] font-medium">今日已签</span>
+                    ) : (
+                      <span className="rounded-[var(--app-radius-pill)] bg-[var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-secondary">待签到</span>
+                    )}
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleSignInNow()}
+                    loading={pending === 'signin'}
+                    loadingText="签到中"
+                    disabled={pending !== null || (!signInConfig.arknights && !signInConfig.endfield)}
+                    icon={<Check size={14} strokeWidth={2} aria-hidden="true" />}
+                  >
+                    立即签到
+                  </Button>
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                  <div className="flex min-h-8 items-center justify-between gap-2">
+                    <span className="text-xs text-secondary">每日自动签到</span>
+                    <Switch compact checked={signInConfig.autoSignIn} onChange={v => void handleUpdateSignInConfig({ autoSignIn: v })} disabled={pending !== null} label="每日自动签到" />
+                  </div>
+                  <div className="flex min-h-8 items-center justify-between gap-2">
+                    <span className="text-xs text-secondary">签到结果通知</span>
+                    <Switch compact checked={signInConfig.notifyOnSignIn} onChange={v => void handleUpdateSignInConfig({ notifyOnSignIn: v })} disabled={pending !== null} label="签到结果通知" />
+                  </div>
+                  <div className="flex min-h-8 items-center justify-between gap-2">
+                    <span className="text-xs text-secondary">明日方舟</span>
+                    <Switch compact checked={signInConfig.arknights} onChange={v => void handleUpdateSignInConfig({ arknights: v })} disabled={pending !== null} label="明日方舟签到" />
+                  </div>
+                  <div className="flex min-h-8 items-center justify-between gap-2">
+                    <span className="text-xs text-secondary">终末地</span>
+                    <Switch compact checked={signInConfig.endfield} onChange={v => void handleUpdateSignInConfig({ endfield: v })} disabled={pending !== null} label="终末地签到" />
+                  </div>
+                </div>
+                {signInSummary?.lastRecord && signInSummary.lastRecord.results.length > 0 ? (
+                  <div className="space-y-1 pt-0.5 text-[11px] text-secondary">
+                    {signInSummary.lastRecord.results.map((r, idx) => (
+                      <div key={`${r.game}-${r.uid || r.roleId || idx}`} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium text-primary">
+                          {r.gameName}{r.nickname ? ` · ${r.nickname}` : ''}
+                        </span>
+                        <span className={r.status === 'failed' ? 'shrink-0 text-danger' : 'shrink-0 text-secondary'}>
+                          {r.message || (r.status === 'already_signed' ? '今日已签到' : r.status === 'signed' ? '签到成功' : '签到失败')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button

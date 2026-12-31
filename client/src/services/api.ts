@@ -12,6 +12,7 @@ import type {
   DepotDataDetailed,
   DropStatistics,
   MaaConnectionConfig,
+  MaintenanceStatus,
   MasteryCandidate,
   MasteryCandidateStatus,
   MasteryOperatorDetail,
@@ -28,6 +29,8 @@ import type {
   ParadoxSearchResult,
   ResourceSourceConfig,
   ResourceSourceUpdate,
+  SklandSignInConfig,
+  SklandSignInSummary,
   SklandSnapshot,
   SklandStatus,
   TrainingOperator,
@@ -148,6 +151,14 @@ export const getItemIconUrl = (iconId: string | number): string => {
   const path = `${API_BASE_URL}/maa-assets/item/${encodeURIComponent(String(iconId))}`
   const version = getItemIconCacheVersion()
   return version > 0 ? `${path}?v=${version}` : path
+}
+
+export const getModuleTypeIconUrl = (typeIcon?: string | null): string | null => {
+  const raw = typeIcon?.trim() || ''
+  if (!raw) return null
+  const clean = raw.replace(/\.png$/i, '').toLowerCase()
+  if (!clean) return null
+  return `${API_BASE_URL}/maa-assets/module-type/${encodeURIComponent(clean)}`
 }
 
 export const getActivityBannerUrl = (code?: string | null, name?: string | null): string | null => {
@@ -466,6 +477,19 @@ export const removeSklandAccount = (accountId: string) => del<SklandStatus>(`/ag
 export const syncSkland = () => post<SklandStatus>('/agent/skland/sync', {})
 export const selectSklandAccount = (accountId: string) => post<SklandStatus>('/agent/skland/select-account', { accountId })
 export const selectSklandUid = (uid: string) => post<SklandStatus>('/agent/skland/select-uid', { uid })
+export const getSklandSignInStatus = () => get<SklandSignInSummary>('/agent/skland/sign-in')
+export const updateSklandSignInConfig = (config: SklandSignInConfig) => put<SklandSignInSummary>('/agent/skland/sign-in/config', config)
+export const runSklandSignIn = () => post<SklandSignInSummary>('/agent/skland/sign-in', {})
+
+export const getMaintenanceStatus = (options?: { clientType?: string; refresh?: boolean }, signal?: AbortSignal) => {
+  const sp = new URLSearchParams()
+  if (options?.clientType) sp.set('clientType', options.clientType)
+  if (options?.refresh) sp.set('refresh', 'true')
+  const qs = sp.toString()
+  return get<MaintenanceStatus>(`/agent/maintenance/status${qs ? `?${qs}` : ''}`, signal)
+}
+export const updateMaintenanceSettings = (deferEnabled: boolean) =>
+  put<{ deferEnabled: boolean }>('/agent/maintenance/settings', { deferEnabled })
 
 export const searchParadoxCopilot = (operatorName: string) => get<ParadoxSearchResult>(`/agent/paradox/search?name=${enc(operatorName)}`)
 export const searchCopilot = (stageName: string) => get<CopilotSearchResult>(`/agent/copilot/search?stage=${enc(stageName)}`)

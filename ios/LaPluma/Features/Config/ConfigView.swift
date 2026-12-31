@@ -111,11 +111,14 @@ struct ConfigView: View {
     @State private var isAutoUpdateDirty = false
     @State private var isSavingAutoUpdate = false
 
-    // Resource source (MirrorChyan CDK / Git)
+    // Resource source (MirrorChyan CDK / Git) & GitHub network acceleration
     @State private var resourceSource = ResourceSourceConfig()
     @State private var resourceSourceType: String = "git"
     @State private var mirrorCdkInput = ""
     @State private var mirrorCheckInterval = 600
+    @State private var githubMirrorMode: String = "auto"
+    @State private var githubMirrorURL = ""
+    @State private var networkProxyURL = ""
     @State private var isSavingResourceSource = false
 
     private let gpuOcrOptions: [(String, String)] = [
@@ -799,6 +802,35 @@ struct ConfigView: View {
                         }
                     }
 
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("GitHub 加速策略")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("GitHub 加速策略", selection: $githubMirrorMode) {
+                            Text("自动镜像").tag("auto")
+                            Text("自定义镜像").tag("custom")
+                            Text("仅直连").tag("direct")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+
+                    if githubMirrorMode == "custom" {
+                        LaPlumaTextField(
+                            label: "自定义加速前缀",
+                            placeholder: "https://ghfast.top/",
+                            text: $githubMirrorURL
+                        )
+                    }
+
+                    LaPlumaTextField(
+                        label: "网络代理（可选）",
+                        placeholder: "http://127.0.0.1:7890 或 socks5://...",
+                        text: $networkProxyURL
+                    )
+
                     Button {
                         hapticTrigger.toggle()
                         Task { await saveResourceSource() }
@@ -1013,6 +1045,9 @@ struct ConfigView: View {
             if let interval = r.checkInterval, interval > 0 {
                 mirrorCheckInterval = interval
             }
+            githubMirrorMode = ["auto", "custom", "direct"].contains(r.githubMirrorMode) ? r.githubMirrorMode : "auto"
+            githubMirrorURL = r.githubMirrorUrl ?? ""
+            networkProxyURL = r.proxyUrl ?? ""
         }
     }
 
@@ -1022,19 +1057,31 @@ struct ConfigView: View {
             appState.showToast("请先输入 Mirror酱 CDK", isError: true)
             return
         }
+        let trimmedMirrorURL = githubMirrorURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if githubMirrorMode == "custom" && trimmedMirrorURL.isEmpty {
+            appState.showToast("请填写 https:// 自定义加速前缀", isError: true)
+            return
+        }
+        let trimmedProxyURL = networkProxyURL.trimmingCharacters(in: .whitespacesAndNewlines)
         isSavingResourceSource = true
         defer { isSavingResourceSource = false }
         do {
             let update = ResourceSourceUpdate(
                 type: resourceSourceType,
                 cdk: resourceSourceType == "mirrorchyan" ? trimmed : nil,
-                checkInterval: resourceSourceType == "mirrorchyan" ? mirrorCheckInterval : nil
+                checkInterval: resourceSourceType == "mirrorchyan" ? mirrorCheckInterval : nil,
+                githubMirrorMode: githubMirrorMode,
+                githubMirrorUrl: trimmedMirrorURL,
+                proxyUrl: trimmedProxyURL
             )
             let saved = try await appState.client.saveResourceSource(update)
             resourceSource = saved
             resourceSourceType = saved.type == "mirrorchyan" ? "mirrorchyan" : "git"
+            githubMirrorMode = ["auto", "custom", "direct"].contains(saved.githubMirrorMode) ? saved.githubMirrorMode : "auto"
+            githubMirrorURL = saved.githubMirrorUrl ?? ""
+            networkProxyURL = saved.proxyUrl ?? ""
             mirrorCdkInput = ""
-            appState.showToast(saved.type == "mirrorchyan" ? "Mirror酱资源加速已保存" : "已切换为 Git 默认源")
+            appState.showToast(saved.type == "mirrorchyan" ? "Mirror酱与网络加速已保存" : "资源源与网络加速已保存")
         } catch {
             appState.showToast("保存失败：\(error.localizedDescription)", isError: true)
         }
@@ -2053,6 +2100,35 @@ struct ConfigView: View {
                         placeholder: resourceSource.hasCdk ? "已配置（\(resourceSource.cdkMasked ?? "已隐藏")），留空保持不变" : "粘贴 Mirror酱 CDK",
                         text: $mirrorCdkInput,
                         isSecure: true
+                    )
+                }
+
+                Divider()
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("GitHub 加速策略").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Picker("GitHub 加速策略", selection: $githubMirrorMode) {
+                            Text("自动镜像").tag("auto")
+                            Text("自定义镜像").tag("custom")
+                            Text("仅直连").tag("direct")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+
+                    LaPlumaTextField(
+                        label: "网络代理（可选）",
+                        placeholder: "http://127.0.0.1:7890",
+                        text: $networkProxyURL
+                    )
+                }
+
+                if githubMirrorMode == "custom" {
+                    LaPlumaTextField(
+                        label: "自定义加速前缀",
+                        placeholder: "https://ghfast.top/",
+                        text: $githubMirrorURL
                     )
                 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app/drops"
 	"github.com/mps233/la-pluma/go/internal/app/execution"
 	maaapp "github.com/mps233/la-pluma/go/internal/app/maa"
+	"github.com/mps233/la-pluma/go/internal/app/maintenance"
 	"github.com/mps233/la-pluma/go/internal/app/mastery"
 	"github.com/mps233/la-pluma/go/internal/app/notifications"
 	"github.com/mps233/la-pluma/go/internal/app/recognition"
@@ -555,7 +556,37 @@ func (w trackedFlowWrapper) WrapDailyFlow(ctx context.Context, scheduleID string
 	return res
 }
 
-func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, execSvc *maaapp.Service, dropSvc *drops.Service, trainingSvc *training.Service, copilotSvc *copilot.Service, activitySvc *activity.Service, recogSvc *recognition.Service, notifSvc *notifications.Service, cfgSrc scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles, afterSmartUpdate func()) *scheduler.Service {
+type schedulerMaintenanceGuard struct{ service *maintenance.Service }
+
+func (g schedulerMaintenanceGuard) ActiveMaintenance(ctx context.Context, clientType string) (*scheduler.MaintenanceWindow, bool) {
+	if g.service == nil {
+		return nil, false
+	}
+	win, active := g.service.ActiveWindow(ctx, clientType)
+	if !active || win == nil {
+		return nil, false
+	}
+	return &scheduler.MaintenanceWindow{
+		ID:         win.ID,
+		Title:      win.Title,
+		UpdateType: win.UpdateType,
+		URL:        win.URL,
+		StartAt:    win.StartTime,
+		EndAt:      win.EndTime,
+	}, true
+}
+
+type masteryMaintenanceGuard struct{ service *maintenance.Service }
+
+func (g masteryMaintenanceGuard) IsUnderMaintenance(ctx context.Context, clientType string) bool {
+	if g.service == nil {
+		return false
+	}
+	_, active := g.service.ActiveWindow(ctx, clientType)
+	return active
+}
+
+func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, execSvc *maaapp.Service, dropSvc *drops.Service, trainingSvc *training.Service, copilotSvc *copilot.Service, activitySvc *activity.Service, recogSvc *recognition.Service, notifSvc *notifications.Service, maintSvc *maintenance.Service, cfgSrc scheduler.ConfigSource, autoUpdater scheduler.AutoUpdater, profiles *configapp.Profiles, afterSmartUpdate func()) *scheduler.Service {
 	resolveDefaults := func() scheduler.ConnectionDefaults {
 		profile, _ := profiles.Load(configapp.DefaultProfileName)
 		r, _ := configapp.ResolveConnection(profile, nil)
@@ -585,6 +616,7 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 		FightCallbacks:     schedulerFightCallbacks{path: logPath},
 		TaskCallbacks:      asstLog{path: logPath},
 		CompletionNotifier: taskCompletionNotifier{service: notifSvc}.Notify,
+		MaintenanceGuard:   schedulerMaintenanceGuard{service: maintSvc},
 	})
 	svc.RestoreFromConfig()
 	return svc
@@ -672,6 +704,8 @@ func (p masteryTrainingProbe) TrainingState(ctx context.Context) (mastery.Traini
 	return mastery.TrainingState{
 		TraineeID:          s.TraineeID,
 		TraineeName:        s.TraineeName,
+		TrainerID:          s.TrainerID,
+		TrainerName:        s.TrainerName,
 		RemainSecs:         s.RemainSecs,
 		SlotState:          s.SlotState,
 		StationedOperators: s.StationedOperators,
@@ -778,12 +812,13 @@ func (f masteryMaterialFarmer) SyncMasterySmartStages(materials []mastery.Master
 	return out, nil
 }
 
-func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, probe masteryTrainingProbe, trainingSvc *training.Service, updatesSvc *updates.Service) *mastery.Service {
+func newMasteryService(cfg config.Config, logger *slog.Logger, execAdapter maaServiceAdapter, execMgr *execution.Manager, notifSvc *notifications.Service, maintSvc *maintenance.Service, probe masteryTrainingProbe, trainingSvc *training.Service, updatesSvc *updates.Service) *mastery.Service {
 	svc := mastery.NewService(mastery.ServiceOptions{
 		Paths: cfg.Paths, Logger: logger, Executor: execAdapter, SkillMastery: probe,
 		Versions: masteryVersionProvider{updates: updatesSvc}, Logs: masteryLogReader{path: asstLogPath(cfg.Paths)},
 		ExternalExecution: masteryExternalExecution{execution: execMgr}, Notifier: masteryNotifier{notifications: notifSvc},
-		Training: probe, Farmer: masteryMaterialFarmer{service: trainingSvc}, TickInterval: cfg.Tuning.MasteryTick,
+		Training: probe, Farmer: masteryMaterialFarmer{service: trainingSvc}, Maintenance: masteryMaintenanceGuard{service: maintSvc},
+		TickInterval: cfg.Tuning.MasteryTick,
 	})
 	if err := svc.RecoverOnStartup(); err != nil {
 		logger.Warn("恢复专精队列状态失败", "error", err)

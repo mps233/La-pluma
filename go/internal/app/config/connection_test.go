@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -154,5 +156,40 @@ func TestResolveConnectionReadsProcessEnvironment(t *testing.T) {
 	}
 	if resolved.ADBPath != "/tmp/test-adb" || resolved.Address != "10.0.0.9:5555" || resolved.ClientType != "Bilibili" {
 		t.Fatalf("resolved = %+v", resolved)
+	}
+}
+
+func TestResolveConnectionFallsBackToBundledADBForMissingDefaultPlaceholder(t *testing.T) {
+	bundled := filepath.Join(t.TempDir(), "adb.exe")
+	if err := os.WriteFile(bundled, []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("LA_PLUMA_BUNDLED_ADB_PATH", bundled)
+
+	// Legacy saved profile with bare "adb" falls back to bundled ADB when PATH has no adb.
+	resolved, err := ResolveConnectionWithDefaults(
+		map[string]any{"adb_path": "adb"},
+		nil,
+		ConnectionDefaults{ADBPath: "adb", Address: DefaultADBAddress, ClientType: DefaultClientType},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.ADBPath != bundled {
+		t.Fatalf("expected bundled adb %q, got %q", bundled, resolved.ADBPath)
+	}
+
+	// Explicit user-chosen custom path is never silently replaced.
+	custom, err := ResolveConnectionWithDefaults(
+		map[string]any{"adb_path": `C:\Custom\adb.exe`},
+		nil,
+		ConnectionDefaults{ADBPath: bundled, Address: DefaultADBAddress, ClientType: DefaultClientType},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.ADBPath != `C:\Custom\adb.exe` {
+		t.Fatalf("expected custom adb preserved, got %q", custom.ADBPath)
 	}
 }

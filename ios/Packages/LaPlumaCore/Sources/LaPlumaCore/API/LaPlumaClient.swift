@@ -87,6 +87,19 @@ public actor LaPlumaClient {
         return URL(string: "\(baseURL.absoluteString)/api/maa-assets/item/\(encoded)")
     }
 
+    public nonisolated static func moduleTypeIconURL(baseURL: URL, typeIcon: String?) -> URL? {
+        guard var clean = typeIcon?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty else {
+            return nil
+        }
+        if clean.lowercased().hasSuffix(".png") {
+            clean = String(clean.dropLast(4))
+        }
+        clean = clean.lowercased()
+        guard !clean.isEmpty else { return nil }
+        let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? clean
+        return URL(string: "\(baseURL.absoluteString)/api/maa-assets/module-type/\(encoded)")
+    }
+
     public nonisolated static func activityBannerURL(baseURL: URL, code: String?, name: String?) -> URL? {
         activityAssetURL(baseURL: baseURL, path: "/api/maa-assets/activity-banner", code: code, name: name)
     }

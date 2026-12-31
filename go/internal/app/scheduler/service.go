@@ -21,7 +21,10 @@ import (
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
-const lastExecutionSummaryFile = "last-execution-summary.json"
+const (
+	lastExecutionSummaryFile = "last-execution-summary.json"
+	maintenanceResumeBuffer  = 2 * time.Minute
+)
 
 var (
 	transientRetryDelay = 2 * time.Second
@@ -52,6 +55,11 @@ type dailyJob struct {
 
 func (j *dailyJob) stop() { j.stopOnce.Do(func() { close(j.cancel) }) }
 
+type deferredJob struct {
+	info   DeferredSchedule
+	cancel context.CancelFunc
+}
+
 type Service struct {
 	executor     TaskExecutor
 	options      Options
@@ -63,6 +71,7 @@ type Service struct {
 	baseCancel   context.CancelFunc
 	mu           sync.Mutex
 	schedules    map[string][]*dailyJob
+	deferred     map[string]*deferredJob
 	status       executionStatus
 	activeCancel context.CancelFunc
 	activeRunID  int64
@@ -89,7 +98,7 @@ func New(executor TaskExecutor, paths config.Paths, options Options) *Service {
 	svc := &Service{
 		executor: executor, options: options, paths: paths, logger: options.Logger,
 		now: options.Now, delay: options.Delay, baseCtx: baseCtx, baseCancel: baseCancel,
-		schedules: map[string][]*dailyJob{}, status: executionStatus{currentStep: -1},
+		schedules: map[string][]*dailyJob{}, deferred: map[string]*deferredJob{}, status: executionStatus{currentStep: -1},
 	}
 	if persisted := svc.loadPersistedSummary(); persisted != nil {
 		svc.status.lastResult = persisted
@@ -200,9 +209,19 @@ func (s *Service) stopScheduleJobs(id string) []*dailyJob {
 	s.mu.Lock()
 	jobs := s.schedules[id]
 	delete(s.schedules, id)
+	var cancelDeferred []context.CancelFunc
+	for key, dj := range s.deferred {
+		if key == id || strings.HasPrefix(key, id+"-") {
+			cancelDeferred = append(cancelDeferred, dj.cancel)
+			delete(s.deferred, key)
+		}
+	}
 	s.mu.Unlock()
 	for _, j := range jobs {
 		j.stop()
+	}
+	for _, cancel := range cancelDeferred {
+		cancel()
 	}
 	return jobs
 }
@@ -235,8 +254,25 @@ func (s *Service) ScheduleStatus() []ScheduleState {
 	return states
 }
 
+func (s *Service) DeferredSchedules() []DeferredSchedule {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.deferred) == 0 {
+		return []DeferredSchedule{}
+	}
+	out := make([]DeferredSchedule, 0, len(s.deferred))
+	for _, dj := range s.deferred {
+		out = append(out, dj.info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ScheduleID < out[j].ScheduleID })
+	return out
+}
+
 func (s *Service) triggerTaskFlow(taskFlow any, scheduleID string) {
 	if s.baseCtx.Err() != nil {
+		return
+	}
+	if s.deferIfUnderMaintenance(taskFlow, scheduleID) {
 		return
 	}
 	exec := func(ctx context.Context) DailyFlowResult {
@@ -251,6 +287,53 @@ func (s *Service) triggerTaskFlow(taskFlow any, scheduleID string) {
 	if !res.Success {
 		s.logger.Warn("定时任务执行失败", "scheduleId", scheduleID, "message", res.Message)
 	}
+}
+
+func (s *Service) deferIfUnderMaintenance(taskFlow any, scheduleID string) bool {
+	if s.options.MaintenanceGuard == nil {
+		return false
+	}
+	clientType := s.connectionDefaults().ClientType
+	win, active := s.options.MaintenanceGuard.ActiveMaintenance(s.baseCtx, clientType)
+	if !active || win == nil {
+		return false
+	}
+	resumeAt := win.EndAt.Add(maintenanceResumeBuffer)
+	wait := resumeAt.Sub(s.now())
+	if wait < 0 {
+		wait = maintenanceResumeBuffer
+	}
+	deferCtx, cancel := context.WithCancel(s.baseCtx)
+	info := DeferredSchedule{
+		ScheduleID: scheduleID,
+		DeferredAt: s.now().UTC().Format(time.RFC3339),
+		ResumeAt:   resumeAt.UTC().Format(time.RFC3339),
+		Reason:     win.Title,
+	}
+	s.mu.Lock()
+	if prev, exists := s.deferred[scheduleID]; exists {
+		prev.cancel()
+	}
+	s.deferred[scheduleID] = &deferredJob{info: info, cancel: cancel}
+	s.mu.Unlock()
+
+	s.logger.Info("检测到停服维护，已自动延后定时任务并在维护结束后补跑",
+		"scheduleId", scheduleID, "maintenance", win.Title, "resumeAt", info.ResumeAt)
+
+	go func() {
+		defer cancel()
+		ok := s.delay(deferCtx, wait)
+		s.mu.Lock()
+		if cur, exists := s.deferred[scheduleID]; exists && cur.info.DeferredAt == info.DeferredAt {
+			delete(s.deferred, scheduleID)
+		}
+		s.mu.Unlock()
+		if !ok || deferCtx.Err() != nil {
+			return
+		}
+		s.triggerTaskFlow(taskFlow, scheduleID)
+	}()
+	return true
 }
 
 func (s *Service) SetupAutoUpdate(cfg map[string]any, clientType string) SetupAutoUpdateResult {

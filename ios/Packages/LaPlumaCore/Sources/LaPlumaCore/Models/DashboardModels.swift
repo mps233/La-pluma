@@ -843,6 +843,7 @@ public struct DropItemSummary: Codable, Sendable, Equatable, Identifiable {
 
 public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
+    public let timestamp: String?
     public let stageCode: String?
     public let stageName: String?
     public let stage: String?
@@ -850,11 +851,12 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
     public let items: [DropItemSummary]?
 
     private enum CodingKeys: String, CodingKey {
-        case stageCode, stageName, stage, drops, items
+        case timestamp, stageCode, stageName, stage, drops, items
     }
 
     public init(
         id: UUID = UUID(),
+        timestamp: String? = nil,
         stageCode: String? = nil,
         stageName: String? = nil,
         stage: String? = nil,
@@ -862,6 +864,7 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
         items: [DropItemSummary]? = nil
     ) {
         self.id = id
+        self.timestamp = timestamp
         self.stageCode = stageCode
         self.stageName = stageName
         self.stage = stage
@@ -872,6 +875,7 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = UUID()
+        self.timestamp = try? c.decode(String.self, forKey: .timestamp)
         self.stageCode = try? c.decode(String.self, forKey: .stageCode)
         self.stageName = try? c.decode(String.self, forKey: .stageName)
         self.stage = try? c.decode(String.self, forKey: .stage)
@@ -880,7 +884,8 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
     }
 
     public static func == (lhs: DropRecordSummary, rhs: DropRecordSummary) -> Bool {
-        lhs.stageCode == rhs.stageCode
+        lhs.timestamp == rhs.timestamp
+            && lhs.stageCode == rhs.stageCode
             && lhs.stageName == rhs.stageName
             && lhs.stage == rhs.stage
             && lhs.drops == rhs.drops

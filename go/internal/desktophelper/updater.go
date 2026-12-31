@@ -186,7 +186,8 @@ func NewUpdateHTTPClient() *http.Client {
 	return client
 }
 
-// DownloadVerifiedUpdateFile downloads a GitHub Releases asset and verifies its SHA256 when available.
+// DownloadVerifiedUpdateFile downloads a GitHub Releases asset (with optional GitHub mirror fallback)
+// and verifies its SHA256. Any download fetched through a non-GitHub mirror requires a matching SHA256.
 func DownloadVerifiedUpdateFile(
 	ctx context.Context,
 	client *http.Client,
@@ -201,25 +202,92 @@ func DownloadVerifiedUpdateFile(
 		return fmt.Errorf("创建下载目录失败: %w", err)
 	}
 	partPath := targetPath + ".part"
-	_ = os.Remove(partPath)
+	candidates := httpclient.GitHubCandidateURLs(u.String())
+	if len(candidates) == 0 {
+		candidates = []string{u.String()}
+	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	var (
+		actualHash string
+		downloaded int64
+		total      int64
+		usedMirror bool
+		lastErr    error
+	)
+	for _, cand := range candidates {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		candParsed, perr := url.Parse(cand)
+		if perr != nil || candParsed.Scheme != "https" {
+			continue
+		}
+		_ = os.Remove(partPath)
+		dl, tot, hashHex, derr := downloadCandidateUpdate(ctx, client, cand, partPath, onProgress)
+		if derr == nil {
+			downloaded, total, actualHash = dl, tot, hashHex
+			usedMirror = !isAllowedUpdateHost(candParsed.Hostname())
+			lastErr = nil
+			break
+		}
+		lastErr = derr
+		_ = os.Remove(partPath)
+	}
+	if lastErr != nil {
+		return lastErr
+	}
+
+	csURL := strings.TrimSpace(checksumsURL)
+	if usedMirror && csURL == "" {
+		_ = os.Remove(partPath)
+		return errors.New("通过加速镜像下载更新缺少 SHA256 校验文件，已中止安装")
+	}
+	if csURL != "" {
+		if onProgress != nil {
+			onProgress("verifying", downloaded, total, 100, "正在校验安装包完整性…")
+		}
+		expected, cerr := fetchExpectedSHA256(client, csURL, safeName)
+		if cerr != nil || expected == "" {
+			if usedMirror {
+				_ = os.Remove(partPath)
+				return errors.New("通过加速镜像下载的安装包无法获取 SHA256 校验值，已中止安装")
+			}
+		} else if !strings.EqualFold(actualHash, expected) {
+			_ = os.Remove(partPath)
+			return errors.New("安装包 SHA256 校验失败，已中止安装")
+		}
+	}
+
+	if err := os.Rename(partPath, targetPath); err != nil {
+		_ = os.Remove(partPath)
+		return fmt.Errorf("保存安装包失败: %w", err)
+	}
+	return nil
+}
+
+func downloadCandidateUpdate(
+	ctx context.Context,
+	client *http.Client,
+	candURL, partPath string,
+	onProgress func(phase string, downloaded, total int64, percent int, msg string),
+) (int64, int64, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, candURL, nil)
 	if err != nil {
-		return err
+		return 0, 0, "", err
 	}
 	req.Header.Set("User-Agent", "La-Pluma/"+appversion.Current())
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("下载更新失败: %w", err)
+		return 0, 0, "", fmt.Errorf("下载更新失败: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("下载更新失败 (HTTP %d)", resp.StatusCode)
+		return 0, 0, "", fmt.Errorf("下载更新失败 (HTTP %d)", resp.StatusCode)
 	}
 
 	out, err := os.OpenFile(partPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
-		return fmt.Errorf("写入安装包失败: %w", err)
+		return 0, 0, "", fmt.Errorf("写入安装包失败: %w", err)
 	}
 
 	total := resp.ContentLength
@@ -253,8 +321,7 @@ func DownloadVerifiedUpdateFile(
 		if n > 0 {
 			if _, werr := out.Write(buf[:n]); werr != nil {
 				_ = out.Close()
-				_ = os.Remove(partPath)
-				return fmt.Errorf("保存安装包失败: %w", werr)
+				return 0, 0, "", fmt.Errorf("保存安装包失败: %w", werr)
 			}
 			_, _ = hasher.Write(buf[:n])
 			downloaded += int64(n)
@@ -265,64 +332,55 @@ func DownloadVerifiedUpdateFile(
 		}
 		if rerr != nil {
 			_ = out.Close()
-			_ = os.Remove(partPath)
-			return fmt.Errorf("下载安装包中断: %w", rerr)
+			return 0, 0, "", fmt.Errorf("下载安装包中断: %w", rerr)
 		}
 	}
 	reportDownload(true)
 
 	if err := out.Close(); err != nil {
-		_ = os.Remove(partPath)
-		return fmt.Errorf("关闭安装包失败: %w", err)
+		return 0, 0, "", fmt.Errorf("关闭安装包失败: %w", err)
 	}
-
-	if csURL := strings.TrimSpace(checksumsURL); csURL != "" {
-		if onProgress != nil {
-			onProgress("verifying", downloaded, total, 100, "正在校验安装包完整性…")
-		}
-		if expected, err := fetchExpectedSHA256(client, csURL, safeName); err == nil && expected != "" {
-			actual := hex.EncodeToString(hasher.Sum(nil))
-			if !strings.EqualFold(actual, expected) {
-				_ = os.Remove(partPath)
-				return errors.New("安装包 SHA256 校验失败，已中止安装")
-			}
-		}
-	}
-
-	if err := os.Rename(partPath, targetPath); err != nil {
-		_ = os.Remove(partPath)
-		return fmt.Errorf("保存安装包失败: %w", err)
-	}
-	return nil
+	return downloaded, total, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 func fetchExpectedSHA256(client *http.Client, rawURL, assetName string) (string, error) {
-	u, err := url.Parse(rawURL)
+	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Scheme != "https" || !isAllowedUpdateHost(u.Hostname()) {
 		return "", errors.New("invalid checksums url")
 	}
-	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
-	if err != nil {
-		return "", err
+	candidates := httpclient.GitHubCandidateURLs(u.String())
+	if len(candidates) == 0 {
+		candidates = []string{u.String()}
 	}
-	req.Header.Set("User-Agent", "La-Pluma/"+appversion.Current())
-	resp, err := client.Do(req)
-	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if resp != nil {
-			_ = resp.Body.Close()
+	for _, cand := range candidates {
+		cu, perr := url.Parse(cand)
+		if perr != nil || cu.Scheme != "https" {
+			continue
 		}
-		return "", errors.New("fetch checksums failed")
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) >= 2 && filepath.Base(fields[1]) == assetName {
-			return fields[0], nil
+		req, err := http.NewRequest(http.MethodGet, cu.String(), nil)
+		if err != nil {
+			continue
 		}
+		req.Header.Set("User-Agent", "La-Pluma/"+appversion.Current())
+		resp, err := client.Do(req)
+		if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			continue
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		if rerr != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(strings.TrimSpace(line))
+			if len(fields) >= 2 && filepath.Base(fields[1]) == assetName {
+				return fields[0], nil
+			}
+		}
+		return "", nil
 	}
-	return "", nil
+	return "", errors.New("fetch checksums failed")
 }

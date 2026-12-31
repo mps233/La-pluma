@@ -64,6 +64,10 @@ type Publisher struct {
 	ended             sync.Once
 	cacheMu           sync.Mutex
 	profileLevel      string
+	rtpMu             sync.Mutex
+	startTime         time.Time
+	lastTS            uint32
+	hasLastTS         bool
 	keyframeMu        sync.Mutex
 	keyframePending   bool
 	lastKeyframeAt    time.Time
@@ -192,7 +196,7 @@ func (p *Publisher) CreateOffer(peerID string) (string, []webrtc.ICECandidateIni
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
 			peerConnectedAt.Store(time.Now().UnixNano())
-			p.requestKeyframe()
+			p.requestKeyframeWithCooldown(connectKeyframeCooldown)
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed, webrtc.PeerConnectionStateDisconnected:
 			p.RemovePeer(peerID)
 		}
@@ -434,9 +438,6 @@ func monotonicRTP90k(elapsed time.Duration, lastTS uint32, hasLast bool) uint32 
 func (p *Publisher) FeedVideo() {
 	var configData []byte
 	var keyframeBuf []byte
-	var startTime time.Time
-	var lastTS uint32
-	var hasLastTS bool
 	go p.watchVideo(time.Now())
 	for {
 		select {
@@ -476,27 +477,43 @@ func (p *Publisher) FeedVideo() {
 			copy(keyframeBuf[len(configData):], data)
 			sample = keyframeBuf
 		}
-		if startTime.IsZero() {
-			startTime = now
-		}
-		ts := monotonicRTP90k(now.Sub(startTime), lastTS, hasLastTS)
-		lastTS = ts
-		hasLastTS = true
-		packets := p.packetizer.Packetize(sample, 0)
-		pace := len(packets) > pacingThreshold
-		for i, pkt := range packets {
-			pkt.Timestamp = ts
-			if p.video.WriteRTP(pkt) != nil {
-				return
-			}
-			if pace && (i+1)%pacingBurstSize == 0 && i+1 < len(packets) {
-				time.Sleep(pacingPauseDelay)
-			}
-		}
-		if hdr.IsKeyFrame() {
-			p.lastKeyframeSent.Store(time.Now().UnixNano())
+		if err := p.writeH264Sample(sample, hdr.IsKeyFrame()); err != nil {
+			// A single closing peer's WriteRTP error must not kill the shared
+			// capture loop for remaining or subsequent viewers.
+			p.logger.Debug("webrtc write video sample error", "error", err)
 		}
 	}
+}
+
+func (p *Publisher) writeH264Sample(sample []byte, isKeyframe bool) error {
+	if p.video == nil || p.packetizer == nil || len(sample) == 0 {
+		return nil
+	}
+	p.rtpMu.Lock()
+	defer p.rtpMu.Unlock()
+	now := time.Now()
+	if p.startTime.IsZero() {
+		p.startTime = now
+	}
+	ts := monotonicRTP90k(now.Sub(p.startTime), p.lastTS, p.hasLastTS)
+	p.lastTS = ts
+	p.hasLastTS = true
+	packets := p.packetizer.Packetize(sample, 0)
+	pace := len(packets) > pacingThreshold
+	var writeErr error
+	for i, pkt := range packets {
+		pkt.Timestamp = ts
+		if err := p.video.WriteRTP(pkt); err != nil && writeErr == nil {
+			writeErr = err
+		}
+		if pace && (i+1)%pacingBurstSize == 0 && i+1 < len(packets) {
+			time.Sleep(pacingPauseDelay)
+		}
+	}
+	if isKeyframe {
+		p.lastKeyframeSent.Store(time.Now().UnixNano())
+	}
+	return writeErr
 }
 
 func (p *Publisher) Close() {
@@ -632,11 +649,12 @@ func candidateSummary(candidate string) string {
 }
 
 const (
-	keyframeCooldown      = 2500 * time.Millisecond
-	idleStreamThreshold   = 1500 * time.Millisecond
-	inputStallThreshold   = 3 * time.Second
-	startupStallThreshold = 6 * time.Second
-	watchdogResetCooldown = 30 * time.Second
+	keyframeCooldown        = 2500 * time.Millisecond
+	connectKeyframeCooldown = 500 * time.Millisecond
+	idleStreamThreshold     = 1500 * time.Millisecond
+	inputStallThreshold     = 3 * time.Second
+	startupStallThreshold   = 6 * time.Second
+	watchdogResetCooldown   = 30 * time.Second
 )
 
 func shouldResetForWatchdog(now, startedAt, lastReset time.Time, peers int, lastPacketAt, lastInputAt, lastResetForInput int64) (bool, int64) {
@@ -733,6 +751,10 @@ func (p *Publisher) endKeyframeRequest() {
 }
 
 func (p *Publisher) requestKeyframe() {
+	p.requestKeyframeWithCooldown(keyframeCooldown)
+}
+
+func (p *Publisher) requestKeyframeWithCooldown(cooldown time.Duration) {
 	if !p.beginKeyframeRequest() {
 		return
 	}
@@ -740,7 +762,7 @@ func (p *Publisher) requestKeyframe() {
 	go func() {
 		defer p.endKeyframeRequest()
 		p.keyframeMu.Lock()
-		wait := keyframeCooldown - time.Since(p.lastKeyframeAt)
+		wait := cooldown - time.Since(p.lastKeyframeAt)
 		p.keyframeMu.Unlock()
 		if wait > 0 {
 			select {

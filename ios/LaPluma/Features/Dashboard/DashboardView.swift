@@ -1014,6 +1014,7 @@ struct DashboardView: View {
         let stage: String?
         let drops: [DropItemSummary]
         let destination: DesktopNavItem
+        var trainingMode: String? = nil
     }
 
     private var dashboardFeedItems: [DashboardFeedItem] {
@@ -1047,7 +1048,8 @@ struct DashboardView: View {
                 isLive: true,
                 stage: nil,
                 drops: [],
-                destination: .training
+                destination: .training,
+                trainingMode: "mastery"
             ))
         }
 
@@ -1059,7 +1061,7 @@ struct DashboardView: View {
                 tone: .accentColor,
                 headline: sched.lastTaskName ?? "最近自动流程",
                 meta: lastMsg,
-                timeLabel: shortTimeLabel(sched.completedAt),
+                timeLabel: DashboardFormatter.formatFeedTime(sched.completedAt),
                 isLive: false,
                 stage: nil,
                 drops: [],
@@ -1074,7 +1076,7 @@ struct DashboardView: View {
                 tone: .blue,
                 headline: record.resolvedStage,
                 meta: record.resolvedItems.isEmpty ? "完成作战" : nil,
-                timeLabel: "今日",
+                timeLabel: DashboardFormatter.formatFeedTime(record.timestamp),
                 isLive: false,
                 stage: record.resolvedStage,
                 drops: Array(record.resolvedItems.prefix(4)),
@@ -1083,19 +1085,6 @@ struct DashboardView: View {
         }
 
         return list
-    }
-
-    private func shortTimeLabel(_ raw: String?) -> String {
-        guard let raw, !raw.isEmpty else { return "今日" }
-        if let tIdx = raw.firstIndex(of: "T") {
-            let after = raw[raw.index(after: tIdx)...]
-            return String(after.prefix(5))
-        }
-        if raw.count >= 16, raw[raw.index(raw.startIndex, offsetBy: 10)] == " " {
-            let start = raw.index(raw.startIndex, offsetBy: 11)
-            return String(raw[start..<raw.index(start, offsetBy: 5)])
-        }
-        return String(raw.prefix(5))
     }
 
     private var todayFeedCard: some View {
@@ -1150,7 +1139,11 @@ struct DashboardView: View {
                     VStack(spacing: 6) {
                         ForEach(items) { item in
                             Button {
-                                appState.activeDesktopNav = item.destination
+                                if let trainingMode = item.trainingMode {
+                                    appState.openTraining(mode: trainingMode)
+                                } else {
+                                    appState.activeDesktopNav = item.destination
+                                }
                             } label: {
                                 HStack(spacing: 8) {
                                     HStack(spacing: 4) {

@@ -408,14 +408,34 @@ var windowsEmulatorSpecs = []emulatorSpec{
 	{[]string{"HD-Player.exe"}, "BlueStacks", []string{"HD-Adb.exe", "adb.exe"}},
 	{[]string{"dnplayer.exe"}, "LDPlayer", []string{"adb.exe"}},
 	{[]string{"Nox.exe", "NoxVMHandle.exe"}, "夜神模拟器", []string{"nox_adb.exe", "adb.exe"}},
-	{[]string{"MuMuPlayer.exe", "MuMuNxDevice.exe"}, "MuMu 模拟器", []string{"adb.exe", "shell/adb.exe"}},
+	{[]string{"MuMuPlayer.exe", "MuMuNxDevice.exe", "MuMuNxMain.exe", "MuMuManager.exe"}, "MuMu 模拟器", []string{"adb.exe", "shell/adb.exe", "nx_main/adb.exe", "nx_device/12.0/shell/adb.exe"}},
 	{[]string{"MEmu.exe", "MEmuHeadless.exe"}, "逍遥模拟器", []string{"adb.exe", "MEmuHyperv/adb.exe"}},
+}
+
+type commonEmulatorPath struct {
+	label   string
+	relPath string
+}
+
+var windowsCommonEmulatorPaths = []commonEmulatorPath{
+	{label: "MuMu 模拟器", relPath: `Program Files\Netease\MuMu\nx_main\adb.exe`},
+	{label: "MuMu 模拟器", relPath: `Program Files\Netease\MuMu\nx_device\12.0\shell\adb.exe`},
+	{label: "MuMu 模拟器", relPath: `Program Files\Netease\MuMuPlayer-12.0\shell\adb.exe`},
+	{label: "MuMu 模拟器", relPath: `Program Files\Netease\MuMuPlayerGlobal-12.0\shell\adb.exe`},
+	{label: "LDPlayer", relPath: `LDPlayer\LDPlayer9\adb.exe`},
+	{label: "LDPlayer", relPath: `LDPlayer\LDPlayer4.0\adb.exe`},
+	{label: "BlueStacks", relPath: `Program Files\BlueStacks_nxt\HD-Adb.exe`},
+	{label: "BlueStacks", relPath: `Program Files\BlueStacks_nxt_cn\HD-Adb.exe`},
+	{label: "夜神模拟器", relPath: `Program Files (x86)\Nox\bin\nox_adb.exe`},
+	{label: "逍遥模拟器", relPath: `Program Files\Microvirt\MEmu\adb.exe`},
 }
 
 func DiscoverEmulatorADBs(ctx context.Context) []EmulatorInstallation {
 	if runtime.GOOS != "windows" {
 		return nil
 	}
+	isReg := func(p string) bool { info, err := os.Stat(p); return err == nil && info.Mode().IsRegular() }
+	var procs []windowsProcess
 	var filters []string
 	for _, s := range windowsEmulatorSpecs {
 		for _, n := range s.names {
@@ -425,11 +445,37 @@ func DiscoverEmulatorADBs(ctx context.Context) []EmulatorInstallation {
 	cmd := "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter \"" + strings.Join(filters, " OR ") + "\" | Select-Object Name, ExecutablePath | ConvertTo-Json -Compress"
 	runCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).Output()
-	if err != nil {
-		return nil
+	if out, err := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).Output(); err == nil {
+		procs = parseWindowsProcesses(out)
 	}
-	return emulatorInstallations(parseWindowsProcesses(out), func(p string) bool { info, err := os.Stat(p); return err == nil && info.Mode().IsRegular() })
+	found := emulatorInstallations(procs, isReg)
+	seen := make(map[string]bool, len(found))
+	for _, inst := range found {
+		seen[strings.ToLower(filepath.Clean(inst.ADBPath))] = true
+	}
+	for _, inst := range commonWindowsEmulatorInstallations([]string{`C:\`, `D:\`, `E:\`}, isReg) {
+		key := strings.ToLower(filepath.Clean(inst.ADBPath))
+		if !seen[key] {
+			seen[key] = true
+			found = append(found, inst)
+		}
+	}
+	return found
+}
+
+func commonWindowsEmulatorInstallations(drives []string, isRegularFile func(string) bool) []EmulatorInstallation {
+	seen, out := map[string]bool{}, make([]EmulatorInstallation, 0)
+	for _, drive := range drives {
+		for _, spec := range windowsCommonEmulatorPaths {
+			cand := drive + spec.relPath
+			key := strings.ToLower(filepath.Clean(cand))
+			if !seen[key] && isRegularFile(cand) {
+				seen[key] = true
+				out = append(out, EmulatorInstallation{ADBPath: cand, Label: spec.label, Source: "emulator-adb"})
+			}
+		}
+	}
+	return out
 }
 
 func parseWindowsProcesses(output []byte) []windowsProcess {

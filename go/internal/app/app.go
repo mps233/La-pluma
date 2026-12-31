@@ -19,6 +19,7 @@ import (
 	"github.com/mps233/la-pluma/go/internal/app/execution"
 	"github.com/mps233/la-pluma/go/internal/app/logs"
 	maaapp "github.com/mps233/la-pluma/go/internal/app/maa"
+	"github.com/mps233/la-pluma/go/internal/app/maintenance"
 	"github.com/mps233/la-pluma/go/internal/app/mastery"
 	"github.com/mps233/la-pluma/go/internal/app/notifications"
 	"github.com/mps233/la-pluma/go/internal/app/quotes"
@@ -60,6 +61,7 @@ type App struct {
 	Recognition   *recognition.Service
 	Updates       *updates.Service
 	AppUpdate     *appupdate.Service
+	Maintenance   *maintenance.Service
 	Mastery       *mastery.Service
 	Skland        *skland.Service
 	Assets        *assets.Service
@@ -107,6 +109,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	cfgStore := configapp.NewStorage(cfg.Paths)
 	profiles := configapp.NewProfiles(cfg.Paths.UserConfigDir())
 	cliCfg := configapp.NewRuntimeConfig(cfg.Paths.UserConfigDir())
+	cliCfg.ApplyNetworkConfig()
 	maaSvc.SetConnectionResolver(func() maaworker.ConnectionParams {
 		profile, _ := profiles.Load(configapp.DefaultProfileName)
 		resolved, _ := configapp.ResolveConnection(profile, nil)
@@ -166,10 +169,12 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		},
 	})
 	recogSvc := recognition.New(recognition.Options{Paths: cfg.Paths, Logger: logger})
+	maintSvc := maintenance.New(maintenance.Options{Paths: cfg.Paths, Logger: logger})
 	var masterySvc *mastery.Service
 	sklandSvc := skland.NewService(skland.Options{
 		Paths:         cfg.Paths,
 		Logger:        logger,
+		Notifier:      masteryNotifier{notifications: notifSvc},
 		DefaultUserID: authSvc.FirstAdminUserID,
 		OnSync: func(snap skland.Snapshot) {
 			syncRecognitionFromSkland(recogSvc, snap, logger)
@@ -183,12 +188,12 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 			}
 		},
 	})
-	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, copilotSvc, activitySvc, recogSvc, notifSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles, func() {
+	schedulerSvc := newScheduler(cfg, logger, runs, maaSvc, dropSvc, trainingSvc, copilotSvc, activitySvc, recogSvc, notifSvc, maintSvc, cfgStore, updatesAutoUpdater{service: updatesSvc}, profiles, func() {
 		if masterySvc != nil {
 			masterySvc.SyncFromSkland(context.Background())
 		}
 	})
-	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, masteryTrainingProbe{service: sklandSvc}, trainingSvc, updatesSvc)
+	masterySvc = newMasteryService(cfg, logger, maaAdapter, execMgr, notifSvc, maintSvc, masteryTrainingProbe{service: sklandSvc}, trainingSvc, updatesSvc)
 	sklandSvc.StartAutoSync(context.Background())
 
 	maaSvc.SetLineHandler(func(stream, line string) {
@@ -202,9 +207,9 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	a := &App{
 		cfg: cfg, logger: logger, Runs: runs, Auth: authSvc, Execution: execMgr, ConfigStore: cfgStore, Profiles: profiles, CLIConfig: cliCfg,
 		MAAService: maaSvc, Logs: logSvc, Drops: dropSvc, Scheduler: schedulerSvc, Training: trainingSvc,
-		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger}),
+		Activity: activitySvc, Copilot: copilotSvc, Connection: connectionapp.New(connectionapp.Options{Logger: logger, BundledADBPath: cfg.Tuning.BundledADBPath}),
 		Notifications: notifSvc, Quotes: quotes.New(cfg.Paths, logger), CustomTools: customtools.New(cfg.Paths, maaAdapter),
-		Recognition: recogSvc, Updates: updatesSvc, AppUpdate: appupdate.New(appupdate.Options{Repo: cfg.Tuning.UpdateRepo}), Mastery: masterySvc, Skland: sklandSvc,
+		Recognition: recogSvc, Updates: updatesSvc, AppUpdate: appupdate.New(appupdate.Options{Repo: cfg.Tuning.UpdateRepo}), Maintenance: maintSvc, Mastery: masterySvc, Skland: sklandSvc,
 		Assets: assets.NewService(cfg.Paths, assetCfg), WebRTC: webrtcapp.New(cfg, logger), instanceLock: lock,
 	}
 	a.Bot = notifications.NewBot(notifications.BotOptions{Paths: cfg.Paths, Connection: cfg.Tuning, Logger: logger, Handler: telegramCommandHandler{app: a}})

@@ -40,20 +40,22 @@ type WebPEncoder interface {
 }
 
 type Config struct {
-	ResourceDir       string
-	ResourceDirFunc   func() (string, error)
-	LoadItemAssetMap  ItemAssetMapLoader
-	Logger            *slog.Logger
-	WebPEncoder       WebPEncoder
-	WebPMaxEntries    int
-	WebPMaxBytes      int64
-	WebPConcurrency   int
-	WebPCacheDir      string
-	ActivityCacheDir  string
-	StagesPath        string
-	HTTPClient        *http.Client
-	GameDataBaseURLs  []string
-	AssetRepoBaseURLs []string
+	ResourceDir        string
+	ResourceDirFunc    func() (string, error)
+	LoadItemAssetMap   ItemAssetMapLoader
+	Logger             *slog.Logger
+	WebPEncoder        WebPEncoder
+	WebPMaxEntries     int
+	WebPMaxBytes       int64
+	WebPConcurrency    int
+	WebPCacheDir       string
+	ActivityCacheDir   string
+	ModuleTypeCacheDir string
+	StagesPath         string
+	HTTPClient         *http.Client
+	GameDataBaseURLs   []string
+	AssetRepoBaseURLs  []string
+	ModuleTypeBaseURLs []string
 }
 
 type Service struct {
@@ -65,6 +67,7 @@ type Service struct {
 	itemAssetCache     jsonstore.FileCache[map[string]string]
 	cache              *webPCache
 	activityBanners    *activityBannerStore
+	moduleTypes        *moduleTypeStore
 }
 
 func NewService(paths config.Paths, cfg Config) *Service {
@@ -93,6 +96,7 @@ func NewService(paths config.Paths, cfg Config) *Service {
 		loadItemAssetMap: loader, useDefaultAssetMap: useDefault,
 		cache:           newWebPCache(cfg.WebPEncoder, cfg.WebPMaxEntries, cfg.WebPMaxBytes, cfg.WebPConcurrency, webpCacheDir),
 		activityBanners: newActivityBannerStore(paths, cfg, logger),
+		moduleTypes:     newModuleTypeStore(paths, cfg, logger),
 	}
 }
 

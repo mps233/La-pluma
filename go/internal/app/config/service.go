@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	platformconfig "github.com/mps233/la-pluma/go/internal/config"
+	"github.com/mps233/la-pluma/go/internal/infra/httpclient"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
 	"github.com/mps233/la-pluma/go/internal/util/jsonstore"
 	"github.com/mps233/la-pluma/go/internal/util/jsval"
@@ -69,6 +71,9 @@ func ConnectionDefaultsFromEnv(getenv func(string) string, goos string) Connecti
 		adb = fallbackADBPath
 		if goos == "darwin" {
 			adb = darwinADBPath
+		}
+		if bundled := read("LA_PLUMA_BUNDLED_ADB_PATH"); bundled != "" && !adbExecutableAvailable(adb) && isRegularFile(bundled) {
+			adb = bundled
 		}
 	}
 	addr, ct := read("ADB_ADDRESS"), read("MAA_CLIENT_TYPE")
@@ -147,6 +152,12 @@ func ResolveConnectionWithDefaults(profile, overrides map[string]any, defaults C
 	}
 	if res.ADBPath == "" {
 		res.ADBPath = defaults.ADBPath
+	} else if isDefaultADBPlaceholder(res.ADBPath) && !adbExecutableAvailable(res.ADBPath) {
+		if bundled := strings.TrimSpace(os.Getenv("LA_PLUMA_BUNDLED_ADB_PATH")); bundled != "" && isRegularFile(bundled) {
+			res.ADBPath = bundled
+		} else if defaults.ADBPath != "" && defaults.ADBPath != res.ADBPath && isRegularFile(defaults.ADBPath) {
+			res.ADBPath = defaults.ADBPath
+		}
 	}
 	if res.Address == "" {
 		res.Address = defaults.Address
@@ -155,6 +166,35 @@ func ResolveConnectionWithDefaults(profile, overrides map[string]any, defaults C
 		res.ClientType = defaults.ClientType
 	}
 	return res, nil
+}
+
+func isDefaultADBPlaceholder(path string) bool {
+	switch strings.ToLower(strings.TrimSpace(path)) {
+	case "", "adb", "adb.exe", darwinADBPath:
+		return true
+	default:
+		return false
+	}
+}
+
+func isRegularFile(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func adbExecutableAvailable(path string) bool {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return false
+	}
+	if strings.ContainsAny(trimmed, `/\`) {
+		return isRegularFile(trimmed)
+	}
+	_, err := exec.LookPath(trimmed)
+	return err == nil
 }
 
 // --- Profiles ---
@@ -537,17 +577,23 @@ func (c *RuntimeConfig) GetRawResourceSource() (RawResourceSource, error) {
 // --- Resource Source (Git / MirrorChyan CDK in maa-runtime.json) ---
 
 type ResourceSourceConfig struct {
-	Type          string `json:"type"`
-	HasCDK        bool   `json:"hasCdk"`
-	CDKMasked     string `json:"cdkMasked,omitempty"`
-	CheckInterval int    `json:"checkInterval"`
+	Type             string `json:"type"`
+	HasCDK           bool   `json:"hasCdk"`
+	CDKMasked        string `json:"cdkMasked,omitempty"`
+	CheckInterval    int    `json:"checkInterval"`
+	GitHubMirrorMode string `json:"githubMirrorMode"`
+	GitHubMirrorURL  string `json:"githubMirrorUrl,omitempty"`
+	ProxyURL         string `json:"proxyUrl,omitempty"`
 }
 
 type ResourceSourceUpdate struct {
-	Type          string `json:"type"`
-	CDK           string `json:"cdk,omitempty"`
-	ClearCDK      bool   `json:"clearCdk,omitempty"`
-	CheckInterval *int   `json:"checkInterval,omitempty"`
+	Type             string  `json:"type"`
+	CDK              string  `json:"cdk,omitempty"`
+	ClearCDK         bool    `json:"clearCdk,omitempty"`
+	CheckInterval    *int    `json:"checkInterval,omitempty"`
+	GitHubMirrorMode *string `json:"githubMirrorMode,omitempty"`
+	GitHubMirrorURL  *string `json:"githubMirrorUrl,omitempty"`
+	ProxyURL         *string `json:"proxyUrl,omitempty"`
 }
 
 func maskSecretCDK(cdk string) string {
@@ -570,7 +616,23 @@ func (c *CLIConfig) GetResourceSource() (ResourceSourceConfig, error) {
 	if err != nil {
 		return ResourceSourceConfig{}, err
 	}
-	out := ResourceSourceConfig{Type: "git", CheckInterval: 600}
+	out := ResourceSourceConfig{
+		Type:             "git",
+		CheckInterval:    600,
+		GitHubMirrorMode: httpclient.MirrorModeAuto,
+	}
+	if netSec, ok := cfg["network"].(map[string]any); ok {
+		netCfg, err := httpclient.ValidateNetworkConfig(httpclient.NetworkConfig{
+			GitHubMirrorMode: jsval.Text(netSec["github_mirror_mode"]),
+			GitHubMirrorURL:  jsval.Text(netSec["github_mirror_url"]),
+			ProxyURL:         jsval.Text(netSec["proxy_url"]),
+		})
+		if err == nil {
+			out.GitHubMirrorMode = netCfg.GitHubMirrorMode
+			out.GitHubMirrorURL = netCfg.GitHubMirrorURL
+			out.ProxyURL = netCfg.ProxyURL
+		}
+	}
 	resSec, ok := cfg["resource"].(map[string]any)
 	if !ok {
 		return out, nil
@@ -593,6 +655,22 @@ func (c *CLIConfig) GetResourceSource() (ResourceSourceConfig, error) {
 		out.CheckInterval = iv
 	}
 	return out, nil
+}
+
+// ApplyNetworkConfig loads persisted GitHub mirror & proxy settings and activates them in httpclient.
+func (c *CLIConfig) ApplyNetworkConfig() {
+	if c == nil {
+		return
+	}
+	src, err := c.GetResourceSource()
+	if err != nil {
+		return
+	}
+	_ = httpclient.SetNetworkConfig(httpclient.NetworkConfig{
+		GitHubMirrorMode: src.GitHubMirrorMode,
+		GitHubMirrorURL:  src.GitHubMirrorURL,
+		ProxyURL:         src.ProxyURL,
+	})
 }
 
 func (c *CLIConfig) SetResourceSource(upd ResourceSourceUpdate) (ResourceSourceConfig, error) {
@@ -670,9 +748,40 @@ func (c *CLIConfig) SetResourceSource(upd ResourceSourceUpdate) (ResourceSourceC
 	}
 	updated["resource"] = resSec
 
+	existingNet, _ := updated["network"].(map[string]any)
+	nextNet := httpclient.NetworkConfig{
+		GitHubMirrorMode: jsval.Text(existingNet["github_mirror_mode"]),
+		GitHubMirrorURL:  jsval.Text(existingNet["github_mirror_url"]),
+		ProxyURL:         jsval.Text(existingNet["proxy_url"]),
+	}
+	if upd.GitHubMirrorMode != nil {
+		nextNet.GitHubMirrorMode = *upd.GitHubMirrorMode
+	}
+	if upd.GitHubMirrorURL != nil {
+		nextNet.GitHubMirrorURL = *upd.GitHubMirrorURL
+	}
+	if upd.ProxyURL != nil {
+		nextNet.ProxyURL = *upd.ProxyURL
+	}
+	validatedNet, netErr := httpclient.ValidateNetworkConfig(nextNet)
+	if netErr != nil {
+		return ResourceSourceConfig{}, apperrors.Validation("CLI_NETWORK_CONFIG_INVALID", netErr.Error(), nil)
+	}
+	netSec := map[string]any{
+		"github_mirror_mode": validatedNet.GitHubMirrorMode,
+	}
+	if validatedNet.GitHubMirrorURL != "" {
+		netSec["github_mirror_url"] = validatedNet.GitHubMirrorURL
+	}
+	if validatedNet.ProxyURL != "" {
+		netSec["proxy_url"] = validatedNet.ProxyURL
+	}
+	updated["network"] = netSec
+
 	if err := jsonstore.Write(c.path(), updated, true); err != nil {
 		return ResourceSourceConfig{}, apperrors.WithStatus(CodeCLIConfigWriteFailed, "写入 MAA 运行时配置失败: "+err.Error(), http.StatusInternalServerError, false, nil)
 	}
+	_ = httpclient.SetNetworkConfig(validatedNet)
 	return c.GetResourceSource()
 }
 

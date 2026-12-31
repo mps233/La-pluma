@@ -1,11 +1,12 @@
 import { getErrorMessage } from '@/utils/errorMessage'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Bot, CheckCircle2, ChevronRight, Compass, ElitePhaseIcon, FlaskConical, MasteryPipsIcon, Play, Plus, Puzzle, RefreshCw, ServerOff, ShieldCheck, Sparkles, Swords, Target, WifiOff } from '@/icons'
-import { getActivityBannerUrl, getActivityLogoUrl, getItemIconUrl, getMasteryStatus, getModuleQueue, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi } from '../services/api'
+import { getActivityBannerUrl, getActivityLogoUrl, getItemIconUrl, getMaintenanceStatus, getMasteryStatus, getModuleQueue, getOpenTodayStages, getTodayDrops, getTrainingQueue, maaApi, updateMaintenanceSettings } from '../services/api'
+import type { MaintenanceStatus } from '@/types/components'
 import { getOperatorAvatarUrl } from '../services/operatorQuotes'
 import { useItemIconCacheVersion } from '../hooks/useItemIconCacheVersion'
 import Icons from './Icons'
-import { PageHeader, Card, Button, SmoothPanel, CjkText, TruncatedText, ActivityIndicator } from './common'
+import { PageHeader, Card, Button, SmoothPanel, Switch, CjkText, TruncatedText, ActivityIndicator } from './common'
 import { DashboardPageSkeleton, DeviceTelemetryStripSkeleton, SkeletonGate } from '@/components/skeleton'
 import { GlassActionButton, ReactBitsGlassButton } from '@/components/glass'
 import {
@@ -469,8 +470,9 @@ export default function Dashboard() {
   const sklandStatus = useSklandStore(s => s.status)
   const openFeedTarget = useCallback((target: DashboardFeedTarget) => {
     if (target === 'drops') { openDropStatistics(); return }
+    if (target === 'training') { openTrainingMode('mastery'); return }
     setActiveTab(target)
-  }, [openDropStatistics, setActiveTab])
+  }, [openDropStatistics, openTrainingMode, setActiveTab])
   const feedEntries = useMemo(() => buildDashboardFeed({
     drops: dropSummary.recent,
     schedule: scheduleSummary,
@@ -498,6 +500,28 @@ export default function Dashboard() {
   const [quickStartLoading, setQuickStartLoading] = useState(false)
   const [activityPreflightLoading, setActivityPreflightLoading] = useState(false)
   const [activityRunStatus, setActivityRunStatus] = useState('')
+  const [maintenanceStatus, setMaintenanceStatus] = useState<MaintenanceStatus | null>(null)
+  const [maintenanceSaving, setMaintenanceSaving] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void getMaintenanceStatus(undefined, controller.signal).then(res => {
+      if (res.success && res.data) setMaintenanceStatus(res.data)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  const handleToggleMaintenanceDefer = useCallback(async (enabled: boolean) => {
+    setMaintenanceSaving(true)
+    try {
+      const res = await updateMaintenanceSettings(enabled)
+      if (res.success) {
+        setMaintenanceStatus(prev => (prev ? { ...prev, deferEnabled: enabled } : prev))
+      }
+    } finally {
+      setMaintenanceSaving(false)
+    }
+  }, [])
   const [deviceStatsSettled, setDeviceStatsSettled] = useState(() => deviceStats !== null)
   const activityBtnRef = useRef<HTMLButtonElement>(null)
   const activityBtnWidthRef = useRef<number | null>(null)
@@ -837,6 +861,37 @@ export default function Dashboard() {
               <span>{activitySummary.status === 'stale' ? '活动信息可能已过期，正在使用上次成功读取的数据。' : activitySummary.failure || '活动信息暂时不可用，请检查 MAA 活动数据或网络。'}</span>
               <Button type="button" variant="secondary" size="sm" liquid onClick={() => void loadDashboardData()}>重试</Button>
             </div>
+          </SpringPresence>
+
+          <SpringPresence show={Boolean(maintenanceStatus?.current && (maintenanceStatus.active || maintenanceStatus.upcoming))} preset="collapse" spring="collapse" presenceKey="dashboard-maintenance-alert">
+            {maintenanceStatus?.current && (
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-xs ${maintenanceStatus.active ? 'status-warning' : 'surface-soft text-secondary'}`} role="status">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 font-semibold text-primary">
+                    <span>{maintenanceStatus.active ? '停服维护进行中' : '即将停服维护'}</span>
+                    <span className="truncate font-normal opacity-90">{maintenanceStatus.current.title}</span>
+                  </div>
+                  <div className="tabular-nums opacity-85">
+                    维护时间：{new Date(maintenanceStatus.current.startAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
+                    {' – '}
+                    {new Date(maintenanceStatus.current.endAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                    {maintenanceStatus.deferredSchedules && maintenanceStatus.deferredSchedules.length > 0
+                      ? ` · 已延后 ${maintenanceStatus.deferredSchedules.length} 个定时任务待维护后补跑`
+                      : ''}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs font-medium text-primary">维护期自动避让</span>
+                  <Switch
+                    compact
+                    checked={maintenanceStatus.deferEnabled}
+                    disabled={maintenanceSaving}
+                    onChange={v => void handleToggleMaintenanceDefer(v)}
+                    label="维护期自动避让"
+                  />
+                </div>
+              </div>
+            )}
           </SpringPresence>
 
           <div className="dashboard-bento-main">

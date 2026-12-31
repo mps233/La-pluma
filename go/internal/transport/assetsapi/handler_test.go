@@ -245,3 +245,44 @@ func TestHandlerServesActivityBanner(t *testing.T) {
 		t.Fatalf("empty activity-logo status=%d", missingLogoParams.Code)
 	}
 }
+
+func TestHandlerServesModuleTypeIcon(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := buf.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cru-x.png" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	handler := http.StripPrefix("/api/maa-assets", New(assets.NewService(config.Paths{CacheDir: t.TempDir()}, assets.Config{
+		Logger:             discardLogger(),
+		HTTPClient:         srv.Client(),
+		ModuleTypeBaseURLs: []string{srv.URL},
+	}), discardLogger()))
+
+	okResp := getAsset(t, handler, "/api/maa-assets/module-type/CRU-X", nil)
+	if okResp.Code != http.StatusOK || okResp.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("module-type status=%d ct=%q", okResp.Code, okResp.Header().Get("Content-Type"))
+	}
+
+	invalidResp := getAsset(t, handler, "/api/maa-assets/module-type/bad!key", nil)
+	if invalidResp.Code != http.StatusBadRequest {
+		t.Fatalf("invalid module-type status=%d", invalidResp.Code)
+	}
+
+	missingResp := getAsset(t, handler, "/api/maa-assets/module-type/unknown-x", nil)
+	if missingResp.Code != http.StatusNotFound {
+		t.Fatalf("missing module-type status=%d", missingResp.Code)
+	}
+}

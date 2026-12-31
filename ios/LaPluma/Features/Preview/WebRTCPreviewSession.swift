@@ -628,6 +628,15 @@ final class WebRTCPreviewSession: NSObject {
     }
 
     #if canImport(WebRTC)
+    private func acceptRemoteVideoTrack(_ track: RTCVideoTrack, from peerConnection: RTCPeerConnection) {
+        guard self.peerConnection === peerConnection else { return }
+        if let existing = self.remoteVideoTrack, existing.trackId == track.trackId {
+            return
+        }
+        Self.logger.notice("remote video track attached id=\(track.trackId, privacy: .public)")
+        self.remoteVideoTrack = track
+    }
+
     private func handleTransportConnected(for pc: RTCPeerConnection) {
         guard peerConnection === pc else { return }
         protocolTimeoutTask?.cancel()
@@ -683,8 +692,8 @@ extension WebRTCPreviewSession: RTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {
         let track = stream.videoTracks.first
         Task { @MainActor [weak self] in
-            guard let self, self.peerConnection === peerConnection, let track else { return }
-            self.remoteVideoTrack = track
+            guard let self, let track else { return }
+            self.acceptRemoteVideoTrack(track, from: peerConnection)
         }
     }
 
@@ -769,8 +778,8 @@ extension WebRTCPreviewSession: RTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) {
         if let track = transceiver.receiver.track as? RTCVideoTrack {
             Task { @MainActor [weak self] in
-                guard let self, self.peerConnection === peerConnection else { return }
-                self.remoteVideoTrack = track
+                guard let self else { return }
+                self.acceptRemoteVideoTrack(track, from: peerConnection)
             }
         }
     }
@@ -782,8 +791,8 @@ extension WebRTCPreviewSession: RTCPeerConnectionDelegate {
     ) {
         if let track = rtpReceiver.track as? RTCVideoTrack {
             Task { @MainActor [weak self] in
-                guard let self, self.peerConnection === peerConnection else { return }
-                self.remoteVideoTrack = track
+                guard let self else { return }
+                self.acceptRemoteVideoTrack(track, from: peerConnection)
             }
         }
     }
