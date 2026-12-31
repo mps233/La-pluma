@@ -238,8 +238,21 @@ try {
   }
   if (Test-Path -LiteralPath $launchExe) {
     $launchDir = Split-Path -Parent $launchExe
-    Write-UpdateLog ("relaunching " + $launchExe)
-    Start-Process -FilePath $launchExe -WorkingDirectory $launchDir
+    $launched = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+      try {
+        Write-UpdateLog ("relaunching " + $launchExe + " (attempt " + $attempt + ")")
+        Start-Process -FilePath $launchExe -WorkingDirectory $launchDir
+        $launched = $true
+        break
+      } catch {
+        Write-UpdateLog ("relaunch attempt " + $attempt + " failed: " + $_.Exception.Message)
+        Start-Sleep -Milliseconds 500
+      }
+    }
+    if (-not $launched) {
+      Write-UpdateLog "all relaunch attempts failed"
+    }
   } else {
     Write-UpdateLog ("relaunch skipped: target executable not found at " + $launchExe)
   }
