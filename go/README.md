@@ -12,10 +12,10 @@ under `internal/contract/testdata`.
 
 ## Status
 
-- Agent API & MCP: all legacy route paths registered; contract has 46 operations
-  (40 advertised) with manifest/OpenAPI generated from one Go registry, plus a
+- Agent API & MCP: all legacy route paths registered; contract has 47 operations
+  (41 advertised) with manifest/OpenAPI generated from one Go registry, plus a
   zero-dependency native MCP server (`/api/mcp` Streamable HTTP and `cmd/mcp`
-  stdio bridge) sharing the same 40 actions.
+  stdio bridge) sharing the same 41 actions.
 - Device preview/control: Pion WebRTC + scrcpy protocol, including touch, scroll,
   key/text and clipboard; an embedded Pion TURN/STUN server is advertised over
   signaling. The external preview service is not used by this backend.
@@ -25,7 +25,7 @@ under `internal/contract/testdata`.
   data directory is guarded by a cross-process lock (`la-pluma.instance.lock`);
   a second instance fails with `LA_PLUMA_INSTANCE_LOCKED` instead of racing on
   the single-process Agent run store.
-- Desktop: `./scripts/build-macos-app.sh` builds the native SwiftUI macOS `.app` (`LaPlumaMac` scheme in `../ios/LaPluma.xcodeproj`, DMG/ZIP optional) embedding the `cmd/server` desktop helper (`internal/desktophelper`), in-place macOS self-update with remote trigger support from mobile PWA and iOS, single-instance lock, loopback server, PWA gating and file logging.
+- Desktop: `./scripts/build-macos-app.sh` builds the native SwiftUI macOS `.app` (`LaPlumaMac` scheme in `../ios/LaPluma.xcodeproj`, DMG/ZIP optional) embedding the `cmd/server` desktop helper (`internal/desktophelper`); Windows desktop releases (`amd64` NSIS installer & portable ZIP) ship with bundled ADB, seed data, borderless dark titlebar, and silent in-place self-update (`updater_windows*.go`). Both platforms support in-place self-update (including remote trigger from mobile PWA and iOS), single-instance lock, loopback server, PWA gating and file logging.
 
 ## Run
 

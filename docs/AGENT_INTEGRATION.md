@@ -8,7 +8,7 @@ flowchart LR
     Skill["Layer 3: Agent Skill<br/>.agents/skills/la-pluma/"]
     MCPHTTP["Layer 2a: MCP Streamable HTTP<br/>POST /api/mcp"]
     MCPStdio["Layer 2b: MCP Stdio Bridge<br/>go/cmd/mcp (la-pluma-mcp)"]
-    API["Layer 1: HTTP Agent API<br/>/api/agent/* (40 advertised ops)"]
+    API["Layer 1: HTTP Agent API<br/>/api/agent/* (41 advertised ops)"]
     Contract["Single Contract Registry<br/>go/internal/contract/"]
 
     Agent --> Skill
@@ -26,12 +26,12 @@ flowchart LR
 ## 三层架构说明（3-Layer Architecture）
 
 ### Layer 1：HTTP Agent API (`/api/agent/*`)
-- 提供 40 个对外声明的语义化操作（状态查询、截图、日志、活动预检/作业、理智作战、日常流、干员专精队列、自定义工具、WebRTC 预览控制等）以及 `GET /api/agent/manifest`、`GET /api/agent/openapi.json` 自描述契约。
+- 提供 41 个对外声明的语义化操作（状态查询、离线 OCR 兼容性测试、截图、日志、活动预检/作业、理智作战、日常流、干员专精队列、自定义工具、WebRTC 预览控制等）以及 `GET /api/agent/manifest`、`GET /api/agent/openapi.json` 自描述契约。
 - 支持 `dryRun: true` 预览执行计划、`Idempotency-Key` 幂等重试（最长保留 24 小时 / 500 条终态记录）、`202 Accepted` 异步任务轮询（`GET /api/agent/runs/{runId}`）与带 `runId` 保护的精准停止（`POST /api/agent/runs/{runId}/stop`）。
 
 ### Layer 2：MCP 服务（Streamable HTTP + Stdio Bridge）
 - **Streamable HTTP (`/api/mcp`)**：内置在 La Pluma 后端中（`go/internal/transport/mcpapi`），采用无状态 JSON-RPC 2.0，零外部依赖，直接复用 `/api/` 的认证与 RBAC 上下文：
-  - 动态将全部 40 个对外操作暴露为 `la_pluma_<operationId>` 工具（例如 `la_pluma_get_status`、`la_pluma_fight`、`la_pluma_get_screenshot`），并自动映射安全注解（`readOnlyHint`、`destructiveHint`、`idempotentHint`）。
+  - 动态将全部 41 个对外操作暴露为 `la_pluma_<operationId>` 工具（例如 `la_pluma_get_status`、`la_pluma_fight`、`la_pluma_get_screenshot`），并自动映射安全注解（`readOnlyHint`、`destructiveHint`、`idempotentHint`）。
   - `la_pluma_get_screenshot` 直接返回 MCP 原生 PNG 图片内容块，便于多模态模型看图决策。
   - 暴露 3 个只读资源：`lapluma://manifest`、`lapluma://status`、`lapluma://runs/current`。
 - **Stdio Bridge (`go/cmd/mcp`)**：为仅支持 Stdio 的 MCP 客户端（如 Claude Desktop）提供零依赖桥接程序，从 `stdin` 读取按行分隔的 JSON-RPC 请求并转发至 La Pluma 的 `/api/mcp`，将响应写回 `stdout`（诊断日志仅输出到 `stderr`）。
@@ -41,7 +41,7 @@ flowchart LR
 - 教导 AI 助手如何**安全、规范地操作 La Pluma**：
   - 优先使用已连接的 `la_pluma_*` MCP 工具；无 MCP 时自动回退到内置零依赖 Python 3 脚本 `scripts/la_pluma_ctl.py`。
   - 强制执行安全门禁：凡消耗游戏资源或控制真机的操作（`fight`、`run_daily_flow`、`start_mastery_campaign`、`run_current_activity_copilots`、`run_custom_tool`、`run_task`、`start_game`），必须先 `dryRun: true` 或预检并汇报具体消耗，等待用户明确确认后才可执行。
-  - 附带完整的 40 个操作速查表与常见错误码恢复指南（[api-cheatsheet.md](../.agents/skills/la-pluma/references/api-cheatsheet.md)）。
+  - 附带完整的 41 个操作速查表与常见错误码恢复指南（[api-cheatsheet.md](../.agents/skills/la-pluma/references/api-cheatsheet.md)）。
 
 ---
 

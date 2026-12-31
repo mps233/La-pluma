@@ -6,7 +6,7 @@
 
 <h1 align="center">La Pluma</h1>
 
-<p align="center">Self-hosted Arknights automation console (native macOS · Web / PWA · native iOS · MCP / Skill).</p>
+<p align="center">Self-hosted Arknights automation console (macOS &amp; Windows Desktop · Web / PWA · native iOS · MCP / Skill).</p>
 
 <p align="center"><a href="README.md">中文</a></p>
 
@@ -28,13 +28,13 @@ Named after the 5-star Reaper Guard operator La Pluma.
 
 ## Highlights
 
-- **Cross-platform native UI** — Native SwiftUI macOS/iOS apps and React Web/PWA sharing a Liquid Glass design, Dynamic Island progress capsule, menu-bar controls, and in-app updates.
+- **Cross-platform native UI** — Native SwiftUI macOS/iOS apps, Windows desktop client, and React Web/PWA sharing a Liquid Glass design, Dynamic Island progress capsule, menu-bar controls, and in-app auto-updates on macOS and Windows.
 - **Daily automation & crash recovery** — Composable flows (StartUp, Fight with `HD-N` aliases / smart stages / drop targets / series, Infrast, Recruit, Mall, Awards), multi-time daily schedules, and automatic resume after restarts.
 - **Copilots, Roguelike & Reclamation** — Single `prts://` copilots and sets (normal/raid progress, event auto-navigation, box-aware replacement, SSS & Paradox), plus all six Integrated Strategies themes and Reclamation Algorithm.
 - **Operator training, mastery & modules** — Unified elite, skill mastery, and module queues synced with Skland and MAA recognition, automatic material/crafting trees, event stage matching, and automated mastery/module mission execution.
-- **Live WebRTC preview & focused tools** — Embedded Pion WebRTC + TURN and scrcpy for low-latency 16:9 preview, navigation keys, clipboard sync, plus pixel-art, potential, synthesis, Phantom crown, and event-shop tools.
+- **Live WebRTC preview & focused tools** — Embedded Pion WebRTC + TURN and scrcpy for low-latency 16:9 preview, navigation keys, clipboard sync, plus pixel-art, potential, synthesis, Phantom crown, event/green/yellow/red-ticket store exchange, and Stronghold Protocol tools.
 - **Notifications & access control** — Telegram completion reports and remote bot commands, multi-user accounts, session management, and Personal Access Tokens (`lp_...`).
-- **AI-native control (MCP · Skill · Agent API)** — 40 advertised actions shared across `/api/agent` and `/api/mcp` with safety annotations, `dryRun`, `Idempotency-Key`, `202` polling, and the bundled `.agents/skills/la-pluma/` skill.
+- **AI-native control (MCP · Skill · Agent API)** — 41 advertised actions (including offline OCR compatibility testing) shared across `/api/agent` and `/api/mcp` with safety annotations, `dryRun`, `Idempotency-Key`, `202` polling, and the bundled `.agents/skills/la-pluma/` skill.
 
 <details>
 <summary>More screenshots (Mac automation workspace · iOS client)</summary>
@@ -53,10 +53,11 @@ Named after the 5-star Reaper Guard operator La Pluma.
 
 ## Quick Start
 
-### 1. macOS / iOS App (Recommended)
+### 1. macOS / Windows / iOS Apps (Recommended)
 
 Download from [GitHub Releases](https://github.com/mps233/La-pluma/releases):
 - **macOS (Apple Silicon)**: `La-Pluma-<version>-macOS-arm64.dmg` (embeds the Go backend & web UI on `127.0.0.1:32123`; install MaaCore on first launch under **Settings → Updates**).
+- **Windows (amd64)**: `La-Pluma-<version>-Windows-amd64-Setup.exe` (NSIS installer with silent self-update) or `La-Pluma-<version>-Windows-amd64.zip` (portable bundle with bundled ADB and seed data).
 - **iOS**: `LaPluma-iOS-<version>.ipa` (unsigned Release archive for sideloading against your host).
 
 ### 2. Docker
@@ -134,7 +135,7 @@ Use la-pluma to dry-run my saved daily flow first, summarize the steps, and wait
 }
 ```
 
-> Use port `3000` for headless / Docker deployments. See [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md) for the **stdio bridge (Claude Desktop), Python CLI helper, full 40-tool catalog, and Agent API reference**.
+> Use port `3000` for headless / Docker deployments. See [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md) for the **stdio bridge (Claude Desktop), Python CLI helper, full 41-tool catalog, and Agent API reference**.
 
 ## Configuration
 

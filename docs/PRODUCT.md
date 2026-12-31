@@ -1,7 +1,7 @@
 # La Pluma Product Principles
 
 La Pluma is a cross-platform control surface for **MaaCore** (Arknights automation), built with:
-- **Go 1.27+ backend & desktop helper** (`go/`) — single binary serving HTTP/Agent APIs, native MCP server (`/api/mcp` + `cmd/mcp` stdio bridge), WebSocket/WebRTC scrcpy preview, task orchestration, and macOS self-update/helper lifecycle.
+- **Go 1.27+ backend & desktop helper** (`go/`) — single binary serving HTTP/Agent APIs, native MCP server (`/api/mcp` + `cmd/mcp` stdio bridge), WebSocket/WebRTC scrcpy preview, task orchestration, and macOS / Windows desktop self-update & helper lifecycle.
 - **React 19 / TypeScript / Vite Web & Mobile PWA** (`client/`) — unified responsive shell (desktop sidebar + mobile floating Liquid Glass dock).
 - **Native SwiftUI macOS & iOS clients + `LaPlumaCore` Swift package** (`ios/`) — native Apple experience sharing the same backend contract.
 

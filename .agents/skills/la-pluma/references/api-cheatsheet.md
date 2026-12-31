@@ -25,7 +25,7 @@ Contract version: `2026-07-12` (source of truth: `go/internal/contract/operation
 
 ---
 
-## Advertised Operations (All 40)
+## Advertised Operations (All 41)
 
 Legend for **Exec Flags**:
 - `dryRun`: accepts `dryRun: true` to return a plan without executing
@@ -41,11 +41,12 @@ Legend for **Exec Flags**:
 | `get_current_run` | `la_pluma_get_current_run` | `GET /api/agent/runs/current` | — | `read-only` | — |
 | `get_run` | `la_pluma_get_run` | `GET /api/agent/runs/{runId}` | Path: `runId` (uuid, req) | `read-only` | — |
 
-### Connection (2)
+### Connection (3)
 
 | `operationId` | MCP Tool | HTTP | Key Params | Safety | Exec Flags |
 | --- | --- | --- | --- | --- | --- |
 | `test_connection` | `la_pluma_test_connection` | `POST /api/agent/actions/test-connection` | Body: `profileId`, `adbPath`, `address` | `low-risk-write` | — |
+| `test_ocr_compatibility` | `la_pluma_test_ocr_compatibility` | `POST /api/agent/actions/test-ocr-compatibility` | Body: `gpuOcr` (optional: `""`, `"0"`, `"directml:0"`, `"webgpu:0"`), `clientType` | `low-risk-write` | — |
 | `discover_devices` | `la_pluma_discover_devices` | `GET /api/agent/actions/discover-devices` | Query: `profileId`, `adbPath` | `low-risk-write` | — |
 
 ### Logs (2)
@@ -94,7 +95,7 @@ Allowed `run_task` commands: `startup`, `closedown`, `fight`, `infrast`, `recrui
 | `operationId` | MCP Tool | HTTP | Key Params | Safety | Exec Flags |
 | --- | --- | --- | --- | --- | --- |
 | `list_custom_tools` | `la_pluma_list_custom_tools` | `GET /api/agent/custom-tools` | — | `read-only` | — |
-| `run_custom_tool` | `la_pluma_run_custom_tool` | `POST /api/agent/actions/run-custom-tool` | Body: `toolId` (req: `pixel-paint`\|`auto-raise-potential`\|`material-synthesis`\|`cursed-relic`\|`event-shop-blacklist`), `params`, `dryRun`, `waitForCompletion`, `profileId` | `consequential` (confirm) | `dryRun`, `wait`, `idem`, `run` |
+| `run_custom_tool` | `la_pluma_run_custom_tool` | `POST /api/agent/actions/run-custom-tool` | Body: `toolId` (req: `pixel-paint`\|`auto-raise-potential`\|`material-synthesis`\|`cursed-relic`\|`event-shop-blacklist`\|`green-ticket-store`\|`yellow-ticket-store`\|`red-ticket-store`), `params`, `dryRun`, `waitForCompletion`, `profileId` | `consequential` (confirm) | `dryRun`, `wait`, `idem`, `run` |
 
 ### Training / Operator Mastery (14)
 

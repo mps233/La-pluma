@@ -6,7 +6,7 @@
 
 <h1 align="center">La Pluma</h1>
 
-<p align="center">《明日方舟》自托管自动化控制台（macOS 原生桌面端 · Web / PWA · iOS 原生客户端 · MCP / Skill）。</p>
+<p align="center">《明日方舟》自托管自动化控制台（macOS / Windows 桌面端 · Web / PWA · iOS 原生客户端 · MCP / Skill）。</p>
 
 <p align="center"><a href="README.en.md">English</a></p>
 
@@ -28,13 +28,13 @@ La Pluma 是一个自托管的《明日方舟》自动化控制台，使用纯 G
 
 ## 核心特性
 
-- **多端原生体验** — macOS / iOS 原生 SwiftUI 客户端与 React Web / PWA，共享 Liquid Glass 视觉、活动岛进度胶囊与亮/暗/跟随系统主题；支持菜单栏托盘与应用内一键自动更新。
+- **多端原生体验** — macOS / iOS 原生 SwiftUI 客户端、Windows 桌面客户端与 React Web / PWA，共享 Liquid Glass 视觉、活动岛进度胶囊与亮/暗/跟随系统主题；支持菜单栏托盘与 macOS / Windows 应用内一键自动更新。
 - **日常自动化与定时续跑** — 可编排启动游戏、理智作战（支持活动关 `HD-N`、智能关卡、掉落目标与连战）、基建、公招、信用与领取奖励；支持多时间点定时触发与重启后续跑。
 - **作业、肉鸽与生息演算** — 支持 `prts://` 单作业与作业集（普通/突袭进度、活动自动导航、按干员 Box 自动替换作业与保全/悖论模拟），完整覆盖六个集成战略主题与生息演算。
 - **干员养成、自动专精与模组** — 结合森空岛与 MAA 识别维护精英化、技能专精与模组三条队列，自动计算材料缺口与合成树、同步活动掉落关至日常，并全自动推进专精与模组解锁任务。
-- **低延迟实时预览与小工具** — 内嵌 Pion WebRTC + TURN 与 scrcpy，支持 16:9 实时画面、导航键、剪贴板与横屏全屏；内置像素画填色、潜能提升、材料合成、刷傀影皇冠与活动商店兑换工具。
+- **低延迟实时预览与小工具** — 内嵌 Pion WebRTC + TURN 与 scrcpy，支持 16:9 实时画面、导航键、剪贴板与横屏全屏；内置像素画填色、潜能提升、材料合成、刷傀影皇冠、活动/绿票/黄票/红票商店兑换与卫戍协议等小工具。
 - **通知与远程控制** — 支持 Telegram 完成汇报与 Bot 远程指令（`/status`、`/screenshot`、`/fight`、`/run` 等），配合多账号登录、会话管理与个人访问令牌（PAT `lp_...`）。
-- **AI 原生接入（MCP · Skill · Agent API）** — `/api/agent` 与 `/api/mcp` 共享 40 个带安全注解的语义化动作，支持 `dryRun` 预演、`Idempotency-Key` 幂等与后台 `202` 轮询；内置 `.agents/skills/la-pluma/` 技能包。
+- **AI 原生接入（MCP · Skill · Agent API）** — `/api/agent` 与 `/api/mcp` 共享 41 个带安全注解的语义化动作（含离线 OCR 兼容性检测），支持 `dryRun` 预演、`Idempotency-Key` 幂等与后台 `202` 轮询；内置 `.agents/skills/la-pluma/` 技能包。
 
 <details>
 <summary>更多界面截图（Mac 自动化工作台 · iOS 客户端）</summary>
@@ -53,10 +53,11 @@ La Pluma 是一个自托管的《明日方舟》自动化控制台，使用纯 G
 
 ## 快速开始
 
-### 1. macOS / iOS 客户端（推荐）
+### 1. macOS / Windows / iOS 客户端（推荐）
 
 前往 [GitHub Releases](https://github.com/mps233/La-pluma/releases) 下载：
 - **macOS (Apple Silicon)**：`La-Pluma-<version>-macOS-arm64.dmg`（内置 Go 后端与 Web 服务，默认监听 `127.0.0.1:32123`，首次打开在「配置 → 组件更新」一键安装 MaaCore）。
+- **Windows (amd64)**：`La-Pluma-<version>-Windows-amd64-Setup.exe`（安装包，支持静默自更新）或 `La-Pluma-<version>-Windows-amd64.zip`（便携版，已内置 ADB 与种子数据）。
 - **iOS**：`LaPluma-iOS-<version>.ipa`（未签名 Release 包，可自签安装后连接局域网或远程宿主）。
 
 ### 2. Docker 运行
@@ -134,7 +135,7 @@ npm run dev:client
 }
 ```
 
-> Headless / Docker 部署请将端口改为 `3000`。**stdio 桥接（Claude Desktop）、Skill 辅助脚本、40 个工具清单与 Agent API 说明**见 [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md)。
+> Headless / Docker 部署请将端口改为 `3000`。**stdio 桥接（Claude Desktop）、Skill 辅助脚本、41 个工具清单与 Agent API 说明**见 [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md)。
 
 ## 配置
 
