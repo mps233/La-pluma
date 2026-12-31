@@ -24,6 +24,9 @@ const TOOL_ICONS: Record<string, ReactNode> = {
   'material-synthesis': <FlaskConical size={18} aria-hidden="true" />,
   'cursed-relic': <Crown size={18} aria-hidden="true" />,
   'event-shop-blacklist': <ShoppingBag size={18} aria-hidden="true" />,
+  'green-ticket-store': <ShoppingBag size={18} aria-hidden="true" />,
+  'yellow-ticket-store': <ShoppingBag size={18} aria-hidden="true" />,
+  'red-ticket-store': <ShoppingBag size={18} aria-hidden="true" />,
   'stronghold-protocol': <ShieldCheck size={18} aria-hidden="true" />,
 }
 
@@ -54,6 +57,8 @@ export default function CustomTools() {
   const [gridDelay, setGridDelay] = useState(0)
   const [useNormalToken, setUseNormalToken] = useState(false)
   const [blacklistText, setBlacklistText] = useState('')
+  const [yellowHeadhunting, setYellowHeadhunting] = useState(true)
+  const [yellowModuleBlock, setYellowModuleBlock] = useState(false)
   const [strongholdMode, setStrongholdMode] = useState<'badge' | 'score'>('badge')
   const [strongholdTarget, setStrongholdTarget] = useState<'3' | '6'>('3')
   const [strongholdRuns, setStrongholdRuns] = useState(60)
@@ -90,6 +95,13 @@ export default function CustomTools() {
     }
     if (tool.id === 'auto-raise-potential') return { use_normal_token: useNormalToken }
     if (tool.id === 'event-shop-blacklist') return { blacklist: blacklistText.split(/\n+/).map(s => s.trim()).filter(Boolean) }
+    if (tool.id === 'yellow-ticket-store') {
+      if (!yellowHeadhunting && !yellowModuleBlock) {
+        setMessage('请至少勾选一项黄票商店兑换目标', 'error')
+        return null
+      }
+      return { headhunting_permit: yellowHeadhunting, module_data_block: yellowModuleBlock }
+    }
     if (tool.id === 'stronghold-protocol') {
       if (strongholdMode === 'score') return { mode: 'score' }
       return {
@@ -289,7 +301,26 @@ export default function CustomTools() {
                           </div>
                         )}
 
-                        {(selectedTool.id === 'material-synthesis' || selectedTool.id === 'cursed-relic') && (
+                        {selectedTool.id === 'yellow-ticket-store' && (
+                          <div className="flex min-w-0 flex-col gap-2.5">
+                            <div className="flex items-center justify-between gap-4 rounded-[var(--app-radius-md)] surface-soft px-3.5 py-3">
+                              <div className="min-w-0">
+                                <label htmlFor="yellow-ticket-headhunting" className="text-sm font-medium text-primary">兑换全部寻访凭证（258 黄票）</label>
+                                <p className="text-xs text-tertiary">仅在高级凭证 ≥ 258 时执行，防止半途买断档</p>
+                              </div>
+                              <Switch id="yellow-ticket-headhunting" label="兑换黄票寻访凭证" checked={yellowHeadhunting} onChange={setYellowHeadhunting} />
+                            </div>
+                            <div className="flex items-center justify-between gap-4 rounded-[var(--app-radius-md)] surface-soft px-3.5 py-3">
+                              <div className="min-w-0">
+                                <label htmlFor="yellow-ticket-module" className="text-sm font-medium text-primary">兑换模组数据块</label>
+                                <p className="text-xs text-tertiary">同时勾选两项时将启用 sequential 模式按顺序连续兑换</p>
+                              </div>
+                              <Switch id="yellow-ticket-module" label="兑换黄票模组数据块" checked={yellowModuleBlock} onChange={setYellowModuleBlock} />
+                            </div>
+                          </div>
+                        )}
+
+                        {(selectedTool.id === 'material-synthesis' || selectedTool.id === 'cursed-relic' || selectedTool.id === 'green-ticket-store' || selectedTool.id === 'red-ticket-store') && (
                           <p className="surface-soft rounded-[var(--app-radius-md)] p-3 text-xs leading-5 text-tertiary">无需配置参数</p>
                         )}
                       </SpringPanelTransition>

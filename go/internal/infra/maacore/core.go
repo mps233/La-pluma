@@ -146,6 +146,46 @@ func (c *Core) SetStaticOption(key StaticOptionKey, value string) error {
 	return nil
 }
 
+// SetConnectionExtras configures process-level connection extras JSON (e.g. WSA, ARPS, MaaFw, MuMuEmulator12).
+func (c *Core) SetConnectionExtras(name, extrasJSON string) error {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.closed || c.api == nil {
+		return ErrCoreClosed
+	}
+	trimmedName := strings.TrimSpace(name)
+	trimmedJSON := strings.TrimSpace(extrasJSON)
+	if trimmedName == "" || trimmedJSON == "" {
+		return fmt.Errorf("%w: connection extras name and json are required", ErrInvalidInput)
+	}
+	extAPI, ok := c.api.(ConnectionExtrasAPI)
+	if !ok {
+		return ErrUnsupportedSymbol
+	}
+	if !extAPI.SetConnectionExtras(trimmedName, trimmedJSON) {
+		return ErrUnsupportedSymbol
+	}
+	return nil
+}
+
+// EvalOCR runs MaaCore's offline OCR compatibility evaluation (MaaCore v6.24.0+).
+func (c *Core) EvalOCR(requestJSON string, cb CallbackFunc) (bool, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.closed || c.api == nil {
+		return false, ErrCoreClosed
+	}
+	trimmed := strings.TrimSpace(requestJSON)
+	if trimmed == "" {
+		return false, fmt.Errorf("%w: request json is empty", ErrInvalidInput)
+	}
+	evalAPI, ok := c.api.(EvalOCRAPI)
+	if !ok {
+		return false, ErrUnsupportedSymbol
+	}
+	return evalAPI.EvalOCR(trimmed, cb)
+}
+
 // NewSession creates a new MaaCore Assistant handle with callback routing.
 func (c *Core) NewSession(opts SessionOptions) (*Session, error) {
 	c.mu.RLock()

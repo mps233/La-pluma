@@ -17,7 +17,7 @@ export type TaskParamValue =
 
 interface TaskParams {
   clientType?: string; adbPath?: string; address?: string; accountName?: string; startGameEnabled?: boolean; recognizeDepotBeforeClose?: boolean; recognizeOperBoxBeforeClose?: boolean
-  stage?: string; stages?: Array<string | StageConfig>; medicine?: number | string; expiringMedicine?: number | string; medicineExpireDays?: number | string
+  stage?: string; stages?: Array<string | StageConfig>; medicine?: number | string; expiringMedicine?: number | string; medicineExpireDays?: number | string; useExpiringMedicineBeforeActivityEnd?: boolean
   server?: string; stone?: number | string; series?: number | string; times?: string; drops?: string | Record<string, number | string>
   DrGrandet?: boolean; report_to_penguin?: boolean; penguin_id?: string; report_to_yituliu?: boolean; yituliu_id?: string
   mode?: string; facility?: string[]; drones?: string; threshold?: string; replenish?: boolean; filename?: string; plan_index?: number | string
@@ -30,6 +30,8 @@ interface TaskParams {
   visit_friends?: boolean; shopping?: boolean; buy_first?: string; blacklist?: string; force_shopping_if_credit_full?: boolean
   only_buy_discount?: boolean; reserve_max_credit?: boolean; credit_fight?: boolean; formation_index?: number | string
   award?: boolean; mail?: boolean; recruit?: boolean; orundum?: boolean; mining?: boolean; specialaccess?: boolean; signinevent?: boolean
+  green_ticket_floor1?: boolean; green_ticket_floor2_headhunting_permit?: boolean; green_ticket_floor2_recruitment_permit?: boolean
+  yellow_ticket_headhunting_permit?: boolean; yellow_ticket_module_data_block?: boolean; red_ticket_module_data_block?: boolean
   themes?: string | string[]
   [key: string]: TaskParamValue
 }
@@ -80,7 +82,11 @@ interface CopilotSearchEntry { id: string; uri: string; views: number; hotScore:
 export interface CopilotSearchResult { stage: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 export interface ParadoxSearchResult { operator: string; copilots: CopilotSearchEntry[]; recommended?: { uri: string } }
 
-export interface MaaConnectionConfig { adb_path: string; address: string; config?: string; client_type?: string; preset?: string; touch_mode?: string; gpu_ocr?: string; auto_reconnect?: boolean; deployment_with_pause?: boolean; adb_lite_enabled?: boolean }
+export interface MaaConnectionConfig {
+  adb_path: string; address: string; config?: string; client_type?: string; preset?: string; touch_mode?: string; gpu_ocr?: string
+  auto_reconnect?: boolean; deployment_with_pause?: boolean; adb_lite_enabled?: boolean
+  connection_extras?: Record<string, Record<string, unknown>>
+}
 export type GitHubMirrorMode = 'auto' | 'direct' | 'custom'
 export interface ResourceSourceConfig {
   type: 'git' | 'mirrorchyan'

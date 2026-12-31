@@ -298,7 +298,9 @@ func (s *Service) CurrentActivity(ctx context.Context, clientType string) (*Info
 	} else {
 		sourceSucceeded = true
 		if sa != nil && sa.Code != "" {
-			return finish(infoFromWindow(sa.Code, sa.Name, sa.Source, sa.StartTime, sa.EndTime, sa.Stages))
+			info := infoFromWindow(sa.Code, sa.Name, sa.Source, sa.StartTime, sa.EndTime, sa.Stages)
+			info.StageDetails = slices.Clone(sa.StageDetails)
+			return finish(info)
 		}
 	}
 	if s.executor != nil {
@@ -437,6 +439,23 @@ func infoFromPersisted(e map[string]any) (Info, int64, int64) {
 	if stages := strictStringSlice(e["stages"]); len(stages) > 0 {
 		info.Stages = stages
 	}
+	if rawDetails := jsval.Array(e["stageDetails"]); len(rawDetails) > 0 {
+		details := make([]StageDetail, 0, len(rawDetails))
+		for _, item := range rawDetails {
+			rec := jsval.Record(item)
+			if val := strings.TrimSpace(jsval.StringOrEmpty(rec["value"])); val != "" {
+				details = append(details, StageDetail{
+					Value:             val,
+					Display:           strings.TrimSpace(jsval.StringOrEmpty(rec["display"])),
+					Drop:              strings.TrimSpace(jsval.StringOrEmpty(rec["drop"])),
+					OrundumEfficiency: strings.TrimSpace(jsval.StringOrEmpty(rec["orundumEfficiency"])),
+				})
+			}
+		}
+		if len(details) > 0 {
+			info.StageDetails = details
+		}
+	}
 	return info, ts, ttl
 }
 
@@ -552,13 +571,22 @@ func SelectCurrentStageActivity(data any, clientType string, now time.Time) *Sta
 			endPtr = &end
 		}
 		var stageVals []string
+		var stageDetails []StageDetail
 		counts, order := map[string]int{}, []string{}
 		for _, rs := range stages {
-			v := strings.TrimSpace(jsval.StringOrEmpty(jsval.Record(rs)["Value"]))
+			rec := jsval.Record(rs)
+			v := strings.TrimSpace(jsval.StringOrEmpty(rec["Value"]))
 			if v == "" {
 				continue
 			}
 			stageVals = append(stageVals, v)
+			detail := StageDetail{
+				Value:             v,
+				Display:           strings.TrimSpace(jsval.StringOrEmpty(rec["Display"])),
+				Drop:              strings.TrimSpace(jsval.StringOrEmpty(rec["Drop"])),
+				OrundumEfficiency: strings.TrimSpace(jsval.StringOrNullish(rec["OrundumEfficiency"])),
+			}
+			stageDetails = append(stageDetails, detail)
 			if !sideStoryReopenPattern.MatchString(v) {
 				if m := stagePrefixPattern.FindStringSubmatch(v); m != nil {
 					p := strings.ToUpper(m[1])
@@ -587,7 +615,7 @@ func SelectCurrentStageActivity(data any, clientType string, now time.Time) *Sta
 		if !jsval.Truthy(minReq) {
 			minReq = nil
 		}
-		active = append(active, cand{&StageActivity{Code: code, Name: name, Source: "stage-activity", StartTime: start, EndTime: endPtr, Stages: stageVals, MinimumRequired: minReq}, key})
+		active = append(active, cand{&StageActivity{Code: code, Name: name, Source: "stage-activity", StartTime: start, EndTime: endPtr, Stages: stageVals, StageDetails: stageDetails, MinimumRequired: minReq}, key})
 	}
 	sort.SliceStable(active, func(i, j int) bool {
 		if active[i].act.StartTime != active[j].act.StartTime {

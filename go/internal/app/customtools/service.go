@@ -24,6 +24,7 @@ type Definition struct {
 	Description string   `json:"description"`
 	TaskNames   []string `json:"taskNames"`
 	ParamsKey   string   `json:"paramsKey,omitempty"`
+	Sequential  bool     `json:"sequential,omitempty"`
 }
 type Tool struct {
 	ID             string  `json:"id"`
@@ -60,12 +61,15 @@ func NewWithOptions(o Options) *Service { return &Service{paths: o.Paths, execut
 
 func builtinDefinitions() []Definition {
 	return []Definition{
-		{"pixel-paint", "像素画填色", "按 24×24 点阵和色板序号自动填色。", []string{"MiniGame@PixelPaint@Begin"}, "pixel_paint"},
-		{"auto-raise-potential", "自动提升潜能", "从干员列表自动提升带提示标记的干员潜能。", []string{"MiniGame@AutoRaisePotential@Begin"}, "auto_raise_potential"},
-		{"material-synthesis", "缺口材料合成", "从缺少材料的弹窗进入加工站，递归合成下级材料。", []string{"MiniGame@MaterialSynthesis@Begin"}, ""},
-		{"cursed-relic", "刷傀影维多利亚皇冠", "反复开始傀影肉鸽探索，刷到维多利亚王冠后停止。", []string{"MiniGame@CursedRelic@Begin"}, ""},
-		{"event-shop-blacklist", "活动商店兑换", "自动购买活动商店商品，可配置不购买的商品名。", []string{"SS@Store@Begin"}, "event_shop"},
-		{"stronghold-protocol", "卫戍协议", "自动刷取卫戍协议第 3 期「规程」等级分或金色/彩色策略角标。", []string{"StrongholdProtocol"}, "stronghold_protocol"},
+		{ID: "pixel-paint", Name: "像素画填色", Description: "按 24×24 点阵和色板序号自动填色。", TaskNames: []string{"MiniGame@PixelPaint@Begin"}, ParamsKey: "pixel_paint"},
+		{ID: "auto-raise-potential", Name: "自动提升潜能", Description: "从干员列表自动提升带提示标记的干员潜能。", TaskNames: []string{"MiniGame@AutoRaisePotential@Begin"}, ParamsKey: "auto_raise_potential"},
+		{ID: "material-synthesis", Name: "缺口材料合成", Description: "从缺少材料的弹窗进入加工站，递归合成下级材料。", TaskNames: []string{"MiniGame@MaterialSynthesis@Begin"}},
+		{ID: "cursed-relic", Name: "刷傀影维多利亚皇冠", Description: "反复开始傀影肉鸽探索，刷到维多利亚王冠后停止。", TaskNames: []string{"MiniGame@CursedRelic@Begin"}},
+		{ID: "event-shop-blacklist", Name: "活动商店兑换", Description: "自动购买活动商店商品，可配置不购买的商品名。", TaskNames: []string{"SS@Store@Begin"}, ParamsKey: "event_shop"},
+		{ID: "green-ticket-store", Name: "绿票商店兑换", Description: "自动购买凭证交易所绿票商店（资质凭证区）商品。", TaskNames: []string{"GreenTicket@Store@Begin"}},
+		{ID: "yellow-ticket-store", Name: "黄票商店兑换", Description: "自动兑换高级凭证区寻访凭证与模组数据块（可独立勾选，支持顺序连购）。", TaskNames: []string{"YellowTicket@Store@Begin"}, ParamsKey: "yellow_ticket_store"},
+		{ID: "red-ticket-store", Name: "红票商店兑换", Description: "自动兑换采购凭证区模组数据块（需 MaaCore v6.24.0+）。", TaskNames: []string{"RedTicket@Store@Begin"}},
+		{ID: "stronghold-protocol", Name: "卫戍协议", Description: "自动刷取卫戍协议第 3 期「规程」等级分或金色/彩色策略角标。", TaskNames: []string{"StrongholdProtocol"}, ParamsKey: "stronghold_protocol"},
 	}
 }
 
@@ -199,6 +203,9 @@ func parseDefinition(rec map[string]any, fallbackID string) (Definition, string)
 		}
 		d.ParamsKey = strings.TrimSpace(s)
 	}
+	if rawSeq, ok := firstKey(rec, "sequential"); ok && rawSeq != nil {
+		d.Sequential = jsval.Truthy(rawSeq)
+	}
 	return d, ""
 }
 
@@ -247,6 +254,9 @@ func (s *Service) BuildTaskConfig(toolID string, input any) (map[string]any, err
 		return map[string]any{"name": def.Name, "type": "StrongholdProtocol", "params": norm}, nil
 	}
 	params := map[string]any{"task_names": append([]string(nil), def.TaskNames...)}
+	if def.Sequential || jsval.Truthy(src["sequential"]) {
+		params["sequential"] = true
+	}
 	switch def.ID {
 	case "pixel-paint":
 		norm, err := normalizePixelPaint(src)
@@ -262,6 +272,15 @@ func (s *Service) BuildTaskConfig(toolID string, input any) (map[string]any, err
 			return nil, err
 		}
 		params["event_shop"] = norm
+	case "yellow-ticket-store":
+		taskNames, sequential, err := normalizeYellowTicketStore(src)
+		if err != nil {
+			return nil, err
+		}
+		params["task_names"] = taskNames
+		if sequential {
+			params["sequential"] = true
+		}
 	default:
 		if def.ParamsKey != "" {
 			params[def.ParamsKey] = cloneRecord(src)
@@ -375,6 +394,29 @@ func normalizeBlacklist(src map[string]any) (map[string]any, error) {
 		}
 	}
 	return map[string]any{"blacklist": list}, nil
+}
+
+func normalizeYellowTicketStore(src map[string]any) ([]string, bool, error) {
+	const id = "yellow-ticket-store"
+	_, hasHH := src["headhunting_permit"]
+	_, hasMod := src["module_data_block"]
+	buyHH := true
+	buyMod := false
+	if hasHH || hasMod {
+		buyHH = jsval.Truthy(src["headhunting_permit"])
+		buyMod = jsval.Truthy(src["module_data_block"])
+	}
+	var names []string
+	if buyHH {
+		names = append(names, "YellowTicket@Store@Begin")
+	}
+	if buyMod {
+		names = append(names, "YellowTicketModuleDataBlock@Store@Begin")
+	}
+	if len(names) == 0 {
+		return nil, false, invalidParamsError(id, "至少选择一项黄票商店兑换项目（寻访凭证或模组数据块）")
+	}
+	return names, len(names) > 1, nil
 }
 
 func normalizeStrongholdProtocol(src map[string]any) (map[string]any, error) {

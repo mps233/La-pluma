@@ -280,7 +280,7 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 	}
 	if ioMap, ok := profile["instance_options"].(map[string]any); ok {
 		if v, has := ioMap["touch_mode"]; has && jsval.Truthy(v) {
-			res["touch_mode"] = v
+			res["touch_mode"] = normalizeTouchModeValue(v)
 		}
 		if v, has := ioMap["deployment_with_pause"]; has {
 			res["deployment_with_pause"] = v
@@ -291,10 +291,13 @@ func (p *Profiles) Load(name string) (map[string]any, error) {
 	}
 	if soMap, ok := profile["static_options"].(map[string]any); ok {
 		if v, has := soMap["gpu_ocr"]; has && v != nil {
-			if n, valid := parseNonNegativeGPUOCR(v); valid {
-				res["gpu_ocr"] = strconv.FormatInt(n, 10)
+			if norm, valid := normalizeGPUOCR(v); valid {
+				res["gpu_ocr"] = norm
 			}
 		}
+	}
+	if extMap, ok := profile["connection_extras"].(map[string]any); ok && len(extMap) > 0 {
+		res["connection_extras"] = cloneMap(extMap)
 	}
 	return res, nil
 }
@@ -355,12 +358,12 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	}
 	mergedConn := map[string]any{}
 	for k, v := range existingConn {
-		if k != "auto_reconnect" && k != "touch_mode" && k != "gpu_ocr" {
+		if k != "auto_reconnect" && k != "touch_mode" && k != "gpu_ocr" && k != "connection_extras" {
 			mergedConn[k] = v
 		}
 	}
-	var autoReconnect, touchMode, gpuOCR, deployPause, adbLite any
-	var hasAuto, hasTouch, hasGpuOCR, hasDeployPause, hasAdbLite bool
+	var autoReconnect, touchMode, gpuOCR, deployPause, adbLite, connExtras any
+	var hasAuto, hasTouch, hasGpuOCR, hasDeployPause, hasAdbLite, hasConnExtras bool
 	explicitConfig := false
 	for k, v := range updates {
 		if v == nil {
@@ -370,13 +373,15 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 		case "auto_reconnect":
 			autoReconnect, hasAuto = v, true
 		case "touch_mode":
-			touchMode, hasTouch = v, true
+			touchMode, hasTouch = normalizeTouchModeValue(v), true
 		case "deployment_with_pause":
 			deployPause, hasDeployPause = v, true
 		case "adb_lite_enabled":
 			adbLite, hasAdbLite = v, true
 		case "gpu_ocr":
 			gpuOCR, hasGpuOCR = v, true
+		case "connection_extras":
+			connExtras, hasConnExtras = v, true
 		case "config":
 			if s := strings.TrimSpace(fmt.Sprint(v)); s != "" {
 				mergedConn[k] = s
@@ -415,33 +420,94 @@ func mergeMaaProfileConnection(profile, connection map[string]any) (map[string]a
 	if hasGpuOCR {
 		sec, _ := profile["static_options"].(map[string]any)
 		cp := cloneMap(sec)
-		if n, valid := parseNonNegativeGPUOCR(gpuOCR); valid {
+		if norm, valid := normalizeGPUOCR(gpuOCR); valid {
 			cp["cpu_ocr"] = false
-			cp["gpu_ocr"] = n
+			if n, err := strconv.ParseInt(norm, 10, 64); err == nil {
+				cp["gpu_ocr"] = n
+			} else {
+				cp["gpu_ocr"] = norm
+			}
 		} else {
 			delete(cp, "gpu_ocr")
 			cp["cpu_ocr"] = true
 		}
 		res["static_options"] = cp
 	}
+	if hasConnExtras {
+		if rec, ok := connExtras.(map[string]any); ok {
+			cleaned := sanitizeConnectionExtras(rec)
+			if len(cleaned) > 0 {
+				res["connection_extras"] = cleaned
+			} else {
+				delete(res, "connection_extras")
+			}
+		} else {
+			delete(res, "connection_extras")
+		}
+	}
 	return res, nil
 }
 
-// maa-cli parses static_options.gpu_ocr as u32 (GPU device index); strings such
-// as "webgpu:0" fail TOML deserialization and abort every maa command.
-func parseNonNegativeGPUOCR(v any) (int64, bool) {
+func normalizeTouchModeValue(v any) any {
+	s, ok := v.(string)
+	if !ok {
+		return v
+	}
+	trimmed := strings.TrimSpace(s)
+	if strings.EqualFold(trimmed, "MaaFwAdb") {
+		return "MaaTouch"
+	}
+	return trimmed
+}
+
+var (
+	gpuOCRBackendPattern = regexp.MustCompile(`^(?:webgpu|directml):[0-9]{1,3}$`)
+	gpuOCRLUIDPattern    = regexp.MustCompile(`^luid:[0-9a-fA-F]{1,16}$`)
+	allowedExtrasKeys    = map[string]bool{
+		"WSA":            true,
+		"ARPS":           true,
+		"MaaFw":          true,
+		"MuMuEmulator12": true,
+		"LDPlayer":       true,
+		"ModAVD":         true,
+	}
+)
+
+// normalizeGPUOCR validates MaaCore v6.24+ GpuOCR selectors: non-negative GPU
+// device index ("0"), explicit backend ("webgpu:0", "directml:0"), or Windows
+// DirectML adapter LUID ("luid:<hex>"). Empty / "-1" / "cpu" resets to CPU OCR.
+func normalizeGPUOCR(v any) (string, bool) {
 	if v == nil {
-		return 0, false
+		return "", false
 	}
 	raw := strings.TrimSpace(fmt.Sprint(v))
-	if raw == "" {
-		return 0, false
+	if raw == "" || raw == "-1" || strings.EqualFold(raw, "cpu") {
+		return "", false
 	}
-	n, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || n < 0 || n > 0xffffffff {
-		return 0, false
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if n >= 0 && n <= 0xffffffff {
+			return strconv.FormatInt(n, 10), true
+		}
+		return "", false
 	}
-	return n, true
+	lower := strings.ToLower(raw)
+	if gpuOCRBackendPattern.MatchString(lower) || gpuOCRLUIDPattern.MatchString(lower) {
+		return lower, true
+	}
+	return "", false
+}
+
+func sanitizeConnectionExtras(raw map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range raw {
+		if !allowedExtrasKeys[k] {
+			continue
+		}
+		if obj, ok := v.(map[string]any); ok && len(obj) > 0 {
+			out[k] = cloneMap(obj)
+		}
+	}
+	return out
 }
 
 // --- Runtime Config (Core Channel & Resource Source in maa-runtime.json) ---

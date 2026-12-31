@@ -50,9 +50,13 @@ type resourceStageDef struct {
 }
 
 var resourceStages = []resourceStageDef{
+	{"CE", "龙门币（自动最高关）", []int{0, 2, 4, 6}, true},
 	{"CE-6", "龙门币", []int{0, 2, 4, 6}, false},
+	{"AP", "采购凭证（自动最高关）", []int{0, 1, 3, 5}, true},
 	{"AP-5", "采购凭证", []int{0, 1, 3, 5}, false},
+	{"CA", "技巧概要（自动最高关）", []int{0, 2, 3, 5}, true},
 	{"CA-5", "技巧概要", []int{0, 2, 3, 5}, false},
+	{"LS", "作战记录（自动最高关）", []int{0, 1, 2, 3, 4, 5, 6}, true},
 	{"LS-6", "作战记录", []int{0, 1, 2, 3, 4, 5, 6}, false},
 	{"PR-A", "重装/医疗芯片", []int{0, 1, 4, 5}, false},
 	{"PR-A-1", "重装/医疗芯片", []int{0, 1, 4, 5}, true},
@@ -66,6 +70,7 @@ var resourceStages = []resourceStageDef{
 	{"PR-D", "近卫/特种芯片", []int{0, 2, 3, 6}, false},
 	{"PR-D-1", "近卫/特种芯片", []int{0, 2, 3, 6}, true},
 	{"PR-D-2", "近卫/特种芯片组", []int{0, 2, 3, 6}, true},
+	{"SK", "碳（自动最高关）", []int{0, 1, 3, 5}, true},
 	{"SK-5", "碳", []int{0, 1, 3, 5}, false},
 }
 

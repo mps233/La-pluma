@@ -604,7 +604,21 @@ func newScheduler(cfg config.Config, logger *slog.Logger, runs *runapp.Service, 
 				}
 			}
 		},
-		ResolveStage:       func(stage, ct string) string { return replaceActivityCode(activitySvc, stage, ct) },
+		ResolveStage: func(stage, ct string) string { return replaceActivityCode(activitySvc, stage, ct) },
+		ActivityEndTime: func(ctx context.Context, ct string) *time.Time {
+			if activitySvc == nil {
+				return nil
+			}
+			info, err := activitySvc.CurrentActivity(ctx, ct)
+			if err != nil || info == nil || info.EndTime == nil {
+				return nil
+			}
+			if ms, ok := jsval.Number(info.EndTime); ok && ms > 0 {
+				t := time.UnixMilli(int64(ms))
+				return &t
+			}
+			return nil
+		},
 		StageCostLookup:    newStageCostLookup(cfg.Paths),
 		DepotRecognizer:    depotRecognizerAdapter{service: recogSvc},
 		OperBoxRecognizer:  operBoxRecognizerAdapter{service: recogSvc},

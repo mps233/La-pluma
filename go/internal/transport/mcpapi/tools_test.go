@@ -28,8 +28,8 @@ func TestToolsListContractAlignment(t *testing.T) {
 			expectedAdvertised++
 		}
 	}
-	if len(rawTools) != expectedAdvertised || len(rawTools) != 40 {
-		t.Fatalf("tools count = %d, want %d (contract advertised=%d)", len(rawTools), 40, expectedAdvertised)
+	if len(rawTools) != expectedAdvertised || len(rawTools) != 41 {
+		t.Fatalf("tools count = %d, want %d (contract advertised=%d)", len(rawTools), 41, expectedAdvertised)
 	}
 
 	byName := make(map[string]map[string]any, len(rawTools))

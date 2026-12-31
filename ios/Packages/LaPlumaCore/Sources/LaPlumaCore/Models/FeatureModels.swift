@@ -1174,6 +1174,7 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
     public var auto_reconnect: Bool?
     public var deployment_with_pause: Bool?
     public var adb_lite_enabled: Bool?
+    public var connection_extras: [String: [String: JSONValue]]?
 
     public init(
         adb_path: String = "",
@@ -1184,7 +1185,8 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
         gpu_ocr: String? = nil,
         auto_reconnect: Bool? = true,
         deployment_with_pause: Bool? = false,
-        adb_lite_enabled: Bool? = false
+        adb_lite_enabled: Bool? = false,
+        connection_extras: [String: [String: JSONValue]]? = nil
     ) {
         self.adb_path = adb_path
         self.address = address
@@ -1195,10 +1197,11 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
         self.auto_reconnect = auto_reconnect
         self.deployment_with_pause = deployment_with_pause
         self.adb_lite_enabled = adb_lite_enabled
+        self.connection_extras = connection_extras
     }
 
     private enum CodingKeys: String, CodingKey {
-        case adb_path, address, config, client_type, touch_mode, gpu_ocr, auto_reconnect, deployment_with_pause, adb_lite_enabled
+        case adb_path, address, config, client_type, touch_mode, gpu_ocr, auto_reconnect, deployment_with_pause, adb_lite_enabled, connection_extras
     }
 
     public init(from decoder: Decoder) throws {
@@ -1218,7 +1221,52 @@ public struct MaaConnectionSettings: Codable, Sendable, Equatable {
         self.auto_reconnect = try? c.decode(Bool.self, forKey: .auto_reconnect)
         self.deployment_with_pause = try? c.decode(Bool.self, forKey: .deployment_with_pause)
         self.adb_lite_enabled = try? c.decode(Bool.self, forKey: .adb_lite_enabled)
+        self.connection_extras = try? c.decode([String: [String: JSONValue]].self, forKey: .connection_extras)
     }
+}
+
+public struct OCRCompatBackendSummary: Codable, Sendable, Equatable {
+    public var activeBackend: String?
+    public var fellBackToCpu: Bool?
+    public var fallbackReason: String?
+
+    public init(activeBackend: String? = nil, fellBackToCpu: Bool? = nil, fallbackReason: String? = nil) {
+        self.activeBackend = activeBackend
+        self.fellBackToCpu = fellBackToCpu
+        self.fallbackReason = fallbackReason
+    }
+}
+
+public struct OCRCompatCaseResult: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var image: String
+    public var useCharModel: Bool
+    public var withoutDet: Bool
+    public var passed: Bool
+    public var evalOk: Bool
+    public var elapsedMs: Double
+    public var activeBackend: String?
+    public var fellBackToCpu: Bool?
+    public var fallbackReason: String?
+    public var matchedText: String?
+    public var bestScore: Double?
+    public var resultCount: Int
+    public var failureReason: String?
+}
+
+public struct OCRCompatReport: Codable, Sendable, Equatable {
+    public var passed: Bool
+    public var gpuOcr: String
+    public var clientType: String
+    public var totalCases: Int
+    public var passedCases: Int
+    public var failedCases: Int
+    public var wordOcr: OCRCompatBackendSummary?
+    public var charOcr: OCRCompatBackendSummary?
+    public var cases: [OCRCompatCaseResult]
+    public var durationMs: Int
+    public var message: String
+    public var diagnosticText: String
 }
 
 public struct ResourceSourceConfig: Codable, Sendable, Equatable {

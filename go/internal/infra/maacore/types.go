@@ -158,6 +158,7 @@ var (
 	ErrBusy                = errors.New("maacore: session is busy")
 	ErrRejected            = errors.New("maacore: native call rejected")
 	ErrUnsupportedPlatform = errors.New("maacore: unsupported platform")
+	ErrUnsupportedSymbol   = errors.New("maacore: native symbol not available in this MaaCore version")
 	ErrInvalidInput        = errors.New("maacore: invalid input")
 )
 

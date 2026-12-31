@@ -945,6 +945,18 @@ public actor LaPlumaClient {
         )
     }
 
+    public func testOCRCompatibility(gpuOcr: String?, clientType: String?) async throws -> OCRCompatReport {
+        struct Body: Encodable {
+            let gpuOcr: String?
+            let clientType: String?
+        }
+        return try await requestJSON(
+            method: "POST",
+            path: "/api/agent/actions/test-ocr-compatibility",
+            body: Body(gpuOcr: gpuOcr, clientType: clientType?.isEmpty == false ? clientType : nil)
+        )
+    }
+
     public func fetchNotificationConfig() async throws -> NotificationSettingsModel {
         try await requestJSON(method: "GET", path: "/api/agent/notifications/config")
     }

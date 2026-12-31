@@ -118,6 +118,7 @@ type Options struct {
 	DisableCronSchedule        bool
 	WrapDailyFlow              func(ctx context.Context, scheduleID string, run func(context.Context) DailyFlowResult) DailyFlowResult
 	ResolveStage               func(stage, clientType string) string
+	ActivityEndTime            func(ctx context.Context, clientType string) *time.Time
 	StageCostLookup            func(stage string) float64
 	DepotRecognizer            DepotRecognizer
 	OperBoxRecognizer          OperBoxRecognizer

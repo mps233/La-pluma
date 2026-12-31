@@ -211,7 +211,8 @@ func TestMergeConnectionMovesTouchMode(t *testing.T) {
 		t.Fatalf("touch_mode should move to instance_options: %#v", connection)
 	}
 	instanceOptions := requireMap(t, merged["instance_options"], "instance_options")
-	if instanceOptions["touch_mode"] != "maafwadb" {
+	// Deprecated MaaFwAdb is automatically migrated to MaaTouch in MAA v6.24.0+.
+	if instanceOptions["touch_mode"] != "MaaTouch" {
 		t.Fatalf("instance_options = %#v", instanceOptions)
 	}
 }
@@ -354,13 +355,47 @@ func TestProfilesGPUOCRRoundTrip(t *testing.T) {
 		t.Fatalf("loaded gpu_ocr = %#v", loaded["gpu_ocr"])
 	}
 
-	// Non-integer strings like "webgpu:0" break maa-cli's u32 parser and must
-	// fall back cleanly to CPU OCR instead of being persisted.
+	// MaaCore v6.24+ supports explicit backend strings like "webgpu:0" and "directml:0".
+	if err := profiles.Save("default", map[string]any{
+		"connection": map[string]any{
+			"adb_path":   "adb",
+			"address":    "127.0.0.1:16384",
+			"gpu_ocr":    "webgpu:0",
+			"touch_mode": "MaaFwAdb",
+			"connection_extras": map[string]any{
+				"WSA":  map[string]any{"enable": true, "enable_input": true},
+				"ARPS": map[string]any{"power_on_if_screen_off": true, "keep_screen_on": true},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw = parseJSONMap(t, mustReadFile(t, filepath.Join(dir, "default.json")))
+	so = requireMap(t, raw["static_options"], "static_options")
+	if so["gpu_ocr"] != "webgpu:0" || so["cpu_ocr"] != false {
+		t.Fatalf("webgpu:0 should be preserved: %#v", so)
+	}
+	loaded, err = profiles.Load("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded["gpu_ocr"] != "webgpu:0" {
+		t.Fatalf("loaded webgpu gpu_ocr = %#v", loaded["gpu_ocr"])
+	}
+	if loaded["touch_mode"] != "MaaTouch" {
+		t.Fatalf("deprecated MaaFwAdb should migrate to MaaTouch, got %#v", loaded["touch_mode"])
+	}
+	ext, ok := loaded["connection_extras"].(map[string]any)
+	if !ok || ext["WSA"] == nil || ext["ARPS"] == nil {
+		t.Fatalf("connection_extras should round-trip: %#v", loaded["connection_extras"])
+	}
+
+	// Invalid selector falls back cleanly to CPU OCR.
 	if err := profiles.Save("default", map[string]any{
 		"connection": map[string]any{
 			"adb_path": "adb",
 			"address":  "127.0.0.1:16384",
-			"gpu_ocr":  "webgpu:0",
+			"gpu_ocr":  "invalid-backend",
 		},
 	}); err != nil {
 		t.Fatal(err)

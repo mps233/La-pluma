@@ -23,12 +23,22 @@ import (
 
 const (
 	lastExecutionSummaryFile = "last-execution-summary.json"
+	awardMonthlyStateFile    = "award-monthly-state.json"
 	maintenanceResumeBuffer  = 2 * time.Minute
+	activityEndMedicineHours = 48 * time.Hour
 )
 
 var (
 	transientRetryDelay = 2 * time.Second
-	awardItemKeys       = []string{"award", "mail", "recruit", "orundum", "mining", "specialaccess", "signinevent"}
+	awardItemKeys       = []string{
+		"award", "mail", "recruit", "orundum", "mining", "specialaccess", "signinevent",
+		"green_ticket_floor1", "green_ticket_floor2_headhunting_permit", "green_ticket_floor2_recruitment_permit",
+		"yellow_ticket_headhunting_permit", "yellow_ticket_module_data_block",
+		"red_ticket_module_data_block",
+	}
+	greenTicketAwardKeys  = []string{"green_ticket_floor1", "green_ticket_floor2_headhunting_permit", "green_ticket_floor2_recruitment_permit"}
+	yellowTicketAwardKeys = []string{"yellow_ticket_headhunting_permit", "yellow_ticket_module_data_block"}
+	redTicketAwardKeys    = []string{"red_ticket_module_data_block"}
 )
 
 type executionStatus struct {
@@ -986,6 +996,9 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 			skipReason = "未启用好友访问、信用购物或信用作战，已跳过"
 		}
 	case "award":
+		ct := firstNonEmptyString(params["clientType"], params["client_type"], defaults.ClientType)
+		filteredTask, filteredParams, skippedStores := s.applyMonthlyAwardSkip(task, params, ct)
+		task, params = filteredTask, filteredParams
 		enabled := false
 		for _, k := range awardItemKeys {
 			if boolField(params, k) {
@@ -994,7 +1007,11 @@ func (s *Service) executeSimpleCommand(ctx context.Context, e *flowExecution, ta
 			}
 		}
 		if !enabled {
-			skipReason = "未启用任何领取项目，已跳过"
+			if len(skippedStores) > 0 {
+				skipReason = "当月凭证交易所兑换已全部完成，已跳过"
+			} else {
+				skipReason = "未启用任何领取项目，已跳过"
+			}
 		}
 	}
 	makeAction := func(status, msg string) TaskActionResult {
@@ -1058,6 +1075,11 @@ func (s *Service) applySimpleTaskCallbacks(ctx context.Context, e *flowExecution
 		return
 	}
 	switch kind {
+	case "award":
+		ct := firstNonEmptyString(params["clientType"], params["client_type"], s.connectionDefaults().ClientType)
+		if completed := s.recordMonthlyAwardCompletions(logText, ct); len(completed) > 0 && overrideMsg {
+			action.Message = "领取奖励已完成（本月已完成兑换：" + strings.Join(completed, "、") + "）"
+		}
 	case "recruit":
 		sm := maaresults.SummarizeRecruitCallbacks(logText, stringListParam(params, "preserve_tags"))
 		if !sm.Observed {
@@ -1337,9 +1359,10 @@ func (s *Service) executeGeneric(ctx context.Context, e *flowExecution, task map
 }
 
 func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[string]any, defaults ConnectionDefaults) bool {
+	params := copyMap(taskParams(task))
+	ct := firstNonEmptyString(params["clientType"], params["client_type"], defaults.ClientType)
+	taskChanged := false
 	if s.options.ResolveStage != nil {
-		params := copyMap(taskParams(task))
-		ct := firstNonEmptyString(params["clientType"], params["client_type"], defaults.ClientType)
 		if st, ok := params["stage"].(string); ok {
 			params["stage"] = s.options.ResolveStage(st, ct)
 		}
@@ -1361,6 +1384,28 @@ func (s *Service) executeFight(ctx context.Context, e *flowExecution, task map[s
 			}
 			params["stages"] = resolved
 		}
+		taskChanged = true
+	}
+	if boolField(params, "useExpiringMedicineBeforeActivityEnd") && s.options.ActivityEndTime != nil {
+		if endAt := s.options.ActivityEndTime(ctx, ct); endAt != nil {
+			rem := endAt.Sub(s.now())
+			if rem > 0 && rem <= activityEndMedicineHours {
+				weekDays := daysUntilGameWeekEnd(s.now(), ct)
+				curDays, _ := numberField(params, "medicineExpireDays")
+				if curDays == 0 {
+					curDays, _ = numberField(params, "medicine_expire_days")
+				}
+				if float64(weekDays) > curDays {
+					params["medicineExpireDays"] = weekDays
+					params["medicine_expire_days"] = weekDays
+					taskChanged = true
+					s.logger.Info("当期活动剩余不足 48 小时，自动启用本周过期理智药",
+						"clientType", ct, "remainingHours", int(rem.Hours()), "medicineExpireDays", weekDays)
+				}
+			}
+		}
+	}
+	if taskChanged {
 		task = copyMap(task)
 		task["params"] = params
 	}

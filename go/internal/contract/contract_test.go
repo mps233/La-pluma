@@ -10,7 +10,7 @@ import (
 )
 
 var expectedAdvertisedIDs = []string{
-	"get_status", "test_connection", "discover_devices",
+	"get_status", "test_connection", "test_ocr_compatibility", "discover_devices",
 	"activity_run_preflight", "activity_copilot_candidates", "run_current_activity_copilots",
 	"start_game", "fight", "run_task", "stop_task",
 	"get_current_run", "get_run", "stop_run",
@@ -113,8 +113,8 @@ func openAPIOp(t *testing.T, spec map[string]any, path, method string) map[strin
 
 func TestRegistryCountsAndUniqueness(t *testing.T) {
 	ops := Operations()
-	if len(ops) != 46 {
-		t.Fatalf("operation count = %d, want 46", len(ops))
+	if len(ops) != 47 {
+		t.Fatalf("operation count = %d, want 47", len(ops))
 	}
 
 	ids, pairs := map[string]bool{}, map[string]bool{}
@@ -139,8 +139,8 @@ func TestRegistryCountsAndUniqueness(t *testing.T) {
 		}
 	}
 
-	if advertised != 40 {
-		t.Fatalf("advertised count = %d, want 40", advertised)
+	if advertised != 41 {
+		t.Fatalf("advertised count = %d, want 41", advertised)
 	}
 	if !reflect.DeepEqual(hidden, expectedNonAdvertisedIDs) {
 		t.Fatalf("hidden ids = %v, want %v", hidden, expectedNonAdvertisedIDs)

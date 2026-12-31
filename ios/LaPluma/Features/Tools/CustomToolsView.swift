@@ -12,6 +12,8 @@ struct CustomToolsView: View {
     @State private var runningAction: String?
     @State private var useNormalToken = false
     @State private var blacklistText = ""
+    @State private var yellowHeadhunting = true
+    @State private var yellowModuleBlock = false
     @State private var strongholdMode = "badge"
     @State private var strongholdTarget = 3
     @State private var strongholdRuns = 60
@@ -353,6 +355,16 @@ struct CustomToolsView: View {
                             .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
                     }
             }
+        } else if tool.id == "yellow-ticket-store" {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("兑换全部寻访凭证（≥ 258 黄票）", isOn: $yellowHeadhunting)
+                    .font(.subheadline)
+                Toggle("兑换模组数据块", isOn: $yellowModuleBlock)
+                    .font(.subheadline)
+                Text("同时勾选两项时将自动启用 sequential 顺序连购模式。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         } else if tool.id == "stronghold-protocol" {
             VStack(alignment: .leading, spacing: 12) {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
@@ -597,7 +609,7 @@ struct CustomToolsView: View {
         case "auto-raise-potential": return PrtsGlyph.mastery.assetName
         case "material-synthesis": return PrtsGlyph.sanity.assetName
         case "cursed-relic": return PrtsGlyph.crown.assetName
-        case "event-shop-blacklist": return PrtsGlyph.storeCart.assetName
+        case "event-shop-blacklist", "green-ticket-store", "yellow-ticket-store", "red-ticket-store": return PrtsGlyph.storeCart.assetName
         case "stronghold-protocol": return "shield.lefthalf.filled"
         default: return PrtsGlyph.tools.assetName
         }
@@ -653,6 +665,13 @@ struct CustomToolsView: View {
                 .map { String($0).trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
             params["blacklist"] = .array(items.map { .string($0) })
+        } else if tool.id == "yellow-ticket-store" {
+            guard yellowHeadhunting || yellowModuleBlock else {
+                appState.showToast("请至少勾选一项黄票商店兑换目标", isError: true)
+                return
+            }
+            params["headhunting_permit"] = .bool(yellowHeadhunting)
+            params["module_data_block"] = .bool(yellowModuleBlock)
         } else if tool.id == "stronghold-protocol" {
             params["mode"] = .string(strongholdMode)
             if strongholdMode == "badge" {

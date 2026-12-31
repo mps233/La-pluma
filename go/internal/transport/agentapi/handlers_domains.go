@@ -15,12 +15,14 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/mps233/la-pluma/go/internal/app/customtools"
+	"github.com/mps233/la-pluma/go/internal/app/maa"
 	"github.com/mps233/la-pluma/go/internal/app/updates"
 	webrtcapp "github.com/mps233/la-pluma/go/internal/app/webrtc"
 	"github.com/mps233/la-pluma/go/internal/domain/agentrun"
 	"github.com/mps233/la-pluma/go/internal/infra/adb"
 	"github.com/mps233/la-pluma/go/internal/transport/httpx"
 	apperrors "github.com/mps233/la-pluma/go/internal/util/errors"
+	"github.com/mps233/la-pluma/go/internal/util/jsval"
 )
 
 // --- Screen, WebRTC, Connection, Tools, Recognition, Updates ---
@@ -339,6 +341,32 @@ func (h *Handler) testConnection(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := h.app.Connection.Test(ctx, conn.ADBPath, conn.Address)
 	respondMsg(w, res, res.Message, err)
+}
+
+func (h *Handler) testOCRCompatibility(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeJSONObject(w, r)
+	if !ok {
+		return
+	}
+	var opts maa.OCRCompatOptions
+	if raw, exists := body["gpuOcr"]; exists && raw != nil {
+		s := strings.TrimSpace(jsval.StringOrNullish(raw))
+		opts.GPUOCR = &s
+	} else if raw, exists := body["gpu_ocr"]; exists && raw != nil {
+		s := strings.TrimSpace(jsval.StringOrNullish(raw))
+		opts.GPUOCR = &s
+	}
+	if ct := strings.TrimSpace(stringField(body, "clientType")); ct != "" {
+		opts.ClientType = ct
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	report, err := h.app.MAAService.TestOCRCompatibility(ctx, opts)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	respondMsg(w, report, report.Message, nil)
 }
 
 func (h *Handler) discoverDevices(w http.ResponseWriter, r *http.Request) {

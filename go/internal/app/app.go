@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -117,6 +118,15 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		gpuOCR, _ := profile["gpu_ocr"].(string)
 		deployPause, _ := profile["deployment_with_pause"].(bool)
 		adbLite, _ := profile["adb_lite_enabled"].(bool)
+		var extras map[string]json.RawMessage
+		if rawExt, ok := profile["connection_extras"].(map[string]any); ok && len(rawExt) > 0 {
+			extras = make(map[string]json.RawMessage, len(rawExt))
+			for k, v := range rawExt {
+				if encoded, err := json.Marshal(v); err == nil && len(encoded) > 0 {
+					extras[k] = encoded
+				}
+			}
+		}
 		return maaworker.ConnectionParams{
 			ADBPath:             resolved.ADBPath,
 			Address:             resolved.Address,
@@ -126,6 +136,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 			GPUOCR:              gpuOCR,
 			DeploymentWithPause: deployPause,
 			AdbLiteEnabled:      adbLite,
+			ConnectionExtras:    extras,
 		}
 	})
 	dropSvc := drops.NewWithOptions(cfg.Paths, drops.Options{

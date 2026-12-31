@@ -269,6 +269,21 @@ func (s *Session) GetImage() ([]byte, error) {
 	return pngBytes, nil
 }
 
+// ReleaseScreencap releases any held platform screen capture stream (e.g. macOS MacSCK)
+// without tearing down the controller connection. Returns false when unsupported.
+func (s *Session) ReleaseScreencap() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.handle == 0 {
+		return false
+	}
+	relAPI, ok := s.api.(ScreencapReleaseAPI)
+	if !ok {
+		return false
+	}
+	return relAPI.ReleaseScreencap(s.handle)
+}
+
 // AppendTask queues one task and returns its native TaskID.
 func (s *Session) AppendTask(taskType string, params json.RawMessage) (TaskID, error) {
 	trimmed := strings.TrimSpace(taskType)

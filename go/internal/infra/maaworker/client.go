@@ -378,6 +378,51 @@ func (c *Client) GetImage(ctx context.Context) ([]byte, error) {
 	return out.PNG, nil
 }
 
+// EvalOCR runs MaaCore's offline OCR compatibility test inside a dedicated one-shot
+// worker process so faulty GPU drivers or leaked GPU sessions never affect the
+// resident task worker.
+func (c *Client) EvalOCR(ctx context.Context, req EvalOCRRequest, onEvent func(maacore.Event)) (EvalOCRResponse, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tr, err := c.spawner()
+	if err != nil {
+		return EvalOCRResponse{}, apperrors.WithStatus("MAA_WORKER_START_FAILED", err.Error(), 503, true, nil)
+	}
+	p := startActiveProc(tr)
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, _ = p.send(shutCtx, c.nextID.Add(1), MethodShutdown, nil, nil)
+		cancel()
+		select {
+		case <-p.doneCh:
+		case <-time.After(1500 * time.Millisecond):
+			_ = p.transport.Kill()
+			<-p.doneCh
+		}
+	}()
+
+	msg, err := p.send(ctx, c.nextID.Add(1), MethodEvalOCR, req, onEvent)
+	if err != nil {
+		_ = p.transport.Kill()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return EvalOCRResponse{}, apperrors.WithStatus("MAA_OCR_EVAL_TIMEOUT", "OCR 兼容性测试超时，所选 GPU 或驱动可能存在卡死风险", 504, true, nil)
+		}
+		return EvalOCRResponse{}, apperrors.WithStatus("MAA_OCR_EVAL_CRASHED", "OCR 兼容性测试进程异常退出，所选 GPU 或推理后端可能不兼容", 503, true, map[string]any{"cause": err.Error()})
+	}
+	if msg.Error != "" {
+		if msg.ErrorCode == "MAA_OCR_EVAL_UNSUPPORTED" {
+			return EvalOCRResponse{}, apperrors.WithStatus("MAA_OCR_EVAL_UNSUPPORTED", "当前 MaaCore 版本不支持离线 OCR 兼容性测试，请更新至 v6.24.0+", 501, false, nil)
+		}
+		return EvalOCRResponse{}, mapWorkerError(msg.ErrorCode, msg.Error)
+	}
+	var out EvalOCRResponse
+	if err := json.Unmarshal(msg.Result, &out); err != nil {
+		return EvalOCRResponse{}, err
+	}
+	return out, nil
+}
+
 // Stop requests the active worker to stop its current batch and settle to idle.
 // If the worker does not respond within grace, it is force-killed so the host app never hangs.
 func (c *Client) Stop(ctx context.Context, grace time.Duration) error {

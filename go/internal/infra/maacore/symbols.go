@@ -45,6 +45,24 @@ type ImageAPI interface {
 	GetImage(handle uintptr) ([]byte, bool)
 }
 
+// ConnectionExtrasAPI is an optional extension implemented by nativeAPI for passing
+// process-level connection extras JSON (MuMuEmulator12, WSA, ARPS, MaaFw, etc.).
+type ConnectionExtrasAPI interface {
+	SetConnectionExtras(name, extrasJSON string) bool
+}
+
+// ScreencapReleaseAPI is an optional extension implemented by nativeAPI for releasing
+// macOS ScreenCaptureKit streams after a task batch completes (MaaCore v6.23.4+).
+type ScreencapReleaseAPI interface {
+	ReleaseScreencap(handle uintptr) bool
+}
+
+// EvalOCRAPI is an optional extension implemented by nativeAPI for offline OCR
+// compatibility evaluation (MaaCore v6.24.0+).
+type EvalOCRAPI interface {
+	EvalOCR(requestJSON string, cb CallbackFunc) (bool, error)
+}
+
 // Global callback registry so purego.NewCallback is only allocated once per process.
 var (
 	callbackOnce sync.Once
@@ -111,22 +129,25 @@ func cStringToGo(p *byte) string {
 type nativeAPI struct {
 	lib libraryHandle
 
-	setUserDir        func(path *byte) uint8
-	loadResource      func(path *byte) uint8
-	setStaticOption   func(key int32, value *byte) uint8
-	createEx          func(cb uintptr, customArg uintptr) uintptr
-	destroy           func(handle uintptr)
-	setInstanceOption func(handle uintptr, key int32, value *byte) uint8
-	appendTask        func(handle uintptr, taskType *byte, params *byte) int32
-	setTaskParams     func(handle uintptr, id int32, params *byte) uint8
-	start             func(handle uintptr) uint8
-	stop              func(handle uintptr) uint8
-	running           func(handle uintptr) uint8
-	connected         func(handle uintptr) uint8
-	backToHome        func(handle uintptr) uint8
-	asyncConnect      func(handle uintptr, adbPath *byte, address *byte, config *byte, block uint8) int32
-	getVersion        func() *byte
-	getImage          func(handle uintptr, buff *byte, buffSize uint64) uint64
+	setUserDir          func(path *byte) uint8
+	loadResource        func(path *byte) uint8
+	setStaticOption     func(key int32, value *byte) uint8
+	createEx            func(cb uintptr, customArg uintptr) uintptr
+	destroy             func(handle uintptr)
+	setInstanceOption   func(handle uintptr, key int32, value *byte) uint8
+	appendTask          func(handle uintptr, taskType *byte, params *byte) int32
+	setTaskParams       func(handle uintptr, id int32, params *byte) uint8
+	start               func(handle uintptr) uint8
+	stop                func(handle uintptr) uint8
+	running             func(handle uintptr) uint8
+	connected           func(handle uintptr) uint8
+	backToHome          func(handle uintptr) uint8
+	asyncConnect        func(handle uintptr, adbPath *byte, address *byte, config *byte, block uint8) int32
+	setConnectionExtras func(name *byte, extras *byte)
+	releaseScreencap    func(handle uintptr) uint8
+	evalOcr             func(requestJSON *byte, cb uintptr, customArg uintptr) uint8
+	getVersion          func() *byte
+	getImage            func(handle uintptr, buff *byte, buffSize uint64) uint64
 }
 
 func loadNativeAPI(path string) (*nativeAPI, error) {
@@ -169,8 +190,11 @@ func loadNativeAPI(path string) (*nativeAPI, error) {
 			return nil, fmt.Errorf("maacore: bind %s: %w", b.name, err)
 		}
 	}
-	// Optional fast screencap symbol (present in MaaCore v4+).
+	// Optional symbols (present in newer MaaCore releases).
 	_ = bind("AsstGetImage", &api.getImage)
+	_ = bind("AsstSetConnectionExtras", &api.setConnectionExtras)
+	_ = bind("AsstReleaseScreencap", &api.releaseScreencap)
+	_ = bind("AsstEvalOcr", &api.evalOcr)
 	return api, nil
 }
 
@@ -267,6 +291,45 @@ func (a *nativeAPI) AsyncConnect(handle uintptr, adbPath, address, config string
 	runtime.KeepAlive(addrBuf)
 	runtime.KeepAlive(cfgBuf)
 	return id
+}
+
+func (a *nativeAPI) SetConnectionExtras(name, extrasJSON string) bool {
+	if a == nil || a.setConnectionExtras == nil {
+		return false
+	}
+	nPtr, nBuf := cStr(name)
+	ePtr, eBuf := cStr(extrasJSON)
+	a.setConnectionExtras(nPtr, ePtr)
+	runtime.KeepAlive(nBuf)
+	runtime.KeepAlive(eBuf)
+	return true
+}
+
+func (a *nativeAPI) ReleaseScreencap(handle uintptr) bool {
+	if a == nil || a.releaseScreencap == nil || handle == 0 {
+		return false
+	}
+	return a.releaseScreencap(handle) != 0
+}
+
+func (a *nativeAPI) EvalOCR(requestJSON string, cb CallbackFunc) (bool, error) {
+	if a == nil || a.evalOcr == nil {
+		return false, ErrUnsupportedSymbol
+	}
+	var token uintptr
+	var unregister func()
+	if cb != nil {
+		token, unregister = registerCallback(cb)
+		defer unregister()
+	}
+	reqPtr, reqBuf := cStr(requestJSON)
+	var cbPtr uintptr
+	if cb != nil {
+		cbPtr = globalCallbackPtr()
+	}
+	ok := a.evalOcr(reqPtr, cbPtr, token) != 0
+	runtime.KeepAlive(reqBuf)
+	return ok, nil
 }
 
 func (a *nativeAPI) GetVersion() string {

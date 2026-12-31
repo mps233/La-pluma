@@ -117,8 +117,8 @@ func TestListToolsReturnsBuiltinDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 6 {
-		t.Fatalf("expected 6 tools, got %d", len(tools))
+	if len(tools) != 9 {
+		t.Fatalf("expected 9 tools, got %d", len(tools))
 	}
 	if tools[0].ID != "pixel-paint" || tools[0].Name != "像素画填色" {
 		t.Fatalf("unexpected first tool: %+v", tools[0])
@@ -132,7 +132,7 @@ func TestListToolsReturnsBuiltinDefinitions(t *testing.T) {
 
 	// The client relies on paramsKey being present and null, not omitted.
 	decoded, ok := decodeJSON(t, tools).([]any)
-	if !ok || len(decoded) != 6 {
+	if !ok || len(decoded) != 9 {
 		t.Fatalf("unexpected tool list JSON: %#v", decoded)
 	}
 	entry, ok := decoded[2].(map[string]any)
@@ -169,14 +169,14 @@ func TestListToolsMergesDirectoryDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 7 {
-		t.Fatalf("expected 7 tools, got %d: %+v", len(tools), tools)
+	if len(tools) != 10 {
+		t.Fatalf("expected 10 tools, got %d: %+v", len(tools), tools)
 	}
 	if tools[0].ID != "pixel-paint" || tools[0].Name != "Pixel Override" || tools[0].Description != "Overridden" {
 		t.Fatalf("override not applied: %+v", tools[0])
 	}
-	if tools[6].ID != "extra-tool" || tools[6].ParamsKey == nil || *tools[6].ParamsKey != "extra" {
-		t.Fatalf("extra tool not appended: %+v", tools[6])
+	if tools[9].ID != "extra-tool" || tools[9].ParamsKey == nil || *tools[9].ParamsKey != "extra" {
+		t.Fatalf("extra tool not appended: %+v", tools[9])
 	}
 }
 
@@ -191,7 +191,7 @@ func TestListToolsDerivesIDFromFileName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 7 || tools[6].ID != "file-tool" || tools[6].Name != "File Tool" {
+	if len(tools) != 10 || tools[9].ID != "file-tool" || tools[9].Name != "File Tool" {
 		t.Fatalf("file name fallback missing: %+v", tools)
 	}
 }
@@ -209,7 +209,7 @@ func TestListToolsAcceptsToolsArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 8 || tools[6].ID != "one" || tools[7].ID != "two" || !tools[7].RequiresParams {
+	if len(tools) != 11 || tools[9].ID != "one" || tools[10].ID != "two" || !tools[10].RequiresParams {
 		t.Fatalf("tools bundle not loaded: %+v", tools)
 	}
 }
@@ -454,8 +454,53 @@ func TestBuildTaskConfigUnknownTool(t *testing.T) {
 		t.Fatalf("unexpected status/retryable: %d/%v", appError.StatusCode, appError.Retryable)
 	}
 	allowed, ok := appError.Details["allowed"].([]string)
-	if !ok || len(allowed) != 6 || allowed[0] != "pixel-paint" {
+	if !ok || len(allowed) != 9 || allowed[0] != "pixel-paint" {
 		t.Fatalf("unexpected allowed list: %#v", appError.Details["allowed"])
+	}
+}
+
+func TestBuildTaskConfigTicketStoresAndSequential(t *testing.T) {
+	service, dataDir := newTestService(t, nil)
+
+	// Yellow ticket store with both flags enabled uses sequential: true
+	yellowBoth, err := service.BuildTaskConfig("yellow-ticket-store", map[string]any{
+		"headhunting_permit": true,
+		"module_data_block":  true,
+	})
+	if err != nil {
+		t.Fatalf("yellow both: %v", err)
+	}
+	yp := yellowBoth["params"].(map[string]any)
+	if yp["sequential"] != true {
+		t.Fatalf("expected sequential=true when running multiple yellow ticket tasks, got %#v", yp)
+	}
+	if !reflect.DeepEqual(yp["task_names"], []string{"YellowTicket@Store@Begin", "YellowTicketModuleDataBlock@Store@Begin"}) {
+		t.Fatalf("unexpected yellow task_names: %#v", yp["task_names"])
+	}
+
+	// Green & Red ticket stores
+	green, err := service.BuildTaskConfig("green-ticket-store", nil)
+	if err != nil || !reflect.DeepEqual(green["params"].(map[string]any)["task_names"], []string{"GreenTicket@Store@Begin"}) {
+		t.Fatalf("unexpected green config: %#v err=%v", green, err)
+	}
+	red, err := service.BuildTaskConfig("red-ticket-store", nil)
+	if err != nil || !reflect.DeepEqual(red["params"].(map[string]any)["task_names"], []string{"RedTicket@Store@Begin"}) {
+		t.Fatalf("unexpected red config: %#v err=%v", red, err)
+	}
+
+	// Custom file definition with sequential: true
+	writeToolFile(t, dataDir, "seq-tool.json", `{
+		"id": "seq-tool",
+		"name": "Sequential Tool",
+		"taskNames": ["Step1@Begin", "Step2@Begin"],
+		"sequential": true
+	}`)
+	seqCfg, err := service.BuildTaskConfig("seq-tool", nil)
+	if err != nil {
+		t.Fatalf("seq-tool: %v", err)
+	}
+	if seqCfg["params"].(map[string]any)["sequential"] != true {
+		t.Fatalf("expected sequential=true from JSON definition: %#v", seqCfg)
 	}
 }
 

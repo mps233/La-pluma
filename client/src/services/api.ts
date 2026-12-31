@@ -107,10 +107,52 @@ export interface ScheduleExecutionStatusData {
   liveResult?: unknown; hasLiveResult?: boolean; liveResultRevision?: number
 }
 export interface MaaCallbackLogData { content: string; logPath: string; totalLines: number; returnedLines: number; sanity?: MaaSanityReadingData }
+export interface ActivityStageDetail {
+  value: string
+  display?: string
+  drop?: string
+  orundumEfficiency?: string
+}
 export interface ActivityData {
   code: string | null; name: string | null; available?: boolean; status?: 'active' | 'none' | 'unavailable' | 'stale'
   failure?: { source?: string; message?: string } | null; startTime?: number | null; endTime?: number | null
+  stages?: string[]; stageDetails?: ActivityStageDetail[]
   dataUpdatedAt?: number | null; lastSuccessAt?: number | null; [key: string]: unknown
+}
+export interface OcrCompatBackendSummary {
+  activeBackend?: string
+  fellBackToCpu?: boolean
+  fallbackReason?: string
+}
+export interface OcrCompatCaseResult {
+  id: string
+  image: string
+  useCharModel: boolean
+  withoutDet: boolean
+  passed: boolean
+  evalOk: boolean
+  elapsedMs: number
+  activeBackend?: string
+  fellBackToCpu?: boolean
+  fallbackReason?: string
+  matchedText?: string
+  bestScore?: number
+  resultCount: number
+  failureReason?: string
+}
+export interface OcrCompatReport {
+  passed: boolean
+  gpuOcr: string
+  clientType: string
+  totalCases: number
+  passedCases: number
+  failedCases: number
+  wordOcr?: OcrCompatBackendSummary
+  charOcr?: OcrCompatBackendSummary
+  cases: OcrCompatCaseResult[]
+  durationMs: number
+  message: string
+  diagnosticText: string
 }
 export interface ActivityNavigationPreflightData {
   state?: string; canPrepare?: boolean; canRun?: boolean; reasonCode?: string | null; reason?: string
@@ -349,6 +391,8 @@ export const maaApi = {
 
   testConnection: (adbPath?: string, address?: string, signal?: AbortSignal) =>
     post('/agent/actions/test-connection', { ...(adbPath ? { adbPath } : {}), ...(address ? { address } : {}) }, signal),
+  testOcrCompatibility: (params?: { gpuOcr?: string; clientType?: string }, signal?: AbortSignal) =>
+    post<OcrCompatReport>('/agent/actions/test-ocr-compatibility', params ?? {}, signal),
   discoverDevices: (adbPath: string) => get(`/agent/actions/discover-devices?adbPath=${enc(adbPath)}`),
   getWebrtcStatus: () => get<WebrtcStatusData>('/agent/webrtc/status'),
   getWebrtcSnapshot: (deviceId = 'mumu-la-pluma') => get<WebrtcSnapshotData>(`/agent/webrtc/snapshot?deviceId=${enc(deviceId)}`),

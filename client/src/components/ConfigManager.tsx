@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react'
-import { getAppUpdateStatus, maaApi, type AppUpdateStatus } from '../services/api'
+import { getAppUpdateStatus, maaApi, type AppUpdateStatus, type OcrCompatReport } from '../services/api'
 import { GlassSegmented } from '@/components/glass'
-import { Cable, Clock3, Compass, Download, FolderOpen, LockKeyhole, MonitorSmartphone, RefreshCw, RotateCcw, Save, Search } from '@/icons'
+import { Cable, Check, Clock3, Compass, Copy, Cpu, Download, FolderOpen, LockKeyhole, MonitorSmartphone, RefreshCw, RotateCcw, Save, Search } from '@/icons'
 import { PageHeader, Card, CardHeader, CardContent, Button, Input, Select, Checkbox, Switch, CjkText, TruncatedText, SwipeModePager } from './common'
 import { ConfigVersionSkeleton, SkeletonGate } from '@/components/skeleton'
 import { SpringCard, SpringLayoutGroup, SpringPresence, SpringReflow } from '@/components/motion'
@@ -95,6 +95,9 @@ const PRESET_OPTIONS = [
   { value: 'PlayCover', label: 'PlayCover (macOS)' },
   { value: 'Waydroid', label: 'Waydroid (Linux)' },
   { value: 'Androws', label: 'Androws (Windows)' },
+  { value: 'WSA', label: 'WSA (Windows 子系统)' },
+  { value: 'WSAOld', label: 'WSA 旧版 (Windows)' },
+  { value: 'ARPS', label: 'ARPS (实机/无障碍)' },
 ]
 const TOUCH_MODE_OPTIONS = [
   { value: '', label: '跟随默认' },
@@ -102,12 +105,19 @@ const TOUCH_MODE_OPTIONS = [
   { value: 'MiniTouch', label: 'MiniTouch' },
   { value: 'MaaTouch', label: 'MaaTouch' },
   { value: 'MacPlayTools', label: 'MacPlayTools' },
-  { value: 'MaaFwAdb', label: 'MaaFwAdb' },
+  { value: 'MumuExtras', label: 'MumuExtras (MuMu 12)' },
+  { value: 'WsaExtras', label: 'WsaExtras (WSA 窗口)' },
+  { value: 'ModAvdExtras', label: 'ModAvdExtras' },
+  { value: 'MaaFw', label: 'MaaFw (Linux / Android Native)' },
 ]
 const GPU_OCR_OPTIONS = [
   { value: '', label: 'CPU 推理（默认）' },
-  { value: '0', label: 'GPU 0（实验性 · 需 MaaCore 支持）' },
+  { value: '0', label: 'GPU 0（默认后端）' },
+  { value: 'directml:0', label: 'DirectML GPU 0 (Windows)' },
+  { value: 'webgpu:0', label: 'WebGPU GPU 0（实验性）' },
+  { value: 'webgpu:1', label: 'WebGPU GPU 1（实验性）' },
 ]
+const EXPLICIT_CONFIG_PRESETS = new Set(['WSA', 'WSAOld', 'ARPS'])
 const RESOURCE_SOURCE_OPTIONS = [
   { value: 'git', label: 'Git 官方仓库（默认）' },
   { value: 'mirrorchyan', label: 'Mirror酱 CDK（国内高速加速）' },
@@ -205,6 +215,10 @@ export default function ConfigManager() {
   const [discoveringDevices, setDiscoveringDevices] = useState(false)
   const [testingConnection, setTestingConnection] = useState(false)
   const [connectionFeedback, setConnectionFeedback] = useState<ConnectionFeedback | null>(null)
+  const [testingOcrCompat, setTestingOcrCompat] = useState(false)
+  const [ocrCompatReport, setOcrCompatReport] = useState<OcrCompatReport | null>(null)
+  const [ocrCompatError, setOcrCompatError] = useState<string | null>(null)
+  const [ocrDiagCopied, setOcrDiagCopied] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [onboardingLoaded, setOnboardingLoaded] = useState(false)
 
@@ -375,8 +389,18 @@ export default function ConfigManager() {
   const loadConfig = useCallback(async () => {
     try {
       const res = await maaApi.getConfig()
-      if (res.success && res.data && connectionRevisionRef.current === 0) setConfigData(res.data)
-      else if (!res.success) setConnFeedback('error', `连接配置读取失败: ${maaApi.getErrorMessage(res)}`)
+      if (res.success && res.data && connectionRevisionRef.current === 0) {
+        const loaded = { ...res.data }
+        if (!loaded.preset && loaded.config && EXPLICIT_CONFIG_PRESETS.has(loaded.config)) {
+          loaded.preset = loaded.config
+        }
+        if (loaded.touch_mode && loaded.touch_mode.toLowerCase() === 'maafwadb') {
+          loaded.touch_mode = 'MaaTouch'
+        }
+        setConfigData(loaded)
+      } else if (!res.success) {
+        setConnFeedback('error', `连接配置读取失败: ${maaApi.getErrorMessage(res)}`)
+      }
     } catch (e) {
       setConnFeedback('error', `连接配置读取失败: ${(e as Error).message}`)
     }
@@ -490,13 +514,75 @@ export default function ConfigManager() {
     setConfigFeedback(null)
   }
 
+  const updateConnectionExtra = (section: 'WSA' | 'ARPS' | 'MaaFw', patch: Record<string, unknown>) => {
+    updateConnectionConfig(cur => {
+      const existing = cur.connection_extras ?? {}
+      const prevSection = isRecord(existing[section]) ? existing[section] : {}
+      const nextSection = { ...prevSection, ...patch }
+      for (const [k, v] of Object.entries(nextSection)) {
+        if (v === '' || v === undefined || v === null) delete nextSection[k]
+      }
+      const nextExtras: Record<string, Record<string, unknown>> = { ...existing }
+      if (Object.keys(nextSection).length > 0) nextExtras[section] = nextSection
+      else delete nextExtras[section]
+      return { ...cur, connection_extras: nextExtras }
+    })
+  }
+
+  const handleTestOcrCompatibility = async () => {
+    if (testingOcrCompat || typeof maaApi.testOcrCompatibility !== 'function') return
+    setTestingOcrCompat(true)
+    setOcrCompatError(null)
+    setOcrCompatReport(null)
+    setOcrDiagCopied(false)
+    try {
+      const res = await maaApi.testOcrCompatibility({
+        gpuOcr: configData.gpu_ocr || '',
+        clientType: configData.client_type || 'Official',
+      })
+      if (res.success && res.data) {
+        setOcrCompatReport(res.data)
+        setStatusMessage(res.data.message, res.data.passed ? 'success' : 'warning')
+      } else {
+        const msg = maaApi.getErrorMessage(res)
+        setOcrCompatError(msg)
+        setStatusMessage(msg, 'error')
+      }
+    } catch (e) {
+      const msg = `OCR 兼容性测试失败: ${(e as Error).message}`
+      setOcrCompatError(msg)
+      setStatusMessage(msg, 'error')
+    } finally {
+      setTestingOcrCompat(false)
+    }
+  }
+
+  const handleCopyOcrDiagnostics = async () => {
+    if (!ocrCompatReport?.diagnosticText) return
+    try {
+      await navigator.clipboard.writeText(ocrCompatReport.diagnosticText)
+      setOcrDiagCopied(true)
+      setStatusMessage('已复制 OCR 诊断信息', 'success')
+      window.setTimeout(() => setOcrDiagCopied(false), 2000)
+    } catch {
+      setStatusMessage('复制失败，请手动选中复制', 'error')
+    }
+  }
+
   const handleSave = async () => {
     if (connectionSaveInFlightRef.current) return
     const savedRevision = connectionRevisionRef.current
     const snap = { ...configData }
-    delete snap.config
+    if (snap.preset && EXPLICIT_CONFIG_PRESETS.has(snap.preset)) {
+      snap.config = snap.preset
+    } else {
+      delete snap.config
+    }
     if (!snap.preset) delete snap.preset
     if (!snap.touch_mode) delete snap.touch_mode
+    if (snap.connection_extras && Object.keys(snap.connection_extras).length === 0) {
+      delete snap.connection_extras
+    }
     connectionSaveInFlightRef.current = true
     setLoading(true)
     setConfigFeedback(null)
@@ -755,10 +841,162 @@ export default function ConfigManager() {
                     <Select
                       label="OCR 推理后端"
                       value={configData.gpu_ocr || ''}
-                      onChange={v => updateConnectionConfig(c => ({ ...c, gpu_ocr: v }))}
-                      options={GPU_OCR_OPTIONS}
-                      hint="WebGPU 在 macOS (Metal) / Linux (Vulkan) 下可加速识别，异常时切回 CPU"
+                      onChange={v => { updateConnectionConfig(c => ({ ...c, gpu_ocr: v })); setOcrCompatReport(null); setOcrCompatError(null) }}
+                      options={
+                        configData.gpu_ocr && !GPU_OCR_OPTIONS.some(o => o.value === configData.gpu_ocr)
+                          ? [...GPU_OCR_OPTIONS, { value: configData.gpu_ocr, label: `自定义 (${configData.gpu_ocr})` }]
+                          : GPU_OCR_OPTIONS
+                      }
+                      hint="支持 DirectML / WebGPU / LUID 选择器，切换后可点击下方按钮离线验活"
                     />
+                    <div className="flex flex-col gap-2.5 border-t border-[var(--app-border)] pt-3 md:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-primary">OCR 兼容性测试</div>
+                          <p className="mt-0.5 text-xs text-tertiary">在独立子进程中运行离线样例验证当前推理后端（需 MaaCore v6.24+ 及最新资源）</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={testingOcrCompat}
+                          loadingText="测试中"
+                          onClick={() => void handleTestOcrCompatibility()}
+                          icon={<Cpu size={15} aria-hidden="true" />}
+                        >
+                          测试 OCR 兼容性
+                        </Button>
+                      </div>
+                      <SpringPresence show={Boolean(ocrCompatError)} preset="collapse">
+                        {ocrCompatError && (
+                          <div className="status-danger rounded-[var(--app-radius-md)] px-3 py-2 text-xs leading-5" role="alert">
+                            {ocrCompatError}
+                          </div>
+                        )}
+                      </SpringPresence>
+                      <SpringPresence show={Boolean(ocrCompatReport)} preset="collapse">
+                        {ocrCompatReport && (
+                          <div className={`space-y-2 rounded-[var(--app-radius-md)] px-3 py-2.5 text-xs ${ocrCompatReport.passed ? 'status-success' : 'status-warning'}`} role="status">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium">{ocrCompatReport.message}（{ocrCompatReport.durationMs}ms）</span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void handleCopyOcrDiagnostics()}
+                                icon={ocrDiagCopied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                              >
+                                {ocrDiagCopied ? '已复制' : '复制诊断'}
+                              </Button>
+                            </div>
+                            {(ocrCompatReport.wordOcr || ocrCompatReport.charOcr) && (
+                              <div className="flex flex-wrap gap-3 opacity-90">
+                                {ocrCompatReport.wordOcr?.activeBackend && (
+                                  <span>文字模型：{ocrCompatReport.wordOcr.activeBackend}{ocrCompatReport.wordOcr.fellBackToCpu ? `（已回退 CPU${ocrCompatReport.wordOcr.fallbackReason ? `: ${ocrCompatReport.wordOcr.fallbackReason}` : ''}）` : ''}</span>
+                                )}
+                                {ocrCompatReport.charOcr?.activeBackend && (
+                                  <span>数字模型：{ocrCompatReport.charOcr.activeBackend}{ocrCompatReport.charOcr.fellBackToCpu ? `（已回退 CPU${ocrCompatReport.charOcr.fallbackReason ? `: ${ocrCompatReport.charOcr.fallbackReason}` : ''}）` : ''}</span>
+                                )}
+                              </div>
+                            )}
+                            {ocrCompatReport.cases.length > 0 && (
+                              <div className="max-h-36 space-y-1 overflow-auto border-t border-current/15 pt-1.5 font-mono text-[11px] leading-4">
+                                {ocrCompatReport.cases.map(c => (
+                                  <div key={c.id} className="flex items-center justify-between gap-2">
+                                    <span className="truncate">{c.passed ? '✓' : '✗'} {c.id}{c.matchedText ? ` → ${c.matchedText}` : ''}{c.failureReason ? ` (${c.failureReason})` : ''}</span>
+                                    <span className="shrink-0 tabular-nums opacity-80">{c.activeBackend || '—'} · {c.elapsedMs.toFixed(1)}ms</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </SpringPresence>
+                    </div>
+
+                    {(configData.preset === 'WSA' || configData.config === 'WSA' || configData.touch_mode === 'WsaExtras') && (() => {
+                      const wsa = isRecord(configData.connection_extras?.WSA) ? configData.connection_extras.WSA : {}
+                      return (
+                        <div className="space-y-3 rounded-[var(--app-radius-md)] surface-soft p-3.5 md:col-span-2">
+                          <div className="text-xs font-semibold text-primary">WSA 扩展连接参数（AsstSetConnectionExtras · WSA）</div>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs text-secondary">启用 WSA 窗口截图</span>
+                              <Switch label="启用 WSA 窗口截图" checked={wsa.enable === true} onChange={v => updateConnectionExtra('WSA', { enable: v })} compact />
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs text-secondary">启用 WSA 窗口输入</span>
+                              <Switch label="启用 WSA 窗口输入" checked={wsa.enable_input === true} onChange={v => updateConnectionExtra('WSA', { enable_input: v })} compact />
+                            </div>
+                            <div className="md:col-span-2">
+                              <Input
+                                label="WSA 窗口名称（可选）"
+                                value={typeof wsa.window_name === 'string' ? wsa.window_name : ''}
+                                onChange={v => updateConnectionExtra('WSA', { window_name: v })}
+                                placeholder="留空默认按客户端区服匹配"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })()}
+
+                    {(configData.preset === 'ARPS' || configData.config === 'ARPS') && (() => {
+                      const arps = isRecord(configData.connection_extras?.ARPS) ? configData.connection_extras.ARPS : {}
+                      return (
+                        <div className="space-y-3 rounded-[var(--app-radius-md)] surface-soft p-3.5 md:col-span-2">
+                          <div className="text-xs font-semibold text-primary">ARPS 实机扩展参数（AsstSetConnectionExtras · ARPS）</div>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs text-secondary">息屏时自动点亮</span>
+                              <Switch label="息屏时自动点亮" checked={arps.power_on_if_screen_off !== false} onChange={v => updateConnectionExtra('ARPS', { power_on_if_screen_off: v })} compact />
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs text-secondary">运行期间保持常亮</span>
+                              <Switch label="运行期间保持常亮" checked={arps.keep_screen_on !== false} onChange={v => updateConnectionExtra('ARPS', { keep_screen_on: v })} compact />
+                            </div>
+                            <div className="md:col-span-2">
+                              <Select
+                                label="退出时电源策略"
+                                value={typeof arps.exit_power_mode === 'string' ? arps.exit_power_mode : ''}
+                                onChange={v => updateConnectionExtra('ARPS', { exit_power_mode: v })}
+                                options={[
+                                  { value: '', label: '默认（恢复系统设置）' },
+                                  { value: 'Restore', label: '恢复原状态 (Restore)' },
+                                  { value: 'PowerOff', label: '熄屏 (PowerOff)' },
+                                  { value: 'KeepOn', label: '保持常亮 (KeepOn)' },
+                                ]}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })()}
+
+                    {configData.touch_mode === 'MaaFw' && (() => {
+                      const maafw = isRecord(configData.connection_extras?.MaaFw) ? configData.connection_extras.MaaFw : {}
+                      return (
+                        <div className="space-y-3 rounded-[var(--app-radius-md)] surface-soft p-3.5 md:col-span-2">
+                          <div className="text-xs font-semibold text-primary">MaaFw 控制器扩展参数（Linux / Android Native）</div>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            <Select
+                              label="控制单元类型"
+                              value={typeof maafw.control_unit === 'string' ? maafw.control_unit : 'MaaLinuxControlUnit'}
+                              onChange={v => updateConnectionExtra('MaaFw', { control_unit: v })}
+                              options={[
+                                { value: 'MaaLinuxControlUnit', label: 'Linux 桌面 (MaaLinuxControlUnit)' },
+                                { value: 'MaaAndroidNativeControlUnit', label: 'Android 原生 (MaaAndroidNativeControlUnit)' },
+                              ]}
+                            />
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs text-secondary">目标为 PC 端</span>
+                              <Switch label="目标为 PC 端" checked={maafw.target_is_pc === true} onChange={v => updateConnectionExtra('MaaFw', { target_is_pc: v })} compact />
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })()}
+
                     <div className="config-reconnect-row flex min-h-[3.5rem] items-center justify-between gap-4 border-t border-[var(--app-border)] pt-3 md:col-span-2">
                       <div className="text-sm font-medium text-primary">自动重连</div>
                       <Switch label="启用自动重连" checked={configData.auto_reconnect !== false} onChange={v => updateConnectionConfig(c => ({ ...c, auto_reconnect: v }))} />

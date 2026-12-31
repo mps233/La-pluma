@@ -11,14 +11,22 @@ const DefaultClientType = "Official"
 
 type HTTPClient = prtsinfra.HTTPClient
 
+type StageDetail struct {
+	Value             string `json:"value"`
+	Display           string `json:"display,omitempty"`
+	Drop              string `json:"drop,omitempty"`
+	OrundumEfficiency string `json:"orundumEfficiency,omitempty"`
+}
+
 type StageActivity struct {
-	Code            string   `json:"code"`
-	Name            string   `json:"name"`
-	Source          string   `json:"source"`
-	StartTime       int64    `json:"startTime"`
-	EndTime         *int64   `json:"endTime"`
-	Stages          []string `json:"stages"`
-	MinimumRequired any      `json:"minimumRequired"`
+	Code            string        `json:"code"`
+	Name            string        `json:"name"`
+	Source          string        `json:"source"`
+	StartTime       int64         `json:"startTime"`
+	EndTime         *int64        `json:"endTime"`
+	Stages          []string      `json:"stages"`
+	StageDetails    []StageDetail `json:"stageDetails,omitempty"`
+	MinimumRequired any           `json:"minimumRequired"`
 }
 
 type PenguinActivity struct {
@@ -36,18 +44,19 @@ type Failure struct {
 }
 
 type Info struct {
-	Code          *string  `json:"code"`
-	Name          *string  `json:"name"`
-	Source        *string  `json:"source"`
-	StartTime     any      `json:"startTime,omitempty"`
-	EndTime       any      `json:"endTime,omitempty"`
-	Stages        []string `json:"stages"`
-	Timestamp     *int64   `json:"timestamp,omitempty"`
-	TTL           *int64   `json:"ttl,omitempty"`
-	Status        string   `json:"status,omitempty"`
-	DataUpdatedAt *int64   `json:"dataUpdatedAt,omitempty"`
-	LastSuccessAt *int64   `json:"lastSuccessAt,omitempty"`
-	Failure       *Failure `json:"failure,omitempty"`
+	Code          *string       `json:"code"`
+	Name          *string       `json:"name"`
+	Source        *string       `json:"source"`
+	StartTime     any           `json:"startTime,omitempty"`
+	EndTime       any           `json:"endTime,omitempty"`
+	Stages        []string      `json:"stages"`
+	StageDetails  []StageDetail `json:"stageDetails,omitempty"`
+	Timestamp     *int64        `json:"timestamp,omitempty"`
+	TTL           *int64        `json:"ttl,omitempty"`
+	Status        string        `json:"status,omitempty"`
+	DataUpdatedAt *int64        `json:"dataUpdatedAt,omitempty"`
+	LastSuccessAt *int64        `json:"lastSuccessAt,omitempty"`
+	Failure       *Failure      `json:"failure,omitempty"`
 }
 
 type NavigationActivity struct {

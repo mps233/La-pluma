@@ -228,7 +228,11 @@ const migrateTaskParams = (task: SavedTaskFlowItem): SavedTaskFlowItem => {
   if (cid === 'startup') p.startGameEnabled ??= true
   else if (cid === 'fight') {
     p.drops ??= ''; p.clientType ??= ''; p.DrGrandet ??= false; p.medicineExpireDays ??= 0; p.server ??= ''
+    p.useExpiringMedicineBeforeActivityEnd ??= false
     p.report_to_penguin ??= false; p.penguin_id ??= ''; p.report_to_yituliu ??= false; p.yituliu_id ??= ''
+  } else if (cid === 'award') {
+    p.green_ticket_floor1 ??= false; p.green_ticket_floor2_headhunting_permit ??= false; p.green_ticket_floor2_recruitment_permit ??= false
+    p.yellow_ticket_headhunting_permit ??= false; p.yellow_ticket_module_data_block ??= false; p.red_ticket_module_data_block ??= false
   } else if (cid === 'closedown') {
     p.recognizeDepotBeforeClose ??= true
     p.recognizeOperBoxBeforeClose ??= false
@@ -278,7 +282,9 @@ const FACILITY_OPTIONS = [
   { value: 'Recycle', label: '回收站' }, { value: 'AssistantChange', label: '副手换人' },
 ]
 const STAGE_SUGGESTIONS = [
-  ['1-7', '固源岩'], ['4-6', '酮凝集'], ['S4-1', '聚酸酯'], ['S5-9', '异铁'], ['CE-6', '龙门币'], ['LS-6', '作战记录'],
+  ['1-7', '固源岩'], ['4-6', '酮凝集'], ['S4-1', '聚酸酯'], ['S5-9', '异铁'],
+  ['CE', '龙门币 · 自动最高关'], ['LS', '作战记录 · 自动最高关'], ['CA', '技巧概要 · 自动最高关'], ['AP', '采购凭证 · 自动最高关'], ['SK', '碳 · 自动最高关'],
+  ['CE-6', '龙门币'], ['LS-6', '作战记录'],
   ['AP-5', '采购凭证'], ['CA-5', '技巧概要'], ['SK-5', '碳'], ['PR-A-2', '重装/医疗芯片组'], ['PR-B-2', '狙击/术师芯片组'],
   ['PR-C-2', '先锋/辅助芯片组'], ['PR-D-2', '近卫/特种芯片组'], ['Annihilation', '剿灭'],
   ...Array.from({ length: 10 }, (_, i) => [`HD-${i + 1}`, '活动']),
@@ -305,14 +311,16 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
     id: 'fight', name: '理智作战', icon: <Icons.Sword />, description: '',
     defaultParams: {
       stage: '1-7', stages: [{ stage: '1-7', times: '' }], medicine: 0, expiringMedicine: 0, medicineExpireDays: 0,
+      useExpiringMedicineBeforeActivityEnd: false,
       expiryUnit: 'days', server: '', stone: 0, series: '0', drops: '', clientType: '', DrGrandet: false,
       report_to_penguin: false, penguin_id: '', report_to_yituliu: false, yituliu_id: '',
     },
     paramFields: [
-      { key: 'stages', label: '关卡', type: 'multi-stages', span: 'full', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: 'HD-数字代表活动关；主线可加 -NORMAL/-HARD' },
+      { key: 'stages', label: '关卡', type: 'multi-stages', span: 'full', placeholder: '1-7、CE 或 HD-7', timesPlaceholder: '次数', helper: 'CE/LS/CA/AP/SK 自动刷最高关；HD-数字 代表活动关；SSReopen-前缀 刷复刻全关；主线可加 -NORMAL/-HARD' },
       { key: 'drops', label: '掉落目标', type: 'text', span: 'full', placeholder: '30011=10,30062=5', helper: '任一达标即停，格式：物品ID=数量，逗号分隔' },
       { key: 'medicine', label: '理智药', type: 'number', span: 'half', placeholder: '0' },
       { key: 'medicineExpireDays', label: '临期药', type: 'expiry-medicine', span: 'half', helper: '按天限过期范围，按瓶定数量；0 为不启用' },
+      { key: 'useExpiringMedicineBeforeActivityEnd', label: '活动结束前 48 小时自动吃本周过期理智药', type: 'checkbox', span: 'full', helper: '当期活动剩余 ≤ 48 小时时自动消耗本周一 04:00 前过期的理智药' },
       { key: 'stone', label: '源石', type: 'number', span: 'half', placeholder: '0' },
       { key: 'series', label: '连战', type: 'select', span: 'half', options: [{ value: '-1', label: '禁用' }, { value: '0', label: '自动' }, ...Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}次` }))], helper: '7–10\u00A0需新资源，外服可能不支持' },
     ],
@@ -372,7 +380,11 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
   },
   {
     id: 'award', name: '领取奖励', icon: <Icons.Gift />, description: '', taskType: 'Award',
-    defaultParams: { award: true, mail: true, recruit: false, orundum: false, mining: false, specialaccess: false, signinevent: false },
+    defaultParams: {
+      award: true, mail: true, recruit: false, orundum: false, mining: false, specialaccess: false, signinevent: false,
+      green_ticket_floor1: false, green_ticket_floor2_headhunting_permit: false, green_ticket_floor2_recruitment_permit: false,
+      yellow_ticket_headhunting_permit: false, yellow_ticket_module_data_block: false, red_ticket_module_data_block: false,
+    },
     paramFields: [
       { key: 'award', label: '每日奖励', type: 'checkbox', span: 'half' },
       { key: 'mail', label: '邮件奖励', type: 'checkbox', span: 'half' },
@@ -381,6 +393,12 @@ const AVAILABLE_TASKS: AutomationAvailableTask[] = [
       { key: 'mining', label: '采矿奖励', type: 'checkbox', span: 'half' },
       { key: 'specialaccess', label: '特别通行证', type: 'checkbox', span: 'half' },
       { key: 'signinevent', label: '限时签到奖励', type: 'checkbox', span: 'full', helper: '仅支持横向版式' },
+      { key: 'green_ticket_floor1', label: '绿票商店一层全购', type: 'checkbox', span: 'half' },
+      { key: 'green_ticket_floor2_headhunting_permit', label: '绿票二层寻访凭证', type: 'checkbox', span: 'half' },
+      { key: 'green_ticket_floor2_recruitment_permit', label: '绿票二层招聘许可', type: 'checkbox', span: 'half' },
+      { key: 'yellow_ticket_headhunting_permit', label: '黄票寻访凭证 (≥258)', type: 'checkbox', span: 'half' },
+      { key: 'yellow_ticket_module_data_block', label: '黄票模组数据块', type: 'checkbox', span: 'half' },
+      { key: 'red_ticket_module_data_block', label: '红票模组数据块', type: 'checkbox', span: 'half', helper: '凭证商店当月完成后自动跳过，次月 1 日 04:00 重置（需 MaaCore v6.24+）' },
     ],
   },
   {
@@ -461,6 +479,41 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
 }) {
   const [isSmartLoading, setIsSmartLoading] = useState(false)
   const [lastDeleted, setLastDeleted] = useState<{ taskId: string; stage: string | StageConfig; index: number } | null>(null)
+  const [resourceSummary, setResourceSummary] = useState<{ lmd: number; exp: number } | null>(null)
+  const [orundumHints, setOrundumHints] = useState<Array<{ stage: string; text: string }>>([])
+
+  useEffect(() => {
+    let alive = true
+    const loadHints = async () => {
+      try {
+        if (typeof maaApi.getDepotData === 'function') {
+          const depotRes = await maaApi.getDepotData()
+          if (alive && depotRes?.success && Array.isArray(depotRes.data?.items) && depotRes.data.items.length > 0) {
+            const counts = new Map<string, number>()
+            for (const item of depotRes.data.items) counts.set(String(item.id), Number(item.count) || 0)
+            const lmd = counts.get('4001') ?? 0
+            const exp = (counts.get('2001') ?? 0) * 200 + (counts.get('2002') ?? 0) * 400 + (counts.get('2003') ?? 0) * 1000 + (counts.get('2004') ?? 0) * 2000
+            if (lmd > 0 || exp > 0) setResourceSummary({ lmd, exp })
+          }
+        }
+      } catch { /* silent */ }
+      try {
+        if (typeof maaApi.getActivity === 'function') {
+          const actRes = await maaApi.getActivity()
+          if (alive && actRes?.success && Array.isArray(actRes.data?.stageDetails)) {
+            const hints: Array<{ stage: string; text: string }> = []
+            for (const d of actRes.data.stageDetails) {
+              const eff = d.orundumEfficiency?.trim() || (d.drop && /玉|orundum/i.test(d.drop) ? d.drop.trim() : '')
+              if (eff) hints.push({ stage: d.display || d.value, text: eff })
+            }
+            setOrundumHints(hints)
+          }
+        }
+      } catch { /* silent */ }
+    }
+    void loadHints()
+    return () => { alive = false }
+  }, [])
   const stages = task.params.stages || [{ stage: '', times: '' }]
   const controlsDisabled = isRunning || !task.enabled
   const disabled = controlsDisabled || isSmartLoading
@@ -627,6 +680,17 @@ function AutomationStageEditor({ field, fieldId, task, taskIndex, isRunning, onU
           {hasSmart ? '移除' : '加入'}
         </Button>
       </div>
+
+      {(resourceSummary || orundumHints.length > 0) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--app-radius-md)] surface-soft px-3 py-2 text-xs text-tertiary tabular-nums">
+          {resourceSummary && (
+            <span>仓库参考：龙门币 {resourceSummary.lmd.toLocaleString()} · 作战记录折算经验 {resourceSummary.exp.toLocaleString()}</span>
+          )}
+          {orundumHints.map(h => (
+            <span key={h.stage} className="text-secondary">搓玉参考：{h.stage} {h.text}</span>
+          ))}
+        </div>
+      )}
     </fieldset>
   )
 }

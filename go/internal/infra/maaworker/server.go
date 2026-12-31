@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -115,6 +116,13 @@ func RunServer(ctx context.Context, in io.Reader, out io.Writer, opener CoreOpen
 			} else {
 				srv.sendResult(req.ID, GetImageResponse{PNG: pngBytes})
 			}
+		case MethodEvalOCR:
+			var params EvalOCRRequest
+			if err := json.Unmarshal(req.Params, &params); err != nil {
+				srv.sendError(req.ID, "WORKER_BAD_REQUEST", err.Error())
+				continue
+			}
+			srv.handleEvalOCR(req.ID, params)
 		case MethodShutdown:
 			_ = srv.handleStop()
 			srv.closeAll()
@@ -227,10 +235,16 @@ func (s *Server) ensureSession(ctx context.Context, core *maacore.Core, conn Con
 	if cfgName == "" {
 		cfgName = defaultConnectionConfig()
 	}
-	touchMode := strings.TrimSpace(conn.TouchMode)
+	touchMode := normalizeTouchMode(conn.TouchMode)
 	adbPath := strings.TrimSpace(conn.ADBPath)
+	address := strings.TrimSpace(conn.Address)
 	if strings.EqualFold(touchMode, "MacPlayTools") {
 		adbPath = ""
+	}
+	if strings.EqualFold(touchMode, "MaaFw") {
+		adbPath = "N/A"
+		address = "N/A"
+		cfgName = "N/A"
 	}
 	boolStr := func(v bool) string {
 		if v {
@@ -238,9 +252,10 @@ func (s *Server) ensureSession(ctx context.Context, core *maacore.Core, conn Con
 		}
 		return "0"
 	}
+	extrasDigest := applyConnectionExtras(core, conn.ConnectionExtras)
 	key := strings.Join([]string{
-		adbPath, conn.Address, cfgName, touchMode, conn.ClientType,
-		boolStr(conn.DeploymentWithPause), boolStr(conn.AdbLiteEnabled),
+		adbPath, address, cfgName, touchMode, conn.ClientType,
+		boolStr(conn.DeploymentWithPause), boolStr(conn.AdbLiteEnabled), extrasDigest,
 	}, "|")
 
 	if s.session != nil && s.connKey == key {
@@ -251,7 +266,7 @@ func (s *Server) ensureSession(ctx context.Context, core *maacore.Core, conn Con
 		}
 		if _, err := sess.Connect(ctx, maacore.ConnectConfig{
 			ADBPath: adbPath,
-			Address: conn.Address,
+			Address: address,
 			Config:  cfgName,
 		}); err != nil {
 			return nil, err
@@ -289,7 +304,7 @@ func (s *Server) ensureSession(ctx context.Context, core *maacore.Core, conn Con
 
 	if _, err := sess.Connect(ctx, maacore.ConnectConfig{
 		ADBPath: adbPath,
-		Address: conn.Address,
+		Address: address,
 		Config:  cfgName,
 	}); err != nil {
 		return nil, err
@@ -355,6 +370,8 @@ func (s *Server) handleRunBatch(parentCtx context.Context, reqID uint64, req Run
 	outcomes, runErr := sess.RunBatch(runCtx, req.Tasks, func(ev maacore.Event) {
 		s.sendEvent(reqID, ev)
 	})
+	// Release platform screen capture streams (e.g. macOS MacSCK) when the batch settles.
+	_ = sess.ReleaseScreencap()
 
 	wire := make([]TaskOutcomeWire, 0, len(outcomes))
 	var anyFailed, anyStopped bool
@@ -425,4 +442,78 @@ func (s *Server) closeAll() {
 	if core != nil {
 		_ = core.Close()
 	}
+}
+
+func normalizeTouchMode(mode string) string {
+	trimmed := strings.TrimSpace(mode)
+	if strings.EqualFold(trimmed, "MaaFwAdb") {
+		return "MaaTouch"
+	}
+	return trimmed
+}
+
+func applyConnectionExtras(core *maacore.Core, extras map[string]json.RawMessage) string {
+	if core == nil || len(extras) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(extras))
+	for k := range extras {
+		if strings.TrimSpace(k) != "" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		raw := strings.TrimSpace(string(extras[k]))
+		if raw == "" {
+			continue
+		}
+		_ = core.SetConnectionExtras(k, raw)
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(raw)
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
+func (s *Server) handleEvalOCR(reqID uint64, req EvalOCRRequest) {
+	core, err := s.ensureCore(req.Core)
+	if err != nil {
+		code := "MAA_CORE_UNAVAILABLE"
+		if errors.Is(err, maacore.ErrCoreNotFound) {
+			code = "MAA_CORE_NOT_FOUND"
+		}
+		s.sendError(reqID, code, err.Error())
+		return
+	}
+	var seq uint64
+	ok, err := core.EvalOCR(req.RequestJSON, func(msg maacore.MessageID, detailsJSON string) {
+		seq++
+		ev := maacore.Event{
+			MessageID: msg,
+			Type:      msg.String(),
+			Raw:       json.RawMessage(detailsJSON),
+			Sequence:  seq,
+		}
+		var body struct {
+			What    string          `json:"what"`
+			Details json.RawMessage `json:"details"`
+		}
+		if json.Unmarshal([]byte(detailsJSON), &body) == nil {
+			ev.What = body.What
+			ev.Details = body.Details
+		}
+		s.sendEvent(reqID, ev)
+	})
+	if err != nil {
+		code := "MAA_OCR_EVAL_FAILED"
+		if errors.Is(err, maacore.ErrUnsupportedSymbol) {
+			code = "MAA_OCR_EVAL_UNSUPPORTED"
+		}
+		s.sendError(reqID, code, err.Error())
+		return
+	}
+	s.sendResult(reqID, EvalOCRResponse{OK: ok})
 }

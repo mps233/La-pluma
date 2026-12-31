@@ -12,6 +12,7 @@ const (
 	MethodRunBatch = "run_batch"
 	MethodStop     = "stop"
 	MethodGetImage = "get_image"
+	MethodEvalOCR  = "eval_ocr"
 	MethodShutdown = "shutdown"
 )
 
@@ -26,14 +27,26 @@ type CoreInitParams struct {
 
 // ConnectionParams describes the target device connection for a batch.
 type ConnectionParams struct {
-	ADBPath             string `json:"adbPath"`
-	Address             string `json:"address"`
-	Config              string `json:"config,omitempty"`
-	TouchMode           string `json:"touchMode,omitempty"`
-	ClientType          string `json:"clientType,omitempty"`
-	GPUOCR              string `json:"gpuOcr,omitempty"`
-	DeploymentWithPause bool   `json:"deploymentWithPause,omitempty"`
-	AdbLiteEnabled      bool   `json:"adbLiteEnabled,omitempty"`
+	ADBPath             string                     `json:"adbPath"`
+	Address             string                     `json:"address"`
+	Config              string                     `json:"config,omitempty"`
+	TouchMode           string                     `json:"touchMode,omitempty"`
+	ClientType          string                     `json:"clientType,omitempty"`
+	GPUOCR              string                     `json:"gpuOcr,omitempty"`
+	DeploymentWithPause bool                       `json:"deploymentWithPause,omitempty"`
+	AdbLiteEnabled      bool                       `json:"adbLiteEnabled,omitempty"`
+	ConnectionExtras    map[string]json.RawMessage `json:"connectionExtras,omitempty"`
+}
+
+// EvalOCRRequest runs MaaCore's offline OCR compatibility evaluation inside an isolated worker.
+type EvalOCRRequest struct {
+	Core        CoreInitParams `json:"core"`
+	RequestJSON string         `json:"requestJson"`
+}
+
+// EvalOCRResponse summarizes an AsstEvalOcr invocation.
+type EvalOCRResponse struct {
+	OK bool `json:"ok"`
 }
 
 // GetImageResponse carries a cached PNG frame from the resident MaaCore session.

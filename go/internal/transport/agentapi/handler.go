@@ -153,6 +153,7 @@ func New(application *app.App, logger *slog.Logger) *Handler {
 		"POST /preview/orientation":                    h.previewOrientation,
 		"POST /preview/keyevent":                       h.previewKeyevent,
 		"POST /actions/test-connection":                h.testConnection,
+		"POST /actions/test-ocr-compatibility":         h.testOCRCompatibility,
 		"GET /actions/discover-devices":                h.discoverDevices,
 		"POST /actions/open-config-directory":          h.requireAdmin(h.openConfigDirectory),
 		"POST /actions/configure-auto-update":          h.requireAdmin(h.configureAutoUpdate),

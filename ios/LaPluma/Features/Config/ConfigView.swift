@@ -38,12 +38,20 @@ struct ConfigView: View {
         ("PlayCover", "PlayCover (macOS)"),
         ("LDPlayer", "雷电模拟器"),
         ("BlueStacks", "蓝叠模拟器"),
+        ("WSA", "WSA (Windows 子系统)"),
+        ("WSAOld", "WSA 旧版"),
+        ("ARPS", "ARPS (实机/无障碍)"),
     ]
     private let touchModes: [(String, String)] = [
         ("", "自动选择"),
         ("maatouch", "MaaTouch"),
         ("minitouch", "MiniTouch"),
         ("adb", "ADB Input"),
+        ("MacPlayTools", "MacPlayTools"),
+        ("MumuExtras", "MumuExtras"),
+        ("WsaExtras", "WsaExtras"),
+        ("ModAvdExtras", "ModAvdExtras"),
+        ("MaaFw", "MaaFw (Linux/Native)"),
     ]
     #endif
 
@@ -74,6 +82,9 @@ struct ConfigView: View {
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testStatusSuccess = false
+    @State private var isTestingOCR = false
+    @State private var ocrReport: OCRCompatReport?
+    @State private var ocrError: String?
     @State private var isSaving = false
     @State private var showSklandSheet = false
     @State private var hapticTrigger = false
@@ -124,6 +135,7 @@ struct ConfigView: View {
     private let gpuOcrOptions: [(String, String)] = [
         ("", "CPU 默认"),
         ("webgpu:0", "WebGPU"),
+        ("directml:0", "DirectML"),
         ("0", "GPU 0"),
     ]
 
@@ -1323,12 +1335,33 @@ struct ConfigView: View {
         }
     }
 
+    private func runOCRCompatTest() async {
+        isTestingOCR = true
+        ocrError = nil
+        ocrReport = nil
+        defer { isTestingOCR = false }
+        do {
+            let report = try await appState.client.testOCRCompatibility(
+                gpuOcr: maaConfig.gpu_ocr ?? "",
+                clientType: maaConfig.client_type
+            )
+            ocrReport = report
+            appState.showToast(report.message, isError: !report.passed)
+        } catch {
+            ocrError = error.localizedDescription
+            appState.showToast("OCR 兼容性测试失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
     private func saveMaaConfig() async {
         isSaving = true
         defer { isSaving = false }
         do {
             var payload = maaConfig
-            payload.config = nil
+            let explicitConfigs: Set<String> = ["WSA", "WSAOld", "ARPS"]
+            if let cfg = payload.config, !explicitConfigs.contains(cfg) {
+                payload.config = nil
+            }
             try await appState.client.saveMaaConfig(payload)
             appState.showToast("MAA 连接配置已保存")
         } catch {
@@ -1689,6 +1722,58 @@ struct ConfigView: View {
                     Rectangle().fill(LaPlumaPalette.divider(colorScheme)).frame(height: 1)
 
                     VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("OCR 兼容性测试")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("孤立子进程离线验证当前推理后端（需 MaaCore v6.24+）")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                Task { await runOCRCompatTest() }
+                            } label: {
+                                if isTestingOCR {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Label("测试 OCR", systemImage: "cpu")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(isTestingOCR || !appState.serviceOnline)
+                        }
+
+                        if let err = ocrError {
+                            Text(err)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else if let rep = ocrReport {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(rep.message)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(rep.passed ? .green : .orange)
+                                    Spacer()
+                                    Button("复制诊断") {
+                                        PlatformClipboard.copy(rep.diagnosticText)
+                                        appState.showToast("已复制 OCR 诊断信息")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
+                                }
+                                if let w = rep.wordOcr?.activeBackend {
+                                    Text("文字模型：\(w)\(rep.wordOcr?.fellBackToCpu == true ? "（回退 CPU）" : "") · 耗时 \(rep.durationMs)ms")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(10)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+
                         LaPlumaToggleRow(
                             title: "自动重连",
                             subtitle: "ADB 断线后自动尝试重连模拟器",

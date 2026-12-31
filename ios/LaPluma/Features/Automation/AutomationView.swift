@@ -1296,6 +1296,8 @@ struct AutomationView: View {
                     .monospacedDigit()
             }
 
+            Toggle("活动结束前 48 小时自动吃本周过期理智药", isOn: boolParamBinding(index: index, key: "useExpiringMedicineBeforeActivityEnd", default: false))
+
             Stepper(value: stoneBinding, in: 0...20) {
                 LabeledContent("使用源石上限", value: stoneBinding.wrappedValue == 0 ? "不使用" : "\(stoneBinding.wrappedValue) 颗")
                     .monospacedDigit()
@@ -1782,6 +1784,18 @@ struct AutomationView: View {
             Toggle("采矿奖励", isOn: boolParamBinding(index: index, key: "mining", default: false))
             Toggle("特别通行证", isOn: boolParamBinding(index: index, key: "specialaccess", default: false))
             Toggle("限时签到奖励（横向版式）", isOn: boolParamBinding(index: index, key: "signinevent", default: false))
+        }
+        Section {
+            Toggle("绿票商店一层全购", isOn: boolParamBinding(index: index, key: "green_ticket_floor1", default: false))
+            Toggle("绿票二层寻访凭证", isOn: boolParamBinding(index: index, key: "green_ticket_floor2_headhunting_permit", default: false))
+            Toggle("绿票二层招聘许可", isOn: boolParamBinding(index: index, key: "green_ticket_floor2_recruitment_permit", default: false))
+            Toggle("黄票寻访凭证（≥258）", isOn: boolParamBinding(index: index, key: "yellow_ticket_headhunting_permit", default: false))
+            Toggle("黄票模组数据块", isOn: boolParamBinding(index: index, key: "yellow_ticket_module_data_block", default: false))
+            Toggle("红票模组数据块", isOn: boolParamBinding(index: index, key: "red_ticket_module_data_block", default: false))
+        } header: {
+            Text("凭证交易所月度自动兑换")
+        } footer: {
+            Text("当月完成后自动跳过，次月 1 日 04:00 重置（需 MaaCore v6.24+）。")
         }
     }
 
@@ -2508,6 +2522,12 @@ struct AutomationView: View {
                         range: 0...99
                     )
                 }
+
+                MacConfigToggleTile(
+                    title: "活动结束前 48 小时自动吃本周过期理智药",
+                    subtitle: "当期活动剩余 ≤ 48 小时时自动补齐至本周一 04:00 过期范围",
+                    isOn: boolParamBinding(index: index, key: "useExpiringMedicineBeforeActivityEnd", default: false)
+                )
             }
 
             // Advanced fight disclosure
@@ -3106,6 +3126,17 @@ struct AutomationView: View {
                     MacConfigToggleTile(title: "采矿奖励", isOn: boolParamBinding(index: index, key: "mining", default: false))
                     MacConfigToggleTile(title: "特别通行证", isOn: boolParamBinding(index: index, key: "specialaccess", default: false))
                     MacConfigToggleTile(title: "限时签到奖励（横向版式）", isOn: boolParamBinding(index: index, key: "signinevent", default: false))
+                }
+            }
+
+            MacConfigSection(title: "凭证交易所月度自动兑换", subtitle: "当月完成后自动跳过，次月 1 日 04:00 重置（需 MaaCore v6.24+）") {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    MacConfigToggleTile(title: "绿票商店一层全购", isOn: boolParamBinding(index: index, key: "green_ticket_floor1", default: false))
+                    MacConfigToggleTile(title: "绿票二层寻访凭证", isOn: boolParamBinding(index: index, key: "green_ticket_floor2_headhunting_permit", default: false))
+                    MacConfigToggleTile(title: "绿票二层招聘许可", isOn: boolParamBinding(index: index, key: "green_ticket_floor2_recruitment_permit", default: false))
+                    MacConfigToggleTile(title: "黄票寻访凭证（≥258）", isOn: boolParamBinding(index: index, key: "yellow_ticket_headhunting_permit", default: false))
+                    MacConfigToggleTile(title: "黄票模组数据块", isOn: boolParamBinding(index: index, key: "yellow_ticket_module_data_block", default: false))
+                    MacConfigToggleTile(title: "红票模组数据块", isOn: boolParamBinding(index: index, key: "red_ticket_module_data_block", default: false))
                 }
             }
         }
