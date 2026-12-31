@@ -2031,7 +2031,9 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
 }
 .la-pluma-login-shell { position: relative; min-height: 100dvh; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--app-bg); }
 .la-pluma-login-topbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; align-items: center; padding: calc(var(--app-safe-top, 0px) + 1rem) 1.25rem 0.5rem; }
-.is-desktop-shell .la-pluma-login-topbar { padding-top: 2.75rem; padding-right: calc(1.25rem + var(--mygo-titlebar-right, 0px)); }
+.is-desktop-shell { --la-pluma-titlebar-right: var(--mygo-titlebar-inset-right, 0px); }
+.is-desktop-shell[data-desktop-platform='windows'] { --la-pluma-titlebar-right: var(--mygo-titlebar-inset-right, 138px); }
+.is-desktop-shell .la-pluma-login-topbar { padding-top: 2.75rem; padding-right: calc(1.25rem + var(--la-pluma-titlebar-right)); }
 .la-pluma-login-main { position: relative; z-index: 10; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 1rem 1.25rem calc(var(--app-safe-bottom, 0px) + 2.5rem); }
 .la-pluma-login-card-wrap { width: 100%; max-width: 25rem; }
 .la-pluma-login-card { width: 100%; }
@@ -2276,7 +2278,7 @@ html.dark .la-pluma-navbar-title-icon { background: linear-gradient(160deg, colo
   .la-pluma-app .la-pluma-navbar-title { display: none; }
   .la-pluma-app .la-pluma-navbar .left, .la-pluma-app .la-pluma-navbar .right { min-width: 0; margin-left: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .la-pluma-app .la-pluma-navbar .navbar-inner { z-index: 1; padding-right: max(1rem, env(safe-area-inset-right)); padding-left: max(1rem, env(safe-area-inset-left)); pointer-events: none; }
-  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-right: calc(max(1rem, env(safe-area-inset-right)) + var(--mygo-titlebar-right, 0px)); padding-left: var(--la-pluma-window-controls-width); }
+  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-right: calc(max(1rem, env(safe-area-inset-right)) + var(--la-pluma-titlebar-right)); padding-left: var(--la-pluma-window-controls-width); }
   .la-pluma-app.is-desktop-shell[data-desktop-platform='windows'] .la-pluma-navbar .navbar-inner { padding-left: max(1rem, env(safe-area-inset-left)); }
   @media (max-width: 479px) {
     .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { grid-template-columns: minmax(0, 1fr) auto; }
@@ -2561,10 +2563,10 @@ html.dark .la-pluma-app .la-pluma-content .app-native-control, .la-pluma-app.dar
   .la-pluma-app .app-page-header { display: none; }
   .la-pluma-app .app-page { padding-bottom: 0; }
   .la-pluma-app .la-pluma-navbar .navbar-inner { padding-right: var(--app-workspace-gap); padding-left: var(--la-pluma-sidebar-width); transition: padding-left var(--app-duration-slow) var(--app-ease-emphasized); }
-  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-right: calc(var(--app-workspace-gap) + var(--mygo-titlebar-right, 0px)); }
+  .la-pluma-app.is-desktop-shell .la-pluma-navbar .navbar-inner { padding-right: calc(var(--app-workspace-gap) + var(--la-pluma-titlebar-right)); }
   html, body, #root, #app-root, .la-pluma-app, .la-pluma-app .view, .la-pluma-app .page, .la-pluma-app .la-pluma-page-body { height: var(--la-pluma-viewport-height); max-height: var(--la-pluma-viewport-height); overflow: hidden; }
   .la-pluma-app .la-pluma-island-layer { right: var(--app-workspace-gap); left: var(--la-pluma-sidebar-width); transition: left var(--app-duration-slow) var(--app-ease-emphasized); }
-  .la-pluma-app.is-desktop-shell .la-pluma-island-layer { right: calc(var(--app-workspace-gap) + var(--mygo-titlebar-right, 0px)); }
+  .la-pluma-app.is-desktop-shell .la-pluma-island-layer { right: calc(var(--app-workspace-gap) + var(--la-pluma-titlebar-right)); }
   .la-pluma-app .la-pluma-scroll-host { height: var(--la-pluma-viewport-height); max-height: var(--la-pluma-viewport-height); overflow: visible; contain: none; }
   .la-pluma-app .la-pluma-content {
     box-sizing: border-box;

@@ -80,56 +80,23 @@ jobs:
           cp -R client/dist/. go/web/dist/
           ls -la go/web/dist go/resources
 
-      - name: Download and bundle official MaaCore (win-x64)
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $headers = @{
-            'Accept' = 'application/vnd.github+json'
-            'User-Agent' = 'La-Pluma-CI'
-            'Authorization' = "Bearer $env:GH_TOKEN"
-          }
-          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/MaaAssistantArknights/MaaAssistantArknights/releases/latest' -Headers $headers
-          $tag = $release.tag_name
-          $wantName = "MAA-$tag-win-x64.zip"
-          $asset = $release.assets | Where-Object { $_.name -ieq $wantName } | Select-Object -First 1
-          if (-not $asset) {
-            throw "Official MaaCore asset $wantName not found in release $tag"
-          }
-          Write-Host "Bundling MaaCore $tag ($($asset.name), $([math]::Round($asset.size / 1MB, 1)) MB)..."
-
-          $bundleDir = Join-Path (Get-Location) 'go/resources/windows-amd64/maa'
-          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
-
-          $bundleZip = Join-Path $bundleDir 'maa-bundle.zip'
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $bundleZip -UseBasicParsing
-
-          # Strip standalone WPF GUI executables and debug symbols while preserving MaaCore.dll,
-          # all native/OCR runtime DLLs, and resource/.
-          if (Get-Command 7z -ErrorAction SilentlyContinue) {
-            7z d $bundleZip MAA.exe MaaUpdater.exe '*.pdb' -r | Out-Null
-          }
-
-          $meta = @{
-            version = $tag
-            channel = 'Stable'
-            asset = $wantName
-          } | ConvertTo-Json
-          Set-Content -Path (Join-Path $bundleDir 'maa-bundle.json') -Value $meta -Encoding utf8
-
-          Get-ChildItem -Path $bundleDir
-          Write-Host "Bundled maa-bundle.zip size: $([math]::Round((Get-Item $bundleZip).Length / 1MB, 1)) MB"
+      - name: Cache MyGo CLI binary
+        id: mygo-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin/mygo.exe
+          key: mygo-cli-windows-${{ steps.meta.outputs.mygo_version }}
 
       - name: Install MyGo CLI
         shell: bash
         run: |
           set -euo pipefail
-          cd "${RUNNER_TEMP}"
-          go install "github.com/egoist/mygo/cmd/mygo@${{ steps.meta.outputs.mygo_version }}"
           GOBIN_DIR="$(go env GOPATH)/bin"
           echo "${GOBIN_DIR}" >> "${GITHUB_PATH}"
+          if [[ ! -f "${GOBIN_DIR}/mygo.exe" ]]; then
+            cd "${RUNNER_TEMP}"
+            go install "github.com/egoist/mygo/cmd/mygo@${{ steps.meta.outputs.mygo_version }}"
+          fi
           ls -la "${GOBIN_DIR}"
 
       - name: Build Windows desktop bundle and NSIS installer
@@ -185,6 +152,7 @@ jobs:
           Get-Content -Path $sumsPath
 
       - name: Upload workflow artifacts
+        if: steps.meta.outputs.tag == ''
         uses: actions/upload-artifact@v4
         with:
           name: La-Pluma-${{ steps.meta.outputs.version }}-Windows-amd64

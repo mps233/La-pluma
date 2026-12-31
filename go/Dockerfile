@@ -1,7 +1,7 @@
 # La Pluma Go backend image.
 # Build from the repository root: docker build -f go/Dockerfile -t la-pluma-go .
 
-FROM node:22-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
 ARG VITE_BASE_PATH=/
 ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 WORKDIR /app/client
@@ -12,12 +12,14 @@ RUN npm ci --registry=https://registry.npmjs.org
 COPY client/ ./
 RUN npm run build
 
-FROM golang:1.27-bookworm AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS backend
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /src/go
 COPY go/go.mod go/go.sum ./
 RUN go mod download
 COPY go/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/la-pluma ./cmd/server
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/la-pluma ./cmd/server
 
 FROM debian:bookworm-slim
 ARG VITE_BASE_PATH=/
