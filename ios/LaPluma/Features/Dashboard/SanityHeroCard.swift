@@ -45,8 +45,9 @@ struct SanityHeroCard: View {
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 18)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(
                     colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.03),
                     lineWidth: 1
@@ -119,11 +120,12 @@ struct SanityHeroCard: View {
                         value: isSyncing
                     )
                     #if os(iOS)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle().inset(by: -7))
                     #else
                     .frame(width: 24, height: 24)
-                    #endif
                     .contentShape(.rect)
+                    #endif
                     .buttonStyle(.plain)
                     .disabled(isSyncing)
             } else {
@@ -173,7 +175,7 @@ struct SanityHeroCard: View {
     }
 
     private func sanityBody(_ sanity: LiveSanityReading) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 HStack(alignment: .center, spacing: 6) {

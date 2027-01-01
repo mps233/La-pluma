@@ -231,7 +231,7 @@ struct DashboardView: View {
                         Task { await appState.switchSklandUID(uid: uid) }
                     }
                 )
-                .frame(width: sanityW, height: topH)
+                .frame(width: sanityW, height: topH, alignment: .topLeading)
                 .offset(x: 0, y: 0)
 
                 // 3. Bottom-Left: Current Activity Tile
