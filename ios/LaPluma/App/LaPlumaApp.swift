@@ -27,8 +27,11 @@ struct LaPlumaApp: App {
             .scrollIndicators(.never)
             .scrollEdgeEffectStyle(.soft, for: .all)
             .environment(appState)
-            .preferredColorScheme(appState.preferredColorScheme)
+            .onAppear {
+                appState.applyPlatformAppearance()
+            }
             .task {
+                appState.applyPlatformAppearance()
                 await appState.bootstrap()
             }
             .onChange(of: scenePhase) { _, newPhase in
@@ -62,9 +65,12 @@ struct LaPlumaApp: App {
                 .scrollIndicators(.never)
                 .environment(appState)
                 .environment(backend)
-                .preferredColorScheme(appState.preferredColorScheme)
                 .frame(minWidth: 1020, minHeight: 660)
+                .onAppear {
+                    appState.applyPlatformAppearance()
+                }
                 .task {
+                    appState.applyPlatformAppearance()
                     await bootstrapMacApp()
                 }
         }
@@ -103,7 +109,9 @@ struct LaPlumaApp: App {
                 .scrollIndicators(.never)
                 .environment(appState)
                 .environment(backend)
-                .preferredColorScheme(appState.preferredColorScheme)
+                .onAppear {
+                    appState.applyPlatformAppearance()
+                }
         } label: {
             Image(systemName: menuBarSymbolName)
                 .accessibilityLabel("La Pluma")

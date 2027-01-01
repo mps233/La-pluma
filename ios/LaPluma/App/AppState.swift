@@ -2,6 +2,11 @@ import Foundation
 import LaPlumaCore
 import Observation
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 @MainActor
 @Observable
@@ -18,7 +23,10 @@ final class AppState {
 
     var serverURLString: String
     var themePreference: AppThemePreference {
-        didSet { UserDefaults.standard.set(themePreference.rawValue, forKey: Self.themeKey) }
+        didSet {
+            UserDefaults.standard.set(themePreference.rawValue, forKey: Self.themeKey)
+            applyPlatformAppearance()
+        }
     }
     var selectedTab: AppTab = .dashboard
     var activeMoreDestination: MoreDestination = .roguelike
@@ -140,6 +148,35 @@ final class AppState {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+
+    func applyPlatformAppearance() {
+        #if os(macOS)
+        guard let app = NSApp else { return }
+        let target: NSAppearance? = switch themePreference {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        app.appearance = target
+        for window in app.windows {
+            // Let every window inherit NSApp.appearance so switching back to
+            // `.system` (nil) never stays pinned to a prior light/dark override.
+            window.appearance = nil
+        }
+        #elseif os(iOS)
+        let style: UIUserInterfaceStyle = switch themePreference {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
+        #endif
     }
 
     var baseURL: URL {
