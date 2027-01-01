@@ -177,7 +177,7 @@ public actor LaPlumaClient {
     public func fetchDashboardSnapshot() async throws -> DashboardSnapshot {
         async let sklandTask: SklandStatus? = try? requestJSON(method: "GET", path: "/api/agent/skland/status")
         async let activityTask: ActivityData? = try? requestJSON(method: "GET", path: "/api/agent/activity")
-        async let execTask: ScheduleExecutionStatus? = try? requestJSON(method: "GET", path: "/api/agent/schedules/execution")
+        async let execTask: ScheduleExecutionStatus? = try? requestJSON(method: "GET", path: "/api/agent/schedules/execution?includeResult=true")
         async let runTask: CurrentRunSnapshot? = try? requestJSON(method: "GET", path: "/api/agent/runs/current")
         async let masteryTask: MasteryQueueStatus? = try? requestJSON(method: "GET", path: "/api/agent/operator-mastery/status")
         async let deviceTask: DeviceStats? = try? requestJSON(method: "GET", path: "/api/agent/device-stats")
@@ -212,7 +212,7 @@ public actor LaPlumaClient {
 
     public func pollLiveRun() async throws -> (CurrentRunSnapshot, ScheduleExecutionStatus) {
         async let runReq: CurrentRunSnapshot = requestJSON(method: "GET", path: "/api/agent/runs/current")
-        async let execReq: ScheduleExecutionStatus = requestJSON(method: "GET", path: "/api/agent/schedules/execution")
+        async let execReq: ScheduleExecutionStatus = requestJSON(method: "GET", path: "/api/agent/schedules/execution?includeResult=true")
         return try await (runReq, execReq)
     }
 

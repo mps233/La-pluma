@@ -126,11 +126,12 @@ func (e maaServiceAdapter) RunTask(ctx context.Context, tc map[string]any, wait 
 			if ct == "" {
 				ct = "Official"
 			}
-			if strings.TrimSpace(addr) == "" {
-				addr = e.service.DefaultAddress()
+			args := []string{ct}
+			if trimmedAddr := strings.TrimSpace(addr); trimmedAddr != "" {
+				args = append(args, "--addr", trimmedAddr)
 			}
 			run, _, err := e.service.Run(ctx, maaapp.RunRequest{
-				OperationID: "run_task", Command: "startup", Args: []string{ct, "--addr", addr},
+				OperationID: "run_task", Command: "startup", Args: args,
 				TaskName: "启动游戏", TaskType: "StartUp", Wait: wait, Input: tc,
 				Metadata: map[string]any{"taskName": "启动游戏", "taskType": "StartUp"},
 			})

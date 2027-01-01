@@ -6,6 +6,9 @@ struct DashboardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showAccountSheet = false
     @State private var triggerHaptic = false
+    #if os(iOS)
+    @State private var showAllFeedItems = false
+    #endif
 
     #if os(macOS)
     private let gap: CGFloat = LaPlumaMetrics.sectionGap
@@ -732,21 +735,21 @@ struct DashboardView: View {
         )
     }
 
-    // MARK: - Training & Drops Summaries
+    // MARK: - Training & Activity Feed Summaries
 
     private var summariesSection: some View {
         #if os(macOS)
         HStack(alignment: .top, spacing: LaPlumaMetrics.sectionGap) {
             trainingSummaryCard
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            dropsSummaryCard
+            todayFeedCard
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .fixedSize(horizontal: false, vertical: true)
         #else
         VStack(spacing: 12) {
             trainingSummaryCard
-            dropsSummaryCard
+            todayFeedCard
         }
         #endif
     }
@@ -1002,99 +1005,36 @@ struct DashboardView: View {
         .help(help)
         .accessibilityLabel(help)
     }
+    #endif
 
-    private struct DashboardFeedItem: Identifiable {
-        let id: String
-        let category: String
-        let tone: Color
-        let headline: String
-        let meta: String?
-        let timeLabel: String
-        let isLive: Bool
-        let stage: String?
-        let drops: [DropItemSummary]
-        let destination: DesktopNavItem
-        var trainingMode: String? = nil
+    private var dashboardFeedItems: [DashboardFeedEntry] {
+        DashboardFeedBuilder.build(
+            snapshot: appState.snapshot,
+            masteryOutcome: appState.lastMasteryOutcome
+        )
     }
 
-    private var dashboardFeedItems: [DashboardFeedItem] {
-        var list: [DashboardFeedItem] = []
-
-        if appState.isFlowRunning {
-            let p = appState.runningStepProgress
-            list.append(DashboardFeedItem(
-                id: "live-run",
-                category: "执行中",
-                tone: .green,
-                headline: appState.runningTaskTitle,
-                meta: p.isEmpty ? "正在执行任务" : "进度 \(p)",
-                timeLabel: "实时",
-                isLive: true,
-                stage: nil,
-                drops: [],
-                destination: .logs
-            ))
+    private func feedToneColor(_ tone: DashboardFeedTone) -> Color {
+        switch tone {
+        case .accent: Color.accentColor
+        case .mastery: Color.laPlumaMasteryAccent(colorScheme)
+        case .success: .green
+        case .warning: .orange
+        case .danger: .red
+        case .info: .blue
         }
-
-        if appState.isMasteryRunning, let active = appState.snapshot.mastery?.activeItem {
-            let lvl = active.startedLevel ?? (active.confirmedLevel + 1)
-            list.append(DashboardFeedItem(
-                id: "live-mastery",
-                category: "自动专精",
-                tone: Color.laPlumaMasteryAccent(colorScheme),
-                headline: "\(active.operatorName) 专精 \(lvl)",
-                meta: active.skillName.isEmpty ? "训练室托管中" : active.skillName,
-                timeLabel: "实时",
-                isLive: true,
-                stage: nil,
-                drops: [],
-                destination: .training,
-                trainingMode: "mastery"
-            ))
-        }
-
-        let sched = appState.snapshot.execution
-        if !sched.isRunning, let lastMsg = sched.lastMessage, !lastMsg.isEmpty {
-            list.append(DashboardFeedItem(
-                id: "sched-last",
-                category: "自动化",
-                tone: .accentColor,
-                headline: sched.lastTaskName ?? "最近自动流程",
-                meta: lastMsg,
-                timeLabel: DashboardFormatter.formatFeedTime(sched.completedAt),
-                isLive: false,
-                stage: nil,
-                drops: [],
-                destination: .automation
-            ))
-        }
-
-        for record in appState.snapshot.todayDrops.reversed().prefix(16) {
-            list.append(DashboardFeedItem(
-                id: "drop-\(record.id)",
-                category: "掉落",
-                tone: .blue,
-                headline: record.resolvedStage,
-                meta: record.resolvedItems.isEmpty ? "完成作战" : nil,
-                timeLabel: DashboardFormatter.formatFeedTime(record.timestamp),
-                isLive: false,
-                stage: record.resolvedStage,
-                drops: Array(record.resolvedItems.prefix(4)),
-                destination: .statistics
-            ))
-        }
-
-        return list
     }
 
     private var todayFeedCard: some View {
         let items = dashboardFeedItems
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                LaPlumaGlyphView(.packageOpen, size: 16)
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.blue)
                     .frame(width: 28, height: 28)
                     .background(Color.blue.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
                 Text("今日动态")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.primary)
@@ -1109,7 +1049,7 @@ struct DashboardView: View {
                 }
                 Spacer()
                 Button {
-                    appState.activeDesktopNav = .statistics
+                    appState.openMore(.statistics)
                 } label: {
                     HStack(spacing: 3) {
                         Text("查看全部")
@@ -1123,7 +1063,9 @@ struct DashboardView: View {
             }
 
             if items.isEmpty {
+                #if os(macOS)
                 Spacer(minLength: 0)
+                #endif
                 HStack(spacing: 8) {
                     Text("0")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
@@ -1133,241 +1075,228 @@ struct DashboardView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .padding(.vertical, 4)
+                #if os(macOS)
                 Spacer(minLength: 0)
+                #endif
             } else {
+                #if os(macOS)
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(items) { item in
-                            Button {
-                                if let trainingMode = item.trainingMode {
-                                    appState.openTraining(mode: trainingMode)
-                                } else {
-                                    appState.activeDesktopNav = item.destination
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    HStack(spacing: 4) {
-                                        if item.isLive {
-                                            Circle()
-                                                .fill(item.tone)
-                                                .frame(width: 6, height: 6)
-                                        }
-                                        Text(item.timeLabel)
-                                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                            .foregroundStyle(item.isLive ? item.tone : .secondary)
-                                    }
-                                    .frame(width: 44, alignment: .leading)
-
-                                    Text(item.category)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(item.tone)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(item.tone.opacity(0.14), in: Capsule())
-
-                                    if let stage = item.stage {
-                                        Text(stage)
-                                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        if !item.drops.isEmpty {
-                                            HStack(spacing: 4) {
-                                                ForEach(item.drops) { drop in
-                                                    dropIcon(drop)
-                                                }
-                                            }
-                                        } else if let meta = item.meta {
-                                            Text(meta)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                    } else {
-                                        Text(item.headline)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        if let meta = item.meta, !meta.isEmpty {
-                                            Text(meta)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                    }
-
-                                    Spacer(minLength: 0)
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5.5)
-                                .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            feedRow(item)
                         }
                     }
                 }
                 .scrollIndicators(.never)
+                #else
+                let visibleLimit = 8
+                let visibleItems = showAllFeedItems ? items : Array(items.prefix(visibleLimit))
+                VStack(spacing: 6) {
+                    ForEach(visibleItems) { item in
+                        feedRow(item)
+                    }
+                    if items.count > visibleLimit {
+                        Button {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                showAllFeedItems.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(showAllFeedItems ? "收起动态" : "展开其余 \(items.count - visibleLimit) 条动态")
+                                    .font(.caption.weight(.medium))
+                                Image(systemName: showAllFeedItems ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                #endif
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        #if os(macOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        #else
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        #endif
+        .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: LaPlumaMetrics.cardCornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: LaPlumaMetrics.cardCornerRadius, style: .continuous)
                 .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
         )
+        #if os(macOS)
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
             radius: 12,
             y: 5
         )
+        #endif
     }
-    #endif
 
-    private var dropsSummaryCard: some View {
-        summaryCard(
-            title: "今日掉落摘要",
-            icon: PrtsGlyph.packageOpen.assetName,
-            tint: .blue,
-            count: appState.snapshot.todayDrops.count,
-            unit: "掉落记录",
-            onTap: { appState.openMore(.statistics) }
-        ) {
-            let recentDrops = Array(appState.snapshot.todayDrops.reversed().prefix(3))
-            if recentDrops.isEmpty {
-                Text("暂无掉落")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(recentDrops) { record in
-                        HStack(alignment: .center, spacing: 6) {
-                            Text(record.resolvedStage)
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(Color.accentColor)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(width: 56, alignment: .center)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2.5)
-                                .background(Color.accentColor.opacity(0.12), in: Capsule())
-                            if record.resolvedItems.isEmpty {
-                                Text("暂无材料明细")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                HStack(alignment: .center, spacing: 5) {
-                                    ForEach(Array(record.resolvedItems.prefix(4))) { drop in
-                                        dropIcon(drop)
-                                    }
-                                }
-                            }
+    private func feedRow(_ item: DashboardFeedEntry) -> some View {
+        let tone = feedToneColor(item.tone)
+        let timeText = item.live ? "实时" : (item.timeLabel ?? "今日")
+        return Button {
+            appState.openFeedTarget(item.target)
+        } label: {
+            #if os(macOS)
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    if item.live {
+                        Circle()
+                            .fill(tone)
+                            .frame(width: 6, height: 6)
+                    }
+                    Text(timeText)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(item.live ? tone : .secondary)
+                }
+                .frame(width: 44, alignment: .leading)
+
+                Text(item.badge)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tone)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(tone.opacity(0.14), in: Capsule())
+
+                if !item.itemDetails.isEmpty {
+                    Text(item.title)
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        ForEach(Array(item.itemDetails.prefix(4))) { drop in
+                            dropIcon(drop)
                         }
                     }
-                }
-            }
-        }
-    }
-
-    private func summaryCard<Content: View>(
-        title: String,
-        icon: String,
-        tint: Color,
-        count: Int,
-        unit: String,
-        onTap: @escaping () -> Void,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        Button(action: onTap) {
-            #if os(macOS)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 16 : 13, weight: .semibold)
-                        .foregroundStyle(tint)
-                        .frame(width: 28, height: 28)
-                        .background(tint.opacity(0.14), in: Circle())
-                    Text(title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-
-                Spacer(minLength: 6)
-
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: "\(count)")
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(tint)
-                        Text(unit)
+                    if let meta = item.meta, !meta.isEmpty {
+                        Text(meta)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .fixedSize(horizontal: true, vertical: false)
-                    content()
-                    Spacer(minLength: 0)
+                } else {
+                    Text(item.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let modeBadge = item.modeBadge, !modeBadge.isEmpty {
+                        Text(modeBadge)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.15), in: Capsule())
+                    }
+                    if let detail = item.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 0)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, LaPlumaMetrics.cardPadding)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: LaPlumaMetrics.cardCornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: LaPlumaMetrics.cardCornerRadius, style: .continuous)
-                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5.5)
+            .background(
+                item.live ? tone.opacity(colorScheme == .dark ? 0.13 : 0.09) : LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.55),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
             )
+            .contentShape(Rectangle())
             #else
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    LaPlumaGlyphView(icon, size: icon.hasPrefix("prts-") ? 16 : 13, weight: .semibold)
-                        .foregroundStyle(tint)
-                        .frame(width: 28, height: 28)
-                        .background(tint.opacity(0.14), in: Circle())
-                    Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    HStack(spacing: 3.5) {
+                        if item.live {
+                            Circle()
+                                .fill(tone)
+                                .frame(width: 6, height: 6)
+                        }
+                        Text(timeText)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(item.live ? tone : .secondary)
+                    }
+                    .frame(width: 40, alignment: .leading)
+
+                    Text(item.badge)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tone)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(tone.opacity(0.14), in: Capsule())
+
+                    Text(item.title)
+                        .font(.system(size: 12.5, weight: .semibold, design: item.itemDetails.isEmpty ? .default : .rounded))
                         .foregroundStyle(.primary)
-                    Spacer()
+                        .lineLimit(1)
+
+                    if let modeBadge = item.modeBadge, !modeBadge.isEmpty {
+                        Text(modeBadge)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.15), in: Capsule())
+                    }
+
+                    if !item.itemDetails.isEmpty, let meta = item.meta, !meta.isEmpty {
+                        Text(meta)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
 
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: "\(count)")
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(tint)
-                        Text(unit)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                if !item.itemDetails.isEmpty {
+                    HStack(spacing: 5) {
+                        ForEach(Array(item.itemDetails.prefix(5))) { drop in
+                            dropIcon(drop)
+                        }
                     }
-                    .fixedSize(horizontal: true, vertical: false)
-                    content()
-                    Spacer(minLength: 0)
+                    .padding(.leading, 47)
+                } else if let detail = item.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 47)
                 }
             }
-            .padding(LaPlumaMetrics.cardPadding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(LaPlumaPalette.cardFill(colorScheme), in: RoundedRectangle(cornerRadius: LaPlumaMetrics.cardCornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: LaPlumaMetrics.cardCornerRadius, style: .continuous)
-                    .strokeBorder(LaPlumaPalette.cardBorder(colorScheme), lineWidth: 1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                item.live ? tone.opacity(colorScheme == .dark ? 0.13 : 0.09) : LaPlumaPalette.cardMutedFill(colorScheme).opacity(0.55),
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
             )
+            .contentShape(Rectangle())
             #endif
         }
         .buttonStyle(.plain)
+        #if os(macOS)
+        .help([item.title, item.detail ?? item.meta].compactMap { $0 }.joined(separator: " — "))
+        #endif
     }
 
     @ViewBuilder

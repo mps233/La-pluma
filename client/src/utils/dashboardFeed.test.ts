@@ -158,4 +158,73 @@ describe('buildDashboardFeed', () => {
       target: 'automation',
     })
   })
+
+  it('uses dedicated mastery tone for live mastery queue entries', () => {
+    const entries = buildDashboardFeed({
+      drops: [],
+      schedule: { isRunning: false },
+      activeRun: null,
+      lastRun: null,
+      masteryStatus: {
+        campaign: {
+          status: 'running',
+          activeItemId: 'm1',
+          activeStepRunId: null,
+          settings: { probeIntervalMinutes: 60, onItemBlocked: 'skip', autoStartGame: true, notifyOnComplete: true, notifyOnBlocked: true },
+          clientProfileId: 'default',
+          clientType: 'Official',
+          startedAt: '2026-12-22T01:00:00.000Z',
+          pausedReason: null,
+          updatedAt: '2026-12-22T01:00:00.000Z',
+        },
+        activeItem: {
+          id: 'm1',
+          operatorId: 'char_1035_wisdel',
+          operatorName: '维什戴尔',
+          role: 'Sniper',
+          skillIndex: 3,
+          skillId: 'skchr_wisdel_3',
+          skillName: '爆裂黎明',
+          targetLevel: 3,
+          declaredLevel: 0,
+          confirmedLevel: 1,
+          levelVerified: true,
+          startedLevel: 2,
+          phase: 'training',
+          enabled: true,
+          order: 0,
+          verifyCount: 1,
+          attempts: 1,
+          consecutiveFailures: 0,
+          lastErrorCode: null,
+          lastOutcome: null,
+          trainingStartedAt: '2026-12-22T01:00:00.000Z',
+          nextProbeAt: '2026-12-22T02:00:00.000Z',
+          probeBackoffIndex: 0,
+          blocked: null,
+          activeRunId: null,
+          lastRunId: null,
+          recovery: null,
+          addedAt: '2026-12-22T01:00:00.000Z',
+          updatedAt: '2026-12-22T01:00:00.000Z',
+          completedAt: null,
+          skippedAt: null,
+        },
+        nextActionableItem: null,
+        items: [],
+        counts: { total: 1, queued: 0, training: 1, blocked: 0, completed: 0 },
+      },
+      masteryOutcome: null,
+    })
+
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({
+      badge: '专精',
+      tone: 'mastery',
+      title: '维什戴尔 · 爆裂黎明',
+      detail: 'M2 训练中',
+      live: true,
+      target: 'training',
+    })
+  })
 })

@@ -200,7 +200,7 @@ export function buildDashboardFeed(input: DashboardFeedInput): DashboardFeedEntr
     liveEntries.push({
       id: 'live-mastery',
       badge: '专精',
-      tone: 'accent',
+      tone: 'mastery',
       title: item ? `${item.operatorName} · ${item.skillName}` : '技能专精队列',
       detail: masteryStateText(input.masteryStatus),
       live: true,

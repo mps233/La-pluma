@@ -218,7 +218,7 @@ func (s *Session) Connect(ctx context.Context, cfg ConnectConfig) (AsyncResult, 
 	select {
 	case res := <-waitCh:
 		if !res.OK {
-			return res, fmt.Errorf("maacore: connect failed (%s): %w", res.What, ErrRejected)
+			return res, fmt.Errorf("maacore: connect failed (%s, address=%s): %w", res.What, cfg.Address, ErrRejected)
 		}
 		return res, nil
 	case <-s.doneCh:

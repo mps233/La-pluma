@@ -34,6 +34,7 @@ final class AppState {
     var serviceOnline = true
 
     var snapshot = DashboardSnapshot()
+    var lastMasteryOutcome: MasteryOutcome?
     var lastSnapshotUpdatedAt: Date = .now
     var isRefreshingDashboard = false
     var isSyncingSkland = false
@@ -60,6 +61,7 @@ final class AppState {
     private var pollTask: Task<Void, Never>?
     private var clockTask: Task<Void, Never>?
     private var lastAutoSklandSyncAt: Date?
+    private var sawMasteryRunning = false
 
     init() {
         #if os(macOS)
@@ -310,6 +312,8 @@ final class AppState {
         isAuthenticated = false
         currentUser = nil
         snapshot = DashboardSnapshot()
+        lastMasteryOutcome = nil
+        sawMasteryRunning = false
     }
 
     // MARK: - Dashboard Operations
@@ -319,10 +323,12 @@ final class AppState {
         isRefreshingDashboard = true
         defer { isRefreshingDashboard = false }
         do {
+            let previousMasteryStatus = snapshot.mastery?.campaign.status
             let fetched = try await client.fetchDashboardSnapshot()
             if snapshot != fetched {
                 snapshot = fetched
             }
+            updateMasteryOutcome(previousStatus: previousMasteryStatus, next: fetched.mastery)
             let now: Date = .now
             lastSnapshotUpdatedAt = now
             sanityClock = now
@@ -457,6 +463,43 @@ final class AppState {
             pendingTrainingMode = mode
         }
         openMore(.training)
+    }
+
+    func openFeedTarget(_ target: DashboardFeedTarget) {
+        switch target {
+        case .drops:
+            openMore(.statistics)
+        case .combat:
+            selectedTab = .combat
+        case .automation:
+            selectedTab = .automation
+        case .training:
+            openTraining(mode: "mastery")
+        case .roguelike:
+            openMore(.roguelike)
+        }
+    }
+
+    private func updateMasteryOutcome(previousStatus: String?, next: MasteryQueueStatus?) {
+        guard let next else { return }
+        let status = next.campaign.status
+        if status == "running" {
+            sawMasteryRunning = true
+            return
+        }
+        guard sawMasteryRunning, previousStatus == "running" else { return }
+        let settledMessage: String? = switch status {
+        case "completed": "所有专精目标已处理完成"
+        case "blocked": next.campaign.pausedReason ?? "专精队列需要人工处理"
+        case "interrupted": "服务重启，专精状态需要复核"
+        default: nil
+        }
+        if ["idle", "paused", "blocked", "completed", "interrupted"].contains(status) {
+            sawMasteryRunning = false
+        }
+        if let settledMessage {
+            lastMasteryOutcome = MasteryOutcome(status: status, at: .now, message: settledMessage)
+        }
     }
 
     func showToast(_ message: String, isError: Bool = false) {

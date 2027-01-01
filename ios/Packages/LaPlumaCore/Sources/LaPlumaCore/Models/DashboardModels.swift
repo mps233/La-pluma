@@ -310,6 +310,8 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
     public let lastTaskName: String?
     public let lastMessage: String?
     public let lastResult: JSONValue?
+    public let liveResult: JSONValue?
+    public let result: JSONValue?
     public let completedAt: String?
 
     public var resolvedLastTaskName: String? {
@@ -318,9 +320,26 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
         return nil
     }
 
+    /// Structured result payload matching Web's `(isRunning && liveResult) || lastResult || result || lastMessage`.
+    public var effectiveResult: JSONValue? {
+        if isRunning, let liveResult, liveResult != .null {
+            return liveResult
+        }
+        if let lastResult, lastResult != .null {
+            return lastResult
+        }
+        if let result, result != .null {
+            return result
+        }
+        if let lastMessage, !lastMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .string(lastMessage)
+        }
+        return nil
+    }
+
     public var resolvedLastSummaryText: String? {
         if let m = lastMessage, !m.isEmpty { return m }
-        if let lr = lastResult {
+        if let lr = lastResult ?? result {
             switch lr {
             case .string(let s) where !s.isEmpty:
                 return s
@@ -354,6 +373,8 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
         lastTaskName: String? = nil,
         lastMessage: String? = nil,
         lastResult: JSONValue? = nil,
+        liveResult: JSONValue? = nil,
+        result: JSONValue? = nil,
         completedAt: String? = nil
     ) {
         self.isRunning = isRunning
@@ -366,51 +387,98 @@ public struct ScheduleExecutionStatus: Codable, Sendable, Equatable {
         self.lastTaskName = lastTaskName
         self.lastMessage = lastMessage
         self.lastResult = lastResult
+        self.liveResult = liveResult
+        self.result = result
         self.completedAt = completedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case isRunning, scheduleId, currentStep, totalSteps, currentTask, message
-        case lastTask, lastTaskName, lastMessage, lastResult, completedAt
+        case isRunning, running, executing, scheduleId, currentStep, totalSteps, currentTask, taskName, message, status
+        case lastTask, lastTaskName, completedTask, lastMessage, lastResult, liveResult, result, completedAt
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.isRunning = (try? c.decode(Bool.self, forKey: .isRunning)) ?? false
+        let r1 = try? c.decode(Bool.self, forKey: .isRunning)
+        let r2 = try? c.decode(Bool.self, forKey: .running)
+        let r3 = try? c.decode(Bool.self, forKey: .executing)
+        self.isRunning = r1 ?? r2 ?? r3 ?? false
         self.scheduleId = try? c.decode(String.self, forKey: .scheduleId)
         self.currentStep = try? c.decode(Int.self, forKey: .currentStep)
         self.totalSteps = try? c.decode(Int.self, forKey: .totalSteps)
-        self.currentTask = try? c.decode(String.self, forKey: .currentTask)
-        self.message = try? c.decode(String.self, forKey: .message)
-        self.lastTask = try? c.decode(String.self, forKey: .lastTask)
+        let taskName = try? c.decode(String.self, forKey: .taskName)
+        let curTask = try? c.decode(String.self, forKey: .currentTask)
+        self.currentTask = [taskName, curTask].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty })
+        let msg = try? c.decode(String.self, forKey: .message)
+        let st = try? c.decode(String.self, forKey: .status)
+        self.message = [msg, st].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty })
+        let lt = try? c.decode(String.self, forKey: .lastTask)
+        let ct = try? c.decode(String.self, forKey: .completedTask)
+        self.lastTask = [lt, ct].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty })
         self.lastTaskName = try? c.decode(String.self, forKey: .lastTaskName)
         self.lastMessage = try? c.decode(String.self, forKey: .lastMessage)
         self.lastResult = try? c.decode(JSONValue.self, forKey: .lastResult)
+        self.liveResult = try? c.decode(JSONValue.self, forKey: .liveResult)
+        self.result = try? c.decode(JSONValue.self, forKey: .result)
         self.completedAt = try? c.decode(String.self, forKey: .completedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(isRunning, forKey: .isRunning)
+        try c.encodeIfPresent(scheduleId, forKey: .scheduleId)
+        try c.encodeIfPresent(currentStep, forKey: .currentStep)
+        try c.encodeIfPresent(totalSteps, forKey: .totalSteps)
+        try c.encodeIfPresent(currentTask, forKey: .currentTask)
+        try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(lastTask, forKey: .lastTask)
+        try c.encodeIfPresent(lastTaskName, forKey: .lastTaskName)
+        try c.encodeIfPresent(lastMessage, forKey: .lastMessage)
+        try c.encodeIfPresent(lastResult, forKey: .lastResult)
+        try c.encodeIfPresent(liveResult, forKey: .liveResult)
+        try c.encodeIfPresent(result, forKey: .result)
+        try c.encodeIfPresent(completedAt, forKey: .completedAt)
     }
 }
 
 public struct AgentRunTaskResult: Codable, Sendable, Equatable {
+    public let index: Int?
     public let itemIndex: Int?
+    public let name: String?
     public let status: String?
+    public let state: String?
     public let mode: String?
     public let error: String?
 
-    public init(itemIndex: Int? = nil, status: String? = nil, mode: String? = nil, error: String? = nil) {
+    public init(
+        index: Int? = nil,
+        itemIndex: Int? = nil,
+        name: String? = nil,
+        status: String? = nil,
+        state: String? = nil,
+        mode: String? = nil,
+        error: String? = nil
+    ) {
+        self.index = index
         self.itemIndex = itemIndex
+        self.name = name
         self.status = status
+        self.state = state
         self.mode = mode
         self.error = error
     }
 
     private enum CodingKeys: String, CodingKey {
-        case itemIndex, status, mode, error
+        case index, itemIndex, name, status, state, mode, error
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.index = try? c.decode(Int.self, forKey: .index)
         self.itemIndex = try? c.decode(Int.self, forKey: .itemIndex)
+        self.name = try? c.decode(String.self, forKey: .name)
         self.status = try? c.decode(String.self, forKey: .status)
+        self.state = try? c.decode(String.self, forKey: .state)
         self.mode = try? c.decode(String.self, forKey: .mode)
         self.error = try? c.decode(String.self, forKey: .error)
     }
@@ -513,11 +581,15 @@ public struct AgentRunMetadata: Codable, Sendable, Equatable {
 public struct AgentRun: Codable, Sendable, Equatable {
     public let runId: String
     public let operationId: String?
+    public let kind: String?
     public let state: String
     public let startedAt: String?
+    public let finishedAt: String?
     public let metadata: AgentRunMetadata?
     public let progress: AgentRunProgress?
     public let taskResults: [AgentRunTaskResult]?
+    public let error: APIErrorInfo?
+    public let result: JSONValue?
 
     public var isActive: Bool {
         ["accepted", "waiting", "running", "stopping"].contains(state)
@@ -541,39 +613,52 @@ public struct AgentRun: Codable, Sendable, Equatable {
     public init(
         runId: String,
         operationId: String? = nil,
+        kind: String? = nil,
         state: String,
         startedAt: String? = nil,
+        finishedAt: String? = nil,
         metadata: AgentRunMetadata? = nil,
         progress: AgentRunProgress? = nil,
-        taskResults: [AgentRunTaskResult]? = nil
+        taskResults: [AgentRunTaskResult]? = nil,
+        error: APIErrorInfo? = nil,
+        result: JSONValue? = nil
     ) {
         self.runId = runId
         self.operationId = operationId
+        self.kind = kind
         self.state = state
         self.startedAt = startedAt
+        self.finishedAt = finishedAt
         self.metadata = metadata
         self.progress = progress
         self.taskResults = taskResults
+        self.error = error
+        self.result = result
     }
 
     private enum CodingKeys: String, CodingKey {
-        case runId, operationId, state, startedAt, metadata, progress, taskResults
+        case runId, operationId, kind, state, startedAt, finishedAt, metadata, progress, taskResults, error, result
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.runId = (try? c.decode(String.self, forKey: .runId)) ?? ""
         self.operationId = try? c.decode(String.self, forKey: .operationId)
+        self.kind = try? c.decode(String.self, forKey: .kind)
         self.state = (try? c.decode(String.self, forKey: .state)) ?? ""
         self.startedAt = try? c.decode(String.self, forKey: .startedAt)
+        self.finishedAt = try? c.decode(String.self, forKey: .finishedAt)
         self.metadata = try? c.decode(AgentRunMetadata.self, forKey: .metadata)
         self.progress = try? c.decode(AgentRunProgress.self, forKey: .progress)
         self.taskResults = try? c.decode([AgentRunTaskResult].self, forKey: .taskResults)
+        self.error = try? c.decode(APIErrorInfo.self, forKey: .error)
+        self.result = try? c.decode(JSONValue.self, forKey: .result)
     }
 }
 
 public struct CurrentRunSnapshot: Codable, Sendable, Equatable {
     public let run: AgentRun?
+    public let lastRun: AgentRun?
     public let isRunning: Bool?
     public let taskName: String?
     public let currentTask: String?
@@ -581,12 +666,14 @@ public struct CurrentRunSnapshot: Codable, Sendable, Equatable {
 
     public init(
         run: AgentRun? = nil,
+        lastRun: AgentRun? = nil,
         isRunning: Bool? = false,
         taskName: String? = nil,
         currentTask: String? = nil,
         schedule: ScheduleExecutionStatus? = nil
     ) {
         self.run = run
+        self.lastRun = lastRun
         self.isRunning = isRunning
         self.taskName = taskName
         self.currentTask = currentTask
@@ -647,6 +734,13 @@ public struct MasteryBlockedInfo: Codable, Sendable, Equatable {
     public let message: String
     public let retryable: Bool?
     public let at: String?
+
+    public init(code: String, message: String, retryable: Bool? = nil, at: String? = nil) {
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+        self.at = at
+    }
 }
 
 public struct MasteryCampaign: Codable, Sendable, Equatable {
@@ -711,6 +805,40 @@ public struct MasteryQueueItem: Codable, Sendable, Equatable, Identifiable {
         case phase, enabled, order, attempts, nextProbeAt, blocked
     }
 
+    public init(
+        id: String = UUID().uuidString,
+        operatorId: String = "",
+        operatorName: String,
+        skillIndex: Int = 1,
+        skillName: String = "",
+        targetLevel: Int = 3,
+        declaredLevel: Int = 0,
+        confirmedLevel: Int = 0,
+        startedLevel: Int? = nil,
+        phase: String = "queued",
+        enabled: Bool = true,
+        order: Int = 0,
+        attempts: Int = 0,
+        nextProbeAt: String? = nil,
+        blocked: MasteryBlockedInfo? = nil
+    ) {
+        self.id = id
+        self.operatorId = operatorId
+        self.operatorName = operatorName
+        self.skillIndex = skillIndex
+        self.skillName = skillName
+        self.targetLevel = targetLevel
+        self.declaredLevel = declaredLevel
+        self.confirmedLevel = confirmedLevel
+        self.startedLevel = startedLevel
+        self.phase = phase
+        self.enabled = enabled
+        self.order = order
+        self.attempts = attempts
+        self.nextProbeAt = nextProbeAt
+        self.blocked = blocked
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
@@ -735,6 +863,16 @@ public struct MasteryQueueStatus: Codable, Sendable, Equatable {
     public let campaign: MasteryCampaign
     public let activeItem: MasteryQueueItem?
     public let items: [MasteryQueueItem]?
+
+    public init(
+        campaign: MasteryCampaign,
+        activeItem: MasteryQueueItem? = nil,
+        items: [MasteryQueueItem]? = nil
+    ) {
+        self.campaign = campaign
+        self.activeItem = activeItem
+        self.items = items
+    }
 
     public var isRunning: Bool { campaign.status == "running" }
 }
@@ -847,11 +985,16 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
     public let stageCode: String?
     public let stageName: String?
     public let stage: String?
+    public let source: String?
+    public let mode: String?
+    public let times: Int?
+    public let sanity: Double?
+    public let itemName: String?
     public let drops: [DropItemSummary]?
     public let items: [DropItemSummary]?
 
     private enum CodingKeys: String, CodingKey {
-        case timestamp, stageCode, stageName, stage, drops, items
+        case timestamp, stageCode, stageName, stage, source, mode, times, sanity, itemName, drops, items
     }
 
     public init(
@@ -860,6 +1003,11 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
         stageCode: String? = nil,
         stageName: String? = nil,
         stage: String? = nil,
+        source: String? = nil,
+        mode: String? = nil,
+        times: Int? = nil,
+        sanity: Double? = nil,
+        itemName: String? = nil,
         drops: [DropItemSummary]? = nil,
         items: [DropItemSummary]? = nil
     ) {
@@ -868,6 +1016,11 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
         self.stageCode = stageCode
         self.stageName = stageName
         self.stage = stage
+        self.source = source
+        self.mode = mode
+        self.times = times
+        self.sanity = sanity
+        self.itemName = itemName
         self.drops = drops
         self.items = items
     }
@@ -879,6 +1032,23 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
         self.stageCode = try? c.decode(String.self, forKey: .stageCode)
         self.stageName = try? c.decode(String.self, forKey: .stageName)
         self.stage = try? c.decode(String.self, forKey: .stage)
+        self.source = try? c.decode(String.self, forKey: .source)
+        self.mode = try? c.decode(String.self, forKey: .mode)
+        if let t = try? c.decode(Int.self, forKey: .times), t > 0 {
+            self.times = t
+        } else if let td = try? c.decode(Double.self, forKey: .times), td.isFinite, td > 0 {
+            self.times = Int(td)
+        } else {
+            self.times = nil
+        }
+        if let s = try? c.decode(Double.self, forKey: .sanity), s.isFinite, s > 0 {
+            self.sanity = s
+        } else if let si = try? c.decode(Int.self, forKey: .sanity), si > 0 {
+            self.sanity = Double(si)
+        } else {
+            self.sanity = nil
+        }
+        self.itemName = try? c.decode(String.self, forKey: .itemName)
         self.drops = try? c.decode([DropItemSummary].self, forKey: .drops)
         self.items = try? c.decode([DropItemSummary].self, forKey: .items)
     }
@@ -888,12 +1058,17 @@ public struct DropRecordSummary: Codable, Sendable, Equatable, Identifiable {
             && lhs.stageCode == rhs.stageCode
             && lhs.stageName == rhs.stageName
             && lhs.stage == rhs.stage
+            && lhs.source == rhs.source
+            && lhs.mode == rhs.mode
+            && lhs.times == rhs.times
+            && lhs.sanity == rhs.sanity
+            && lhs.itemName == rhs.itemName
             && lhs.drops == rhs.drops
             && lhs.items == rhs.items
     }
 
     public var resolvedStage: String {
-        [stageCode, stageName, stage]
+        [stageName, stageCode, stage]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first(where: { !$0.isEmpty }) ?? "未知关卡"
     }

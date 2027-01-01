@@ -872,4 +872,204 @@ struct LaPlumaCoreTests {
         #expect(DashboardFormatter.formatFeedTime(nil, calendar: tzCal) == "今日")
         #expect(DashboardFormatter.formatFeedTime("", calendar: tzCal) == "今日")
     }
+
+    @Test("DashboardFeedBuilder extracts structured schedule actions and errors matching Web parity")
+    func dashboardFeedExtractScheduleEvents() throws {
+        let json = """
+        {
+          "taskResults": [
+            { "id": "t1", "name": "基建换班", "state": "succeeded", "finishedAt": "2026-12-22T01:30:00.000Z" },
+            { "id": "t2", "name": "公开招募", "state": "failed", "finishedAt": "2026-12-22T01:35:00.000Z" }
+          ],
+          "actions": [
+            { "task": "刷图", "action": "fight", "status": "success", "stage": "1-7", "times": 3, "dropCount": 2 },
+            { "task": "基建换班", "action": "infrast", "status": "success", "rewardCollected": true, "rotationApplied": true },
+            { "task": "信用收支", "action": "mall", "status": "success", "visitedCount": 10, "creditCollected": true }
+          ],
+          "errors": [
+            { "task": "公开招募", "error": "未识别到公招界面" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let lastResult = try JSONDecoder().decode(JSONValue.self, from: json)
+        let events = DashboardFeedBuilder.extractScheduleEvents(from: lastResult)
+
+        #expect(events.count == 3)
+        #expect(events[0].badge == "异常")
+        #expect(events[0].tone == .danger)
+        #expect(events[0].title == "公开招募")
+        #expect(events[0].detail == "未识别到公招界面")
+        #expect(events[0].timestamp == "2026-12-22T01:35:00.000Z")
+
+        #expect(events[1].badge == "基建")
+        #expect(events[1].tone == .success)
+        #expect(events[1].title == "基建完成")
+        #expect(events[1].detail == "收取产物 · 完成换班")
+        #expect(events[1].timestamp == "2026-12-22T01:30:00.000Z")
+
+        #expect(events[2].badge == "信用")
+        #expect(events[2].tone == .success)
+        #expect(events[2].title == "信用收支完成")
+        #expect(events[2].detail == "访问 10 位好友 · 领取信用")
+    }
+
+    @Test("DashboardFeedBuilder merges live runs, drops, copilot clears, failed lastRun, and schedule events newest-first")
+    func dashboardFeedBuildParity() throws {
+        var tzCal = Calendar(identifier: .gregorian)
+        tzCal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+
+        let execJSON = """
+        {
+          "isRunning": false,
+          "lastResult": {
+            "taskResults": [
+              { "id": "t1", "name": "基建换班", "state": "succeeded", "finishedAt": "2026-12-22T01:20:00.000Z" }
+            ],
+            "actions": [
+              { "task": "基建换班", "action": "infrast", "status": "success", "rewardCollected": true, "rotationApplied": true }
+            ]
+          }
+        }
+        """.data(using: .utf8)!
+        let execution = try JSONDecoder().decode(ScheduleExecutionStatus.self, from: execJSON)
+
+        let runJSON = """
+        {
+          "isRunning": false,
+          "run": null,
+          "lastRun": {
+            "runId": "run-err-1",
+            "state": "failed",
+            "finishedAt": "2026-12-22T01:45:00.000Z",
+            "error": { "code": "MAA_CONNECT_FAILED", "message": "连接设备失败" },
+            "taskResults": [{ "name": "自动化任务", "status": "failed" }]
+          }
+        }
+        """.data(using: .utf8)!
+        let currentRun = try JSONDecoder().decode(CurrentRunSnapshot.self, from: runJSON)
+
+        let dropsJSON = """
+        {
+          "records": [
+            {
+              "stage": "UR-8",
+              "source": "copilot",
+              "mode": "raid",
+              "times": 1,
+              "sanity": 18,
+              "timestamp": "2026-12-22T01:40:00.000Z"
+            },
+            {
+              "stage": "OS-9",
+              "source": "fight",
+              "times": 2,
+              "sanity": 36,
+              "drops": [{ "name": "化合切削液", "count": 2, "iconId": "31053" }],
+              "timestamp": "2026-12-22T01:50:00.000Z"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let drops = try JSONDecoder().decode(TodayDropsResponse.self, from: dropsJSON).records ?? []
+
+        let snapshot = DashboardSnapshot(
+            execution: execution,
+            currentRun: currentRun,
+            todayDrops: drops
+        )
+
+        let entries = DashboardFeedBuilder.build(snapshot: snapshot, calendar: tzCal)
+        // Newest-first: OS-9 (09:50) -> failed lastRun (09:45) -> UR-8 (09:40) -> 基建 (09:20)
+        #expect(entries.count == 4)
+        #expect(entries[0].badge == "掉落")
+        #expect(entries[0].title == "OS-9")
+        #expect(entries[0].meta == "2 次 · 36 理智")
+        #expect(entries[0].itemDetails.count == 1)
+        #expect(entries[0].timeLabel == "09:50")
+        #expect(entries[0].target == .drops)
+
+        #expect(entries[1].badge == "异常")
+        #expect(entries[1].tone == .danger)
+        #expect(entries[1].title == "自动化任务")
+        #expect(entries[1].detail == "连接设备失败")
+        #expect(entries[1].timeLabel == "09:45")
+        #expect(entries[1].target == .automation)
+
+        #expect(entries[2].badge == "作业")
+        #expect(entries[2].tone == .success)
+        #expect(entries[2].title == "UR-8")
+        #expect(entries[2].modeBadge == "突袭")
+        #expect(entries[2].detail == "作业通关 · 18 理智")
+        #expect(entries[2].timeLabel == "09:40")
+        #expect(entries[2].target == .combat)
+
+        #expect(entries[3].badge == "基建")
+        #expect(entries[3].title == "基建完成")
+        #expect(entries[3].detail == "收取产物 · 完成换班")
+        #expect(entries[3].timeLabel == "09:20")
+        #expect(entries[3].target == .automation)
+    }
+
+    @Test("DashboardFeedBuilder prefers live activeRun over stale schedule snapshot and omits 暂无材料明细")
+    func dashboardFeedLivePreferenceAndEmptyFight() {
+        let snapshot = DashboardSnapshot(
+            execution: ScheduleExecutionStatus(
+                isRunning: true,
+                currentStep: 1,
+                totalSteps: 7,
+                currentTask: "理智作战",
+                message: "正在执行: 理智作战 (2/7)"
+            ),
+            currentRun: CurrentRunSnapshot(
+                run: AgentRun(
+                    runId: "run-live-6",
+                    operationId: "execute_schedule",
+                    state: "running",
+                    progress: AgentRunProgress(
+                        currentTask: "领取奖励",
+                        currentStep: 6,
+                        totalSteps: 7,
+                        message: "正在执行: 领取奖励 (6/7)"
+                    )
+                ),
+                isRunning: true
+            ),
+            todayDrops: [
+                DropRecordSummary(stage: "1-7", source: "fight", sanity: 6, itemName: "暂无材料明细")
+            ]
+        )
+
+        let entries = DashboardFeedBuilder.build(snapshot: snapshot)
+        #expect(entries.count == 2)
+        #expect(entries[0].live == true)
+        #expect(entries[0].badge == "运行")
+        #expect(entries[0].title == "领取奖励")
+        #expect(entries[0].detail == "第 6/7 步")
+
+        #expect(entries[1].badge == "掉落")
+        #expect(entries[1].title == "1-7")
+        #expect(entries[1].detail == "刷图完成 · 6 理智")
+
+        let masterySnap = DashboardSnapshot(
+            mastery: MasteryQueueStatus(
+                campaign: MasteryCampaign(status: "running", activeItemId: "m1"),
+                activeItem: MasteryQueueItem(
+                    id: "m1",
+                    operatorId: "char_1035_wisdel",
+                    operatorName: "维什戴尔",
+                    skillIndex: 3,
+                    skillName: "爆裂黎明",
+                    targetLevel: 3,
+                    confirmedLevel: 1,
+                    startedLevel: 2,
+                    phase: "training"
+                )
+            )
+        )
+        let masteryEntries = DashboardFeedBuilder.build(snapshot: masterySnap)
+        #expect(masteryEntries.count == 1)
+        #expect(masteryEntries[0].badge == "专精")
+        #expect(masteryEntries[0].tone == .mastery)
+        #expect(masteryEntries[0].detail == "M2 训练中")
+    }
 }

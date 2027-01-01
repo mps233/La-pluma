@@ -1399,7 +1399,7 @@ export default function Dashboard() {
                           key={entry.id}
                           type="button"
                           onClick={() => openFeedTarget(entry.target)}
-                          className={`dashboard-feed-row${entry.live ? ' is-live' : ''}`}
+                          className={`dashboard-feed-row${entry.live ? ' is-live' : ''}${entry.tone === 'mastery' ? ' is-mastery' : ''}`}
                         >
                           <span className="dashboard-feed-time">
                             {entry.live ? (

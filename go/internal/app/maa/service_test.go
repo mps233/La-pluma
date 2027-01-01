@@ -323,6 +323,72 @@ func TestRunTaskWithOptionsUsesAddressAndNoTempFiles(t *testing.T) {
 	}
 }
 
+func TestRunTaskAndStartGameRespectConnectionResolverAddress(t *testing.T) {
+	service, env, _ := newTestServiceWithEnv(t)
+	service.SetConnectionResolver(func() maaworker.ConnectionParams {
+		return maaworker.ConnectionParams{
+			ADBPath:    "/opt/homebrew/bin/adb",
+			Address:    "127.0.0.1:16385",
+			ClientType: "Official",
+		}
+	})
+
+	if got := service.DefaultAddress(); got != "127.0.0.1:16385" {
+		t.Fatalf("DefaultAddress() = %q, want 127.0.0.1:16385", got)
+	}
+
+	// Mastery-style RunTaskWithOptions without explicit address must use resolver's profile address.
+	run, _, err := service.RunTaskWithOptions(context.Background(), map[string]any{
+		"client_type": "Official",
+		"tasks": []any{
+			map[string]any{"name": "启动游戏", "type": "StartUp", "params": map[string]any{"start_game_enabled": true}},
+			map[string]any{"name": "专精", "type": "OperProgress", "params": map[string]any{"plans": []any{}}},
+		},
+	}, true, nil, RunTaskOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.State != domainrun.StatusSucceeded {
+		t.Fatalf("RunTaskWithOptions state = %s", run.State)
+	}
+
+	// StartGameWithOptions without explicit address must also use resolver's profile address.
+	run2, _, err := service.StartGameWithOptions(context.Background(), StartGameOptions{
+		ClientType:       "Official",
+		StartGameEnabled: true,
+		Wait:             true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run2.State != domainrun.StatusSucceeded {
+		t.Fatalf("StartGameWithOptions state = %s", run2.State)
+	}
+
+	// Explicit address override must still win over resolver.
+	_, _, err = service.RunTaskWithOptions(context.Background(), map[string]any{
+		"name": "显式地址", "type": "Fight", "params": map[string]any{"stage": "1-7"},
+	}, true, nil, RunTaskOptions{Address: "10.0.0.9:5555"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	if len(env.calls) != 3 {
+		t.Fatalf("expected 3 calls, got %d: %+v", len(env.calls), env.calls)
+	}
+	if env.calls[0].Address != "127.0.0.1:16385" {
+		t.Fatalf("RunTaskWithOptions used address %q, want 127.0.0.1:16385", env.calls[0].Address)
+	}
+	if env.calls[1].Address != "127.0.0.1:16385" {
+		t.Fatalf("StartGameWithOptions used address %q, want 127.0.0.1:16385", env.calls[1].Address)
+	}
+	if env.calls[2].Address != "10.0.0.9:5555" {
+		t.Fatalf("explicit override used address %q, want 10.0.0.9:5555", env.calls[2].Address)
+	}
+}
+
 func TestTaskIdentitySkipsStartUpPreludeForCompositeTasks(t *testing.T) {
 	name, typ := taskIdentity(map[string]any{
 		"name": "未许之地 EX全关卡",

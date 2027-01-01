@@ -147,11 +147,23 @@ func (s *Service) SetWorker(worker *maaworker.Client) {
 	s.mu.Unlock()
 }
 
-func (s *Service) DefaultAddress() string {
+func (s *Service) fallbackAddress() string {
 	if v := strings.TrimSpace(s.cfg.Tuning.ADBAddress); v != "" {
 		return v
 	}
 	return "127.0.0.1:16384"
+}
+
+func (s *Service) DefaultAddress() string {
+	s.mu.Lock()
+	resolver := s.resolveCon
+	s.mu.Unlock()
+	if resolver != nil {
+		if v := strings.TrimSpace(resolver().Address); v != "" {
+			return v
+		}
+	}
+	return s.fallbackAddress()
 }
 
 func (s *Service) SetLineHandler(handler func(stream, line string)) {
@@ -178,7 +190,7 @@ func (s *Service) connectionParams(addrOverride, clientTypeOverride string) maaw
 		conn.ADBPath = s.cfg.Tuning.ADBPath
 	}
 	if strings.TrimSpace(conn.Address) == "" {
-		conn.Address = s.DefaultAddress()
+		conn.Address = s.fallbackAddress()
 	}
 	if strings.TrimSpace(conn.ClientType) == "" {
 		conn.ClientType = s.cfg.Tuning.MAAClientType
@@ -546,10 +558,8 @@ func (s *Service) RunTaskWithOptions(ctx context.Context, input any, wait bool, 
 	}
 	addr := strings.TrimSpace(options.Address)
 	if addr == "" {
-		if rawAddr, ok := cfgMap["address"].(string); ok && strings.TrimSpace(rawAddr) != "" {
+		if rawAddr, ok := cfgMap["address"].(string); ok {
 			addr = strings.TrimSpace(rawAddr)
-		} else {
-			addr = s.DefaultAddress()
 		}
 	}
 	batch, err := compileTaskFile(content, addr, options.UserResource)
@@ -576,8 +586,9 @@ func (s *Service) StartGameWithOptions(ctx context.Context, o StartGameOptions) 
 	if ct == "" {
 		ct = "Official"
 	}
-	if addr == "" {
-		addr = s.DefaultAddress()
+	effectiveAddr := addr
+	if effectiveAddr == "" {
+		effectiveAddr = s.DefaultAddress()
 	}
 	params := map[string]any{"client_type": ct, "start_game_enabled": o.StartGameEnabled}
 	if acct != "" {
@@ -591,7 +602,7 @@ func (s *Service) StartGameWithOptions(ctx context.Context, o StartGameOptions) 
 	}
 	return s.executeBatch(ctx, RunRequest{
 		OperationID: "start_game", Command: "startup", TaskName: "启动游戏", TaskType: "StartUp", Wait: o.Wait,
-		Input:          map[string]any{"action": "start-game", "clientType": ct, "address": addr, "accountName": acct, "startGameEnabled": o.StartGameEnabled},
+		Input:          map[string]any{"action": "start-game", "clientType": ct, "address": effectiveAddr, "accountName": acct, "startGameEnabled": o.StartGameEnabled},
 		Metadata:       map[string]any{"taskName": "启动游戏", "taskType": "agent"},
 		IdempotencyKey: o.IdempotencyKey,
 	}, batch)

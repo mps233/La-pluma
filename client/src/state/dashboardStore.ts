@@ -9,7 +9,7 @@ export interface ActivitySummary {
   code?: string; name?: string; tip?: string; startTime?: number; endTime?: number
   completion?: { known?: boolean; complete?: boolean; completedStages?: string[]; totalStages?: number }
 }
-export type DashboardFeedTone = 'accent' | 'success' | 'warning' | 'danger' | 'info'
+export type DashboardFeedTone = 'accent' | 'mastery' | 'success' | 'warning' | 'danger' | 'info'
 export interface ScheduleEventSummary {
   id: string
   badge: string
