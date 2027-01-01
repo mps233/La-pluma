@@ -196,4 +196,58 @@ describe('ThemeToggle mobile menu', () => {
     expect(screen.queryByRole('menu')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('restores dark system appearance in desktop WebView after switching through light mode', async () => {
+    const win = window as Window & { __LA_PLUMA_DESKTOP__?: boolean }
+    const originalDesktop = win.__LA_PLUMA_DESKTOP__
+    const originalMyGo = window.mygo
+    let webviewMediaDark = true
+
+    window.matchMedia = vi.fn((query: string): MediaQueryList => ({
+      matches: query === '(prefers-color-scheme: dark)' && webviewMediaDark,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    const bridgeCall = vi.fn(async (method: string, mode: unknown) => {
+      expect(method).toBe('DesktopBridge.SetWindowTheme')
+      if (mode === 'system') return true
+      return mode === 'dark'
+    })
+    win.__LA_PLUMA_DESKTOP__ = true
+    window.mygo = { call: bridgeCall }
+
+    try {
+      const user = userEvent.setup({ delay: null })
+      render(<ThemeToggle />)
+
+      const group = screen.getByRole('toolbar', { name: '界面主题' })
+      const buttons = within(group).getAllByRole('button')
+
+      // Switch system -> light; simulate macOS WKWebView freezing prefers-color-scheme to light.
+      await user.click(buttons[0]!)
+      webviewMediaDark = false
+      expect(useUIStore.getState().theme).toBe('light')
+      expect(document.documentElement.dataset.theme).toBe('light')
+
+      // Switch light -> system; desktop bridge restores ThemeSystem and reports true OS dark mode.
+      await user.click(buttons[2]!)
+      await vi.waitFor(() => {
+        expect(useUIStore.getState().theme).toBe('system')
+        expect(document.documentElement.dataset.theme).toBe('dark')
+        expect(document.documentElement.classList.contains('dark')).toBe(true)
+      })
+      expect(bridgeCall).toHaveBeenCalledWith('DesktopBridge.SetWindowTheme', 'system')
+    } finally {
+      if (originalDesktop === undefined) delete win.__LA_PLUMA_DESKTOP__
+      else win.__LA_PLUMA_DESKTOP__ = originalDesktop
+      if (originalMyGo === undefined) delete window.mygo
+      else window.mygo = originalMyGo
+    }
+  })
 })

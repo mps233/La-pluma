@@ -40,6 +40,8 @@ async function desktopCall<T>(method: string, ...args: unknown[]): Promise<T> {
   return runtime.call(method, ...args) as Promise<T>
 }
 
+export type DesktopThemeMode = 'light' | 'dark' | 'system'
+
 export const desktopBridge = {
   appInfo: () => desktopCall<DesktopAppInfo>('DesktopBridge.AppInfo'),
   chooseExecutable: (kind: 'adb') => desktopCall<string>('DesktopBridge.ChooseExecutable', kind),
@@ -50,7 +52,7 @@ export const desktopBridge = {
   getAutostart: () => desktopCall<boolean>('DesktopBridge.GetAutostart'),
   setAutostart: (enabled: boolean) => desktopCall<void>('DesktopBridge.SetAutostart', enabled),
   openExternal: (url: string) => desktopCall<void>('DesktopBridge.OpenExternal', url),
-  setWindowTheme: (dark: boolean) => desktopCall<void>('DesktopBridge.SetWindowTheme', dark),
+  setWindowTheme: (mode: DesktopThemeMode) => desktopCall<boolean>('DesktopBridge.SetWindowTheme', mode),
   downloadAndOpenUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>
     desktopCall<string>('DesktopBridge.DownloadAndOpenUpdate', downloadUrl, assetName, checksumsUrl),
   installAndRestartUpdate: (downloadUrl: string, assetName: string, checksumsUrl: string) =>

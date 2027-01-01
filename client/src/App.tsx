@@ -7,11 +7,12 @@ import Layout from './components/Layout'
 import PWAInstallPrompt from './components/PWAInstallPrompt'
 import { desktopBridge, isDesktopRuntime } from './desktop/bridge'
 import { getDesktopPlatform } from './desktop/desktopMode'
+import { useResolvedTheme } from './hooks/useResolvedTheme'
 import { useBackendStatusMonitor } from './hooks/useBackendStatusMonitor'
 import { useRunStatusMonitor } from './hooks/useRunStatusMonitor'
 import { useMasteryStatusMonitor } from './hooks/useMasteryStatusMonitor'
 import { useSanityStatusMonitor } from './hooks/useSanityStatusMonitor'
-import { useAuthStore, useSklandStore, useUIStore } from '@/state'
+import { syncDesktopSystemTheme, useAuthStore, useSklandStore, useUIStore } from '@/state'
 import { PreviewSessionProvider } from './contexts/PreviewSessionContext'
 import { RoundedDrawerProvider } from './components/rounded-drawer/provider'
 import { AUTH_REQUIRED_EVENT } from './utils/accessToken'
@@ -173,15 +174,23 @@ function App() {
   const markUnauthenticated = useAuthStore(state => state.markUnauthenticated)
 
   const redirectRef = useRef<string>('/')
-  const isDark = theme === 'dark'
-    || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+  const isDark = useResolvedTheme() === 'dark'
 
   useEffect(() => {
     document.getElementById('app-root')?.classList.toggle('dark', isDark)
-    if (desktopShell) {
-      void desktopBridge.setWindowTheme(isDark).catch(() => undefined)
-    }
-  }, [desktopShell, isDark])
+  }, [isDark])
+
+  useEffect(() => {
+    if (!desktopShell) return
+    let cancelled = false
+    void desktopBridge.setWindowTheme(theme).then((resolvedDark) => {
+      if (cancelled || typeof resolvedDark !== 'boolean') return
+      if (theme === 'system' && useUIStore.getState().theme === 'system') {
+        syncDesktopSystemTheme(resolvedDark)
+      }
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [desktopShell, theme])
 
   useEffect(() => {
     void checkAuth()

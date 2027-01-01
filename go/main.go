@@ -380,15 +380,24 @@ func (DesktopBridge) AppInfo() map[string]any {
 	return map[string]any{"name": "La Pluma", "version": ver, "platform": runtime.GOOS, "userData": userData}
 }
 
-func (DesktopBridge) SetWindowTheme(dark bool) {
-	src := mygo.ThemeLight
-	if dark {
-		src = mygo.ThemeDark
+func resolveWindowThemeSource(mode string) mygo.ThemeSource {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "light":
+		return mygo.ThemeLight
+	case "dark":
+		return mygo.ThemeDark
+	default:
+		return mygo.ThemeSystem
 	}
+}
+
+func (DesktopBridge) SetWindowTheme(mode string) bool {
+	src := resolveWindowThemeSource(mode)
 	mygo.Theme.SetSource(src)
 	if activeDesktop != nil && activeDesktop.window != nil {
 		activeDesktop.window.SetWindowButtonsTheme(src)
 	}
+	return mygo.Theme.IsDark()
 }
 
 func (DesktopBridge) OpenExternal(rawURL string) error {

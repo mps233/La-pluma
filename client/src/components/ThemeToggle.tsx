@@ -6,16 +6,14 @@ import {
   sweepThemeChange,
   type ResolvedTheme,
 } from '@/components/glass'
+import { desktopBridge, isDesktopRuntime } from '@/desktop/bridge'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
-import { useUIStore } from '@/state'
+import { getSystemPrefersDark, syncDesktopSystemTheme, useUIStore, type ThemeMode } from '@/state'
 
-type ThemeMode = 'light' | 'dark' | 'system'
-
-function resolveThemeAppearance(mode: ThemeMode): ResolvedTheme {
+function resolveThemeAppearance(mode: ThemeMode, systemDarkOverride?: boolean): ResolvedTheme {
   if (mode === 'dark' || mode === 'light') return mode
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light'
+  if (typeof systemDarkOverride === 'boolean') return systemDarkOverride ? 'dark' : 'light'
+  return getSystemPrefersDark() ? 'dark' : 'light'
 }
 
 function getCurrentThemeAppearance(fallback: ThemeMode): ResolvedTheme {
@@ -59,23 +57,48 @@ export default function ThemeToggle() {
   const trackRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef<Array<HTMLButtonElement | null>>([])
   const lastLensCommitRef = useRef<{ index: number; at: number } | null>(null)
+  const selectionTokenRef = useRef(0)
 
   const currentTheme = themeOptions[activeIndex] ?? systemThemeOption
   const CurrentThemeIcon = currentTheme.icon
 
-  const handleSelectTheme = useCallback((nextMode: ThemeMode, control: Element | null) => {
+  const commitThemeSelection = useCallback((nextMode: ThemeMode, control: Element | null, systemDarkOverride?: boolean) => {
     const currentAppearance = getCurrentThemeAppearance(theme)
-    const nextAppearance = resolveThemeAppearance(nextMode)
-    if (currentAppearance === nextAppearance) {
+    const nextAppearance = resolveThemeAppearance(nextMode, systemDarkOverride)
+    const apply = () => {
+      if (nextMode === 'system' && typeof systemDarkOverride === 'boolean') {
+        syncDesktopSystemTheme(systemDarkOverride)
+      }
       setTheme(nextMode)
+    }
+    if (currentAppearance === nextAppearance) {
+      apply()
       return
     }
     sweepThemeChange({
       nextAppearance,
       control,
-      apply: () => setTheme(nextMode),
+      apply,
     })
   }, [setTheme, theme])
+
+  const handleSelectTheme = useCallback((nextMode: ThemeMode, control: Element | null) => {
+    const token = ++selectionTokenRef.current
+    if (nextMode === 'system' && isDesktopRuntime()) {
+      void desktopBridge.setWindowTheme('system').then(
+        (resolvedDark) => {
+          if (selectionTokenRef.current !== token) return
+          commitThemeSelection('system', control, typeof resolvedDark === 'boolean' ? resolvedDark : undefined)
+        },
+        () => {
+          if (selectionTokenRef.current !== token) return
+          commitThemeSelection('system', control)
+        },
+      )
+      return
+    }
+    commitThemeSelection(nextMode, control)
+  }, [commitThemeSelection])
 
   const handleSelectThemeRef = useRef(handleSelectTheme)
   useEffect(() => {

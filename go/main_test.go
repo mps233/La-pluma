@@ -88,3 +88,21 @@ func TestFormatStartupErrorIncludesStageCauseAndLogsDir(t *testing.T) {
 		t.Fatalf("unexpected startup error message: %q", msg)
 	}
 }
+
+func TestResolveWindowThemeSource(t *testing.T) {
+	cases := []struct {
+		mode string
+		want mygo.ThemeSource
+	}{
+		{"light", mygo.ThemeLight},
+		{" DARK ", mygo.ThemeDark},
+		{"system", mygo.ThemeSystem},
+		{"", mygo.ThemeSystem},
+		{"unknown", mygo.ThemeSystem},
+	}
+	for _, tc := range cases {
+		if got := resolveWindowThemeSource(tc.mode); got != tc.want {
+			t.Errorf("resolveWindowThemeSource(%q) = %q, want %q", tc.mode, got, tc.want)
+		}
+	}
+}

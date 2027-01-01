@@ -1,32 +1,9 @@
 import { useSyncExternalStore } from 'react'
-import { useUIStore } from '@/state'
+import { getSystemPrefersDark, subscribeSystemPrefersDark, useUIStore } from '@/state'
 
 export type ResolvedTheme = 'light' | 'dark'
 
-const DARK_QUERY = '(prefers-color-scheme: dark)'
-
-function systemPrefersDark(): boolean {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia(DARK_QUERY).matches
-}
-
-function subscribeSystemTheme(onChange: () => void) {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return () => {}
-  }
-  const query = window.matchMedia(DARK_QUERY)
-  // Safari below 14 has the deprecated listener API only; both are kept so the
-  // brand mark never goes stale on an older iOS home screen.
-  if (typeof query.addEventListener === 'function') {
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
-  }
-  query.addListener(onChange)
-  return () => query.removeListener(onChange)
-}
-
-const readSystemDark = () => systemPrefersDark()
+const readSystemDark = () => getSystemPrefersDark()
 
 /**
  * The theme that is actually painted right now.
@@ -38,7 +15,7 @@ const readSystemDark = () => systemPrefersDark()
  */
 export function useResolvedTheme(): ResolvedTheme {
   const theme = useUIStore(state => state.theme)
-  const systemDark = useSyncExternalStore(subscribeSystemTheme, readSystemDark, readSystemDark)
+  const systemDark = useSyncExternalStore(subscribeSystemPrefersDark, readSystemDark, () => false)
 
   if (theme === 'system') return systemDark ? 'dark' : 'light'
   return theme

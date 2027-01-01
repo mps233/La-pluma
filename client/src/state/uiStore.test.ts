@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { appTabFromPath, appTabPath, applyThemePreference, useUIStore } from './uiStore'
+import { appTabFromPath, appTabPath, applyThemePreference, getSystemPrefersDark, syncDesktopSystemTheme, useUIStore } from './uiStore'
 
 type ThemeWindow = Window & { __LA_PLUMA_APPLY_THEME__?: (theme: 'light' | 'dark' | 'system') => void }
 
@@ -66,5 +66,22 @@ describe('UI navigation and theme state', () => {
     expect(lightColors).toEqual(['#f2f2f7', '#f2f2f7'])
     // The status-bar style is static; runtime theme changes must not rewrite it.
     expect(document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute('content')).toBe('default')
+  })
+
+  it('applies desktop system dark hint immediately even before WebView matchMedia updates', () => {
+    systemDark = false
+    useUIStore.getState().setTheme('light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+
+    useUIStore.getState().setTheme('system')
+    syncDesktopSystemTheme(true)
+    expect(getSystemPrefersDark()).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    // Explicit theme choice clears the temporary desktop override.
+    useUIStore.getState().setTheme('light')
+    expect(getSystemPrefersDark()).toBe(false)
+    expect(document.documentElement.dataset.theme).toBe('light')
   })
 })
