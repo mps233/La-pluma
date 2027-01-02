@@ -43,7 +43,7 @@ detect_version() {
       return
     fi
   fi
-  printf '%s\n' "1.3.12"
+  printf '%s\n' "1.3.13"
 }
 
 HOST_ARCH=$(uname -m)
