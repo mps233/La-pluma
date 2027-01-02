@@ -112,7 +112,27 @@ func (r moduleMissionRunner) runSingleModuleMission(
 		return scheduler.ModuleMissionRunOutcome{TaskName: taskName, Stage: nav.StageCode, Times: loopTimes, Status: "failed", Message: msg, Error: msg}, false
 	}
 
-	taskConfig := training.BuildModuleMissionCopilotTaskConfig(navTasks, localFiles, nav.StageCode, taskName, clientType, address)
+	// Run navigation as its own MaaCore batch first. MaaCore keeps executing subsequent
+	// TaskChains in the same batch even after an earlier Custom navigation TaskChainError,
+	// which previously caused Copilot to spin for ~20 minutes on the wrong screen.
+	navCfg := training.BuildModuleMissionNavigationTaskConfig(navTasks, nav.StageCode, taskName, clientType, address)
+	navCtx, cancelNav := context.WithTimeout(ctx, 4*time.Minute)
+	navDTO, _, navRunErr := r.maa.RunTaskWithOptions(navCtx, navCfg, true, nil, maaapp.RunTaskOptions{
+		Address:      address,
+		UserResource: true,
+	})
+	cancelNav()
+	if ctx.Err() != nil || navDTO.State == domainrun.StatusStopped || navDTO.State == domainrun.StatusStopping {
+		return scheduler.ModuleMissionRunOutcome{TaskName: taskName, Stage: nav.StageCode, Times: loopTimes, Status: "skipped", Message: "任务已被用户终止"}, true
+	}
+	if navRunErr != nil || navDTO.State == domainrun.StatusFailed || navDTO.State == domainrun.StatusInterrupted {
+		msg := classifyModuleMissionFailure(nav.StageCode, nav.ZoneName, navRunErr, navDTO)
+		_ = r.training.RecordModuleMissionOutcome(item.ID, false, cand.uri, msg)
+		r.recoverHomeAfterFailure(ctx, clientType, address)
+		return scheduler.ModuleMissionRunOutcome{TaskName: taskName, Stage: nav.StageCode, Times: loopTimes, Status: "failed", Message: msg, Error: msg}, false
+	}
+
+	taskConfig := training.BuildModuleMissionCopilotOnlyTaskConfig(localFiles, nav.StageCode, taskName, clientType, address)
 	dto, _, runErr := r.maa.RunTaskWithOptions(ctx, taskConfig, true, nil, maaapp.RunTaskOptions{
 		Address:      address,
 		UserResource: true,

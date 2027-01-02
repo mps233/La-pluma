@@ -292,11 +292,20 @@ func PrepareModuleMissionNavigationTasksWithDataDir(stageCode, maaResourceDir, u
 		}
 		userTasks["LaPlumaModuleSideStorySwipe"] = map[string]any{
 			"baseTask":      "SlowlySwipeToTheUp",
-			"specificRect":  []int{1250, 580, 20, 20},
-			"rectMove":      []int{1250, 110, 20, 20},
+			"specificRect":  []int{1180, 560, 20, 20},
+			"rectMove":      []int{1180, 260, 20, 20},
 			"specialParams": []int{1000, 0, 3, 0},
 			"next":          []string{"LaPlumaModuleSideStoryFind", "#self"},
-			"maxTimes":      35,
+			"maxTimes":      25,
+			"exceededNext":  []string{"LaPlumaModuleSideStorySwipeDown"},
+		}
+		userTasks["LaPlumaModuleSideStorySwipeDown"] = map[string]any{
+			"baseTask":      "SlowlySwipeToTheDown",
+			"specificRect":  []int{1180, 260, 20, 20},
+			"rectMove":      []int{1180, 560, 20, 20},
+			"specialParams": []int{1000, 0, 3, 0},
+			"next":          []string{"LaPlumaModuleSideStoryFind", "#self"},
+			"maxTimes":      25,
 			"exceededNext":  []string{"Stop"},
 		}
 		userTasks["LaPlumaModuleSideStoryEnter"] = map[string]any{
@@ -372,6 +381,38 @@ func BuildModuleMissionRecoverHomeTaskConfig(clientType, address string) map[str
 		cfg["address"] = addr
 	}
 	return cfg
+}
+
+// BuildModuleMissionNavigationTaskConfig wraps only the pre-navigation tasks so a
+// navigation failure aborts immediately instead of falling through into Copilot's ~20min retry loop.
+func BuildModuleMissionNavigationTaskConfig(navTasks []map[string]any, stageCode, displayName, clientType, address string) map[string]any {
+	tasks := make([]any, 0, len(navTasks))
+	for _, t := range navTasks {
+		tasks = append(tasks, t)
+	}
+	name := strings.TrimSpace(displayName)
+	if name == "" {
+		name = "模组关卡导航"
+	} else if strings.TrimSpace(stageCode) != "" {
+		name = fmt.Sprintf("%s · 导航至 %s", name, strings.TrimSpace(stageCode))
+	}
+	cfg := map[string]any{
+		"name":  name,
+		"tasks": tasks,
+	}
+	if ct := strings.TrimSpace(clientType); ct != "" {
+		cfg["client_type"] = ct
+	}
+	if addr := strings.TrimSpace(address); addr != "" {
+		cfg["address"] = addr
+	}
+	return cfg
+}
+
+// BuildModuleMissionCopilotOnlyTaskConfig builds only the Copilot (copilot_list) task
+// to run after BuildModuleMissionNavigationTaskConfig has already entered the target chapter/zone.
+func BuildModuleMissionCopilotOnlyTaskConfig(localFiles []string, stageCode, displayName, clientType, address string) map[string]any {
+	return BuildModuleMissionCopilotTaskConfig(nil, localFiles, stageCode, displayName, clientType, address)
 }
 
 // BuildModuleMissionCopilotTaskConfig builds a complete MaaCore taskConfig combining

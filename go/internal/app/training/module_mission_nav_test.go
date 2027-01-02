@@ -172,3 +172,48 @@ func TestParseAndPrepareSideStoryExtraZoneNavigation(t *testing.T) {
 		t.Fatalf("unexpected recover task config: %+v", recoverCfg)
 	}
 }
+
+func TestSplitModuleMissionNavigationAndBidirectionalSwipe(t *testing.T) {
+	resDir := t.TempDir()
+	userResDir := t.TempDir()
+
+	navTasks, nav, err := PrepareModuleMissionNavigationTasks("WR-4", resDir, userResDir, "Official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nav.SideStoryTitle != "画中人" {
+		t.Fatalf("unexpected nav: %+v", nav)
+	}
+
+	rawUser, err := jsonstore.Read(filepath.Join(userResDir, "resource", "tasks", "tasks.json"), map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := jsval.Record(rawUser)
+	swipeUp := jsval.Record(rec["LaPlumaModuleSideStorySwipe"])
+	swipeDown := jsval.Record(rec["LaPlumaModuleSideStorySwipeDown"])
+	if swipeUp == nil || swipeDown == nil {
+		t.Fatalf("expected bidirectional side story swipe tasks, got %+v", rec)
+	}
+	exceeded := jsval.Array(swipeUp["exceededNext"])
+	if len(exceeded) != 1 || exceeded[0] != "LaPlumaModuleSideStorySwipeDown" {
+		t.Fatalf("expected swipe up exceededNext to fall back to swipe down, got %+v", exceeded)
+	}
+
+	navCfg := BuildModuleMissionNavigationTaskConfig(navTasks, nav.StageCode, "模组解锁任务 (余·X模组)", "Official", "127.0.0.1:16384")
+	navOnly := jsval.Array(navCfg["tasks"])
+	if len(navOnly) != 5 {
+		t.Fatalf("expected 5 navigation-only tasks, got %d", len(navOnly))
+	}
+	for _, raw := range navOnly {
+		if jsval.Record(raw)["type"] == "Copilot" {
+			t.Fatalf("navigation-only config must not include Copilot task: %+v", navOnly)
+		}
+	}
+
+	copilotCfg := BuildModuleMissionCopilotOnlyTaskConfig([]string{"/tmp/p1.json"}, nav.StageCode, "模组解锁任务 (余·X模组)", "Official", "127.0.0.1:16384")
+	copilotOnly := jsval.Array(copilotCfg["tasks"])
+	if len(copilotOnly) != 1 || jsval.Record(copilotOnly[0])["type"] != "Copilot" {
+		t.Fatalf("expected single Copilot task, got %+v", copilotOnly)
+	}
+}
