@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 #if os(iOS)
 @main
@@ -72,6 +75,9 @@ struct LaPlumaApp: App {
                 .task {
                     appState.applyPlatformAppearance()
                     await bootstrapMacApp()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await appState.refreshDashboardIfStale(minAge: 5) }
                 }
         }
         .defaultSize(width: 1280, height: 820)

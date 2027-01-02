@@ -35,6 +35,11 @@ struct MacRootShellView: View {
         .task(id: backend.lanAccessEnabled) {
             cachedLANIP = backend.lanAccessEnabled ? MacDesktopServices.localLANIPv4Addresses().first : nil
         }
+        .onChange(of: appState.activeDesktopNav) { _, nextNav in
+            if nextNav == .dashboard && appState.isAuthenticated {
+                Task { await appState.refreshDashboard(forceSklandSync: false) }
+            }
+        }
         .sheet(isPresented: Bindable(appState).showUpdateSheet) {
             MacAppUpdateSheet()
                 .scrollIndicators(.never)

@@ -353,6 +353,13 @@ final class AppState {
         sawMasteryRunning = false
     }
 
+    func refreshDashboardIfStale(minAge: TimeInterval = 5) async {
+        guard isAuthenticated else { return }
+        if Date.now.timeIntervalSince(lastSnapshotUpdatedAt) >= minAge {
+            await refreshDashboard(forceSklandSync: false)
+        }
+    }
+
     // MARK: - Dashboard Operations
 
     func refreshDashboard(forceSklandSync: Bool = false) async {
@@ -585,6 +592,11 @@ final class AppState {
                     if let stats = try? await self.client.fetchDeviceStats(), self.snapshot.deviceStats != stats {
                         self.snapshot.deviceStats = stats
                     }
+                }
+                // Keep training/mastery/module summary and dashboard cards in sync with
+                // external edits (WebUI, iOS, Agent API) even when no flow is running.
+                if now.timeIntervalSince(self.lastSnapshotUpdatedAt) >= 30 {
+                    await self.refreshDashboard(forceSklandSync: false)
                 }
             }
         }
